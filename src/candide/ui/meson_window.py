@@ -159,6 +159,8 @@ class MesonSide:
             return folder_summary(model)
         if self.wants_trust:
             return f"{TITLES[self.system]} runs programs that the project brings."
+        if self.system == "go" and len(self.call("folders") or []) > 1:
+            return f"The programs of the module {self.w.core.workspace.active_build.name}"
         return {"cargo": f"Builds {profile_said(model.folder.name)}", "go": "The project's programs", "node": "The scripts of package.json"}[self.system]
 
     @property

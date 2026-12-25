@@ -1,5 +1,6 @@
-"""Go projects: built, checked, tested and told of by go, from the go.mod or the go.work of the project's folder. Its one
-build folder is Candide's own: go keeps what it compiled in its cache, and only the programs go there."""
+"""Go projects: built, checked, tested and told of by go, from the go.mod or the go.work of the project's folder. A module
+in a folder below is worked on by itself, chosen as a build folder is. These are Candide's own: go keeps what it compiled in its
+cache, and only the programs go there."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from collections.abc import Callable
 from candide.core import programs
 from candide.core.workspace import BuildFolder
 from candide.plugins import go_tests
+from candide.plugins.below import folders_with, typed_in
 from candide.plugins.build_model import BuildModel, Target, Test
 from candide.plugins.compiler_output import shown
 from candide.plugins.coverage_model import Counted, from_go
@@ -24,6 +26,7 @@ from candide.plugins.meson_jobs import RunResult
 from candide.plugins.toolchain import CHECK_SOURCE, ToolchainPlugin, ToolError
 
 _MODULE, _WORK = "go.mod", "go.work"
+_NODE = "package.json"
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml")
 _SUFFIX = ".exe" if os.name == "nt" else ""
 _FOR_DEBUGGER = "-gcflags=all=-N -l"  # without it the debugger does not find most variables
@@ -34,11 +37,23 @@ _LINES = "-coverprofile="
 class GoBuild:
     name = "go"
 
-    def __init__(self, folder: pathlib.Path):
-        self.folder = folder
+    def __init__(self, root: pathlib.Path, folder: pathlib.Path):
+        """`folder`: where the programs go."""
+        self._root, self._folder = root, folder
+        self.look()
+
+    def look(self) -> None:
+        """The modules there are, each by its folder from the project's: "" for the project's own, or for its go.work."""
+        self.modules = modules_of(self._root)
 
     def folders(self) -> list[BuildFolder]:
-        return [BuildFolder(self.folder, _FOLDER, None, [])]
+        return [BuildFolder(self.folder_of(module), _shown(module), None, []) for module in self.modules]
+
+    def module_of(self, active: BuildFolder | None) -> str:
+        return next((module for module in self.modules if active is not None and _shown(module) == active.name), self.modules[0] if self.modules else "")
+
+    def folder_of(self, module: str) -> pathlib.Path:
+        return self._folder.with_name(f"{self._folder.name}-{module.replace('/', '%')}") if module else self._folder
 
 
 class GoPlugin(ToolchainPlugin):
@@ -46,30 +61,63 @@ class GoPlugin(ToolchainPlugin):
     env = {"GOTOOLCHAIN": "local"}  # go.mod may name another version: it is not downloaded unasked
 
     def __init__(self, core):
-        self.file = _MODULE if (core.workspace.root / _MODULE).is_file() else _WORK
         self.packages: list[Package] = []
         self._everything = ["./..."]
         self._sources: dict[str, Written] = {}  # by id, those of the sources and those a run told of
         self._made = None if core.persist_dir else tempfile.TemporaryDirectory(prefix="candide-go-", ignore_cleanup_errors=True)
-        super().__init__(core, GoBuild(core.persist_dir / _FOLDER if core.persist_dir else pathlib.Path(self._made.name)))
+        self._looked: str | None = None  # the module that was asked about
+        super().__init__(core, GoBuild(core.workspace.root, (core.persist_dir or pathlib.Path(self._made.name)) / _FOLDER))
+        self._unwatch_build = core.workspace.observe_build(self._module_chosen)
+
+    def stop(self) -> None:
+        self._unwatch_build()
+        super().stop()
 
     def _commands(self):
-        return {**super()._commands(), "build_test": (self.build_test, True), "check": (self.check, True)}
+        return {**super()._commands(), "select": (self.select, True), "build_test": (self.build_test, True), "check": (self.check, True)}
 
     # The project
+
+    @property
+    def _module(self) -> str:
+        """The one worked on."""
+        return self._build.module_of(self._core.workspace.active_build)
+
+    @property
+    def _home(self) -> pathlib.Path:
+        return self._root / self._module
+
+    @property
+    def _programs(self) -> pathlib.Path:
+        return self._build.folder_of(self._module)
+
+    @property
+    def file(self) -> str:
+        return shown(self._home / (_MODULE if (self._home / _MODULE).is_file() else _WORK), self._root)
+
+    def select(self, name: str) -> str:
+        """Work on the go module `name` of `go.folders` from now on: it is what is built, checked and tested."""
+        return super().select(name)
+
+    def _module_chosen(self, _folder: BuildFolder | None) -> None:
+        if self._looked is not None and self._module != self._looked:
+            self.packages, self._written, self._met = [], [], {}
+            self._look_soon(0)
 
     def _go(self) -> str:
         return programs.find("go", outside=[self._root]) or "go"
 
     def _matters(self, path: str) -> bool:
-        return path.endswith(".go") or path in (_MODULE, _WORK)
+        return path.endswith(".go") or pathlib.PurePath(path).name in (_MODULE, _WORK)
 
     def _ask(self) -> None:
+        self._build.look()
+        self._looked, self._everything, home = self._module, ["./..."], self._home
         looking = {**self.env, "GOPROXY": "off"}  # to look at a project downloads nothing
-        if (self._root / _WORK).is_file():
-            code, lines = self._answered([self._go(), "work", "edit", "-json"], looking)
+        if (home / _WORK).is_file():
+            code, lines = self._answered([self._go(), "work", "edit", "-json"], looking, home)
             self._everything = [_pattern(module) for module in used_modules("\n".join(lines))] if code == 0 else self._everything
-        code, lines = self._answered([self._go(), "list", "-e", FIELDS, *self._everything], looking)
+        code, lines = self._answered([self._go(), "list", "-e", FIELDS, *self._everything], looking, home)
         if code != 0:
             self._say(next((line for line in lines if line.startswith("go: ")), "cannot read the project"))
             return
@@ -86,7 +134,7 @@ class GoPlugin(ToolchainPlugin):
         return BuildModel(
             folder, targets=tuple(self._target(package, folder) for package in self.packages if package.program),
             tests=tuple(self._with_program(test, folder) for test in self._all_tests()),
-            results=self._results.get(_FOLDER, ()), printed_from=self._root,
+            results=self._results.get(_shown(self._module), ()), printed_from=self._home,
         )
 
     def _named(self) -> dict[str, Package]:
@@ -98,11 +146,12 @@ class GoPlugin(ToolchainPlugin):
     def _target(self, package: Package, folder: pathlib.Path) -> Target:
         name = next(name for name, each in self._named().items() if each == package)
         source = shown(package.folder / package.main_file, self._root) if package.main_file else ""
-        return Target(name, "executable", package.name, (str(_program_in(folder, name)),), source=source, folder=str(self._root))
+        return Target(name, "executable", package.name, (str(_program_in(folder, name)),), source=source, folder=str(self._home))
 
     def _with_program(self, test: Test, folder: pathlib.Path) -> Test:
         """Once it is built, the program of its package's tests."""
         source = self._sources[test.name]
+        test = dataclasses.replace(test, typed=typed_in(self._module, go_tests.command_of, test.name))
         program = _tests_in(folder, source.package)
         if not program.is_file():
             return test
@@ -115,13 +164,13 @@ class GoPlugin(ToolchainPlugin):
     # Building
 
     def _go_run(self, argv: list[str], messages: GoMessages | None = None, **how) -> RunResult:
-        return self._run(lambda _folder: [self._go(), *argv], messages or GoMessages(self._root), **how)[0]
+        return self._run(lambda _folder: [self._go(), *argv], messages or GoMessages(self._root, folder=self._home), cwd=self._home, **how)[0]
 
     def build(self) -> RunResult:
         """Build every package with go; its errors become facts."""
         named = self._named()
         clear = named and all(name == package.program for name, package in named.items())  # go would write one over the other
-        out = [f"-o={self._build.folder}{os.sep}"] if clear else []
+        out = [f"-o={self._programs}{os.sep}"] if clear else []
         return self._go_run(["build", "-v", *out, *self._everything], whole=True)
 
     def build_target(self, target: str, for_debugger: bool = False) -> RunResult:
@@ -129,17 +178,17 @@ class GoPlugin(ToolchainPlugin):
         if (package := self._named().get(target)) is None:
             raise ToolError(f"no program named {target!r}")
         flags = [_FOR_DEBUGGER] if for_debugger else []
-        return self._go_run(["build", "-v", *flags, f"-o={_program_in(self._build.folder, target)}", package.name])
+        return self._go_run(["build", "-v", *flags, f"-o={_program_in(self._programs, target)}", package.name])
 
     def build_test(self, name: str, for_debugger: bool = False) -> RunResult:
         """Build the program that runs a test, without running it."""
         package = self._source_of(name).package
         flags = [_FOR_DEBUGGER] if for_debugger else []
-        return self._go_run(["test", "-c", *flags, f"-o={_tests_in(self._build.folder, package)}", package])
+        return self._go_run(["test", "-c", *flags, f"-o={_tests_in(self._programs, package)}", package])
 
     def check(self) -> RunResult:
         """Read the project with `go vet`; what it says shows in Problems, beside what the build says."""
-        return self._go_run(["vet", *self._everything], GoMessages(self._root, "warning"), source=CHECK_SOURCE)
+        return self._go_run(["vet", *self._everything], GoMessages(self._root, "warning", self._home), source=CHECK_SOURCE)
 
     def _said(self, argv: list[str]) -> str:
         return " ".join(["go", *(word for word in argv[1:] if not word.startswith(("-o=", _LINES)))])
@@ -158,7 +207,7 @@ class GoPlugin(ToolchainPlugin):
         packages = list(dict.fromkeys(test.package for test in chosen))
         asked = [f"-run={go_tests.pattern_of(test.name for test in chosen)}", *packages] if names else self._everything
         counting = [f"{_LINES}{report}", f"-coverpkg={','.join(self._everything)}"] if report else []  # a test counts for every package
-        messages, started = GoMessages(self._root), time.time()
+        messages, started = GoMessages(self._root, folder=self._home), time.time()
         result = self._go_run(["test", "-json", *counting, *asked], messages)
         if result.cancelled:
             return result
@@ -185,6 +234,19 @@ class GoPlugin(ToolchainPlugin):
         return found
 
 
+def modules_of(root: pathlib.Path) -> list[str]:
+    """Those that a go.work puts together are one."""
+    if (root / _WORK).is_file():
+        return [""]
+    works = folders_with(_WORK, root)
+    alone = [folder for folder in folders_with(_MODULE, root) if not any(folder == work or folder.startswith(f"{work}/") for work in works)]
+    return [*([""] if (root / _MODULE).is_file() else []), *sorted([*works, *alone])]
+
+
+def _shown(module: str) -> str:
+    return module if module not in ("", _FOLDER) else "./go" if module else _FOLDER
+
+
 def _pattern(module: str) -> str:
     """All the packages of a module that go.work names by its folder."""
     folder = pathlib.PurePath(module).as_posix()
@@ -201,5 +263,6 @@ def _tests_in(folder: pathlib.Path, package: str) -> pathlib.Path:
 
 def activate(core) -> Callable[[], None] | None:
     root = core.workspace.root
-    there = any((root / file).is_file() for file in (_MODULE, _WORK)) and not any((root / other).is_file() for other in _OTHERS)
-    return GoPlugin(core).stop if there else None
+    own = any((root / file).is_file() for file in (_MODULE, _WORK))
+    others = any((root / other).is_file() for other in (_OTHERS if own else (*_OTHERS, _NODE)))
+    return GoPlugin(core).stop if not others and modules_of(root) else None

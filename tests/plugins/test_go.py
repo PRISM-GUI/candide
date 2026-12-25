@@ -8,6 +8,7 @@ from tests_helpers_toolchain import GO, facts, needs_go, results, until, write
 
 from candide.core.build_system import build_system
 from candide.core.core import open_workspace
+from candide.plugins.go import modules_of
 from candide.plugins.go_messages import GoMessages
 from candide.plugins.go_project import packages_of, used_modules
 from candide.plugins.go_tests import command_of, pattern_of, tests_of as read_tests
@@ -179,3 +180,46 @@ def test_the_lines_its_tests_run(opened, tmp_path):
     assert tested.coverage == "25 % of the lines run" and "cover" not in tested.command.replace("-coverpkg", "")
     found = {fact.location.path: (fact.data["covered"], fact.data["missed"]) for fact in core.facts.all("coverage")}
     assert found == {"geo/geo.go": ([3], [7, 8, 10])}
+
+
+@pytest.mark.parametrize("files, modules", [
+    ({"go.mod"}, [""]), ({"go.work", "a/go.mod"}, [""]), ({"go.mod", "tools/go.mod"}, ["", "tools"]),
+    ({"b/go.mod", "a/x/go.mod", "a/x/y/go.mod", "vendor/c/go.mod", "testdata/go.mod", ".hidden/go.mod"}, ["a/x", "b"]),
+    ({"api/go.work", "api/one/go.mod", "web/go.mod"}, ["api", "web"]),
+])
+def test_where_the_modules_are(tmp_path, files, modules):
+    assert modules_of(write(tmp_path, dict.fromkeys(files, ""), trusted=False)) == modules
+
+
+def test_a_link_to_a_folder_elsewhere_is_no_module(tmp_path):
+    write(tmp_path, {"out/go.mod": ""}, trusted=False)
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p/api").symlink_to(tmp_path / "out", target_is_directory=True)
+    assert modules_of(tmp_path / "p") == []
+
+
+@pytest.mark.parametrize("other", ["meson.build", "package.json"])
+def test_a_module_below_beside_another_build_system(opened, tmp_path, other):
+    assert build_system(opened(write(tmp_path, {"api/go.mod": GO["go.mod"], other: "{}"}, trusted=False))) != "go"
+
+
+@needs_go
+def test_the_modules_of_the_folders_below_one_at_a_time(opened, tmp_path):
+    other = {"web/go.mod": "module example.com/web\n\ngo 1.21\n", "web/main.go": "package main\n\nfunc main() { println(1) }\n", "web/w_test.go": 'package main\n\nimport "testing"\n\nfunc TestWeb(t *testing.T) {}\n'}
+    core = opened(write(tmp_path, {f"api/{name}": text for name, text in GO.items()} | other))
+    [target] = _looked_at(core).targets
+    assert build_system(core) == "go" and core.commands.run("go.folders") == ["api", "web"] and target.source == "api/cmd/hello/main.go"
+    assert core.commands.run("go.build").command == "cd api && go build -v ./..." and pathlib.Path(target.filenames[0]).is_file()
+    assert core.commands.run("run.target", target="hello") == "exited with code 0"
+    adds = f"api/{T}TestArea"
+    assert core.commands.run("go.test", names=[adds]).exit_code == 0 and results(core, "go")[adds].result == "OK"
+    assert next(test.typed for test in core.commands.run("go.model").tests if test.name == adds) == "cd api && go test -run '^TestArea$' ./geo"
+    assert f"api/{T}TestBad" in core.commands.run("go.test", coverage=True).failed_tests and "api/geo/geo.go" in [fact.location.path for fact in core.facts.all("coverage")]
+    (tmp_path / "api/geo/geo.go").write_text("package geo\n\nfunc Area(w, h int) int { return x }\n")
+    core.commands.run("go.build")
+    assert facts(core, "diagnostic")[0]["path"] == "api/geo/geo.go"
+
+    core.commands.run("go.select", name="web")
+    until(lambda: core.commands.run("go.tests") == ["web/w_test.go::TestWeb"])
+    assert [target.name for target in core.commands.run("go.model").targets] == ["web"] and core.commands.run("go.model").results == ()
+    assert core.commands.run("go.test").exit_code == 0

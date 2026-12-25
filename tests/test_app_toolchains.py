@@ -84,6 +84,33 @@ def test_a_node_project(opened):
         assert began == [("node.test", {"names": [NODE_TEST + "sum::adds"], "coverage": False})]
 
 
+def test_the_packages_of_folders_below(opened):
+    window = opened({f"web/{name}": text for name, text in NODE.items()} | {"main.py": ""})
+    with prism.headless(window, timeout=120) as app:
+        app.wait_until(lambda: window._tests._known(), 30)
+        assert _targets(window) == [("web: build", "script"), ("web: hello", "script"), ("web: test", "script")]
+        window._post(lambda: window.meson_targets_source.activate(1))
+        app.wait_until(lambda: "hello" in window.run_lines.text and "exited with code 0" in window.status.value, 30)
+        window._post(window._tests.run)
+        app.wait_until(lambda: window.tests_summary.value == "1 failed, 2 passed, 1 skipped", 60)
+        failed = window._tests._known()[f"web/{NODE_TEST}sum::fails (often)"]
+        assert failed.failed_at == ("web/test/sum.test.mjs", 6) and window._tests._command_of(failed.id) == "cd web && npm test -- test/sum.test.mjs"
+
+
+@needs_go
+def test_the_go_modules_of_folders_below(opened):
+    window = opened({f"api/{name}": text for name, text in GO.items()} | {"web/go.mod": "module example.com/web\n\ngo 1.21\n", "web/main.go": "package main\n\nfunc main() {}\n"})
+    with prism.headless(window, timeout=120) as app:
+        app.wait_until(lambda: _targets(window) == [("hello", "executable")], 60)
+        assert window.meson_folder.value == "The programs of the module api" and "Go Module\u2026" in _items(window, "build_menu")
+        window._post(lambda: window._build_chosen("Go Module\u2026"))
+        app.wait_until(lambda: window.quick_open.open, 10)
+        assert window._quick._labels == ["api", "web"]
+        window._post(lambda: window._quick.open_row(1))
+        app.wait_until(lambda: _targets(window) == [("web", "executable")], 60)
+        assert window.meson_folder.value == "The programs of the module web"
+
+
 def test_the_packages_are_offered_in_one_line(opened):
     files = {**NODE, "package.json": json.dumps({"scripts": {"test": "node --test"}, "dependencies": {"near": "file:./near"}}), "near/package.json": '{"name": "near", "version": "1.0.0"}'}
     window = opened(files)

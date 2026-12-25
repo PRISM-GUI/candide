@@ -1,4 +1,5 @@
-"""What a package.json says: the scripts of the project, what it needs, and which package manager it is for."""
+"""What a package.json says: the scripts of the project, what it needs, and which package manager it is for; and those of the
+packages in the folders below."""
 
 from __future__ import annotations
 
@@ -6,10 +7,14 @@ import json
 import pathlib
 import re
 import shlex
-from collections.abc import Collection
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable
+from dataclasses import dataclass, replace
+from fnmatch import fnmatchcase
 
-FILE = "package.json"
+from candide.core.workspace import is_vendored
+from candide.plugins.below import may_have_one
+
+FILE, PNPM = "package.json", "pnpm-workspace.yaml"
 LOCKS = {
     "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun",
 }
@@ -18,6 +23,11 @@ _CALLS_SCRIPT = re.compile(r"^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?P<name>[\w:.-
 _NEXT_COMMAND = re.compile(r"&&|\|\||;|\|")
 _STARTERS = {"npx", "cross-env", "bunx", "dotenv", "--"}
 _MOST_CALLS = 5
+_MOST_PARTS = 8  # of a workspace's pattern
+_FOR_OTHERS = {"--workspaces", "--workspace", "-ws", "-w", "-r", "--recursive", "--filter", "-F", "workspaces", "workspace"}  # of a package manager
+_RUNS_OTHERS = {"turbo", "nx", "lerna"}
+_NO_TESTS = "no test specified"  # what `npm init` writes
+_PNPM_PATTERN = re.compile(r"^\s*-\s*[\"']?(?P<pattern>[^\s\"'#]+)")
 
 
 @dataclass(frozen=True)
@@ -26,9 +36,29 @@ class NodeProject:
     scripts: tuple[tuple[str, str, int], ...] = ()  # (name, command, its line from 0)
     needs_packages: bool = False
     manager: str = "npm"
+    folder: str = ""  # from the opened one; "": that one
+    home: str = ""  # the folder its packages are installed from: that of the workspace it is in
 
     def command_of(self, name: str) -> str:
         return next((command for script, command, _line in self.scripts if script == name), "")
+
+    @property
+    def file(self) -> str:
+        return f"{self.folder}/{FILE}" if self.folder else FILE
+
+    def shown(self, script: str) -> str:
+        """The name of a script among those of every package."""
+        return f"{self.folder}: {script}" if self.folder else script
+
+    def has(self, path: str) -> bool:
+        return not self.folder or path.startswith(f"{self.folder}/")
+
+    def path_inside(self, path: str) -> str:
+        return path[len(self.folder) + 1 :] if self.folder else path
+
+    @property
+    def has_tests(self) -> bool:
+        return bool(self.command_of("test")) and _NO_TESTS not in self.command_of("test")
 
     def line_of(self, name: str) -> int:
         return next((line for script, _command, line in self.scripts if script == name), 0)
@@ -45,7 +75,87 @@ def project_of(text: str, files: Collection[str]) -> NodeProject:
 
 
 def lacks_packages(project: NodeProject, root: pathlib.Path) -> bool:
-    return project.needs_packages and not any((root / name).exists() for name in ("node_modules", *_WITHOUT_NODE_MODULES))
+    """Those of a workspace may all be beside its lock file."""
+    places = [root / folder for folder in folders_up(project.folder) if folder.startswith(project.home)]
+    return project.needs_packages and not any((place / name).exists() for place in places for name in ("node_modules", *_WITHOUT_NODE_MODULES))
+
+
+def folders_up(folder: str) -> list[str]:
+    """It and those above, to the opened one."""
+    parts = folder.split("/") if folder else []
+    return ["/".join(parts[:many]) for many in range(len(parts), -1, -1)]
+
+
+def runs_the_tests_of_others(project: NodeProject) -> bool:
+    """Whether its `test` only has other packages run theirs."""
+    program, *options = words_run(project, "test") or [""]
+    return program in _RUNS_OTHERS or (program in LOCKS.values() and any(word.partition("=")[0] in _FOR_OTHERS for word in options))
+
+
+def packages_in(root: pathlib.Path, files: Iterable[str], read: Callable[[pathlib.Path], str | None]) -> list[NodeProject]:
+    """The package of `root` first, and those below: the ones its workspace names, and those not far down."""
+    there = {path for path in files if pathlib.PurePosixPath(path).name in (FILE, *LOCKS)}
+    named = _workspace(read(root / FILE), read(root / PNPM))
+    folders = sorted(path[: -len(FILE)].rstrip("/") for path in there if pathlib.PurePosixPath(path).name == FILE)
+    first = _package(root, "", False, there, read) if "" in folders else None
+    below = [folder for folder in folders if folder and (named(folder) or may_have_one(folder)) and not is_vendored(f"{folder}/")]
+    return [*([first] if first else []), *filter(None, (_package_below(root, folder, named(folder), there, read, first) for folder in below))]
+
+
+def _package_below(root: pathlib.Path, folder: str, of_workspace: bool, files: Collection[str], read, first: NodeProject | None) -> NodeProject | None:
+    if not (root / folder / FILE).resolve().is_relative_to(root):
+        return None
+    try:
+        project = _package(root, folder, of_workspace, files, read)
+    except (ValueError, RecursionError):  # that one is being written: the others are there
+        return None
+    return replace(project, manager=first.manager) if first and of_workspace and not _locks(project.home, files) else project
+
+
+def _package(root: pathlib.Path, folder: str, of_workspace: bool, files: Collection[str], read) -> NodeProject:
+    locked = next((up for up in folders_up(folder) if _locks(up, files)), "")
+    project = project_of(read(root / folder / FILE) or "{}", _locks(locked, files))
+    return replace(project, folder=folder, home=locked if of_workspace else folder)
+
+
+def _locks(folder: str, files: Collection[str]) -> list[str]:
+    return [lock for lock in LOCKS if (f"{folder}/{lock}" if folder else lock) in files]
+
+
+def _workspace(manifest: str | None, pnpm: str | None) -> Callable[[str], bool]:
+    """Whether a folder is one that the project's workspace names."""
+    said = _object(json.loads(manifest)).get("workspaces") if manifest else None
+    patterns = _object(said).get("packages", []) if isinstance(said, dict) else said
+    patterns = [pattern for pattern in patterns if isinstance(pattern, str)] if isinstance(patterns, list) else []
+    patterns += _pnpm_patterns(pnpm or "")
+    yes, no = ([each.removeprefix("!") for each in patterns if each.startswith("!") is excluded] for excluded in (False, True))
+    return lambda folder: any(_is_named(folder, each) for each in yes) and not any(_is_named(folder, each) for each in no)
+
+
+def _is_named(folder: str, pattern: str) -> bool:
+    # simplify: * and ** only; {a,b} and the rest of what npm takes would need its own matcher.
+    parts = pattern.removeprefix("./").strip("/").split("/")
+    return len(parts) <= _MOST_PARTS and _parts_match(folder.split("/"), parts)
+
+
+def _parts_match(parts: list[str], pattern: list[str]) -> bool:
+    if not pattern:
+        return not parts
+    if pattern[0] == "**":
+        return any(_parts_match(parts[many:], pattern[1:]) for many in range(len(parts) + 1))
+    return bool(parts) and fnmatchcase(parts[0], pattern[0]) and _parts_match(parts[1:], pattern[1:])
+
+
+def _pnpm_patterns(text: str) -> list[str]:
+    """simplify: a list with one item a line, as pnpm writes it; a YAML reader would take any."""
+    _, _, after = text.partition("packages:")
+    found = []
+    for line in after.splitlines()[1:]:
+        if match := _PNPM_PATTERN.match(line):
+            found.append(match["pattern"])
+        elif line.strip() and not line.lstrip().startswith("#"):
+            break
+    return found
 
 
 def _object(value: object) -> dict:

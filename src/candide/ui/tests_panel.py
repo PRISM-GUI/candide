@@ -183,6 +183,8 @@ class TestsSide:
     def _command_of(self, id: str) -> str:
         if not self._by_build(id):
             return f"python -m pytest {shlex.quote(id)}"
+        if typed := next((test.typed for test in self._model.tests if test.name == id), ""):
+            return typed
         if self._system in _COMMAND_OF:
             return _COMMAND_OF[self._system](id)
         folder = shlex.quote(shown(self._model.folder, self.w.core.workspace.root))

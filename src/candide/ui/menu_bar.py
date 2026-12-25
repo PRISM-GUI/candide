@@ -77,6 +77,7 @@ class MenuBar:
             "wipes": w._meson.system in WIPED,
             "boards": w._meson.system == "arduino",
             "profiles": w._meson.system == "cargo",
+            "modules": w._meson.system == "go" and len(w._meson.call("folders") or []) > 1,
             "perf": sys.platform == "linux" and w._meson.system in COMPILED,
             "runs": w.current_path is not None or w._meson.system in WITH_TARGETS,
             "simulates": w._waves.there,

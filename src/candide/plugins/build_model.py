@@ -49,6 +49,7 @@ class Test:
     command: tuple[str, ...] = ()  # what runs it; empty when it is not known before a build
     folder: str = ""  # where it runs; "" for the build folder
     environment: tuple[tuple[str, str], ...] = ()  # what is set for it beside the usual
+    typed: str = ""  # what a user types to run it, where its build system alone does not tell
 
 
 @dataclass(frozen=True)

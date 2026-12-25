@@ -63,6 +63,17 @@ def from_lcov(report: str) -> Lines:
     return _by_count(found)
 
 
+def together(told: Iterable[Lines]) -> Lines:
+    """What several runs told: a line that one of them ran is run."""
+    found: dict[str, dict[int, int]] = {}
+    for lines in told:
+        for name, (covered, missed) in lines.items():
+            of = found.setdefault(name, {})
+            for line, times in (*((line, 0) for line in missed), *((line, 1) for line in covered)):
+                of[line] = max(of.get(line, 0), times)
+    return _by_count(found)
+
+
 def from_go(report: str, text_of: Callable[[str], str | None]) -> Lines:
     """go counts blocks, from a column of a line to one of another: a line runs when a block with code on it does. `text_of`
     takes a file as go names it, by its package."""

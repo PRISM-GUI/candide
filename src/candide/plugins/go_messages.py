@@ -31,10 +31,10 @@ class TestRun:
 
 
 class GoMessages:
-    """One run of go, fed line by line, from the project's folder."""
+    """One run of go, fed line by line. `folder`: where it runs, else the project's."""
 
-    def __init__(self, root: pathlib.Path, severity: str = "error"):
-        self._root, self._severity = root, severity
+    def __init__(self, root: pathlib.Path, severity: str = "error", folder: pathlib.Path | None = None):
+        self._root, self._severity, self._folder = root, severity, folder or root
         self.compiled = False
         self.tests: dict[tuple[str, str], TestRun] = {}  # (package, test)
         self._built: list[str] = []  # what the compiler said
@@ -75,7 +75,7 @@ class GoMessages:
         return found
 
     def _problem(self, match: re.Match, sources: CompiledSources) -> Fact:
-        path = shown(resolve(match["file"], self._root), self._root)
+        path = shown(resolve(match["file"], self._folder), self._root)
         row, column = max(int(match["line"]) - 1, 0), max(int(match["column"] or 1) - 1, 0)
         at = Position(row, sources.column(path, row, column, ()))
         return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, match["message"], data={"severity": self._severity, "notes": [], "column": column})

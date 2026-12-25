@@ -1449,6 +1449,12 @@ class _Window(prism.Model):
                 lambda name: self._run_command(self._meson.command("select"), name=name),
                 "Which profile is built and tested from now on?",
             )
+        elif label == "Go Module\u2026":
+            self._choose(
+                self._meson.call("folders") or [],
+                lambda name: self._run_command(self._meson.command("select"), name=name),
+                "Which module is built and tested from now on?",
+            )
 
     def _run_chosen(self, label: str) -> None:
         if label == "Run File":
@@ -2709,7 +2715,7 @@ _BUILD_COMMANDS = {
 }
 
 
-_NEED_FOLDER = {*_BUILD_COMMANDS, "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026"}
+_NEED_FOLDER = {*_BUILD_COMMANDS, "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026", "Go Module\u2026"}
 
 
 def build_window(core: Core, initial=None) -> prism.Model:

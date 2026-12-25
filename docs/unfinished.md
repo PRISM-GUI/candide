@@ -170,11 +170,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Fortran: a file alone is compiled with the modules of its own folder, not of others. In a project of both C++ and Fortran
   the debugger is chosen as for Fortran.
 - Go: delve was never run: that Candide listens and an adapter calls it back is tested with another one. Benchmarks are not listed.
-  Only the go.mod or go.work of the project's own folder counts. A test whose name is made by a program shows after a run.
+  Several modules without a go.work are built and tested one at a time; one further than two folders down is not seen. A test whose name is made by a program shows after a run.
 - JavaScript and TypeScript: the debugger was tried with node, vitest 5 and jest 30, on Linux: not on macOS, not with pnpm, yarn or
   bun, nor in a browser. On Windows it is refused: js-debug would listen where the computer's other users can reach it and run programs as
-  you; it needs a named pipe that only the user can open, which node does not make. Candide does not say when a newer js-debug than the one it knows is out. Only the package.json of the project's own folder counts: the packages of a workspace
-  have no tests of their own here. Beside another build system at the root, or in a folder below it, a package.json is not looked at. mocha,
+  you; it needs a named pipe that only the user can open, which node does not make. Candide does not say when a newer js-debug than the one it knows is out. A folder has one build system: beside
+  Meson, CMake, Cargo or Go, at the root or below, a package.json is not looked at (a Rust or Go server with its page in `web`). Of a workspace's names, `{a,b}` is not
+  read. mocha,
   ava, tap and the others are one test, "test". A chosen test runs without what the `test` script starts before it (`pretest`, `tsc && ...`), and
   test files that only a configuration of vitest or jest names show after a run. pnpm, yarn and bun were never run for real.
 

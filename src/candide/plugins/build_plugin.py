@@ -17,7 +17,7 @@ from candide.core.workspace import BuildSystem
 from candide.plugins import coverage_model, gcov_coverage
 from candide.plugins.build_model import FAILED, PROGRAMS_AND_LIBRARIES, BuildModel, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
-from candide.plugins.compiler_output import diagnostics
+from candide.plugins.compiler_output import diagnostics, shown
 from candide.plugins.failing_place import where_failed
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.ninja_log import Step, made, read_steps
@@ -174,14 +174,15 @@ class BuildPlugin:
     def _note(self, folder: pathlib.Path, finished: Finished) -> str:
         return self._core.firmware.note(folder) if self._core.firmware is not None and finished.exit_code == 0 else ""
 
-    def _on_active(self, argv_of, cancellable: bool, then=None, **how) -> RunResult:
-        """`how`: more for the job that runs it."""
+    def _on_active(self, argv_of, cancellable: bool, then=None, cwd: pathlib.Path | None = None, **how) -> RunResult:
+        """`cwd`: else the project's folder. `how`: more for the job that runs it."""
         folder = self._core.workspace.active_build
         if folder is None:
             return RunResult("", -1, False, 0.0)
         argv = argv_of(folder.path)
-        said = self._said(argv)
-        finished = self._jobs.run(folder.name, argv, self._core.workspace.root, cancellable=cancellable, title=said, **how)
+        root = self._core.workspace.root
+        said = self._said(argv) if cwd in (None, root) else f"cd {shown(cwd, root)} && {self._said(argv)}"
+        finished = self._jobs.run(folder.name, argv, cwd or root, cancellable=cancellable, title=said, **how)
         if finished.cancelled or then is None:
             return result_of(finished, command=said)
         return dataclasses.replace(then(folder.path, finished), command=said)

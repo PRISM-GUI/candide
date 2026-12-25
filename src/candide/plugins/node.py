@@ -1,36 +1,54 @@
 """JavaScript and TypeScript projects: the scripts of package.json, run by the package manager the project is for, and its
-tests one by one where vitest, jest or node itself runs them. Its one build folder is the project's own."""
+tests one by one where vitest, jest or node itself runs them. A project may have several packages, in folders below: each runs
+in its own. The one build folder is the project's own."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
 import pathlib
+import shlex
 import shutil
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from candide.core import npm, programs
 from candide.core.facts import Fact
+from candide.core.files import read_json
 from candide.core.js_moves import JS_SUFFIXES
 from candide.core.workspace import BuildFolder
 from candide.plugins import node_tests
-from candide.plugins.build_model import SCRIPT, BuildModel, Target, Test
+from candide.plugins.build_model import SCRIPT, BuildModel, Target, Test, TestResult
 from candide.plugins.compiler_output import diagnostics
-from candide.plugins.coverage_model import Counted, from_lcov, only_code
+from candide.plugins.below import folders_with, typed_in
+from candide.plugins.coverage_model import Counted, Lines, from_lcov, only_code, together
 from candide.plugins.meson_jobs import RunResult
-from candide.plugins.node_project import FILE, LOCKS, NodeProject, lacks_packages, project_of, words_run
-from candide.plugins.node_tests import JEST, NODE, OF_SCRIPT, VITEST, Framework, Written
-from candide.plugins.toolchain import ToolchainPlugin, ToolError
+from candide.plugins.node_project import FILE, LOCKS, PNPM, NodeProject, folders_up, lacks_packages, packages_in, runs_the_tests_of_others, words_run
+from candide.plugins.node_tests import JEST, NODE, VITEST, Framework, Written, of_script_in
+from candide.plugins.toolchain import ToolchainPlugin, ToolError, commands_of
 
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml", "go.mod", "go.work")
 _REPORTER = pathlib.Path(__file__).with_name("node_reporter.mjs")
+_GO = "go.mod"
+_MOST_BYTES = 1_000_000  # of a package.json
 _REPORT = "report"  # the file a run of the tests leaves
 _COUNTS, _LCOV = "lines", "lcov.info"  # the folder where it says which lines ran, and the file there
 _COUNTERS = ("@vitest/coverage-v8", "@vitest/coverage-istanbul")  # vitest has none of its own
 _NOT_COUNTED = "no coverage: only vitest, jest and node --test tell which lines ran"
 # In one process, where a test may wait at a breakpoint for as long as it takes.
 _IN_DEBUGGER = {VITEST: ["--no-file-parallelism", "--testTimeout=0", "--hookTimeout=0"], JEST: ["--runInBand", f"--testTimeout={2**31 - 1}"]}
+
+
+@dataclasses.dataclass(frozen=True)
+class Tested:
+    """What the tests of one package did."""
+
+    run: RunResult
+    results: tuple[TestResult, ...]
+    lines: Lines | None = None  # when they were counted
+    uncounted: str = ""  # why they were not
 
 
 class NodeBuild:
@@ -44,18 +62,18 @@ class NodeBuild:
 
 
 class ScriptMessages:
-    """What a script prints, shown as it is: tsc's errors are among those a compiler's are read as."""
+    """What a script prints, shown as it is: tsc's errors are among those a compiler's are read as. `folder`: where it runs."""
 
     compiled = True
 
-    def __init__(self, root: pathlib.Path):
-        self._root = root
+    def __init__(self, root: pathlib.Path, folder: pathlib.Path):
+        self._root, self._folder = root, folder
 
     def read(self, line: str) -> list[str]:
         return [line]
 
     def problems(self, failed: bool, text: list[str]) -> list[Fact]:
-        return diagnostics(text, self._root, self._root)
+        return diagnostics(text, self._folder, self._root)
 
 
 class NodePlugin(ToolchainPlugin):
@@ -63,8 +81,8 @@ class NodePlugin(ToolchainPlugin):
     file = FILE
 
     def __init__(self, core):
-        self.project = NodeProject()
-        self.lacks_packages = False
+        self.packages: list[NodeProject] = []  # that of the project's own folder first
+        self._lacking: list[NodeProject] = []  # one for each folder where packages are to be installed
         self._sources: dict[str, Written] = {}  # by id, those of the sources and those a run told of
         self._made = tempfile.TemporaryDirectory(prefix="candide-node-", ignore_cleanup_errors=True)
         super().__init__(core, NodeBuild(core.workspace.root))
@@ -76,56 +94,82 @@ class NodePlugin(ToolchainPlugin):
 
     def _matters(self, path: str) -> bool:
         name = pathlib.PurePath(path)
-        return name.suffix in JS_SUFFIXES or name.name == FILE or path in LOCKS
+        return name.suffix in JS_SUFFIXES or name.name in (FILE, PNPM, *LOCKS)
 
     def _ask(self) -> None:
-        text = self._core.runner.read_text(self._root / FILE)
-        if text is not None:
-            self.project = project_of(text, {file for file in LOCKS if (self._root / file).is_file()})
-        self.lacks_packages = lacks_packages(self.project, self._root)
+        self.packages = packages_in(self._root, self._core.workspace.files(), self._core.runner.read_text)
+        self._look_for_packages()
+
+    def _look_for_packages(self) -> None:
+        self._lacking = list({each.home: each for each in reversed(self.packages) if lacks_packages(each, self._root)}.values())[::-1]
 
     def _read_tests(self) -> list[Test]:
-        framework, words = self._framework()
+        return [test for package in self._tested() for test in self._read_tests_of(package)]
+
+    def _read_tests_of(self, package: NodeProject) -> list[Test]:
+        framework, words = _framework(package)
         if framework is None:
-            return [Test(OF_SCRIPT, (), FILE, self.project.line_of("test"))] if self.project.command_of("test") else []
-        found = node_tests.read_tests(self._core.workspace.files(), framework, words, lambda path: self._core.runner.read_text(self._root / path))
+            return [Test(of_script_in(package.file), (), package.file, package.line_of("test"))]
+        paths = [path for path in self._core.workspace.files() if package.has(path) and self._package_of(path) is package]
+        found = node_tests.read_tests(paths, framework, words, lambda path: self._core.runner.read_text(self._root / path), package.path_inside)
         self._sources |= {test.id: test for test in found}
         return [Test(test.id, (), test.path, test.line) for test in found]
 
-    def _framework(self) -> tuple[Framework | None, list[str]]:
-        words = words_run(self.project, "test")
-        return node_tests.framework_of(words), words
+    def _tested(self) -> list[NodeProject]:
+        """The packages that have tests of their own."""
+        with_tests = [package for package in self.packages if package.has_tests]
+        return [package for package in with_tests if not runs_the_tests_of_others(package)] or with_tests
+
+    def _package_of(self, name: str) -> NodeProject | None:
+        """The one a test or its file is of: the nearest above it."""
+        path = name.partition("::")[0]
+        return max((package for package in self._tested() if package.has(path)), key=lambda package: len(package.folder), default=None)
+
+    def _folder(self, package: NodeProject) -> pathlib.Path:
+        return self._root / package.folder
 
     def lacks(self) -> str:
         """The command that installs the packages package.json asks for, when there are none yet; "" else."""
-        return f"{self.project.manager} install" if self.lacks_packages else ""
+        return ", ".join(f"{f'cd {shlex.quote(each.home)} && ' if each.home else ''}{each.manager} install" for each in self._lacking)
 
     def install(self) -> RunResult:
         """Install the packages that package.json asks for (`npm install`, or that of the project's package manager). It runs
         the packages' own scripts."""
-        argv, env = self._manager()
-        installed, _ended = self._plain_run([*argv, "install"], env)
-        self.lacks_packages = lacks_packages(self.project, self._root)
+        self._check_trusted()
+        done = _in_turn(self._install(each) for each in self._lacking or self.packages[:1] or [NodeProject()])
+        self._look_for_packages()
         self._worker.submit(self._look)
-        return installed
+        return done
+
+    def _install(self, package: NodeProject) -> RunResult:
+        argv, env = self._manager(package)
+        return self._plain_run([*argv, "install"], env, self._root / package.home)[0]
 
     # What the window and the agents read
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
+        scripts = tuple(script for package in self.packages for script in self._scripts(package))
+        return BuildModel(folder, targets=scripts, tests=tuple(map(self._with_typed, self._all_tests())), results=self._results.get(self._build.name, ()))
+
+    def _scripts(self, package: NodeProject) -> list[Target]:
         try:
-            argv, env = self._manager()
+            argv, env = self._manager(package)
         except ToolError:  # said when it is run
-            argv, env = [self.project.manager], {}
-        started = {"folder": str(self._root), "environment": tuple(env.items())}
-        given = ("--",) if self.project.manager == "npm" else ()  # else an option the user gives a script is taken for npm's
-        scripts = tuple(Target(name, SCRIPT, name, (), command=(*argv, "run", name, *given), **started) for name, _command, _line in self.project.scripts)
-        return BuildModel(folder, targets=scripts, tests=tuple(self._all_tests()), results=self._results.get(self._build.name, ()))
+            argv, env = [package.manager], {}
+        started = {"folder": str(self._folder(package)), "environment": tuple(env.items())}
+        given = ("--",) if package.manager == "npm" else ()  # else an option the user gives a script is taken for npm's
+        shown = [(package.shown(name), name) for name, _command, _line in package.scripts]
+        return [Target(title, SCRIPT, title, (), command=(*argv, "run", name, *given), **started) for title, name in shown]
+
+    def _with_typed(self, test: Test) -> Test:
+        package = self._package_of(test.name)
+        return dataclasses.replace(test, typed=typed_in(package.folder, node_tests.command_of, test.name)) if package and package.folder else test
 
     # Running
 
-    def _manager(self) -> tuple[list[str], dict[str, str]]:
-        """The project's package manager, and what is set for it."""
-        name = self.project.manager
+    def _manager(self, package: NodeProject) -> tuple[list[str], dict[str, str]]:
+        """The package manager it is for, and what is set for it."""
+        name = package.manager
         if name == "npm":
             return npm.of_project(self._root)
         if (found := programs.find(name, outside=[self._root])) is None:
@@ -138,22 +182,29 @@ class NodePlugin(ToolchainPlugin):
         name = "npm" if words != argv[1:] else pathlib.PurePath(argv[0]).stem
         return " ".join([name, *(word.removeprefix(f"{self._root}/") for word in words)])
 
-    def _run_script(self, name: str) -> RunResult:
-        if not self.project.command_of(name):
-            raise ToolError(f"{FILE} has no script named {name}")
-        argv, env = self._manager()
-        return self._run(lambda _folder: [*argv, "run", name], ScriptMessages(self._root), whole=True, env=env)[0]
+    def _run_script(self, package: NodeProject, name: str) -> RunResult:
+        argv, env = self._manager(package)
+        folder = self._folder(package)
+        return self._run(lambda _folder: [*argv, "run", name], ScriptMessages(self._root, folder), whole=True, env=env, cwd=folder)[0]
 
     def build(self) -> RunResult:
-        """Run the project's `build` script; the errors a compiler prints become facts."""
+        """Run the project's `build` script, or that of each of its packages when it has none itself; the errors a compiler prints
+        become facts."""
         self._check_trusted()
-        return self._run_script("build")
+        with_build = [package for package in self.packages if package.command_of("build")]
+        if not with_build:
+            raise ToolError(f"{FILE} has no script named build")
+        return _in_turn(self._run_script(package, "build") for package in (with_build[:1] if not with_build[0].folder else with_build))
 
     def build_target(self, target: str) -> RunResult:
         """Run a script of package.json to its end. An agent uses run.target."""
         self._check_trusted()
         self._check_asked([target])
-        return self._run_script(target)
+        for package in self.packages:
+            for name, _command, _line in package.scripts:
+                if package.shown(name) == target:
+                    return self._run_script(package, name)
+        raise ToolError(f"{FILE} has no script named {target}")
 
     # Testing
 
@@ -164,103 +215,126 @@ class NodePlugin(ToolchainPlugin):
 
     def _test(self, names: list[str], coverage: bool = False) -> RunResult:
         self._check_trusted()
-        framework, words = self._framework()
+        chosen, started, done = self._known(names), time.time(), []
+        for package, tests in self._by_package(chosen):
+            tested = self._test_package(package, tests, coverage)
+            if tested.run.cancelled or not tested.run.command:
+                return tested.run
+            done.append(tested)
+        lines = [tested.lines for tested in done if tested.lines is not None]
+        counted = self._count(together(lines), started) if lines else Counted(said=next((tested.uncounted for tested in done if tested.uncounted), ""))
+        return self._keep_results(tuple(result for tested in done for result in tested.results), [tested.run for tested in done], not names, counted)
+
+    def _by_package(self, chosen: list[str]) -> list[tuple[NodeProject, list[str]]]:
+        """Each package to test, with those of its tests that were chosen: none is all."""
+        there = {test.name for test in self._all_tests()}
+        if unknown := [name for name in chosen if name not in there]:
+            raise ToolError(f"no test named {unknown[0]!r}")
+        found = [(package, [name for name in chosen if self._package_of(name) is package]) for package in self._tested()]
+        if not found:
+            raise ToolError(f"{FILE} has no script named test")
+        return [(package, names) for package, names in found if names] if chosen else found
+
+    def _test_package(self, package: NodeProject, names: list[str], coverage: bool) -> Tested:
+        framework, words = _framework(package)
         if framework is None:
-            return self._test_script(Counted(said=_NOT_COUNTED) if coverage else Counted())
+            return self._test_script(package, _NOT_COUNTED if coverage else "")
         report, counts = (pathlib.Path(self._made.name) / name for name in (_REPORT, _COUNTS))
         report.unlink(missing_ok=True)
         shutil.rmtree(counts, ignore_errors=True)
         counts.mkdir()
-        lacks = self._counter_missing(framework) if coverage else ""
+        lacks = self._counter_missing(package, framework) if coverage else ""
         counting = _counting(framework, counts) if coverage and not lacks else []
-        chosen, started = self._known(names), time.time()
         if names or (counting and framework is NODE):  # node takes these flags from its own command only
-            argv, env = self._these(framework, words, chosen or [test.name for test in self._all_tests()], report, counting)
+            every = [test.name for test in self._all_tests() if self._package_of(test.name) is package]
+            argv, env = self._these(package, framework, words, names or every, report, counting)
         else:
-            argv, env = self._every(framework, report, counting)
-        result, ended = self._plain_run(argv, env)
+            argv, env = self._every(package, framework, report, counting)
+        result, ended = self._plain_run(argv, env, self._folder(package))
         if ended is None:
-            return result
-        ran = [each for each in self._reported(framework, report) if each[0].result != "SKIP" or not names or each[0].name in chosen]
+            return Tested(result, ())
+        ran = [each for each in self._reported(package, framework, report) if each[0].result != "SKIP" or not names or each[0].name in names]
         self._sources |= {test.id: test for _result, test in ran}
-        lines = self._lines_of(framework, counts, started) if counting and ran else Counted(said=lacks)
-        return self._keep_results(tuple(result for result, _test in ran), [result], not names, lines)
+        return Tested(result, tuple(result for result, _test in ran), self._lines_of(package, framework, counts) if counting and ran else None, lacks)
 
-    def _lines_of(self, framework: Framework, counts: pathlib.Path, started: float) -> Counted:
+    def _lines_of(self, package: NodeProject, framework: Framework, counts: pathlib.Path) -> Lines:
+        """By the files' whole paths."""
         read = self._core.runner.read_text
-        lines = from_lcov(read(counts / _LCOV) or "")
-        return self._count(only_code(lines, lambda path: read(self._root / path)) if framework is NODE else lines, started)
+        lines = {os.path.normpath(self._folder(package) / name): of for name, of in from_lcov(read(counts / _LCOV) or "").items()}
+        return only_code(lines, lambda path: read(pathlib.Path(path))) if framework is NODE else lines
 
-    def _counter_missing(self, framework: Framework) -> str:
+    def _counter_missing(self, package: NodeProject, framework: Framework) -> str:
         """Why the lines cannot be counted, "" when they can."""
-        if framework is not VITEST or any((self._root / "node_modules" / name).is_dir() for name in _COUNTERS):
+        if framework is not VITEST or any(self._installed(package, name) for name in _COUNTERS):
             return ""
-        return f"no coverage: vitest needs {_COUNTERS[0]} ({self.project.manager} install -D {_COUNTERS[0]})"
+        return f"no coverage: vitest needs {_COUNTERS[0]} ({package.manager} install -D {_COUNTERS[0]})"
 
-    def _test_script(self, lines: Counted) -> RunResult:
-        if not self.project.command_of("test"):
-            raise ToolError(f"{FILE} has no script named test")
-        argv, env = self._manager()
-        result, ended = self._plain_run([*argv, "run", "test"], env)
-        if ended is None:
-            return result
-        return self._keep_results((node_tests.of_script(result.exit_code == 0, ended.lines, result.seconds),), [result], True, lines)
+    def _installed(self, package: NodeProject, name: str) -> pathlib.Path | None:
+        """Where node finds it from the package's folder, not above the project's."""
+        places = (self._root / folder / "node_modules" / name for folder in folders_up(package.folder))
+        return next((place for place in places if place.is_dir()), None)
 
-    def _every(self, framework: Framework, report: pathlib.Path, counting: list[str]) -> tuple[list[str], dict[str, str]]:
+    def _test_script(self, package: NodeProject, uncounted: str) -> Tested:
+        argv, env = self._manager(package)
+        result, ended = self._plain_run([*argv, "run", "test"], env, self._folder(package))
+        told = () if ended is None else (node_tests.of_script(of_script_in(package.file), result.exit_code == 0, ended.lines, result.seconds),)
+        return Tested(result, told, uncounted=uncounted)
+
+    def _every(self, package: NodeProject, framework: Framework, report: pathlib.Path, counting: list[str]) -> tuple[list[str], dict[str, str]]:
         """The script itself, for what it sets and starts first."""
-        argv, env = self._manager()
+        argv, env = self._manager(package)
         flags = [*_reporting(framework, report), *counting]
-        between = ["--"] if self.project.manager == "npm" and flags else []
+        between = ["--"] if package.manager == "npm" and flags else []
         return [*argv, "run", "test", *between, *flags], env | _telling(framework, report)
 
     def _these(
-        self, framework: Framework, words: list[str], chosen: list[str], report: pathlib.Path, counting: list[str]
+        self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str], report: pathlib.Path, counting: list[str]
     ) -> tuple[list[str], dict[str, str]]:
         """With what the script asks of the framework; none of what it runs before."""
-        node, *rest = self._choosing(framework, words, chosen)
+        node, *rest = self._choosing(package, framework, words, chosen)
         before, after = (counting, []) if framework is NODE else ([], counting)
         return [node, *before, *rest, *_reporting(framework, report), *after], _telling(framework, report)
 
-    def _choosing(self, framework: Framework, words: list[str], chosen: list[str]) -> list[str]:
+    def _choosing(self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str]) -> list[str]:
         there = {test.name: test.path for test in self._all_tests()}
-        if unknown := [name for name in chosen if name not in there]:
-            raise ToolError(f"no test named {unknown[0]!r}")
         tests = [self._sources[name] for name in chosen if name in self._sources]
         files = list(dict.fromkeys([*(test.path for test in tests), *(name for name in chosen if "::" not in name)]))
         whole = {name for name, path in there.items() if path in files} <= set(chosen)
         pattern = "" if whole or not tests else node_tests.pattern_of(tests, own_names=framework is NODE)
+        inside = map(package.path_inside, files)
         node, options = programs.find("node", outside=[self._root]) or npm.node(), framework.options_in(words)
         if framework is NODE:
             by_name = [f"--test-name-pattern=/{pattern}/"] if pattern else []
-            return [node, *options, *by_name, *files]
+            return [node, *options, *by_name, *inside]
         by_name, start = (["-t", pattern] if pattern else []), ["run"] if framework is VITEST else ["--runTestsByPath"]
-        return [node, str(self._program(framework)), *start, *files, *options, *by_name]
+        return [node, str(self._program(package, framework)), *start, *inside, *options, *by_name]
 
     def test_command(self, name: str) -> Target:
         """What runs one test for the debugger: the command, its folder and its variables."""
         self._check_trusted()
-        framework, words = self._framework()
+        [(package, _names)] = self._by_package([name])
+        framework, words = _framework(package)
         if framework is None:
-            argv, env = self._manager()
+            argv, env = self._manager(package)
             argv = [*argv, "run", "test"]
         else:
-            argv, env = [*self._choosing(framework, words, [name]), *_IN_DEBUGGER.get(framework, [])], {}
-        return Target(name, SCRIPT, name, (), folder=str(self._root), command=tuple(argv), environment=tuple(env.items()))
+            argv, env = [*self._choosing(package, framework, words, [name]), *_IN_DEBUGGER.get(framework, [])], {}
+        return Target(name, SCRIPT, name, (), folder=str(self._folder(package)), command=tuple(argv), environment=tuple(env.items()))
 
-    def _program(self, framework: Framework) -> pathlib.Path:
-        folder = self._root / "node_modules" / framework.package
+    def _program(self, package: NodeProject, framework: Framework) -> pathlib.Path:
+        folder = self._installed(package, framework.package) or self._folder(package) / "node_modules" / framework.package
         try:
             entry = json.loads((folder / FILE).read_text(encoding="utf-8"))["bin"]
         except (OSError, ValueError, KeyError):
-            raise ToolError(f"{framework.package} is not installed: {self.project.manager} install brings it") from None
+            raise ToolError(f"{framework.package} is not installed: {package.manager} install brings it") from None
         return folder / (entry[framework.name] if isinstance(entry, dict) else entry)
 
-    def _reported(self, framework: Framework, report: pathlib.Path):
+    def _reported(self, package: NodeProject, framework: Framework, report: pathlib.Path):
         """What each test did; nothing when the framework did not start."""
         text = self._core.runner.read_text(report)
         if not text:
             return []
-        ran = node_tests.of_events(text.splitlines(), self._root) if framework is NODE else node_tests.of_report(text, self._root)
+        ran = node_tests.of_events(text.splitlines(), self._root, self._folder(package)) if framework is NODE else node_tests.of_report(text, self._root)
         written = [self._sources[test.name] for test in self._written if test.name in self._sources]
         return list(node_tests.results_of(ran, written))
 
@@ -269,6 +343,24 @@ class NodePlugin(ToolchainPlugin):
         super()._note_met(results, complete)
         loaded = {result.name.partition("::")[0] for result in results if "::" in result.name}
         self._met = {name: test for name, test in self._met.items() if name not in loaded}
+
+
+def _framework(package: NodeProject) -> tuple[Framework | None, list[str]]:
+    words = words_run(package, "test")
+    return node_tests.framework_of(words), words
+
+
+def _in_turn(runs: Iterable[RunResult]) -> RunResult:
+    """Up to the first that fails."""
+    done = []
+    for run in runs:
+        done.append(run)
+        if run.exit_code or run.cancelled:
+            break
+    return dataclasses.replace(
+        done[-1], command=commands_of(done), seconds=sum(run.seconds for run in done),
+        errors=sum(run.errors for run in done), warnings=sum(run.warnings for run in done),
+    )
 
 
 def _reporting(framework: Framework, report: pathlib.Path) -> list[str]:
@@ -297,7 +389,15 @@ def _telling(framework: Framework, report: pathlib.Path) -> dict[str, str]:
 
 
 def is_node_project(root: pathlib.Path) -> bool:
-    return (root / FILE).is_file() and not any((root / other).is_file() for other in _OTHERS)
+    """Its own, or those of folders below when the project's own says nothing of what builds it."""
+    if any((root / other).is_file() for other in _OTHERS):
+        return False
+    return (root / FILE).is_file() or (not folders_with(_GO, root) and any(_has_scripts(root / folder / FILE) for folder in folders_with(FILE, root)))
+
+
+def _has_scripts(manifest: pathlib.Path) -> bool:
+    said = read_json(manifest, _MOST_BYTES, allow_symlink=False)
+    return isinstance(said, dict) and bool(said.get("scripts"))
 
 
 def activate(core) -> Callable[[], None] | None:

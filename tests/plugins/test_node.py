@@ -223,3 +223,82 @@ def test_a_script_nobody_knows_has_no_coverage(opened, tmp_path):
     core = opened(write(tmp_path, {"package.json": json.dumps({"scripts": {"test": "node hello.mjs"}}), "hello.mjs": ""}))
     _looked_at(core)
     assert "only vitest, jest and node" in core.commands.run("node.test", coverage=True).coverage
+
+
+BELOW = {f"web/{name}": text for name, text in NODE.items()} | {
+    "api/package.json": json.dumps({"scripts": {"test": "node --test", "start": "node start.mjs"}}),
+    "api/one.test.mjs": "import { test } from 'node:test';\ntest('one', () => {});\n", "main.py": "",
+}
+
+
+def test_the_packages_of_the_folders_below(opened, tmp_path):
+    core = opened(write(tmp_path, {**BELOW, "templates/x/package.json": NODE["package.json"], "a/b/c/package.json": NODE["package.json"]}))
+    model = _looked_at(core)
+    assert build_system(core) == "node"
+    assert [target.name for target in model.targets] == ["api: test", "api: start", "web: build", "web: hello", "web: test"]
+    assert core.commands.run("run.target", target="web: hello") == "exited with code 0"
+    built = core.commands.run("node.build")
+    assert (built.command, built.errors) == ("cd web && npm run build", 1) and facts(core, "diagnostic")[0]["path"] == "web/src/a.ts"
+
+    adds, fails = (f"web/{T}{name}" for name in ("sum::adds", "sum::fails (often)"))
+    tested = core.commands.run("node.test")
+    assert tested.failed_tests == (fails,) and tested.command.startswith("(cd api && npm run test")
+    assert {name: result.result for name, result in results(core, "node").items()}.items() >= {"api/one.test.mjs::one": "OK", adds: "OK", fails: "FAIL"}.items()
+    assert core.commands.run("node.test", names=["web"]).failed_tests == (fails,)
+    assert core.commands.run("node.test_one", name=adds).exit_code == 0 and list(results(core, "node")) == [adds]
+    assert next(test.typed for test in core.commands.run("node.model").tests if test.name == adds) == "cd web && npm test -- test/sum.test.mjs"
+    asked = core.commands.run("node.test_command", name=adds)
+    assert asked.folder == str(tmp_path / "web") and asked.command[-1] == "test/sum.test.mjs"
+
+
+def test_the_lines_of_several_packages(opened, tmp_path):
+    files = {f"{name}/{file}": text for name in ("one", "two") for file, text in {
+        "package.json": NODE["package.json"], "a.mjs": "export const a = 1;\n", "a.test.mjs": "import { test } from 'node:test';\nimport './a.mjs';\ntest('a', () => {});\n",
+    }.items()}
+    core = opened(write(tmp_path, files))
+    _looked_at(core)
+    assert core.commands.run("node.test", coverage=True).coverage.endswith("% of the lines run")
+    assert {name: of for name, of in _lines(core).items() if name.endswith("a.mjs")} == {"one/a.mjs": ([0], []), "two/a.mjs": ([0], [])}
+
+
+def test_a_workspace_whose_tests_are_its_packages(opened, tmp_path):
+    root = {"workspaces": ["far/down/below/*"], "scripts": {"test": "npm test --workspaces", "lint": "x"}}
+    core = opened(write(tmp_path, {"package.json": json.dumps(root), "far/down/below/web/package.json": NODE["package.json"], f"far/down/below/web/{T[:-2]}": NODE[T[:-2]]}))
+    model = _looked_at(core)
+    assert [target.name for target in model.targets][:3] == ["test", "lint", "far/down/below/web: build"]
+    assert all(test.name.startswith("far/down/below/web/test/") for test in model.tests)
+
+
+@pytest.mark.parametrize("other", ["meson.build", "go.mod", "Cargo.toml", "api/go.mod"])
+def test_a_package_below_beside_another_build_system(opened, tmp_path, other):
+    assert build_system(opened(write(tmp_path, {**BELOW, other: ""}, trusted=False))) != "node"
+
+
+def test_a_package_below_without_scripts_is_no_project(opened, tmp_path):
+    assert build_system(opened(write(tmp_path, {"web/package.json": '{"type": "module"}', "docs/package.json": "nonsense"}, trusted=False))) is None
+
+
+@posix
+def test_the_packages_of_a_folder_below_are_installed_there(opened, tmp_path):
+    needs = {"scripts": {"a": "b"}, "dependencies": {"near": "file:../near"}}
+    core = opened(write(tmp_path, {"web/package.json": json.dumps(needs), "near/package.json": '{"name": "near", "version": "1.0.0"}'}))
+    until(lambda: core.commands.run("node.lacks") == "cd web && npm install")
+    assert core.commands.run("node.install").exit_code == 0 and core.commands.run("node.lacks") == ""
+    assert (tmp_path / "web/node_modules/near").exists() and not (tmp_path / "node_modules").exists()
+
+
+@posix
+@pytest.mark.parametrize("name", ["vitest", "jest"])
+def test_a_package_below_uses_what_its_workspace_installed(opened, tmp_path, name):
+    files = {
+        "package.json": json.dumps({"workspaces": ["web"], "devDependencies": {name: "1"}}), "web/package.json": json.dumps({"scripts": {"test": name}, "dependencies": {"x": "1"}}),
+        "web/a.test.ts": "it('one', () => {});\n", "web/a.ts": "one();\ntwo();\n",
+    }
+    fake_framework(write(tmp_path, files), name, COUNTS)
+    (tmp_path / "node_modules/@vitest/coverage-v8").mkdir(parents=True)
+    core = opened(tmp_path)
+    _looked_at(core)
+    assert core.commands.run("node.lacks") == "" and core.commands.run("node.test", coverage=True).coverage == "50 % of the lines run"
+    assert _lines(core) == {"web/a.ts": ([0], [1])} and list(results(core, "node")) == ["web/a.test.ts::one"]
+    core.commands.run("node.test_one", name="web/a.test.ts::one")
+    assert "a.test.ts" in json.loads((tmp_path / "web/args.json").read_text())

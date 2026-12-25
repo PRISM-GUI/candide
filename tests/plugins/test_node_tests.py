@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from candide.plugins.node_project import project_of, words_run
+from candide.plugins.node_project import lacks_packages, packages_in, project_of, runs_the_tests_of_others, words_run
 from candide.plugins.node_tests import (
     JEST, NODE, VITEST, command_of, framework_of, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
 )
@@ -107,7 +107,54 @@ def test_what_node_tells(tmp_path):
         _event("one", 2), _event("deep", 1, group=True), _event("two", 1, ok=False, said="Error: no\n  at x", failure="testCodeFailure"), _event("top", group=True, ok=False, failure="subtestsFailed"),
         _event("three", left_out=True), _event("/p/b.mjs", file="/p/b.mjs", ok=False, failure="testCodeFailure", said="SyntaxError"),
     ]
-    ran = of_events(lines, type(tmp_path)("/p"))
+    ran = of_events(lines, type(tmp_path)("/p"), type(tmp_path)("/p"))
     assert [(each.path, each.names, each.result) for each in ran] == [
         ("a.test.mjs", ("top", "deep", "one"), "OK"), ("a.test.mjs", ("top", "two"), "FAIL"), ("a.test.mjs", ("three",), "SKIP"), ("b.mjs", (), "ERROR"),
     ]
+
+
+def _packages(root, files):
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return packages_in(root, files, lambda path: path.read_text() if path.is_file() else None)
+
+
+@pytest.mark.parametrize("files, manager, folders", [
+    ({"package.json": '{"workspaces": ["apps/*/*", "!apps/*/old"]}', "yarn.lock": ""}, "yarn", {"apps/x/web": "", "packages/a": "packages/a"}),
+    ({"package.json": '{"workspaces": {"packages": ["./apps/**"]}, "packageManager": "pnpm@9"}'}, "pnpm", {"apps/x/web": "", "apps/x/old": "", "packages/a": "packages/a"}),
+    ({"package.json": "{}", "pnpm-lock.yaml": "", "pnpm-workspace.yaml": "packages:\n  # all\n  - 'packages/*'\n  - \"apps/x/web\"\ncatalog:\n  - 'apps/**'\n"}, "pnpm", {"apps/x/web": "", "packages/a": ""}),
+    ({"apps/x/web/package-lock.json": ""}, "npm", {"packages/a": "packages/a"}),
+])
+def test_the_packages_a_workspace_names(tmp_path, files, manager, folders):
+    below = {f"{folder}/package.json": "{}" for folder in ("apps/x/web", "apps/x/old", "packages/a", "packages/a/node_modules/b", "vendor/c", "examples/d")}
+    found = [each for each in _packages(tmp_path, {**files, **below}) if each.folder]
+    assert {each.folder: each.home for each in found} == folders
+    assert all(each.manager == manager for each in found if not each.home)
+
+
+def test_a_package_below_that_is_not_to_be_read(tmp_path):
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out/package.json").write_text('{"name": "secret"}')
+    root = tmp_path / "p"
+    (root / "web").mkdir(parents=True)
+    (root / "web/package.json").symlink_to(tmp_path / "out/package.json")
+    (root / "bad").mkdir()
+    (root / "bad/package.json").write_text("{")
+    assert packages_in(root, ["web/package.json", "bad/package.json"], lambda path: path.read_text() if path.is_file() else None) == []
+
+
+def test_where_the_packages_of_one_below_are(tmp_path):
+    needs = '{"dependencies": {"x": "1"}}'
+    found = {each.folder: each for each in _packages(tmp_path, {"package.json": '{"workspaces": ["a"]}', "a/package.json": needs, "b/package.json": needs})}
+    assert lacks_packages(found["a"], tmp_path) and lacks_packages(found["b"], tmp_path)
+    (tmp_path / "node_modules").mkdir()
+    assert not lacks_packages(found["a"], tmp_path) and lacks_packages(found["b"], tmp_path)
+
+
+@pytest.mark.parametrize("script, others", [
+    ("npm test --workspaces", True), ("npm run test -ws --if-present", True), ("pnpm -r test", True), ("turbo run test", True), ("npx nx run-many -t test", True),
+    ("yarn workspaces foreach -A run test", True), ("jest -w 4", False), ("vitest", False), ("node --test", False),
+])
+def test_a_script_that_has_other_packages_run_theirs(script, others):
+    assert runs_the_tests_of_others(_project(script)) is others

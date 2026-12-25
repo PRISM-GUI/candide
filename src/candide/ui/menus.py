@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "boards" (an Arduino sketch), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -116,6 +116,7 @@ BUILD_MENU = (
     Item("Build Folder\u2026", "window.choose_build_folder", needs="build_folders"),
     Item("Board\u2026", "window.choose_board", needs="boards"),
     Item("Build Profile\u2026", "window.choose_build_profile", needs="profiles"),
+    Item("Go Module\u2026", "window.choose_go_module", needs="modules"),
 )
 RUN_MENU = (
     Item("Run File", "window.run_file", "Ctrl+Shift+F10", needs="file"),
@@ -297,6 +298,7 @@ _NOT_IN_MENUS = {
     "meson.select": "Choosing the build folder",
     "arduino.use_board": "Choosing the board",
     "cargo.select": "Choosing the build profile",
+    "go.select": "Choosing the Go module",
     "meson.build_test": "Building the test",
     "meson.setup_preset": "Setting up the preset",
     "meson.build_preset": "Building the preset",

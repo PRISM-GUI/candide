@@ -217,11 +217,18 @@ written in the sources, then each case of `t.Run` once it ran, with its time. "D
 [delve](https://github.com/go-delve/delve). The programs go in `.candide/go`, nothing in your folders. Candide never lets go download another
 version of itself, even when `go.mod` asks for one. In a folder you do not trust, go does not run.
 
+The modules of folders below count too, down to two folders. One is worked on at a time: "Build > Go Module…" chooses which. Those a `go.work` puts
+together are worked on as one.
+
 ### JavaScript and TypeScript
 
-A folder with a `package.json`, and none of the build systems above, has a Node panel with its scripts: a double click runs one, "Build" runs
+A folder with a `package.json`, and none of the build systems above at its root, has a Node panel with its scripts: a double click runs one, "Build" runs
 the `build` script. npm, pnpm, yarn or bun runs them, by the lock file there is; npm comes with Candide. When the packages are not installed,
 one line above the files offers to do it.
+
+The packages of folders below are in the same panel, their scripts named after their folder (`web: build`): those that the project's workspace names
+(npm's, yarn's, bun's or pnpm's), and any other down to two folders. Each script and test runs in its package's folder. "Build" is the project's own `build`, or
+that of each package when it has none.
 
 Where the `test` script starts vitest, jest or `node --test`, the Tests panel lists the tests one by one, as they are written in the sources,
 and runs those you choose. Any other `test` script shows as one test. Installing, running and testing run the project's code: in a trusted

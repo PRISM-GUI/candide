@@ -132,10 +132,10 @@ class ToolchainPlugin(BuildPlugin):
         else:
             workspace.tell_model()
 
-    def _answered(self, argv: list[str], env: dict[str, str]) -> tuple[int, list[str]]:
+    def _answered(self, argv: list[str], env: dict[str, str], folder: pathlib.Path | None = None) -> tuple[int, list[str]]:
         """What the tool answers, shown nowhere."""
         lines: list[str] = []
-        code = self._core.runner.run(argv, self._root, lines.append, env=env).wait(LOOK_SECONDS)
+        code = self._core.runner.run(argv, folder or self._root, lines.append, env=env).wait(LOOK_SECONDS)
         return code, lines
 
     def _say(self, problem: str) -> None:
@@ -183,7 +183,7 @@ class ToolchainPlugin(BuildPlugin):
             self._results[folder.name] = results
             failed = self._keep_tests(self._read_model(folder.path), Finished(code, False, seconds, ()), complete and not errors, [*map(for_history, lines.facts)])
         self._core.post(self._tell)
-        return RunResult(" && ".join(result.command for result in said), code, False, seconds, errors, warnings, failed, lines.said)
+        return RunResult(commands_of(said), code, False, seconds, errors, warnings, failed, lines.said)
 
     # Running the tool
 
@@ -197,7 +197,7 @@ class ToolchainPlugin(BuildPlugin):
 
     def _run(
         self, argv_of: Callable[[pathlib.Path], list[str]], messages: Messages, *, whole: bool = False, source: str = BUILD_SOURCE,
-        env: dict[str, str] | None = None,
+        env: dict[str, str] | None = None, cwd: pathlib.Path | None = None,
     ) -> tuple[RunResult, Finished | None]:
         """One run of the tool; its errors and warnings become facts of `source`. `whole`: it is a build of everything."""
         ended = []
@@ -212,19 +212,25 @@ class ToolchainPlugin(BuildPlugin):
             severities = [fact.data["severity"] for fact in found]
             return result_of(finished, errors=severities.count("error"), warnings=severities.count("warning"))
 
-        result = self._on_active(argv_of, True, facts, read=messages.read, env={**self.env, **(env or {})})
+        result = self._on_active(argv_of, True, facts, read=messages.read, env={**self.env, **(env or {})}, cwd=cwd)
         return result, ended[0] if ended else None
 
-    def _plain_run(self, argv: list[str], env: dict[str, str]) -> tuple[RunResult, Finished | None]:
+    def _plain_run(self, argv: list[str], env: dict[str, str], cwd: pathlib.Path | None = None) -> tuple[RunResult, Finished | None]:
         """One run whose lines say nothing of the sources."""
         ended: list[Finished] = []
-        result = self._on_active(lambda _folder: argv, True, lambda _folder, finished: ended.append(finished) or result_of(finished), env={**self.env, **env})
+        result = self._on_active(lambda _folder: argv, True, lambda _folder, finished: ended.append(finished) or result_of(finished), env={**self.env, **env}, cwd=cwd)
         return result, ended[0] if ended else None
 
     def _record(self, finished: Finished, messages: Messages, found: list[Fact], whole: bool) -> None:
         if messages.compiled or found:
             ok = finished.exit_code == 0  # the tool tells again of what it did not compile again: a whole build says it all
             self._core.facts.record(BUILD_SOURCE, found, commit=self._core.commit(), complete=whole and ok, ok=ok, seconds=finished.seconds)
+
+
+def commands_of(ran: list[RunResult]) -> str:
+    """One behind the other; each that goes to a folder comes back."""
+    said = [result.command for result in ran]
+    return " && ".join(f"({each})" if len(said) > 1 and each.startswith("cd ") else each for each in said)
 
 
 def is_in(name: str, group: str) -> bool:

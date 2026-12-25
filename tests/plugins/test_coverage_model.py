@@ -4,7 +4,7 @@ import json
 from dataclasses import replace
 
 from candide.plugins.coverage_model import (
-    counted, counts, coverage_facts, for_history, from_coverage_py, from_go, from_lcov, lines_in, only_code, total,
+    counted, counts, coverage_facts, for_history, from_coverage_py, from_go, from_lcov, lines_in, only_code, together, total,
 )
 
 TEXT = "a = 1\nb = 2\nc = 3\nd = 4\n"
@@ -48,6 +48,10 @@ def test_what_lcov_says():
     report = "TN:\nSF:a.js\nDA:1,2\nDA:2,0\nDA:3,0\nend_of_record\nSF:b.js\nDA:0,1\nDA:x\nDA:9,-1,hash\nend_of_record\nSF:a.js\nDA:3,1\n"
     assert from_lcov(report) == {"a.js": ([1, 3], [2]), "b.js": ([], [9])}
     assert from_lcov("DA:1,1\nnonsense") == {}
+
+
+def test_a_line_that_one_of_several_runs_ran_is_run():
+    assert together([{"a": ([1], [2, 3])}, {"a": ([2], [1, 3]), "b": ([], [1])}]) == {"a": ([1, 2], [3]), "b": ([], [1])} and together([]) == {}
 
 
 GO = "package p\n\nfunc F(a int) int {\n\tif a > 0 { return 1 }\n\n\t// not\n\treturn 2\n}\n"

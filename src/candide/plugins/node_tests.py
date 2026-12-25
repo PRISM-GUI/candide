@@ -17,7 +17,12 @@ from candide.plugins.build_model import MAX_OUTPUT_CHARS, TestResult
 from candide.plugins.compiler_output import shown
 from candide.plugins.node_project import FILE
 
-OF_SCRIPT = f"{FILE}::test"  # the one row of a project whose tests Candide does not know how to read
+
+def of_script_in(file: str) -> str:
+    """The one row of a package whose tests Candide does not know how to read; `file`: its package.json."""
+    return f"{file}::test"
+
+
 _NAMED_SO = re.compile(r"(?:^|/)[^/]*\.(?:test|spec)\.[cm]?[jt]sx?$")
 _IN_TESTS = re.compile(r"(?:^|/)__tests__/.*\.[cm]?[jt]sx?$")
 _NODES = re.compile(r"(?:^|/)(?:(?:[^/]*[.\-_])?test|test-[^/]*)\.[cm]?[jt]s$|(?:^|/)test/.*\.[cm]?[jt]s$")
@@ -194,8 +199,8 @@ def of_report(text: str, root: pathlib.Path) -> list[Ran]:
     return found
 
 
-def of_events(lines: Iterable[str], root: pathlib.Path) -> list[Ran]:
-    """What node_reporter.mjs writes: a line for each test, its groups' behind it."""
+def of_events(lines: Iterable[str], root: pathlib.Path, folder: pathlib.Path) -> list[Ran]:
+    """What node_reporter.mjs writes: a line for each test, its groups' behind it. `folder`: where node ran."""
     found, above = [], {}
     for event in map(json.loads, reversed(list(lines))):
         name, depth = event["name"], event["nesting"]
@@ -203,7 +208,7 @@ def of_events(lines: Iterable[str], root: pathlib.Path) -> list[Ran]:
         path = shown(pathlib.PurePath(event["file"]), root)
         if event["failure"] == "subtestsFailed" or (event["group"] and event["ok"]):
             continue
-        if name in (event["file"], path):
+        if name in (event["file"], shown(pathlib.PurePath(event["file"]), folder)):
             if not event["ok"]:
                 found.append(Ran(path, (), "ERROR", said=_said(event["said"])))
             continue
@@ -241,11 +246,14 @@ def _first_line(said: str) -> str:
     return said.partition("\n")[0]
 
 
-def of_script(ended_well: bool, output: Iterable[str], seconds: float) -> TestResult:
+def of_script(id: str, ended_well: bool, output: Iterable[str], seconds: float) -> TestResult:
     said = "" if ended_well else "\n".join(output).strip()[-MAX_OUTPUT_CHARS:]
-    return TestResult(OF_SCRIPT, "OK" if ended_well else "FAIL", seconds, said)
+    return TestResult(id, "OK" if ended_well else "FAIL", seconds, said)
 
 
-def read_tests(paths: Iterable[str], framework: Framework, words: list[str], read: Callable[[str], str | None]) -> list[Written]:
-    files = (path for path in paths if framework.is_test_file(path, words) and "node_modules" not in path.split("/"))
+def read_tests(
+    paths: Iterable[str], framework: Framework, words: list[str], read: Callable[[str], str | None], inside: Callable[[str], str] = str
+) -> list[Written]:
+    """`inside`: a path as its package names it."""
+    files = (path for path in paths if framework.is_test_file(inside(path), words) and "node_modules" not in path.split("/"))
     return [test for path in files if (text := read(path)) is not None for test in tests_of(path, text)]
