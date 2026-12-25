@@ -68,6 +68,7 @@ class MenuBar:
             "perf": sys.platform == "linux" and w._meson.system in ("meson", "cmake"),
             "runs": w.current_path is not None or w._meson.system in ("meson", "cmake"),
             "simulates": w._waves.there,
+            "board": w._waves.there and bool(w.core.board),
             "no_build": w._meson.system is None,
             "presets": w._meson.system == "cmake" and self._has_presets,
             "cpp": self._has_cpp,

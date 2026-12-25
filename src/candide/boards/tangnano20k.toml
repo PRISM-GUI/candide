@@ -1,0 +1,8 @@
+title = "Tang Nano 20K"
+family = "gowin"
+loader = "tangnano20k"  # its name for openFPGALoader
+clock = 27  # MHz
+usb = "0403:6010"
+
+[chips]
+GW2AR-18 = { synth = "gw2a", device = "GW2AR-LV18QN88C8/I7", part = "GW2A-18C" }

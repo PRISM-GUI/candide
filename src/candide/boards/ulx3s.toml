@@ -1,0 +1,12 @@
+title = "ULX3S"
+family = "ecp5"
+loader = "ulx3s"
+clock = 25
+usb = "0403:6015"
+
+# The board is sold with four sizes of chip. `id`: how openFPGALoader names the one it finds.
+[chips]
+85F = { size = "85k", package = "CABGA381", speed = "6", id = "LFE5U-85" }
+45F = { size = "45k", package = "CABGA381", speed = "6", id = "LFE5U-45" }
+25F = { size = "25k", package = "CABGA381", speed = "6", id = "LFE5U-25" }
+12F = { size = "12k", package = "CABGA381", speed = "6", id = "LFE5U-12" }

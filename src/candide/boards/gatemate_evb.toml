@@ -1,0 +1,8 @@
+title = "Olimex GateMateA1-EVB"
+family = "gatemate"
+loader = "olimex_gatemateevb"
+clock = 10
+usb = "1209:c0ca"
+
+[chips]
+CCGM1A1 = { device = "CCGM1A1" }

@@ -8,6 +8,7 @@ import pytest
 from candide.core.trust import Trust
 from candide.plugins.fpga import FpgaError
 from candide.plugins.hdl_blocks import BlocksError
+from candide.plugins.hdl_project import ProjectError
 from conftest import write_program
 from plugins.test_fpga import new_core
 from candide.plugins import fpga
@@ -111,7 +112,7 @@ def test_an_old_netlist_is_not_shown_for_a_new_one(project, core):
 
 def test_a_top_that_no_file_has(project, core):
     (project / "src/Counter.vhd").write_text("")
-    with pytest.raises(BlocksError, match="no module named Counter in the sources"):
+    with pytest.raises(ProjectError, match="no module named Counter in the sources"):
         core.hdl_design.design()
 
 

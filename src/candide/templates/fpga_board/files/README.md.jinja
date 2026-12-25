@@ -1,0 +1,11 @@
+# {{ project_name }}
+
+A LED that blinks once a second on the {{ {'tangnano20k': 'Tang Nano 20K', 'ulx3s': 'ULX3S', 'gatemate_evb': 'Olimex GateMateA1-EVB'}[board] }}.
+
+`src/` has the module, `test/` its test bench, `pins/` says which pin of the chip is which port, and `fpga.toml` names them all.
+
+In Candide:
+
+- F5 simulates the test bench and shows its waves.
+- Ctrl+B makes the bitstream, and says how full the chip is.
+- "Build > Load into the Board" runs it on the board until the power goes off; "Write to Flash…" keeps it there.

@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one that names its board), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -96,6 +96,8 @@ BUILD_MENU = (
     Item("Run Test\u2026", "window.run_test", needs="build_folders"),
     Item("Reconfigure", "meson.reconfigure", needs="build_folders"),
     Item("Wipe and Rebuild", "meson.wipe_rebuild", needs="build_folders"),
+    Item("Load into the Board", "fpga.load", needs="board"),
+    Item("Write to Flash\u2026", "fpga.write_flash", needs="board"),
     Item("Cancel", "meson.cancel", needs="builds"),
     SEPARATOR,
     Item("New Build Folder\u2026", "window.new_build_folder", needs="build_folders"),
@@ -262,7 +264,7 @@ def said(name: str) -> str:
     """The command `name` in the user's words: its menu item, or the name itself."""
     # The ids are Meson's, whatever builds the project: the users' key files name them.
     menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(_BUILDERS) else "", re.sub(r"^(cmake|fpga)\.", "meson.", name))
-    return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id == menu_id), _NOT_IN_MENUS.get(name, name))
+    return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id in (name, menu_id)), _NOT_IN_MENUS.get(name, name))
 
 
 def default_keys() -> dict[str, str]:

@@ -1274,6 +1274,13 @@ class _Window(prism.Model):
     def _build_chosen(self, label: str) -> None:
         if label in _BUILD_COMMANDS:
             self._run_command(self._meson.command(_BUILD_COMMANDS[label]), worker=self.core.builder)
+        elif label == "Load into the Board":
+            self._run_command("fpga.load", worker=self.core.builder)
+        elif label == "Write to Flash\u2026":
+            self._terminals.ask(
+                f"Write this design to the flash of the {self.core.board}? It takes the place of what the board starts with.",
+                lambda: self._run_command("fpga.write_flash", worker=self.core.builder),
+            )
         elif label == "Cancel":
             self._cancel_builds()
         elif label == "Build Target\u2026":

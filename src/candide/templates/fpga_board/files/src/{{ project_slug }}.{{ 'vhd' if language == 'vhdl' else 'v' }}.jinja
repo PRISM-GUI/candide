@@ -1,0 +1,74 @@
+{% set half = {'tangnano20k': 13500000, 'ulx3s': 12500000, 'gatemate_evb': 5000000}[board] %}
+{% set on, off = ('1', '0') if board == 'ulx3s' else ('0', '1') %}
+{% if language == 'vhdl' %}
+-- Lights a LED for half a second, and leaves it dark for the next half.
+
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity {{ project_slug }} is
+  generic (
+    HALF : positive := {{ half }}  -- of the clock's periods
+  );
+  port (
+    clk : in  std_logic;
+{% if board == 'ulx3s' %}
+    wifi_gpio0 : out std_logic;  -- kept at 1: the board's ESP32 then leaves it alone
+{% endif %}
+    led : out std_logic
+  );
+end entity;
+
+architecture rtl of {{ project_slug }} is
+  signal count : natural range 0 to HALF - 1 := 0;
+  signal lit   : std_logic := '0';
+begin
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if count = HALF - 1 then
+        count <= 0;
+        lit   <= not lit;
+      else
+        count <= count + 1;
+      end if;
+    end if;
+  end process;
+
+{% if board == 'ulx3s' %}
+  wifi_gpio0 <= '1';
+{% endif %}
+  led <= '{{ on }}' when lit = '1' else '{{ off }}';
+end architecture;
+{% else %}
+// Lights a LED for half a second, and leaves it dark for the next half.
+
+`default_nettype none
+
+module {{ project_slug }} #(
+  parameter HALF = {{ half }}  // of the clock's periods
+) (
+  input  wire clk,
+{% if board == 'ulx3s' %}
+  output wire wifi_gpio0,  // kept at 1: the board's ESP32 then leaves it alone
+{% endif %}
+  output wire led
+);
+  reg [$clog2(HALF)-1:0] count = 0;
+  reg lit = 0;
+
+  always @(posedge clk)
+    if (count == HALF - 1) begin
+      count <= 0;
+      lit   <= !lit;
+    end else
+      count <= count + 1'b1;
+
+{% if board == 'ulx3s' %}
+  assign wifi_gpio0 = 1'b1;
+{% endif %}
+  assign led = lit ? 1'b{{ on }} : 1'b{{ off }};
+endmodule
+
+`default_nettype wire
+{% endif %}

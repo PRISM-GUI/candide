@@ -17,10 +17,15 @@ from candide.core.workspace import BuildFolder
 from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, TestResult
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
+from candide.plugins.fpga_boards import (
+    Board, BoardError, Plan, chip_found, detect_step, load_steps, programs as board_programs, read_board, report_text, steps, usb_rights,
+)
 from candide.plugins.hdl_blocks import blocks_text
 from candide.plugins.hdl_design import HdlDesign
 from candide.plugins.hdl_messages import Moment, Said, read_messages
-from candide.plugins.hdl_project import FILE, Bench, Project, ProjectError, benches, files_of, is_source, read_project
+from candide.plugins.hdl_project import (
+    FILE, Bench, Project, ProjectError, benches, files_of, is_source, is_vhdl, read_project, top_is_vhdl,
+)
 from candide.plugins.hdl_simulation import FOLDER, Simulation, programs, simulation
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.waves_text import waves_text
@@ -76,6 +81,9 @@ class FpgaPlugin(BuildPlugin):
         self._simulated: dict[str, Simulated] = {}
         self._runs = 0
         super().__init__(core, FpgaBuild())
+        for name, function in (("load", self.load), ("write_flash", self.write_flash)):
+            core.commands.command(f"fpga.{name}", always_asks=True)(function)
+        core.board = self._board_title()
         self._unwatch = core.workspace.observe(self._files_changed)
         core.tool_checks.append(self._tool_checks)
         self._design = core.hdl_design = HdlDesign(self._root, core.runner, self._trusted_project, self._program)
@@ -89,10 +97,26 @@ class FpgaPlugin(BuildPlugin):
         """The simulators of the languages its test bench are written in."""
         used = {bench.is_vhdl for bench in self._benches()}
         simulators = [_check(name, title, why, self._root) for vhdl, name, title, why in _SIMULATORS if vhdl in used]
-        return [*simulators, _check("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
+        board = self._board_or_none()
+        if board is None:
+            return [*simulators, _check("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
+        why = f"Builds for the {board.title} and loads it"
+        return simulators + [_check(name, "Yosys" if name == "yosys" else name, why, self._root) for name in board_programs(board)]
+
+    def _board_or_none(self) -> Board | None:
+        try:
+            name = read_project(self._root).board
+            return read_board(name) if name else None
+        except (ProjectError, BoardError):
+            return None  # said when it is built
+
+    def _board_title(self) -> str:
+        board = self._board_or_none()
+        return "" if board is None else board.title
 
     def _files_changed(self, paths: set[str]) -> None:
         if any(path == FILE or is_source(path) for path in paths):
+            self._core.board = self._board_title()
             self._design.changed()
             self._tell()
 
@@ -123,20 +147,80 @@ class FpgaPlugin(BuildPlugin):
         return BuildModel(self._root, tests=tests, results=results)
 
     def build(self) -> RunResult:
-        """Compile every test bench with what it tests, without running it; errors and warnings become facts."""
+        """Compile every test bench with what it tests, without running it, and make the bitstream when the project names a
+        board; errors and warnings become facts."""
         project, found = self._project()
         started, runs = time.monotonic(), []
         for bench in found:
             runs.append(self._run(project, bench, whole=False))
             if runs[-1].cancelled:
                 break
-        said = self._keep_messages(runs)
+        plan = self._plan(project) if project.board and all(run.exit_code == 0 for run in runs) else None
+        if plan is not None:
+            runs.append(self._make(plan))
+        return self._built(project, runs, started, plan)
+
+    def load(self) -> RunResult:
+        """Build the bitstream and load it into the memory of the board's chip: it runs until the power goes off."""
+        return self._load(flash=False)
+
+    def write_flash(self) -> RunResult:
+        """Build the bitstream and write it to the board's flash: it takes the place of what the board starts with."""
+        return self._load(flash=True)
+
+    def _load(self, flash: bool) -> RunResult:
+        project = self._trusted_project()
+        if not project.board:
+            raise FpgaError(f"{FILE} names no board")
+        board, started, plan = read_board(project.board), time.monotonic(), self._plan(project)
+        loader = load_steps(board, plan.bitstream, flash, self._program)
+        built = self._built(project, [self._make(plan)], started, plan)
+        if built.cancelled or built.exit_code != 0:
+            return built
+        self._same_chip(project, board)
+        loaded = self._jobs.run(FOLDER, list(loader), self._root, cancellable=not flash, env=fpga_tools.environment())
+        if loaded.exit_code != 0 and not loaded.cancelled and sys.platform == "linux":
+            self._show_usb_rights(board)
+        return replace(result_of(loaded, command=" ".join(loader)), note=built.note if loaded.exit_code == 0 else "")
+
+    def _same_chip(self, project: Project, board: Board) -> None:
+        """Before anything is written: a board that does not say which it has is given what the project says."""
+        if len(board.chips) == 1:
+            return
+        lines = self._jobs.run(FOLDER, list(detect_step(board, self._program)), self._root, cancellable=True, env=fpga_tools.environment()).lines
+        there, wanted = chip_found(board, lines), project.chip or next(iter(board.chips))
+        if there not in ("", wanted):
+            raise BoardError(f'this {board.title} has the {there}: write chip = "{there}" in {FILE}')
+
+    def _show_usb_rights(self, board: Board) -> None:
+        run = self._core.output.start(f"If the {board.title} is plugged in", "build", self._root)
+        self._core.output.write(run, usb_rights(board))
+        self._core.output.finish(run, "", "muted")
+
+    def _plan(self, project: Project) -> Plan:
+        board = read_board(project.board)
+        if not project.pins or not (self._root / project.pins).is_file():
+            raise FpgaError(f"{FILE}: pins names the file of the {board.title}'s pins{f', {project.pins} is not there' if project.pins else ''}")
+        files = files_of(self._root, project.sources)
+        vhdl = top_is_vhdl(self._root, project, files, self._core.runner.read_text)
+        top = project.top.lower() if vhdl else project.top  # GHDL names what it makes in lower case
+        return steps(board, board.chip(project.chip), top, [path for path in files if is_vhdl(path) == vhdl], vhdl, project.pins, self._program)
+
+    def _make(self, plan: Plan) -> Finished:
+        self._folder(plan.folder)
+        for old in (plan.bitstream, plan.report):
+            (self._root / old).unlink(missing_ok=True)
+        return self._run_steps(plan.steps)
+
+    def _built(self, project: Project, runs: list[Finished], started: float, plan: Plan | None) -> RunResult:
+        said = self._keep_messages(runs, project.pins)
         ok = all(run.exit_code == 0 for run in runs)
         if not any(run.cancelled for run in runs):
             self._core.facts.record(
                 BUILD_SOURCE, list(said.facts), commit=self._core.commit(), ok=ok, seconds=time.monotonic() - started
             )
-        return self._result(runs, said)
+        note = "" if plan is None else report_text(self._core.runner.read_text(self._root / plan.report) or "", plan.logic)
+        return replace(self._result(runs, said), note=note)
 
     def test(self, names: list[str] | None = None) -> RunResult:
         """Simulate the test benches, or those of `names`; the results become facts."""
@@ -214,13 +298,8 @@ class FpgaPlugin(BuildPlugin):
         files = list(dict.fromkeys(files_of(self._root, (*project.sources, *project.tests))))
         plan = simulation(bench, files, project.stop, self._program)
         self._prepare(plan, whole)
-        runs = []
-        for step in plan.steps if whole else plan.steps[:-1]:
-            runs.append(self._jobs.run(FOLDER, list(step), self._root, cancellable=True, env=fpga_tools.environment()))
-            if runs[-1].cancelled or runs[-1].exit_code != 0:
-                break
-        finished = _joined(runs)
-        if len(runs) == len(plan.steps) and not finished.cancelled and (self._root / plan.waves).is_file():
+        finished = self._run_steps(plan.steps if whole else plan.steps[:-1])
+        if whole and not finished.cancelled and (self._root / plan.waves).is_file():
             self._runs += 1
             said = self._read(finished.lines)
             ok = finished.exit_code == 0 and not said.count("error")
@@ -228,14 +307,22 @@ class FpgaPlugin(BuildPlugin):
             self._simulated[bench.name] = Simulated(bench.name, self._root / plan.waves, ok, said.failed_at, stopped, self._runs)
         return finished
 
+    def _run_steps(self, steps: Iterable[tuple[str, ...]]) -> Finished:
+        """One after the other; the first that fails is the last."""
+        runs = []
+        for step in steps:
+            runs.append(self._jobs.run(FOLDER, list(step), self._root, cancellable=True, env=fpga_tools.environment()))
+            if runs[-1].cancelled or runs[-1].exit_code != 0:
+                break
+        return _joined(runs)
+
     def _program(self, name: str) -> str:
         if (found := fpga_tools.program(name, self._root)) is None:
             raise FpgaError(f"{name} is not installed: File > Set Up Tools says how to get it")
         return found
 
     def _prepare(self, plan: Simulation, whole: bool) -> None:
-        folder = self._root / plan.folder
-        folder.mkdir(parents=True, exist_ok=True)
+        self._folder(plan.folder)
         (self._root / FOLDER / "CACHEDIR.TAG").write_text(_CACHE_TAG, encoding="utf-8")
         (self._root / plan.library).unlink(missing_ok=True)
         if whole:
@@ -243,16 +330,19 @@ class FpgaPlugin(BuildPlugin):
         for path, text in plan.writes:
             (self._root / path).write_text(text, encoding="utf-8")
 
-    def _read(self, lines: Iterable[str]) -> Said:
-        return read_messages(lines, self._root)
+    def _folder(self, path: str) -> None:
+        (self._root / path).mkdir(parents=True, exist_ok=True)
+
+    def _read(self, lines: Iterable[str], pins: str = "") -> Said:
+        return read_messages(lines, self._root, pins)
 
     def _keep_result(self, bench: Bench, finished: Finished) -> None:
         ok = finished.exit_code == 0 and not self._read(finished.lines).count("error")
         output = "" if ok else "\n".join(finished.lines)[-MAX_OUTPUT_CHARS:]
         self._results[bench.name] = TestResult(bench.name, "OK" if ok else "FAIL", finished.seconds, output)
 
-    def _keep_messages(self, runs: list[Finished]) -> Said:
-        said = self._read(dict.fromkeys(line for run in runs for line in run.lines))
+    def _keep_messages(self, runs: list[Finished], pins: str = "") -> Said:
+        said = self._read(dict.fromkeys(line for run in runs for line in run.lines), pins)
         self._replace_build_facts(list(said.facts))
         return said
 

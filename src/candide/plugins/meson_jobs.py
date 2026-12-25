@@ -25,6 +25,7 @@ class RunResult:
     warnings: int = 0
     failed_tests: tuple[str, ...] = ()
     coverage: str = ""  # "67 % of the lines run", or why it is not known
+    note: str = ""  # what else there is to know of what was made
 
     def __str__(self) -> str:
         """One line for the status bar."""
@@ -41,6 +42,8 @@ class RunResult:
             details.append("tests " + ", ".join(self.failed_tests))
         if self.coverage:
             details.append(self.coverage)
+        if self.note:
+            details.append(self.note)
         verdict = "done" if self.exit_code == 0 else "failed"
         return f"{verdict}{': ' + ', '.join(details) if details else ''} ({self.seconds:.1f} s)"
 

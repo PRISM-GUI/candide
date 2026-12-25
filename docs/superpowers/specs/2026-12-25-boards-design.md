@@ -40,16 +40,21 @@ GateMateA1-EVB: `synth_gatemate -luttree -nomx8`; `nextpnr-himbaechel --device=C
 (sent) and `IO_SA_A6` (received). openFPGALoader has not tested writing its flash.
 
 ULX3S: board `ulx3s` for openFPGALoader, memory and flash both work. It is sold with four sizes of chip: Candide asks the
-board which one it has.
+board which one it has. As built: New Project asks, `chip` in `fpga.toml` keeps it, and Load refuses when the board says another.
+
+Built with the tools of oss-cad-suite of 2026-12-24, on 2026-12-25: the blinking LED of the three boards, in VHDL and Verilog, with the
+command lines above and `--freq` and `--report` more. nextpnr takes GateMate's pins as `--vopt ccf=<pins>` and writes to `--vopt out=<file>`.
+Nothing was loaded: no board here.
 
 ## How it is made
 
-- A board is data: one TOML file each in `boards/`, as languages and agents are. It says the name, the family, the chip, the pins, the
-  template and the USB numbers that recognise it. The user's own go beside `settings.toml`. A project's file names a board, never a command.
+- A board is data: one TOML file each in `boards/`, as languages and agents are. It says the name, the family, the chips it is sold with, its
+  clock and its USB numbers. The pins are a file of the project, as nextpnr reads it, which the template writes. The user's own go beside `settings.toml`. A project's file names a board, never a command.
 - A family is code: a small plugin that turns a board and the sources into build, load and check steps. `fpga.py` first, `esp32.py` and
   `stm32.py` later. They run through the core's runner, so the consoles, Problems, Trends and "Ask an agent" work as for Meson.
 - One Board panel for all: the board and whether it is plugged in, Build, Load, the serial monitor, and how full the chip is (cells, memory, highest clock).
-- Load writes the FPGA's memory, lost at power off. "Write to flash" is a separate choice, and asks. For an agent both ask, always.
+- Load writes the FPGA's memory, lost at power off. "Write to flash" is a separate choice, and asks. For an agent both ask, always, also in a session
+  that approves by itself (`always_asks` of a command).
 - Set Up Tools gets the family's tools through `core.tool_checks`. For FPGAs one download has them all, simulators and openFPGALoader too:
   [oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build) (Linux, Windows, Apple M chips; no longer Intel Macs). ESP-IDF
   and the ARM compiler have their own installers. One copy for all projects, in Candide's own folder (the user's choice); one already on

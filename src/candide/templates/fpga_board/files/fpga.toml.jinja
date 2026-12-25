@@ -1,0 +1,15 @@
+# What Candide simulates and builds here. The paths are from this folder, * is any name and ** any folder.
+{% set suffix = 'vhd' if language == 'vhdl' else 'v' %}
+{% set endings = {'tangnano20k': 'cst', 'ulx3s': 'lpf', 'gatemate_evb': 'ccf'} %}
+top = "{{ project_slug }}"
+sources = ["src/**/*.{{ suffix }}"]
+
+# A test bench is a module of these files that has no port.
+tests = ["test/*_tb.{{ suffix }}"]
+
+board = "{{ board }}"
+{% if board == 'ulx3s' %}
+chip = "{{ chip }}"
+{% endif %}
+# Which pin of the chip is which port of the top module.
+pins = "pins/{{ board }}.{{ endings[board] }}"

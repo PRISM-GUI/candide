@@ -95,6 +95,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   (GHDL or Icarus Verilog, which Set Up Tools can download) and opens its waves: values where they start, zoom, a cursor with each
   signal's value, the time between two places. A test bench is also a test: one that fails opens its waves at the time it failed.
   The design is also a diagram: its modules as boxes, the wires between them with their names and widths.
+  "FPGA board" makes a blinking LED for a Tang Nano 20K, a ULX3S or an Olimex GateMateA1-EVB: Ctrl+B makes the bitstream with Yosys and
+  nextpnr, "Build > Load into the Board" runs it.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest, and test benches) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
@@ -418,6 +420,25 @@ Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves
 the blocks of the chip, and the wires. Double-click a module to go in, "Back" to come out; double-click logic, or choose a box and
 "Code", to go to its line. Clocks and resets go everywhere, so they are written on the ports (`clk = fast`) and not drawn. The diagram
 follows the files as you save them. Agents read the same as text with `fpga.blocks`.
+
+### Boards
+
+Three more lines of `fpga.toml` name the board, so "New Project… > FPGA board" writes them:
+
+```toml
+board = "ulx3s"  # or tangnano20k, gatemate_evb
+chip = "12F"  # for a board sold with several
+pins = "pins/ulx3s.lpf"  # which pin is which port of the top module: a .cst, .lpf or .ccf file, as nextpnr reads it
+```
+
+"Build" then also makes the bitstream, in `build/board`, and says how much of the chip is used and how fast the clock could be; what Yosys
+and nextpnr say goes to Problems. "Build > Load into the Board" builds and writes the chip's memory: the design runs until the power goes
+off. "Write to Flash…" asks first, and takes the place of what the board starts with. An agent's request to load or to write the
+flash always waits for your yes, also when you let it work without asking. On Linux the board's USB must be allowed once: when it does not answer,
+the Build console shows the lines to run.
+
+A board is a file of plain data. For one of your own, copy
+[one of Candide's](src/candide/boards) into `boards/` beside your `settings.toml`; `family` is `gowin`, `ecp5` or `gatemate`.
 
 ## New Project
 

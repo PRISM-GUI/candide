@@ -1,4 +1,4 @@
-"""What GHDL and Icarus Verilog say, as facts for Problems, and when a test bench failed. Pure, but for the lines of
+"""What GHDL, Icarus Verilog, Yosys and nextpnr say, as facts for Problems, and when a test bench failed. Pure, but for the lines of
 the files they name."""
 
 from __future__ import annotations
@@ -22,10 +22,20 @@ _LINES = [
     re.compile(rf"^{_FILE}:(?P<line>\d+):(?P<col>\d+):@(?P<time>[^:]*):\((?:assertion|report) (?P<said>\w+)\): ?(?P<message>.*)$"),
     # Icarus: file.v:12: error: Unknown module type: y
     re.compile(rf"^{_FILE}:(?P<line>\d+): (?P<said>{_SAID})(?::|$) ?(?P<message>.*)$"),
+    # Yosys: file.v:3: ERROR: syntax error
+    re.compile(rf"^{_FILE}:(?P<line>\d+): (?P<said>ERROR|Warning): ?(?P<message>.*)$"),
+    # Yosys: Warning: wire '\foo' is assigned in a block at file.v:2.13-2.21.
+    re.compile(rf"^(?P<said>ERROR|Warning): (?P<message>.*) at {_FILE}:(?P<line>\d+)\.(?P<col>\d+)-[\d.]+$"),
     # Icarus, as it runs: ERROR: file.v:13: expected 6, got 5
     re.compile(rf"^(?P<said>ERROR|FATAL|WARNING): {_FILE}:(?P<line>\d+): ?(?P<message>.*)$"),
 ]
-_NO_PLACE = re.compile(r"^(?:[^\s:]*[\\/])?(?:ghdl|iverilog|vvp)?(?:\.exe)?:?(?:error|warning): (?P<message>.*)$")
+_NO_PLACE = re.compile(r"^(?:[^\s:]*[\\/])?(?:ghdl|iverilog|vvp)?(?:\.exe)?:?(?:error|ERROR): (?P<message>.*)$")
+# nextpnr, of the file that gives the pins: a wrong line, a wrong pin, or a port that has none there
+_OF_PINS = re.compile(
+    r"^(?P<said>ERROR|Warning): (?P<message>.*(?: in line (?P<line>\d+)|\b[Uu]nconstrained\b|\bconstrained to pin\b|\bconstraint\b"
+    r"|\bPin \S+ not found\b).*)$"
+)
+_WRONG_PIN = re.compile(r"constrained to pin '(\w+)'|Pin (\w+) not found")
 _GHDL_TIME = re.compile(r"(\d+)(fs|ps|ns|us|ms|sec|s|min|hr)")
 _ICARUS_TIME = re.compile(r"^ +Time: (\d+) ")
 _TAB = 8
@@ -54,28 +64,41 @@ class Said:
         return sum(fact.data["severity"] == severity for fact in self.facts)
 
 
-def read_messages(lines: Iterable[str], root: pathlib.Path) -> Said:
+def read_messages(lines: Iterable[str], root: pathlib.Path, pins: str = "") -> Said:
+    """`pins`: the file that gives the board's pins, when it was read."""
     lines = list(lines)
     facts, failed_at, placeless = [], None, []
     for number, line in enumerate(lines):
-        if (match := next(filter(None, (pattern.match(line) for pattern in _LINES)), None)) is None:
+        match = next(filter(None, (pattern.match(line) for pattern in _LINES)), None) or (pins and _OF_PINS.match(line))
+        if not match:
             if match := _NO_PLACE.match(line):
                 placeless.append(match["message"])
             continue
         if (severity := _WORDS.get(match["said"].lower())) is None:
             continue  # a note
-        facts.append(_fact(match, severity, root))
+        facts.append(_fact(match, severity, root, pins))
         if severity == "error" and failed_at is None:
             failed_at = _moment(match, lines[number + 1 : number + 2])
     return Said(tuple(facts), failed_at, tuple(placeless))
 
 
-def _fact(match: re.Match, severity: str, root: pathlib.Path) -> Fact:
-    path = shown(resolve(match["file"], root), root)
-    column = _editor_column(root / path, int(match["line"]) - 1, max(int(match.groupdict().get("col") or 1) - 1, 0))
-    at = Position(int(match["line"]) - 1, column)
+def _fact(match: re.Match, severity: str, root: pathlib.Path, pins: str) -> Fact:
+    path = shown(resolve(match.groupdict().get("file") or pins, root), root)
+    row = max(int(match["line"]) - 1, 0) if match["line"] else _row_of_pin(root / path, match["message"])
+    column = _editor_column(root / path, row, max(int(match.groupdict().get("col") or 1) - 1, 0))
+    at = Position(row, column)
     message = match["message"] or match["said"]
     return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, message, data={"severity": severity, "notes": [], "column": column})
+
+
+def _row_of_pin(file: pathlib.Path, message: str) -> int:
+    """The line that has the pin the message names; the first one when it names none."""
+    pin = _WRONG_PIN.search(message)
+    if pin is None or not file.is_file():
+        return 0
+    word = re.compile(rf"\b{pin[1] or pin[2]}\b")
+    lines = file.read_text(encoding="utf-8", errors="replace").split("\n")
+    return next((row for row, line in enumerate(lines) if word.search(line)), 0)
 
 
 def _editor_column(file: pathlib.Path, row: int, column: int) -> int:

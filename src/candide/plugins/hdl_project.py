@@ -17,7 +17,8 @@ BUILD = "build"  # what Candide makes goes there: none of it is a source
 MOST_FILES = 5_000
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TIME = re.compile(r"(\d{1,12}) ?(fs|ps|ns|us|ms|s)")
-_KEYS = {"top": str, "sources": list, "tests": list, "stop": str}
+_WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+_KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str}
 _ENTITY = re.compile(r"^[ \t]*entity\s+(\w+)\s+is\b(.*?)\bend\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _MODULE = re.compile(r"^[ \t]*module\s+(?:automatic\s+)?(\w+)\s*(#\s*\(.*?\)\s*)?(\(\s*[^\s)])?", re.MULTILINE | re.DOTALL)
 _VHDL_COMMENT = re.compile(r"--[^\n]*")
@@ -36,6 +37,9 @@ class Project:
     sources: tuple[str, ...]  # patterns, relative to the project
     tests: tuple[str, ...] = ()
     stop: str = "1 ms"  # of simulated time: a test bench whose clock never stops would fill the disk
+    board: str = ""  # the name of one of Candide's boards, or of the user's own
+    chip: str = ""  # for a board sold with several
+    pins: str = ""  # the file that says which pin is which port
 
 
 @dataclass(frozen=True)
@@ -65,7 +69,16 @@ def read_project(root: pathlib.Path) -> Project:
         raise ProjectError(f"{FILE}: top is the name of a module")
     if not _TIME.fullmatch(said.get("stop", "1 ms")):
         raise ProjectError(f'{FILE}: stop is a time, as "1 ms"')
-    return Project(said["top"], _patterns(said, "sources"), _patterns(said, "tests"), said.get("stop", "1 ms"))
+    for name in ("board", "chip"):
+        if said.get(name) and not _WORD.fullmatch(said[name]):
+            raise ProjectError(f"{FILE}: {name} is a name")
+    pins = said.get("pins", "")
+    if pins and not names_a_project_file(pins):
+        raise ProjectError(f"{FILE}: pins: {pins!r} is not a file of the project")
+    return Project(
+        said["top"], _patterns(said, "sources"), _patterns(said, "tests"), said.get("stop", "1 ms"),
+        said.get("board", ""), said.get("chip", ""), pins,
+    )
 
 
 def _patterns(said: dict, name: str) -> tuple[str, ...]:
@@ -114,6 +127,14 @@ def declares(path: str, text: str, name: str) -> bool:
     if is_vhdl(path):
         return any(match[1].lower() == name.lower() for match in _ENTITY.finditer(_blanked(_VHDL_COMMENT, text)))
     return any(match[1] == name for match in _MODULE.finditer(_blanked(_VERILOG_COMMENT, text)))
+
+
+def top_is_vhdl(root: pathlib.Path, project: Project, files: list[str], read_text: ReadText) -> bool:
+    """simplify: the modules of the other language are left out: they are then blocks without an inside."""
+    for path in files:
+        if declares(path, read_text(root / path) or "", project.top):
+            return is_vhdl(path)
+    raise ProjectError(f"no module named {project.top} in the sources of {FILE}")
 
 
 def _benches_in(path: str, text: str) -> list[Bench]:

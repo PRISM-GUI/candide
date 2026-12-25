@@ -13,7 +13,7 @@ from candide.core.copier_form import default_of, error_of, load_questions
 from candide.core.new_project import generate
 from candide.core.templates import own_templates
 
-MESON, PYTHON, FPGA = own_templates()
+MESON, PYTHON, FPGA, FPGA_BOARD = own_templates()
 HOSTILE = 'a "quoted" \\ {{ 7 * 7 }} """ line'
 
 
@@ -107,3 +107,31 @@ def test_a_module_is_not_named_as_the_language_forbids():
     assert default_of(slug, {"project_name": "7 segments"}) == "m_7_segments"
     assert all(error_of(slug, {"project_slug": wrong}) for wrong in ("Entity", "a__b", "a_", "_a", "3a", "a-b", ""))
     assert not error_of(slug, {"project_slug": "uart_tx2"})
+
+
+@pytest.mark.parametrize(("language", "suffix"), [("vhdl", "vhd"), ("verilog", "v")])
+@pytest.mark.parametrize(("board", "ending"), [("tangnano20k", "cst"), ("ulx3s", "lpf"), ("gatemate_evb", "ccf")])
+def test_a_blinking_led_is_ready_for_its_board(tmp_path, board, ending, language, suffix):
+    from candide.plugins.fpga_boards import read_board
+    from candide.plugins.hdl_project import benches, files_of, read_project
+
+    folder = made(tmp_path, FPGA_BOARD, board=board, chip="12F", language=language)
+    project = read_project(folder)
+    assert (project.board, project.chip, project.pins) == (board, "12F" if board == "ulx3s" else "", f"pins/{board}.{ending}")
+    assert [path.name for path in (folder / "pins").iterdir()] == [f"{board}.{ending}"]
+    assert read_board(project.board).chip(project.chip)
+    assert files_of(folder, project.sources) == [f"src/my_tool.{suffix}"]
+    assert [bench.name for bench in benches(folder, project, lambda path: path.read_text())] == ["my_tool_tb"]
+    text = (folder / f"src/my_tool.{suffix}").read_text()
+    assert str(read_board(board).clock * 500_000) in text and ("wifi_gpio0" in text) == (board == "ulx3s")
+    assert not any("{%" in path.read_text() for path in folder.rglob("*") if path.is_file() and ".git/" not in path.as_posix())
+
+
+def test_the_form_offers_every_board_and_chip():
+    import pathlib
+
+    from candide.plugins.fpga_boards import _files, read_board
+
+    questions = {q.name: q for q in load_questions(pathlib.Path(FPGA_BOARD.source) / "copier.yml", {})}
+    assert {value for _, value in questions["board"].choices} == set(_files())
+    assert [value for _, value in questions["chip"].choices] == list(read_board("ulx3s").chips)

@@ -72,6 +72,7 @@ class Core:
         self.module_map = None  # the module map plugin, once loaded
         self.assembler = None  # what shows the assembly of C and C++ files, the same way
         self.hdl_design = None  # an FPGA project's modules and wires, the same way
+        self.board = ""  # the title of the board this project is for
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
         self.programs = None  # what runs a file or a target, once its plugin is loaded
         self.profiler = None  # what runs a program and says where its time went, the same way

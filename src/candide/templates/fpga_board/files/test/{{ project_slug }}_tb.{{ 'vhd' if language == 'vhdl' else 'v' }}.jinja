@@ -1,0 +1,70 @@
+{% set on, off = ('1', '0') if board == 'ulx3s' else ('0', '1') %}
+{% if language == 'vhdl' %}
+-- With a half of 4 periods, the LED is lit after 4 edges of the clock and dark again after 8.
+
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity {{ project_slug }}_tb is
+end entity;
+
+architecture test of {{ project_slug }}_tb is
+  signal clk  : std_logic := '0';
+  signal led  : std_logic;
+  signal done : boolean := false;
+begin
+  dut : entity work.{{ project_slug }}
+    generic map (HALF => 4)
+    port map (clk => clk, led => led{% if board == 'ulx3s' %}, wifi_gpio0 => open{% endif %});
+
+  clk <= not clk after 5 ns when not done;
+
+  process
+    procedure check(edges : natural; expected : std_logic) is
+    begin
+      for i in 1 to edges loop
+        wait until rising_edge(clk);
+      end loop;
+      wait until falling_edge(clk);
+      assert led = expected report "the LED is not as expected" severity error;
+    end procedure;
+  begin
+    check(3, '{{ off }}');
+    check(1, '{{ on }}');
+    check(4, '{{ off }}');
+    done <= true;
+    wait;
+  end process;
+end architecture;
+{% else %}
+// With a half of 4 periods, the LED is lit after 4 edges of the clock and dark again after 8.
+
+`timescale 1ns / 1ps
+`default_nettype none
+
+module {{ project_slug }}_tb;
+  reg  clk = 0;
+  wire led;
+
+  {{ project_slug }} #(.HALF(4)) dut (.clk(clk), .led(led){% if board == 'ulx3s' %}, .wifi_gpio0(){% endif %});
+
+  always #5 clk = !clk;
+
+  task check(input integer edges, input expected);
+    begin
+      repeat (edges) @(posedge clk);
+      @(negedge clk);
+      if (led !== expected) $error("the LED is not as expected");
+    end
+  endtask
+
+  initial begin
+    check(3, 1'b{{ off }});
+    check(1, 1'b{{ on }});
+    check(4, 1'b{{ off }});
+    $finish;
+  end
+endmodule
+
+`default_nettype wire
+{% endif %}

@@ -144,3 +144,29 @@ def test_the_time_of_a_failure_in_icarus_is_in_the_unit_of_its_waves(tmp_path):
     said, _facts = _said(tmp_path, "ERROR: test/tb.v:13: no", "       Time: 70000  Scope: tb")
     assert said.failed_at == Moment(70_000)
     assert said.failed_at.in_units_of(-12) == 70_000
+
+
+@pytest.mark.parametrize(
+    ("line", "place"),
+    [
+        ("src/e.v:3: ERROR: syntax error, unexpected ';'", ("src/e.v", 2, "error", "syntax error, unexpected ';'")),
+        ("src/e.v:4: Warning: Identifier `\\x' is implicitly declared.", ("src/e.v", 3, "warning", "Identifier `\\x' is implicitly declared.")),
+        ("Warning: wire '\\a' is assigned in a block at src/e.v:2.13-2.21.", ("src/e.v", 1, "warning", "wire '\\a' is assigned in a block")),
+        ("ERROR: Unknown pin 'IO_X' in line 2.", ("pins/it", 1, "error", "Unknown pin 'IO_X' in line 2.")),
+        ("ERROR: Unconstrained IO:led_OBUF_O", ("pins/it", 0, "error", "Unconstrained IO:led_OBUF_O")),
+        ("ERROR: Pin 999 not found (pin# style)", ("pins/it", 2, "error", "Pin 999 not found (pin# style)")),
+        ("ERROR: IO pin 'led$tr_io' constrained to pin 'Z9', which", ("pins/it", 1, "error", "IO pin 'led$tr_io' constrained to pin 'Z9', which")),
+        ("ERROR: IO 'led' is unconstrained in LPF", ("pins/it", 0, "error", "IO 'led' is unconstrained in LPF")),
+    ],
+)
+def test_what_yosys_and_nextpnr_say_has_its_place(tmp_path, line, place):
+    (tmp_path / "pins").mkdir()
+    (tmp_path / "pins/it").write_text('LOCATE "clk" G2\nLOCATE "led" Z9\nIO_LOC "x" 999;\n')
+    (fact,) = read_messages([line], tmp_path, "pins/it").facts
+    at = fact.location
+    assert (at.path, at.range.start.line, fact.data["severity"], fact.message) == place
+
+
+def test_an_error_without_a_place_counts_and_a_warning_does_not(tmp_path):
+    said = read_messages(["ERROR: Module `\\x' is not part of the design.", "ghdl:warning: old", "Warning: nothing"], tmp_path)
+    assert (said.facts, said.placeless) == ((), ("Module `\\x' is not part of the design.",))

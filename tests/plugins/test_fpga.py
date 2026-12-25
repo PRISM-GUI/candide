@@ -185,7 +185,9 @@ def test_an_agent_reads_the_waves_as_text(project):
 
 def test_reading_is_free_and_running_asks(project):
     asks = {info.name: info.mutating for info in _core(project).commands.list() if info.name.startswith("fpga.")}
-    assert {name for name, mutating in asks.items() if mutating} == {"fpga.build", "fpga.test", "fpga.test_one", "fpga.simulate"}
+    assert {name for name, mutating in asks.items() if mutating} == {
+        "fpga.build", "fpga.test", "fpga.test_one", "fpga.simulate", "fpga.load", "fpga.write_flash",
+    }
 
 
 def test_a_project_file_that_cannot_be_read_is_said_not_raised(project):
