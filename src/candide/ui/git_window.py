@@ -42,6 +42,7 @@ from candide.ui.git_view import (
     after_discarding,
     branch_summary,
     change_rows,
+    files_to_stage,
     letter_tone,
     menu_items,
     row_actions,
@@ -203,9 +204,9 @@ class GitSide:
         self._bars_timer: threading.Timer | None = None
         self._stopped = threading.Event()
         window.git_rows_source.choose = self._choose
+        window.git_rows.observe_activate(window.git_rows_source.activate)
         window.trust_text.value = trust_question(build_system(window.core))
         window.trust_yes.observe(lambda _clicks: self._trusted())
-        window.git_rows.observe_activate(window.git_rows_source.activate)
         window.trust_no.observe(lambda _clicks: setattr(window.trust_popup, "open", False))
         if not self.repository:
             return
@@ -460,7 +461,7 @@ class GitSide:
                 for row in self._rows
             ],
         )
-        self.box.show_staged(staged_files(status))
+        self.box.show(staged_files(status), files_to_stage(status))
         w.git_rows.refresh()
         self._heads.update(seen.heads)
         self.log.heads(seen.refs, self.git)

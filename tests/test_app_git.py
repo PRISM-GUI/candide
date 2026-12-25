@@ -182,7 +182,7 @@ def test_the_commit_button_counts_the_staged_files(trusted):
     try:
         with prism.headless(window, timeout=10) as app:
             app.wait_until(lambda: "  M a.py" in _labels(window), 5)
-            assert window.git_commit.text == "Commit" and not window.git_commit.primary
+            assert window.git_commit.text == "Commit all (2)" and not window.git_commit.primary
             window.git_rows_source.run_action(_labels(window).index("  M a.py"), 1)
             app.wait_until(lambda: window.git_commit.text == "Commit (1 staged)", 5)
             assert window.git_commit.primary
@@ -191,7 +191,7 @@ def test_the_commit_button_counts_the_staged_files(trusted):
             app.wait_until(
                 lambda: (
                     _labels(window) == ["Changes (1)", "  ? new.py"]
-                    and window.git_commit.text == "Commit"
+                    and window.git_commit.text == "Commit all (1)"
                 ),
                 5,
             )

@@ -40,6 +40,11 @@ class GitCommits:
         code, out, _ = self._git._run(["git", "for-each-ref", "--count=1", "--contains", sha, "refs/remotes"])
         return code == 0 and bool(out.strip())
 
+    def commit_all(self, message: str) -> tuple[bool, str]:
+        """Every change of the project's folder, new files too."""
+        staged, said = self._git._action(["git", "add", "-A", "--", "."])
+        return self._git.commit(message) if staged else (staged, said)
+
     def amend(self, message: str, last: LastCommit) -> tuple[bool, str]:
         if not self._is_last(last):
             return False, "Another commit was made meanwhile: nothing was amended"

@@ -94,6 +94,13 @@ def staged_files(status: GitStatus) -> list[str]:
     return [change.path for change in status.files if _staged(change)]
 
 
+def files_to_stage(status: GitStatus) -> list[str]:
+    """What committing without staging first takes: all the changes, none while a conflict is left."""
+    if any(change.kind == "conflicted" for change in status.files):
+        return []
+    return [change.path for change in status.files if _unstaged(change)]
+
+
 def _staged(change: FileChange) -> bool:
     return change.kind not in ("untracked", "conflicted") and change.index != "."
 

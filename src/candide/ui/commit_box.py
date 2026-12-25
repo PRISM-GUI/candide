@@ -28,6 +28,7 @@ class CommitBox:
     def __init__(self, window, side):
         self.w, self._side = window, side
         self._staged: list[str] = []
+        self._to_stage: list[str] = []
         self._amended: LastCommit | None = None  # None: a new commit is written
         self._typed = ""  # what was in the box before the last message took its place
 
@@ -38,17 +39,26 @@ class CommitBox:
     def choose(self, label: str) -> None:
         {AMEND: self._ask_amend, UNDO: self._ask_undo, LEAVE: self._leave}[label]()
 
-    def show_staged(self, staged: list[str]) -> None:
-        self._staged, count = staged, len(staged)
+    def show(self, staged: list[str], to_stage: list[str]) -> None:
+        self._staged, self._to_stage, count = staged, to_stage, len(staged)
         word = "Amend" if self._amended else "Commit"
-        self.w.git_commit.text = f"{word} ({count} staged)" if count else word
+        if count:
+            self.w.git_commit.text = f"{word} ({count} staged)"
+        else:
+            self.w.git_commit.text = f"Commit all ({len(to_stage)})" if self._takes_all else word
         self.w.git_commit.primary = count > 0 or self._amended is not None  # stands out once there is something to commit
+
+    @property
+    def _takes_all(self) -> bool:
+        """Nothing is staged: the button commits every change, and says so."""
+        return not self._staged and self._amended is None and bool(self._to_stage)
 
     def commit(self) -> None:
         message = self.w.git_message.value.strip()
         if not message:
             self.w.status.value = "Write a commit message first"
-        elif unsaved := sorted(set(self._staged) & set(self.w.unsaved_files())):
+            self.w.git_message.focus()
+        elif unsaved := sorted(set(self._to_stage if self._takes_all else self._staged) & set(self.w.unsaved_files())):
             self._side.ask(unsaved_question(unsaved), "Commit without it", lambda: self._commit(message))
         else:
             self._commit(message)
@@ -56,6 +66,8 @@ class CommitBox:
     def _commit(self, message: str) -> None:
         if self._amended is not None:
             self._side._act_named("amend", message, self._amended, then=self._leave, of=GitCommits, undo=("a commit amended", SOFT))
+        elif self._takes_all:
+            self._side._act_named("commit_all", message, then=lambda: self._show_message(""), of=GitCommits)
         else:
             self._side._act_named("commit", message, then=lambda: self._show_message(""))
 
@@ -103,5 +115,5 @@ class CommitBox:
         self.w.git_message.value = message
 
     def _changed(self) -> None:
-        self.show_staged(self._staged)
+        self.show(self._staged, self._to_stage)
         self._side.show_more()

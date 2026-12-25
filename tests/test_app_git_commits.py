@@ -92,3 +92,15 @@ def test_a_commit_asks_about_a_staged_file_that_is_not_saved(repo):
         window._post(window._git._said_yes)
         app.wait_until(lambda: window.git_commit.text == "Commit", 10)
     assert git(repo, "show", "HEAD:a.txt") == "one\ntwo\nthree\n"
+
+
+def test_with_nothing_staged_the_button_commits_every_change_and_says_so(repo):
+    write(repo, a_txt="one\ntwo\nthree\n", new_txt="new\n")
+    with shown(repo) as (window, app):
+        app.wait_until(lambda: window.git_commit.text == "Commit all (2)", 10)
+        window.git_message.value = "third"
+        window.git_commit.value += 1
+        app.wait_until(lambda: window.git_commit.text == "Commit", 10)
+    assert git(repo, "status", "--porcelain") == ""
+    assert git(repo, "log", "-1", "--format=%s").strip() == "third"
+    assert git(repo, "show", "HEAD:new.txt") == "new\n"
