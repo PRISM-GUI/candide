@@ -19,9 +19,10 @@ from candide.neovim.keys import for_neovim, typed
 from candide.neovim.mirror import Edit, LineChange, Mirror, Place, edit_of, in_document, lines_of
 
 _LOGGER = logging.getLogger(__name__)
-_HOLD_SECONDS = 0.15  # a Neovim that waits for a key answers nothing before it
+_HOLD_SECONDS = 0.15  # then Neovim is asked whether it waits for a key: it answers nothing else before it
 _SCREEN = (200, 200)  # as wide and high as any editor; nobody sees it
 _TRIES = 6
+_SYNC = ("nvim_exec_lua", "return _candide.sync(...)", ())  # it says "synced" once what was typed before is done
 _MODES = {
     "n": "NORMAL", "i": "INSERT", "R": "REPLACE", "v": "VISUAL", "V": "VISUAL LINE", "\x16": "VISUAL BLOCK", "c": "COMMAND",
     "s": "SELECT", "S": "SELECT", "\x13": "SELECT", "t": "TERMINAL",
@@ -85,7 +86,10 @@ class Session:
         self._placed = 0  # the last caret sent
         self._view = (0, 0)
         self._asked = 0  # calls not answered yet
-        self._held: list[str] = []
+        self._untold = 0  # those whose work goes on after the answer
+        self._leaves = False  # one of them shows another file
+        self._held: list[str | tuple] = []  # keys, and the calls made after them, in their order
+        self._looking = False  # whether it is known soon if Neovim waits for a key
         self._word_typed = False
 
     def begin(self, project: str) -> Future:
@@ -107,7 +111,8 @@ class Session:
     # From Candide
 
     def show(self, path: str | None) -> None:
-        """The file whose editor is in front; None for a tab that is no file."""
+        """The file whose editor is in front; None for a tab that is no file. The keys before go to the one before."""
+        self._leaves |= path != self.shown
         self.shown = path
         if path is not None and path not in self._mirrors:
             options, lines = self._host.options(path), lines_of(self._host.text(path))
@@ -142,7 +147,7 @@ class Session:
     def key(self, kind: str, value: str) -> bool:
         """A key, a typed text or a paste in the shown editor; whether Neovim takes it."""
         if kind == "paste":
-            self._answered_later(self._client.request("nvim_paste", value, True, -1))
+            self._request("nvim_paste", value, True, -1)
             return True
         keys = typed(value) if kind == "text" else for_neovim(value, self.mode, self.own_keys)
         if keys is None:
@@ -150,6 +155,8 @@ class Session:
         self._word_typed = kind == "text" and self.mode.startswith("i") and (value[-1:].isalnum() or value[-1:] == "_")
         self._match_view()
         self._type(keys)
+        if keys == "<CR>":  # a command may show another file: the next keys are for that one
+            self._request(*_SYNC)
         return True
 
     def _match_view(self) -> None:
@@ -163,10 +170,24 @@ class Session:
         self._placed += 1
         self._ask("place", self._placed, path, mirror.generation, mirror.seen + mirror.waiting, anchor, caret)
 
-    # Keys overtake calls in Neovim: they wait for those sent before them.
+    # Keys overtake calls in Neovim: they wait for those sent before them, and the calls made meanwhile wait for them.
 
     def _ask(self, function: str, *arguments) -> None:
-        self._answered_later(self._client.request("nvim_exec_lua", f"return _candide.{function}(...)", arguments))
+        self._request("nvim_exec_lua", f"return _candide.{function}(...)", arguments)
+
+    def _request(self, *call) -> None:
+        if self._held:
+            self._held.append(call)
+        else:
+            self._call(call)
+
+    def _call(self, call: tuple) -> None:
+        self._untold += call == _SYNC
+        self._answered_later(self._client.request(*call))
+
+    @property
+    def _waits(self) -> bool:
+        return self._asked + self._untold > 0
 
     def _answered_later(self, future: Future) -> None:
         self._asked += 1
@@ -176,23 +197,54 @@ class Session:
         self._asked -= 1
         if error := future.exception():
             _LOGGER.warning("Neovim refused a call: %s", error)
-        if self._asked == 0:
+        self._go_on()
+
+    def _go_on(self) -> None:
+        if not self._waits:
+            self._leaves = False
             self._send_held()
 
     def _type(self, keys: str) -> None:
-        if self._asked == 0 and not self._held:
+        if not self._waits and not self._held:
             self._client.notify("nvim_input", keys)
             return
-        if not self._held:
-            timer = threading.Timer(_HOLD_SECONDS, self._post, [self._send_held])
-            timer.daemon = True
-            timer.start()
-        self._held.append(keys)
+        if self._held and isinstance(self._held[-1], str):
+            self._held[-1] += keys
+        else:
+            self._held.append(keys)
+        self._look_soon()
 
     def _send_held(self) -> None:
+        """Up to the first keys that have to wait for a call."""
+        while self._held and not (self._waits and isinstance(self._held[0], str)):
+            each = self._held.pop(0)
+            if isinstance(each, str):
+                self._client.notify("nvim_input", each)
+            else:
+                self._call(each)
         if self._held:
-            self._client.notify("nvim_input", "".join(self._held))
-            self._held.clear()
+            self._look_soon()
+
+    def _look_soon(self) -> None:
+        if not self._looking:
+            self._looking = True
+            timer = threading.Timer(_HOLD_SECONDS, self._post, [self._look_at_mode])
+            timer.daemon = True
+            timer.start()
+
+    def _look_at_mode(self) -> None:
+        """Answered before the calls that wait, by a Neovim that is not at work."""
+        self._client.request("nvim_get_mode").add_done_callback(lambda done: self._post(lambda: self._mode_told(done)))
+
+    def _mode_told(self, answer: Future) -> None:
+        self._looking = False
+        if answer.exception() is not None or not self._held or not self._waits:
+            return
+        if answer.result()["blocking"]:
+            # What it waits for was to be a key of the file before, when it leaves that one.
+            self._client.notify("nvim_input", "<Esc>" if self._leaves else self._held.pop(0))
+        if self._held:
+            self._look_soon()
 
     # The two texts
 
@@ -271,6 +323,9 @@ class Session:
         match name, arguments:
             case "lines", [path, generation, own, first, last, lines, count]:
                 self._lines_told(path, generation, own, LineChange(first, last, lines), count)
+            case "synced", []:
+                self._untold -= 1
+                self._go_on()
             case "settled", [path, generation, _taken]:
                 self._settled(path, generation)
             case "state", [placed, path, mode, anchor, caret, block, top]:
@@ -285,7 +340,10 @@ class Session:
                 if path in self._mirrors:
                     self._host.close_file(path)
             case "open", [path, line, byte]:
-                self._host.open(path, (line, byte))
+                try:
+                    self._host.open(path, (line, byte))
+                finally:
+                    self._ask("opened")  # until then Neovim takes no key
             case "say", [text]:
                 self._host.say(text)
             case "redraw", events:

@@ -93,6 +93,28 @@ def test_typed_changed_saved_and_closed(window, folder, keys):
 
 
 @needs_nvim
+def test_keys_typed_while_another_file_opens_are_for_that_file(window, folder, keys, monkeypatch):
+    """The keyboard is still in the first file's editor when they are typed, and Neovim is slow."""
+    with prism.headless(window, timeout=40) as app:
+        _open(window, app, "a.txt")
+        _turn_on(window, app)
+        client = window._neovim._client
+        opens = window._neovim.open
+
+        def opens_slowly(path, at):
+            client.request("nvim_exec_lua", "vim.wait(600, function() return false end, 600, true)", [])
+            opens(path, at)
+
+        monkeypatch.setattr(window._neovim, "open", opens_slowly)
+        keys.press(window, app, "a.txt", ":e b.txt", "[Enter]", "x")
+        app.wait_until(lambda: window.current_path == "b.txt", 5)
+        keys.press(window, app, "a.txt", "x")
+        keys.press(window, app, "b.txt", ":wq", "[Enter]")
+        app.wait_until(lambda: window.open_files.to_list() == ["a.txt"], 10)
+        assert (folder / "b.txt").read_text() == "e\n" and window._documents["a.txt"].text == "one two\nthree\n"
+
+
+@needs_nvim
 def test_what_candide_changes_reaches_neovim(window, folder, keys):
     with prism.headless(window, timeout=40) as app:
         _turn_on(window, app)

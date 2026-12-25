@@ -1,6 +1,7 @@
 """With a real Neovim: the two texts, the caret, the modes and the commands."""
 
 import random
+import time
 
 import pytest
 
@@ -184,6 +185,48 @@ def test_the_commands_of_files_are_candides(window, tmp_path):
     assert w.texts["b.py"] == "ee\n" and w.opened[-1] == (str(tmp_path / "a.py"), (0, 9))
     w.type(":wa", "[Enter]")
     assert {path for path, _text in w.saved[2:]} == {"a.py", "b.py"}
+
+
+@pytest.mark.parametrize("command", [(":e b.py", "[Enter]"), ("gf",)])
+def test_keys_typed_right_after_a_command_that_shows_another_file_are_for_that_file(window, tmp_path, command):
+    """Neovim gets them while Candide takes its time to show it."""
+    w = window(a_py="b.py\n")
+    (tmp_path / "b.py").write_text("bee\nsea\n")
+
+    def opens(path, _at):
+        w.settle()
+        w.texts["b.py"], w.places["b.py"] = "bee\nsea\n", ((0, 0), (0, 0))
+        time.sleep(0.5)
+        w.session.show("b.py")
+
+    w.open = opens
+    w.type(*command[:-1])
+    for key in (command[-1], "x", "j", "x"):
+        named = key.startswith("[")
+        w.session.key(*(("key", key[1:-1]) if named else ("text", key)))
+    w.until(lambda: w.texts.get("b.py") == "ee\nea\n")
+    w.settle()
+    assert w.texts["a.py"] == "b.py\n" and w.same("a.py") and w.same("b.py")
+
+
+def test_keys_wait_for_a_neovim_that_is_slow(window):
+    w = window(a_py="one\n", b_py="bee\n")
+    w.client.request("nvim_exec_lua", "vim.wait(800, function() return false end, 800, true)", [])
+    w.session.show("b.py")
+    w.session.key("text", "x")
+    w.until(lambda: w.texts["b.py"] == "ee\n")
+    w.settle()
+    assert w.texts["a.py"] == "one\n" and w.same("a.py") and w.same("b.py")
+
+
+def test_a_neovim_that_waits_for_a_letter_leaves_the_file_without_it(window):
+    w = window(a_py="one\n", b_py="bee\n")
+    w.type("r")
+    w.session.show("b.py")
+    w.session.key("text", "x")
+    w.until(lambda: w.texts["b.py"] == "ee\n")
+    w.settle()
+    assert w.texts["a.py"] == "one\n" and w.same("a.py")
 
 
 def test_a_closed_file_opens_again(window):

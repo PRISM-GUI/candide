@@ -11,6 +11,8 @@ local placed = 0 -- the last cursor Candide sent
 local rows -- of the editor that shows it
 local busy = false -- this file is moving windows and buffers itself
 local own = false -- the change being made is Candide's
+local opening = false -- Candide is asked to show another file: the keys that come now are for it
+local OPENING_MS = 10000
 
 local function tell(name, ...)
   vim.rpcnotify(channel, name, ...)
@@ -161,6 +163,16 @@ local function settle()
   state_soon()
 end
 
+-- The keys wait in Neovim's input until Candide has shown the file, or said that it cannot.
+local function open_there(name, at)
+  opening = true
+  tell('open', name, at[1] - 1, at[2])
+  vim.wait(OPENING_MS, function()
+    return not opening
+  end, 5)
+  opening = false
+end
+
 -- Neovim went to a buffer that Candide did not ask for: `:e`, `gf`, a jump, `:help`.
 local function strayed(number)
   if not api.nvim_buf_is_valid(number) or number == empty then
@@ -170,14 +182,14 @@ local function strayed(number)
   local at = api.nvim_win_get_cursor(0)
   if path then
     if path ~= shown then
-      tell('open', name, at[1] - 1, at[2])
+      open_there(name, at)
     end
   elseif vim.bo[number].buftype == '' and name ~= '' then
-    tell('open', name, at[1] - 1, at[2])
     quietly(function()
       settle()
       api.nvim_buf_delete(number, { force = true })
     end)
+    open_there(name, at)
   else
     local what = vim.bo[number].buftype
     tell('say', 'Neovim\'s own windows are not shown in Candide' .. (what ~= '' and ' (' .. what .. ')' or ''))
@@ -190,13 +202,27 @@ local function on(events, callback, more)
 end
 
 on({ 'CursorMoved', 'CursorMovedI', 'ModeChanged', 'TextChanged', 'TextChangedI', 'WinScrolled' }, state_soon)
+-- The keys typed after the one that left the file: they are for the next one.
+local function typed_ahead()
+  local keys = {}
+  while true do
+    local ok, key = pcall(fn.getcharstr, 0)
+    if not ok or key == '' then
+      return table.concat(keys)
+    end
+    keys[#keys + 1] = key:sub(1, 1) == '\128' and key or key:gsub('\128', '\128\254X') -- a special key, or the text of one
+  end
+end
+
 on('BufEnter', function(event)
   if not busy and api.nvim_win_get_config(0).relative == '' and not (shown and paths[event.buf] == shown and api.nvim_get_current_win() == main) then
+    local ahead = typed_ahead()
     vim.schedule(function()
       if not busy and api.nvim_get_current_buf() == event.buf then
         strayed(event.buf)
       end
       settle()
+      api.nvim_feedkeys(ahead, 'nit', false)
     end)
   end
 end)
@@ -221,6 +247,17 @@ on('WinClosed', function(event)
 end)
 
 _candide = {}
+
+-- After all that the keys sent before it began.
+function _candide.sync()
+  vim.schedule(function()
+    tell('synced')
+  end)
+end
+
+function _candide.opened()
+  opening = false
+end
 
 function _candide.open(path, lines, options)
   local number = api.nvim_create_buf(true, false)

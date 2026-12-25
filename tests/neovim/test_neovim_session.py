@@ -114,8 +114,53 @@ def test_keys_wait_for_a_call_sent_before_them_but_not_for_long(w):
     w.session.caret_moved("a.py")
     w.session.key("text", "y")
     w.client.take()
-    w.calls.get(timeout=5)()  # not answered: Neovim waits for this key
+    _tell_mode(w, blocking=False)  # slow, not waiting for a key
+    assert w.client.take() == []
+    _tell_mode(w, blocking=True)
     assert w.client.take() == [("nvim_input", "y")]
+
+
+def _tell_mode(w, blocking):
+    """What Neovim is asked when it has answered nothing for a while."""
+    w.calls.get(timeout=5)()
+    assert w.client.take() == [("nvim_get_mode",)]
+    w.client.waiting.pop().set_result({"mode": "n", "blocking": blocking})
+    w.calls.get(timeout=5)()
+
+
+def test_a_key_for_the_file_shown_next_never_goes_to_the_one_before(w):
+    w.texts["b.py"], w.places["b.py"] = "bee\n", ((0, 0), (0, 0))
+    w.session.show("b.py")
+    w.session.key("text", "x")
+    assert "nvim_input" not in [name for name, *_ in w.client.take()]
+    _tell_mode(w, blocking=True)  # after `r`, in the file before: that is over
+    assert w.client.take() == [("nvim_input", "<Esc>")]
+    _answer(w)
+    assert w.client.take() == [("nvim_input", "x")]
+
+
+def test_a_key_typed_before_another_file_is_shown_goes_to_the_one_before(w):
+    w.texts["b.py"], w.places["b.py"] = "bee\n", ((0, 0), (0, 0))
+    w.session.caret_moved("a.py")
+    w.session.key("text", "x")
+    w.session.show("b.py")
+    w.session.key("text", "y")
+    assert [name for name, *_ in w.client.take()] == ["place"]
+    _answer(w)
+    sent = w.client.take()
+    assert sent[0] == ("nvim_input", "x") and [name for name, *_ in sent[1:]] == ["open", "show", "place"]
+    _answer(w)
+    assert w.client.take() == [("nvim_input", "y")]
+
+
+def test_keys_after_enter_wait_for_what_the_command_does(w):
+    w.session.key("key", "Enter")
+    w.session.key("text", "x")
+    assert w.client.take() == [("nvim_input", "<CR>"), ("sync",)]
+    _answer(w)
+    assert w.client.take() == []
+    w.session.told("synced", [])
+    assert w.client.take() == [("nvim_input", "x")]
 
 
 def test_a_caret_from_before_the_users_click_is_ignored(w):

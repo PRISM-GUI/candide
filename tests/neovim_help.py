@@ -68,7 +68,7 @@ class PlainWindow:
             try:
                 self.calls.get(timeout=0.15)()
             except queue.Empty:
-                if not self.session._asked or time.monotonic() > end:
+                if not (self.session._waits or self.session._held) or time.monotonic() > end:
                     return
 
     def type(self, *keys):

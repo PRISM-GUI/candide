@@ -159,6 +159,7 @@ class NeovimSide:
         session = self._session
         if session is None or path not in self.w._documents:
             return False
+        path = self.w._path or path  # the keyboard may still be in the editor of the file that was in front before
         if session.shown != path:
             session.show(path)
         if (kind, value) == ("key", "Esc") and session.mode == "n":
@@ -277,6 +278,7 @@ class NeovimSide:
         root, file = self.w.core.workspace.root, pathlib.Path(path)
         name = file.relative_to(root).as_posix() if file.is_relative_to(root) else str(file)
         self.w._open(name)
+        self.show(self.w._path)  # the tab comes to the front a moment later, the next key may come before
         document = self.w._documents.get(name)
         if document is not None and at != (0, 0):
             document.jump_to(*at)
