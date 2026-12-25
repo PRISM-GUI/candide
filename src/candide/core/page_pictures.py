@@ -81,7 +81,8 @@ def image_of(data: bytes) -> PageImage:
 def file_of(address: str, page: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
     """The project's file at `address`, there or not; ValueError for one that is elsewhere."""
     path = urllib.parse.unquote(re.split(r"[?#]", address, maxsplit=1)[0])
-    if not path or re.match(r"[A-Za-z][\w+.-]+:", path):
+    # A backslash or a drive names a share on Windows: looking for it there would tell its host who the user is.
+    if not path or "\\" in path or re.match(r"[A-Za-z][\w+.-]*:", path.lstrip("/")):
         raise ValueError("it is no file of the project")
     file = (root / path.lstrip("/") if path.startswith("/") else page.parent / path).resolve()  # "/": as GitHub reads it
     if not file.is_relative_to(root.resolve()):

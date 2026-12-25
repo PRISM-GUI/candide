@@ -202,3 +202,10 @@ def test_an_address_not_allowed_is_not_asked(tmp_path, web):
     with pytest.raises(ValueError):
         load("https://example.org/a.png", tmp_path / "p.md", tmp_path, page_pictures.is_on_github)
     assert web[1] == []
+
+
+@pytest.mark.parametrize("address", ["%5C%5Chost%5Cshare%5Cx.png", "/%5C%5Chost%5Cshare%5Cx.png", "a/..%5C%5Chost%5Cx.png", "C:/x.png", "/C:/x.png"])
+def test_an_address_of_another_machine_or_drive_is_refused_before_the_disk_is_asked(tmp_path, monkeypatch, address):
+    monkeypatch.setattr(pathlib.Path, "resolve", lambda *_: pytest.fail("the disk was asked"))
+    with pytest.raises(ValueError, match="no file of the project"):
+        page_pictures.file_of(address, tmp_path / "a.md", tmp_path)
