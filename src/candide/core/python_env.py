@@ -4,6 +4,7 @@ With uv when it is there (Candide's own, in a bundle), else with `python -m venv
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import pathlib
@@ -57,6 +58,20 @@ class PythonProject:
 
 def read_project(root: pathlib.Path) -> PythonProject | None:
     """None for a folder that is not a Python project: a pyproject.toml that only configures tools makes none."""
+    return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"))
+
+
+def _written_at(path: pathlib.Path) -> tuple[int, int, int] | None:
+    try:
+        now = path.lstat()
+    except OSError:
+        return None
+    return now.st_mtime_ns, now.st_size, now.st_ino
+
+
+@functools.lru_cache(maxsize=16)
+def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonProject | None:
+    """Kept until a file comes, goes or changes: several parts of the window ask, each time any file of the project changes."""
     said = pyproject_of(root)
     table, setup = said.get("project"), (root / "setup.py").is_file()
     files = tuple(sorted(path.name for path in root.glob("requirements*.txt") if path.is_file() and _NAME.fullmatch(path.name)))

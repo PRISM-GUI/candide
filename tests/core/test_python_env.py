@@ -109,3 +109,18 @@ def test_a_refused_offer_stays_refused_in_its_project(tmp_path):
     refused.refuse(tmp_path, "b")
     assert refused.is_refused(tmp_path, "a") and refused.is_refused(tmp_path, "b")
     assert not refused.is_refused(other, "a") and not refused.is_refused(tmp_path, "c")
+
+
+def test_a_project_is_read_again_only_when_it_changes(tmp_path, monkeypatch):
+    from candide.core import python_env
+
+    reads, read = [], python_env.pyproject_of
+    monkeypatch.setattr(python_env, "pyproject_of", lambda root: reads.append(root) or read(root))
+    assert read_project(tmp_path) is None and read_project(tmp_path) is None and len(reads) == 1
+    (tmp_path / "requirements.txt").write_text("numpy\n")
+    assert read_project(tmp_path).files == ("requirements.txt",)
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "a"\n')
+    assert read_project(tmp_path).declared and not read_project(tmp_path).extras
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "a"\n[project.optional-dependencies]\ntest = []\n')
+    assert read_project(tmp_path).extras == ("test",)
+    assert len(reads) == 4
