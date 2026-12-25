@@ -18,7 +18,7 @@ from candide.ui.search import Wanted, find, hit_label, pattern_of, text_query
 from candide.ui.symbols import definitions_first, file_query, matching, symbol_label, workspace_query
 
 _LOGGER = logging.getLogger(__name__)
-_WAYS = "A file, or file:line.   Start with  > actions   @ symbols of this file   # symbols of the project   % text"
+_WAYS = "A file, or file:line. Or start with:\n> actions   @ symbols of this file   # symbols of the project   % text"
 _KEYS = "Enter takes the first, or the one the arrows chose"
 _PICK = "Type to narrow the list; Enter takes the first, or the one the arrows chose"
 _NOTHING = "Nothing matches"

@@ -3204,6 +3204,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         gh_note = prism.label("")
         gh_note_show = prism.field(False)
         gh_not_ready = prism.field(False)
+        gh_ready = prism.field(True)  # the other way round
         gh_setup = prism.button("Set up\u2026", primary=False, tooltip="What is missing, and how to get it")
         gh_rows_source = github
         gh_rows = prism.tree_field(github)

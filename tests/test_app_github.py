@@ -154,11 +154,12 @@ def test_the_panel_says_why_it_is_empty(folder, github, monkeypatch):
     window = build_window(open_workspace(folder))
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: "gh auth login" in window.gh_note.value and window.gh_not_ready.value, 10)
+        assert not window.gh_ready.value
         window.gh_setup.value += 1
         app.wait_until(lambda: window.su_popup.open and window.su_note.value == "1 missing", 10)
         found[:], github.failing = [setup.Check("GitHub", "Issues", "/bin/gh")], None
         window.su_again.value += 1
-        app.wait_until(lambda: _rows(window) and not window.gh_not_ready.value, 10)  # read again by itself
+        app.wait_until(lambda: _rows(window) and window.gh_ready.value and not window.gh_not_ready.value, 10)  # read again by itself
     window.close()
 
 

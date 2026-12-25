@@ -210,17 +210,16 @@ class GitHubSide:
             lambda: (
                 vb.hstack(
                     lambda: (
-                        vb.widget(w.gh_mine) if kind in _KIND else None,
+                        vb.visible_if(w.gh_ready, lambda: vb.widget(w.gh_mine)) if kind in _KIND else None,
                         vb.spacer(),
                         vb.widget(w.gh_refresh),
-                        vb.widget(w.gh_new) if kind == ISSUES else None,
-                        vb.widget(w.gh_new_pull) if kind == PULLS else None,
+                        vb.visible_if(w.gh_ready, lambda: vb.widget(w.gh_new)) if kind == ISSUES else None,
+                        vb.visible_if(w.gh_ready, lambda: vb.widget(w.gh_new_pull)) if kind == PULLS else None,
                     )
                 ),
                 vb.visible_if(w.gh_note_show, lambda: vb.widget(w.gh_note)),
                 vb.visible_if(w.gh_not_ready, lambda: vb.hstack(lambda: (vb.widget(w.gh_setup), vb.spacer()))),
-                vb.tree(w.gh_rows, detail=False, filter=True),
-                vb.context_menu(w.gh_menu),
+                vb.visible_if(w.gh_ready, lambda: (vb.tree(w.gh_rows, detail=False, filter=True), vb.context_menu(w.gh_menu))),
             )
         )
 
@@ -277,11 +276,14 @@ class GitHubSide:
             read = future.result()
         except (RuntimeError, OSError) as error:
             self._note(str(error))
-            self.w.gh_not_ready.value = isinstance(error, NotReady)
+            self._ready(not isinstance(error, NotReady))
             return
-        self.w.gh_not_ready.value = False
+        self._ready(True)
         self._take(read)
         self._show()
+
+    def _ready(self, ready: bool) -> None:
+        self.w.gh_ready.value, self.w.gh_not_ready.value = ready, not ready
 
     def _looked(self, future) -> None:
         """Nobody asked: a failure (no network) is not said, and unchanged lists stay as they are."""
