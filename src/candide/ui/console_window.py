@@ -8,6 +8,7 @@ import logging
 import os
 import pathlib
 
+from candide.core.build_progress import how_far
 from candide.core.build_system import build_system
 from candide.plugins.meson import WRAPS_CHANNEL
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
@@ -75,6 +76,8 @@ class ConsoleSide:
         if event.channel in _RUN_CHANNELS and event.kind == "start":
             self._run_cwd = event.cwd
         self._log_of_channel(event.channel).apply(event)
+        if event.channel == "build" and (said := how_far(event.lines)):
+            self.w._post(lambda: self.w._say_how_far(said))
         if event.kind != "lines" and event.channel != WRAPS_CHANNEL:
             self.w._post(lambda: self._reveal(event))
 
