@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 from candide.plugins.git import _SAFE
+from candide.plugins.git_guard import guarded
 from candide.plugins.git import _environment as _git_environment
 from candide.plugins.github_model import (
     Draft,
@@ -293,7 +294,7 @@ class GitHub:
                 command,
                 check=False,
                 cwd=self.root,
-                env=_environment(),
+                env=guarded(_environment(), self.root, self.root),
                 capture_output=True,
                 input=text_in,
                 text=True,

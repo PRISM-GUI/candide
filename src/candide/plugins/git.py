@@ -13,6 +13,7 @@ from candide.core.files import read_regular
 from candide.core.notebook import MOST_BYTES, is_notebook
 from candide.core.trust import Trust, user_settings
 from candide.plugins.git_answers import plain
+from candide.plugins.git_guard import guarded
 from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
 from candide.plugins.git_patch import parse, partial, shown
 from candide.plugins.notebook_diff import notebook_diff
@@ -63,8 +64,10 @@ def inside_repository(root: pathlib.Path) -> bool:
 class Git:
     """One repository, driven through the git command line."""
 
-    def __init__(self, root: pathlib.Path):
+    def __init__(self, root: pathlib.Path, writes: pathlib.Path | None = None):
+        """`writes`: the folder whose files it writes, when it is another one."""
         self.root = pathlib.Path(root)
+        self._writes = writes or self.root
 
     def available(self) -> bool:
         """git is installed and `root` is inside a work tree."""
@@ -313,7 +316,7 @@ class Git:
         return subprocess.Popen(
             [argv[0], *_SAFE, *argv[1:]],
             cwd=self.root,
-            env=_environment(),
+            env=guarded(_environment(), self._writes, self.root),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -324,7 +327,7 @@ class Git:
             [argv[0], *_SAFE, *argv[1:]],
             check=False,
             cwd=self.root,
-            env={**_environment(), **(environment or {})},
+            env={**guarded(_environment(), self._writes, self.root), **(environment or {})},
             capture_output=True,
             timeout=timeout,
             **more,

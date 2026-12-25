@@ -54,10 +54,13 @@ _REMOVE = _script(
     'git update-ref -d "refs/candide/$2"',
     'git branch -D "agent/$2" >&2',
 )
+# Git there without the hooks: the agent may have written them, and nobody was asked whether they may run.
+_QUIET = 'git() { command git -c core.hooksPath=/dev/null "$@"; }'
 # -p: git takes a file changed in the second the index was written for an unchanged one when the index looks newer.
 # $1: the worktree. $2: the ref to keep its files in. Prints its commit and that of its files; the same files give the same one.
 _SNAPSHOT = _script(
     "set -e",
+    _QUIET,
     'cd "$1"',
     "index=$(git rev-parse --git-path index)",
     "trap 'rm -f \"$index.candide\"' EXIT",
@@ -77,18 +80,28 @@ _APPLY = _script(
 )
 # As the snapshot, after the branch took the commit in $3, which is on the one it is at, $4.
 _ADOPT = _script(
+    _QUIET,
     'cd "$1" && test "$(git rev-parse HEAD)" = "$4" && git reset -q "$3" || exit 1',
     _SNAPSHOT,
 )
-# $1: the folder. $2: the program. $3: the npm package that has it, or nothing. Then the program's arguments.
+# PATH without the relative folders and those in the repository, $1.
+_TRUSTED_PATH = (
+    'top=$(cd "$1" && pwd -P) || exit 1; kept=; IFS=:; set -f; '
+    'for each in $PATH; do case $each in /*) real=$(cd "$each" 2>/dev/null && pwd -P) || continue; '
+    'case $real/ in "$top"/*) ;; *) kept="$kept:$each" ;; esac ;; esac; done; unset IFS; set +f; export PATH="${kept#:}"'
+)
+# $1: the repository. $2: the agent's folder in it. $3: the program. $4: the npm package that has it, or nothing. Then the
+# program's arguments. It is looked for from /, and npx runs there: a .npmrc or a node_modules of the project says nothing.
 _AGENT = _script(
-    'cd "$1" || exit 1',
-    "program=$2",
-    "package=$3",
-    "shift 3",
+    "cd /",
+    "folder=$2",
+    "program=$3",
+    "package=$4",
     "theirs=$(\"${SHELL:-sh}\" -lc 'printf \"\\n%s\" \"$PATH\"' </dev/null 2>/dev/null | tail -n 1)",
     'export PATH="$PATH:$theirs:$HOME/.local/bin:$HOME/bin:$HOME/.npm-packages/bin:$HOME/.npm-global/bin:$HOME/.opencode/bin:/usr/local/bin:/opt/homebrew/bin"',
-    'if command -v "$program" >/dev/null; then exec "$program" "$@"; fi',
+    _TRUSTED_PATH,
+    "shift 4",
+    'if found=$(command -v "$program"); then cd "$folder" && exec "$found" "$@"; exit 1; fi',
     'if [ -n "$package" ] && command -v npx >/dev/null; then exec npx --yes --package="$package" -- "$program" "$@"; fi',
     'echo "$program is not installed there${package:+, nor is npx, which would run it}" >&2',
     "exit 127",
@@ -132,7 +145,7 @@ def create(root: Path, agent: str, host: str, folder: str) -> AgentWorktree:
     host, folder = ssh.checked_host(host), ssh.checked_folder(folder)
     program = ssh.program([root])
     repository = _repository(program, root, host, folder)
-    wt = worktree.create(root, f"{agent}-{_word(host)}")
+    wt = worktree.create(root, f"{agent}-{_word(host)}", elsewhere=True)
     copy = Copy(host, str(PurePosixPath(repository) / ".candide" / "worktrees" / f"{wt.name}-{secrets.token_hex(3)}"))
     try:
         _push(program, root, copy, f"{wt.branch}:refs/heads/agent/{copy.name}")
@@ -201,7 +214,7 @@ class Machine:
 
     def command(self, spec: AgentSpec) -> list[str]:
         program, *arguments = spec.command[1:] if spec.command[0] == "{npm-bin}" else spec.command
-        return ssh.argv(ssh.program([self._root]), self.host, _AGENT, self.folder, program, spec.npm, *arguments)
+        return ssh.argv(ssh.program([self._root]), self.host, _AGENT, self._copy.repository, self.folder, program, spec.npm, *arguments)
 
     def uri(self, path: Path) -> str:
         """Of the file whose place here is `path`: in the mirror, or in the project."""

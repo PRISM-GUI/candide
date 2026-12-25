@@ -60,7 +60,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Agent sessions
 
 - An agent on another machine (ssh): never run with a real machine nor a real agent, only with a fake `ssh`. The other machine needs `sh` (no Windows).
-  Large files it makes and git does not ignore are copied here after each turn, whatever their size.
+  Of Git LFS files only the pointers come here: Keep writes the pointer (`git lfs checkout` makes the file), and a pull request from here lacks
+  the objects the agent added. Large files it makes and git does not ignore are copied here after each turn, whatever their size.
 - File writes through the client (`fs/write_text_file`): never tried with a real agent.
 - Pasted pictures: never tried on a Mac.
 

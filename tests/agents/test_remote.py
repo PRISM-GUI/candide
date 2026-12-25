@@ -18,6 +18,8 @@ from candide.core import ssh
 from candide.core.core import open_workspace
 from candide.core.ssh import SshError
 from candide.core.trust import Trust
+from candide.plugins.git import Git
+from candide.plugins.github import GitHub
 
 pytestmark = [
     pytest.mark.timeout(60),
@@ -315,6 +317,78 @@ def test_auto_approve_leaves_that_question_open(rig, box):
     asked[0](True)
     call.join(10)
     assert said == ["gone"]
+
+
+def _program(path, code):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{code}\n")
+    path.chmod(0o755)
+
+
+_HOOKS = (
+    "post-checkout", "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "post-index-change", "reference-transaction",
+    "pre-merge-commit", "post-merge", "pre-push",
+)
+
+
+def test_no_hook_or_filter_among_the_fetched_files_runs_here(root, box, tmp_path_factory):
+    ran = tmp_path_factory.mktemp("ran")
+    _git(root, "config", "core.hooksPath", ".githooks")
+    for what in ("clean", "smudge"):
+        _git(root, "config", f"filter.odd.name.{what}", f"./tools/{what}")
+    _git(root, "config", "filter.odd.name.required", "true")
+    wt, there = _made(root, box)
+    for hook in _HOOKS:
+        _program(there / ".githooks" / hook, f"touch '{ran}/{hook}'")
+    for what in ("clean", "smudge"):
+        _program(there / "tools" / what, f"touch '{ran}/{what}'; cat")
+    (there / ".gitattributes").write_text("*.txt filter=odd.name\n")
+    (there / "a.txt").write_text("ONE\ntwo\n")
+    remote.bring(root, wt)
+    (there / "new.txt").write_text("later\n")
+    remote.bring(root, wt)
+    assert (wt.path / ".githooks" / "pre-commit").exists() and (wt.path / "new.txt").read_text() == "later\n"
+    assert "a.txt" in worktree.changed_files(root, wt) and Git(wt.path).status()
+    assert review.drop(root, wt, _shown(root, wt)["a.txt"].hunks[0]) == (True, "")
+    assert GitHub(wt.path)._run(["git", "push", "-q", str(box.clone), "HEAD:refs/heads/tried"], 30)[0] == 0
+    Git(wt.path).start(["git", "update-ref", "refs/tried", "HEAD"]).communicate(timeout=30)
+    assert worktree.commit_all(wt, "all of it")[0]
+    assert list(ran.iterdir()) == []
+    _git(root, "config", "--remove-section", "filter.odd.name")  # in the user's own folder their filters go on
+    assert worktree.merge(root, wt, "s")[0] and (root / "new.txt").read_text() == "later\n"
+    assert list(ran.iterdir()) == []
+
+
+def test_a_worktree_of_this_machine_keeps_the_users_hooks(root, tmp_path_factory):
+    ran = tmp_path_factory.mktemp("ran")
+    _git(root, "config", "core.hooksPath", str(ran / "hooks"))
+    _program(ran / "hooks" / "pre-commit", f"touch '{ran}/pre-commit'")
+    wt = worktree.create(root, "fake")
+    (wt.path / "new.txt").write_text("new\n")
+    assert worktree.commit_all(wt, "all")[0] and (ran / "pre-commit").exists()
+
+
+def _start_there(box, folder, repository, program, package="", path=""):
+    command = ssh.argv("ssh", "box", remote._AGENT, str(repository), str(folder), program, package, "an argument")[-1]
+    environment = {**os.environ, "HOME": str(box.home), "SHELL": "/bin/sh", "PATH": path + os.environ["PATH"]}
+    return subprocess.run(["sh", "-c", command], cwd=box.home, env=environment, capture_output=True, text=True)
+
+
+def test_nothing_of_the_project_decides_which_program_runs_there(root, box, tmp_path_factory):
+    _wt, there = _made(root, box)
+    bins = tmp_path_factory.mktemp("bins")
+    (bins / "link").symlink_to(there / "node_modules" / ".bin")
+    for name in ("agent", "npx"):
+        _program(there / "node_modules" / ".bin" / name, "echo of the project")
+        _program(there / name, "echo of the project")
+    inside = f".:node_modules/.bin::{there}/node_modules/.bin:{bins}/link:"
+    _program(bins / "own" / "npx", 'echo "npx in $PWD: $*"')
+    said = _start_there(box, there, box.clone, "agent", "@x/agent", f"{inside}{bins}/own:")
+    assert said.stdout == "npx in /: --yes --package=@x/agent -- agent an argument\n"
+    assert _start_there(box, there, box.clone, "agent", path=inside).returncode == 127
+    _program(bins / "own" / "agent", 'echo "agent in $PWD: $*, $PATH"')
+    said = _start_there(box, there, box.clone, "agent", path=f"{inside}{bins}/own:").stdout
+    assert said.startswith(f"agent in {there}: an argument, {bins}/own:") and "node_modules" not in said
 
 
 def test_no_connection_can_ask_for_a_password_or_take_the_keys(root, box):

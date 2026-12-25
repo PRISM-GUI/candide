@@ -41,7 +41,13 @@ project can ship, and it goes when the branch goes.
   with `-`; a folder begins with `/` or `~/` and has no control character nor backslash. Ports, keys and jumps are the
   business of `~/.ssh/config`. Every remote command is one fixed script; what varies is passed as quoted arguments.
 - **The agent's program** is looked for on that machine: in the PATH of a login shell and where npm, uv and opencode put programs;
-  else `npx` runs the version of Claude Code's adapter that Candide uses here. It must be logged in there.
+  else `npx` runs the version of Claude Code's adapter that Candide uses here. It must be logged in there. It is looked for from `/`,
+  without the relative folders of the PATH nor those inside the project, and `npx` runs in `/`: a `node_modules/.bin` or a `.npmrc` of the
+  project decides nothing.
+- **Git in the mirror runs no hook and no filter** (`plugins/git_guard.py`): `core.hooksPath = .githooks` or a filter's `./tools/clean` of the
+  user's configuration would be files the other machine sent. This holds for the review, the commit before a merge, the push of a pull
+  request, and `gh`. The merge into the user's folder runs without hooks too, but with their filters: those files are then the project's.
+  The hooks there do not run either for what Candide itself does.
 - **A lost connection** is noticed within a minute (`ServerAliveInterval`), and said. "Continue" in the ⋯ menu takes the conversation up again
   (`session/load`) in the same worktree; so does "+" after a restart. It works for a local session that ended too.
 - **A worker elsewhere**: `agents.start(task, machine="box", folder="~/prog/project")`. It always asks the user, with the machine and the
@@ -52,4 +58,4 @@ project can ship, and it goes when the branch goes.
 
 - Windows on the other side: the scripts are for `sh`.
 - Large files the agent makes and git does not ignore are copied after each turn.
-- Submodules and Git LFS files: only what git itself fetches.
+- Submodules: only what git itself fetches. Git LFS files: their pointers, since LFS is a filter.

@@ -6,6 +6,7 @@ from pathlib import Path
 
 # Candide's own folder rule, so .candide never shows as a change in the user's tree.
 from candide.core.core import _ignore_in_git
+from candide.plugins import git_guard
 from candide.plugins.git import Git
 
 
@@ -16,7 +17,8 @@ class AgentWorktree:
     branch: str
 
 
-def create(root: Path, agent: str) -> AgentWorktree:
+def create(root: Path, agent: str, elsewhere: bool = False) -> AgentWorktree:
+    """`elsewhere`: its files will be those of another machine, whose programs git must not run."""
     root = Path(root).resolve()
     git = Git(root)
     if not git.available():
@@ -27,10 +29,13 @@ def create(root: Path, agent: str) -> AgentWorktree:
     path = base / name
     base.mkdir(parents=True, exist_ok=True)
     _ignore_in_git(base.parent)
-    code, out, err = git._run(
+    if elsewhere:
+        git_guard.mark(path)
+    code, out, err = Git(root, writes=path)._run(
         ["git", "worktree", "add", "-b", branch, str(path), "HEAD"]
     )
     if code != 0:
+        git_guard.unmark(path)
         raise RuntimeError(_message(out, err) or "git worktree add failed")
     return AgentWorktree(name, path, branch)
 
@@ -177,7 +182,8 @@ def merge(root: Path, wt: AgentWorktree, session: str) -> tuple[bool, str]:
     committed, message = commit_all(wt, f"agent: {session}")
     if not committed:
         return False, message
-    code, out, err = git_root._run(["git", "merge", "--no-ff", wt.branch])
+    hooks = git_guard.NO_HOOKS if git_guard.is_marked(wt.path) else ()  # the merge may just have brought them
+    code, out, err = git_root._run(["git", *hooks, "merge", "--no-ff", wt.branch])
     if code == 0:
         return True, _message(out, err)
     code, conflicts, _ = git_root._run(
@@ -198,6 +204,7 @@ def discard(root: Path, wt: AgentWorktree) -> tuple[bool, str]:
     )
     if code != 0:
         return False, _message(out, err) or "git worktree remove failed"
+    git_guard.unmark(wt.path)
     code, out, err = git._run(["git", "branch", "-D", wt.branch])
     if code != 0:
         return False, _message(out, err) or "git branch -D failed"
