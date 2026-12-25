@@ -57,6 +57,15 @@ class HistoryKeeper:
         """`call(history)`, after what happened before is written."""
         return self._worker.submit(call, self._history)
 
+    def keep(self, paths: Iterable[str]) -> concurrent.futures.Future:
+        """The files and folders as they are now, before something takes lines from them. Answers with the files that
+        cannot be kept: too large, not text, ignored by git."""
+        return self._worker.submit(self._keep, list(paths))
+
+    def keep_text(self, path: str, data: bytes, by: str) -> concurrent.futures.Future:
+        """A text of `path` that is not the one on the disk. Answers whether it is kept."""
+        return self._worker.submit(self._keep_text, path, data, by)
+
     def observe(self, callback: Callable[[], None]) -> Callable[[], None]:
         """Called on the worker when there is something new. The answer ends it."""
         self._observers.append(callback)
@@ -68,6 +77,33 @@ class HistoryKeeper:
         self._worker.shutdown(wait=True)
         self._history.close()
 
+    def _keep(self, paths: list[str]) -> list[str]:
+        files = [file for path in paths for file in self._files_of(path) if os.path.lexists(self._root / file)]
+        taken = set(self._not_ignored(files))
+        return [file for file in files if file not in taken or not self._holds(file)]
+
+    def _files_of(self, path: str) -> list[str]:
+        if not (self._root / path).is_dir() or self._git is None:
+            return [path]
+        return [file for file in self._git.untracked() if file.startswith(f"{path.rstrip('/')}/")]
+
+    def _holds(self, path: str) -> bool:
+        self._note_before(path, self._head)
+        data = self._read(path)
+        if data is not None and self._history.add(path, data, CHANGED):
+            self._tell()
+        return data is not None
+
+    def _keep_text(self, path: str, data: bytes, by: str) -> bool:
+        if not _is_kept(data) or not self._not_ignored([path]):
+            return False
+        self._history.add(path, data, CHANGED, by)
+        now = self._read(path)
+        if now is not None:  # the newest version stays the one on the disk
+            self._history.add(path, now, CHANGED)
+        self._tell()
+        return True
+
     def _later(self, call, *args) -> None:
         try:
             self._worker.submit(self._told, call, *args)
@@ -77,10 +113,13 @@ class HistoryKeeper:
     def _told(self, call, *args) -> None:
         try:
             if call(*args):
-                for callback in list(self._observers):
-                    callback()
+                self._tell()
         except (OSError, sqlite3.Error):
             _LOGGER.exception("the local history misses something")
+
+    def _tell(self) -> None:
+        for callback in list(self._observers):
+            callback()
 
     def _first_look(self) -> bool:
         """What git does not have, to know what it was before its first change; and what went while Candide was closed."""

@@ -366,7 +366,7 @@ def test_keep_all_reports_conflicts(window):
 
 def test_no_key_of_the_menus_means_two_things():
     keys = [item.key for item in menus.items() if item.key]
-    assert len([item for item in menus.REVIEW_MENU if item.key]) == 9
+    assert len([item for item in menus.REVIEW_MENU if item.key]) == 11
     assert len(keys) == len(set(keys))
 
 

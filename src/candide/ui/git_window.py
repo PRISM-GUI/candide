@@ -8,10 +8,12 @@ import concurrent.futures
 import dataclasses
 import functools
 import pathlib
+import sqlite3
 import threading
 from collections.abc import Callable
 
 from candide.core.file_moves import moved
+from candide.core.notebook import is_notebook
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_log import GitLog
@@ -20,7 +22,9 @@ from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
 from candide.ui.clipboard import copy_text
+from candide.ui.diff_parts import DiffParts
 from candide.ui.git_view import (
+    DIFF,
     Row,
     branch_summary,
     change_rows,
@@ -35,7 +39,6 @@ from candide.ui.meson_panel import Items
 
 _FETCH_SECONDS = 300.0
 _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
-DIFF = "diff:"
 PANEL = "git"
 _HISTORY_TAB = 1
 TRUST_QUESTION = (
@@ -69,6 +72,21 @@ def tab_title(key: str) -> str:
     name = key[len(DIFF) :].removeprefix("staged:")
     is_sha = len(name) == 40 and all(c in "0123456789abcdef" for c in name)
     return "Δ " + (name[:7] if is_sha else pathlib.PurePosixPath(name).name)
+
+
+def after_discarding(lost: list[str]) -> str:
+    """`lost`: the files the local history does not keep."""
+    if not lost:
+        return "What it was stays in its history."
+    others = "" if len(lost) == 1 else f" and {len(lost) - 1} more"
+    return f"This cannot be undone: {lost[0]}{others} is not kept in the local history."
+
+
+def _hold(keeper, paths: list[str]) -> list[str]:  # worker thread
+    try:
+        return keeper.keep(paths).result() if keeper is not None else paths
+    except (RuntimeError, OSError, sqlite3.Error):
+        return paths
 
 
 def _nothing() -> None:
@@ -157,7 +175,7 @@ class GitSide:
         self._heads: dict[str, str | None] = {}
         self._letters: dict[str, str] = {}
         self._rows: list[Row] = []
-        self._discard_path: str | None = None
+        self._if_yes: Callable[[], None] = _nothing  # what the question asked is about
         self._bars_timer: threading.Timer | None = None
         self._stopped = threading.Event()
         window.git_rows_source.choose = self._choose
@@ -167,6 +185,7 @@ class GitSide:
             1, thread_name_prefix="candide-git"
         )
         self.log = LogSide(window, self)
+        self.parts = DiffParts(window, self)
         window.core.panels.add(PANEL, "Git", self.build_panel, area="right", icon=panel_icons.CHANGES)
         for button, name in (
             (window.git_fetch, "fetch"),
@@ -189,7 +208,7 @@ class GitSide:
         self._menu_row: Row | None = None
         window.git_menu.on_open(self._menu_items)
         window.git_menu.on_choice(self._menu_choice)
-        window.discard_yes.observe(lambda _clicks: self._discard())
+        window.discard_yes.observe(lambda _clicks: self._said_yes())
         window.discard_no.observe(
             lambda _clicks: setattr(window.discard_popup, "open", False)
         )
@@ -322,7 +341,7 @@ class GitSide:
         # when a burst of workspace changes makes the queue visible.
         if self.git is None or self._stopped.is_set():
             return
-        self._submit(self._read, list(self.w._documents), then=self._apply)
+        self._submit(self._read, list(self.w._documents), self.parts.tabs(), then=self._apply)
 
     def opened(self, path: str) -> None:
         if self.git is not None and path not in self._heads:
@@ -354,14 +373,15 @@ class GitSide:
         if self.w._github is not None:
             self.w._github.refresh()
 
-    def _read(self, paths: list[str]):
+    def _read(self, paths: list[str], diffs: dict[str, tuple[str, bool]]):
         heads = {path: self.git.head_text(path) for path in paths}
-        return self.git.status(), self.git.incoming(), heads, GitLog(self.git).heads()
+        seen = {key: self.git.raw_diff(path, staged) for key, (path, staged) in diffs.items()}
+        return self.git.status(), self.git.incoming(), heads, GitLog(self.git).heads(), seen
 
     def _apply(self, future) -> None:
         w = self.w
         try:
-            status, incoming, heads, refs = future.result()
+            status, incoming, heads, refs, diffs = future.result()
         except (
             RuntimeError,
             OSError,
@@ -389,6 +409,7 @@ class GitSide:
         w.git_rows.refresh()
         self._heads.update(heads)
         self.log.heads(refs, self.git)
+        self.parts.read_again(diffs)
         for path in heads:
             self._show_bars(path)
         if w._pulls is not None:
@@ -460,18 +481,29 @@ class GitSide:
             self.w._reveal_panel("files")
             self.w.files.reveal(node)
 
-    def _ask_discard(self, path: str) -> None:
-        self._discard_path = path
-        self.w.discard_text.value = (
-            f"Discard the changes to {path}? This cannot be undone."
-        )
+    def ask(self, question: str, yes: str, act: Callable[[], None]) -> None:
+        """A question in a popup: `act()` if the user clicks `yes`."""
+        self._if_yes = act
+        self.w.discard_text.value = question
+        self.w.discard_yes.text = yes
         self.w.discard_popup.open = True
 
-    def _discard(self) -> None:
+    def _said_yes(self) -> None:
         self.w.discard_popup.open = False
-        if self._discard_path is not None:
-            self._act_named("discard", self._discard_path)
-            self._discard_path = None
+        act, self._if_yes = self._if_yes, _nothing
+        act()
+
+    def hold(self, paths: list[str], then: Callable[[list[str]], None]) -> None:
+        """The local history gets the files as they are, before something takes lines from them. `then` has those it
+        cannot keep."""
+        keeper = self.w.core.local_history
+        self._submit(functools.partial(_hold, keeper, paths), then=lambda done: then(done.result()))
+
+    def _ask_discard(self, path: str) -> None:
+        self.hold([path], functools.partial(self._ask_discard_held, path))
+
+    def _ask_discard_held(self, path: str, lost: list[str]) -> None:
+        self.ask(f"Discard the changes to {path}? {after_discarding(lost)}", "Discard", lambda: self._act_named("discard", path))
 
     def new_pull_request(
         self,
@@ -553,6 +585,9 @@ class GitSide:
         if target[0] == "file":
             _kind, path, staged = target
             key = f"{DIFF}staged:{path}" if staged else f"{DIFF}{path}"
+            if not is_notebook(path):  # a notebook's diff is of its cells, not of its lines
+                self.parts.open(key, path, staged)
+                return
             read = functools.partial(self.git.diff, path, staged)
         else:
             key, read = (
@@ -570,6 +605,7 @@ class GitSide:
     def _rename_diff(self, key: str, path: str, now: str) -> str:
         w, new_key = self.w, DIFF + now
         self.diffs[new_key] = self.diffs.pop(key)
+        self.parts.forget(key)
         w.open_files.push(new_key)
         w.open_files.erase(w.open_files.to_list().index(key))
         self._submit(functools.partial(self.git.diff_renamed, path, now), then=functools.partial(self._diff_read_again, new_key))
@@ -608,6 +644,26 @@ class GitSide:
             w.current_file.value = key
         else:
             w.open_files.push(key)
+
+    def build_diff(self, vb, key: str) -> None:
+        if self.parts.has(key):
+            self.parts.build(vb, key)
+        else:
+            vb.text_view(self.diffs[key])
+
+    def has_steps(self, key: str) -> bool:
+        """Whether there are changes to go through in the tab `key`."""
+        return self.repository and self.parts.has(key)
+
+    def is_file_diff(self, key: str) -> bool:
+        return self.repository and self.parts.has(key)
+
+    def step(self, forward: bool) -> None:
+        self.parts.step(forward)
+
+    def part_of_diff(self, *words: str) -> None:
+        if self.repository:
+            self.parts.act_here(*words)
 
     def _show_bars(self, path: str) -> None:
         document = self.w._documents.get(path)

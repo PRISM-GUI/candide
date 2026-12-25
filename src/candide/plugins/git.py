@@ -5,6 +5,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+from collections.abc import Collection
 
 from candide.core.changed_symbols import Hunk, parse_hunks
 from candide.core.code_model import Unavailable
@@ -12,6 +13,7 @@ from candide.core.files import read_regular
 from candide.core.notebook import MOST_BYTES, is_notebook
 from candide.core.trust import Trust, user_settings
 from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
+from candide.plugins.git_patch import parse, partial, shown
 from candide.plugins.notebook_diff import notebook_diff
 
 _NETWORK_SECONDS = 60.0
@@ -23,6 +25,8 @@ _LOG_FORMAT = "%H%x00%an%x00%at%x00%s"
 _SAFE = ("-c", "core.fsmonitor=false", "-c", "core.quotePath=false")
 _NO_PROGRAMS = ("--no-ext-diff", "--no-textconv")
 _MAX_WHOLE_FILE = 2_000_000
+_AS_A_PATCH = ("--no-color", "--no-relative", "-U3", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short")
+STAGE, UNSTAGE, DISCARD = "stage", "unstage", "discard"
 _DIFF_ARGS = (*_NO_PROGRAMS, "-U0", "--no-color", "--relative")
 
 
@@ -85,19 +89,32 @@ class Git:
         return self._diff(path, staged) if cells is None else cells
 
     def _diff(self, path: str, staged: bool) -> str:
+        return shown(self.raw_diff(path, staged))
+
+    def raw_diff(self, path: str, staged: bool) -> bytes:
+        """As git writes it, whatever the user's settings for diffs: `apply_part` takes parts of it."""
+        diff = ["git", "diff", *_NO_PROGRAMS, *_AS_A_PATCH]
         if staged:
-            _, out, _ = self._run(
-                ["git", "diff", *_NO_PROGRAMS, "--cached", "--", path]
-            )
+            _, out, _ = self._run_bytes([*diff, "--cached", "--", path])
             return out
         if not self._in_index(path):
             # An untracked file has no git diff: show the whole file as added.
-            code, out, _ = self._run(
-                ["git", "diff", *_NO_PROGRAMS, "--no-index", "--", "/dev/null", path]
-            )
-            return out if code in (0, 1) else ""
-        _, out, _ = self._run(["git", "diff", *_NO_PROGRAMS, "--", path])
+            code, out, _ = self._run_bytes([*diff, "--no-index", "--", "/dev/null", path])
+            return out if code in (0, 1) else b""
+        _, out, _ = self._run_bytes([*diff, "--", path])
         return out
+
+    def apply_part(self, act: str, path: str, seen: bytes, chosen: Collection[int]) -> tuple[bool, str]:
+        """STAGE, UNSTAGE or DISCARD the lines `chosen` of the diff the user saw, `seen` (their places in it)."""
+        diff = parse(seen)
+        if diff is None or self.raw_diff(path, act == UNSTAGE) != seen:
+            return False, f"{path} changed meanwhile: look again"
+        patch = partial(diff, os.fsencode(self._prefix() + path), chosen, undo=act != STAGE)
+        if patch is None:
+            return False, "No changed line is chosen"
+        where = [] if act == DISCARD else ["--cached"]
+        code, _, err = self._run_bytes(["git", "apply", *where, "--whitespace=nowarn", "-"], given=patch)
+        return code == 0, err.decode("utf-8", "replace")
 
     def diff_renamed(self, old: str, new: str) -> str:
         """What changed in `new` since git was told of it as `old`."""

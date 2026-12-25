@@ -779,7 +779,7 @@ def test_the_menu_discard_asks_and_restores_the_changed_file(trusted):
             app.wait_until(lambda: window.discard_popup.open, 5)
             assert (
                 window.discard_text.value
-                == "Discard the changes to a.py? This cannot be undone."
+                == "Discard the changes to a.py? What it was stays in its history."
             )
             window.discard_yes.value += 1
             app.wait_until(lambda: _labels(window) == ["Changes (1)", "  ? new.py"], 5)
@@ -814,7 +814,7 @@ def test_the_menu_discard_deletes_an_untracked_file(trusted):
             app.wait_until(
                 lambda: (
                     window.discard_text.value
-                    == "Discard the changes to new.py? This cannot be undone."
+                    == "Discard the changes to new.py? What it was stays in its history."
                 ),
                 5,
             )

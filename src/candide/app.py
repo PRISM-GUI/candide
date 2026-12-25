@@ -1183,6 +1183,8 @@ class _Window(prism.Model):
     def _step_change(self, forward: bool) -> None:
         if is_pull_key(self.current_file.value):
             self._pulls.step(forward)
+        elif self._git.has_steps(self.current_file.value):
+            self._git.step(forward)
         else:
             self._review.step(forward)
 
@@ -1904,7 +1906,7 @@ class _Window(prism.Model):
             self._diagram_tabs.build(vb, path)
             return
         if path in self._git.diffs:
-            vb.text_view(self._git.diffs[path])
+            self._git.build_diff(vb, path)
             return
         if path in self._review.documents:
             self._review.build_tab(vb, path)
@@ -3083,6 +3085,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         trust_yes = prism.button("Trust")
         trust_no = prism.button("Not now", primary=False)
         git_menu = prism.context_menu([])
+        df_menu = prism.context_menu([])
         discard_popup = prism.popup(modal=True, width=480)
         discard_text = prism.label("", wrap=True)
         discard_yes = prism.button("Discard")

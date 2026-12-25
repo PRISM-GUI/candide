@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one that names its board), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one that names its board), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -222,6 +222,8 @@ DEBUG_MENU = (
 REVIEW_MENU = (
     Item("Review Uncommitted Changes", "review.changes", "Ctrl+Alt+G", needs="git"),
     Item("Review Branch", "review.branch", needs="git"),
+    Item("Stage or Unstage Lines", "window.stage_lines", "Ctrl+Alt+A", needs="file_diff"),
+    Item("Discard Lines", "window.discard_lines", "Ctrl+Alt+Z", needs="file_diff"),
     Item("Keep Change", "review.keep", "Ctrl+Alt+K", needs="review"),
     Item("Drop Change", "review.drop", "Ctrl+Alt+R", needs="review"),
     Item("Next Change", "review.next", "Alt+F5", needs="diff"),

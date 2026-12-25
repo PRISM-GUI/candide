@@ -17,6 +17,8 @@ from candide.ui.window_tools import WindowTools
 _MUTATING = frozenset(
     {
         "window.save",
+        "window.stage_lines",
+        "window.discard_lines",
         "window.run_file",
         "window.run_target",
         "window.profile_file",
@@ -144,6 +146,14 @@ _POSTED = {
     "window.new_branch": (
         lambda w: w._branches("new_branch"),
         "Asks for the name of a new git branch, made from where the project is and checked out.",
+    ),
+    "window.stage_lines": (
+        lambda w: w._git.part_of_diff("Stage", "Unstage"),
+        "In the shown diff of a changed file, stages the selected lines or the change at the caret; unstages them in a staged one.",
+    ),
+    "window.discard_lines": (
+        lambda w: w._git.part_of_diff("Discard"),
+        "In the shown diff of a changed file, takes back the selected lines or the change at the caret.",
     ),
     "review.keep": (
         lambda w: w._review.keep_at_caret(),

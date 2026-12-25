@@ -1,6 +1,6 @@
 """The right-click items of the editor tabs, the editor and the output panels."""
 
-from candide.ui.git_window import DIFF
+from candide.ui.git_view import DIFF
 from candide.ui.kept_rows import TAKE_BACK
 from candide.ui.menus import NOTEBOOK_MENU, SEPARATOR
 from candide.ui.review_window import PREFIX as REVIEW

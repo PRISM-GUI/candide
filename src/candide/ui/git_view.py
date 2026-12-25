@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
 
+DIFF = "diff:"  # what a diff tab's name begins with
+
 # The Changes tab's glyphs (Nerd Font codicons, present in the PRISM font).
 ADD = "\U0000EA60"
 REMOVE = "\U0000EB3B"
