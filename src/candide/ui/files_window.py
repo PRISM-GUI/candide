@@ -37,7 +37,7 @@ class FilesSide:
         vb.vstack(
             lambda: (
                 vb.widget(self.w.delete_text),
-                vb.hstack(self.w.delete_yes, self.w.delete_no),
+                vb.hstack(lambda: (vb.spacer(), vb.widget(self.w.delete_no), vb.widget(self.w.delete_yes))),
             )
         )
 

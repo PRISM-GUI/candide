@@ -265,7 +265,7 @@ class TerminalSide:
         vb.vstack(lambda: (vb.widget(self.w.tm_name_title), vb.widget(self.w.tm_name)))
 
     def build_confirm(self, vb) -> None:
-        vb.vstack(lambda: (vb.widget(self.w.tm_confirm_text), vb.hstack(self.w.tm_yes, self.w.tm_no)))
+        vb.vstack(lambda: (vb.widget(self.w.tm_confirm_text), vb.hstack(lambda: (vb.spacer(), vb.widget(self.w.tm_no), vb.widget(self.w.tm_yes)))))
 
     def keys_changed(self) -> None:
         for shell in (*self._shells.values(), *self._spare):

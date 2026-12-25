@@ -43,7 +43,7 @@ class ProjectChanges:
 
     def build(self, vb) -> None:
         w = self.w
-        vb.vstack(lambda: (vb.widget(w.pc_title), vb.widget(w.pc_text), vb.hstack(w.pc_yes, w.pc_no)))
+        vb.vstack(lambda: (vb.widget(w.pc_title), vb.widget(w.pc_text), vb.hstack(lambda: (vb.spacer(), vb.widget(w.pc_no), vb.widget(w.pc_yes)))))
 
     def make(self, title: str, changes: list[Change], then: Callable[[], None] = lambda: None) -> None:
         """Edits of text are made at once, and are the editor's to undo. `then` follows."""

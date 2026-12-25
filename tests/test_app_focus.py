@@ -7,7 +7,8 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.debugger import DebugState, Frame
 from candide.core.output import OutputEvent
-from test_app_agents import _on_logic_thread
+from candide.core.trust import Trust
+from test_app_agents import FAKE_SPEC, _click, _echoed, _on_logic_thread, _start
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -84,3 +85,51 @@ def test_enter_makes_the_python_environment(window, monkeypatch):
         app.type_text("3.13")
         app.press_keys(["Enter"])
         app.wait_until(lambda: made == ["3.13"], 5)
+
+
+@pytest.fixture
+def with_agent(tmp_path, monkeypatch):
+    """A window with the fake agent to start."""
+    monkeypatch.setattr("candide.agents.sessions.load_agents", lambda: [FAKE_SPEC])
+    monkeypatch.setattr("candide.ui.agents_window.load_agents", lambda: [FAKE_SPEC])
+    (tmp_path / "a.py").write_text("one = 1\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    yield window
+    window.close()
+
+
+def test_what_is_typed_after_an_agent_is_started_goes_to_it(with_agent):
+    window = with_agent
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._open("a.py"))
+        _on_logic_thread(window, app, lambda: window._menu_bar._view_chosen("Agents"))
+        _click(window, app, window.ag_plus)
+        _start(window, app)
+        app.type_text("hello")
+        app.wait_until(lambda: window.ag_prompt.value == "hello", 5)
+        app.press_keys(["Enter"])
+        app.wait_until(lambda: _echoed(window, "hello"), 10)
+        assert window._documents["a.py"].text == "one = 1\n"
+
+
+def test_enter_in_the_prompt_without_a_session_asks_which_agent_then_sends(with_agent):
+    window = with_agent
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("  "))
+        assert not window.ag_popup.open
+        window.ag_prompt.value = "hello"
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("hello"))
+        assert window.ag_popup.open and window.ag_prompt.value == "hello"
+        _start(window, app)
+        app.wait_until(lambda: _echoed(window, "hello") and window.ag_prompt.value == "", 10)
+
+
+def test_cancelling_the_choice_sends_nothing_later(with_agent):
+    window = with_agent
+    with prism.headless(window, timeout=20) as app:
+        window.ag_prompt.value = "hello"
+        _on_logic_thread(window, app, lambda: window._agents._prompt_entered("hello"))
+        _click(window, app, window.ag_cancel_new)
+        _start(window, app)
+        assert window.ag_prompt.value == "hello" and "hello" not in window.ag_transcript.text

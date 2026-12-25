@@ -86,7 +86,7 @@ class SearchSide:
 
     def build_question(self, vb) -> None:
         w = self.w
-        vb.vstack(lambda: (vb.widget(w.se_replace_text), vb.hstack(w.se_replace_yes, w.se_replace_no)))
+        vb.vstack(lambda: (vb.widget(w.se_replace_text), vb.hstack(lambda: (vb.spacer(), vb.widget(w.se_replace_no), vb.widget(w.se_replace_yes)))))
 
     def show(self, where: str | None = None) -> None:
         """The panel, ready to type in. The text selected in the editor is searched for."""

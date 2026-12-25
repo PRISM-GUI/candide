@@ -120,7 +120,7 @@ class StartWindow(prism.Model):
     def _stop_question(self, vb) -> None:
         vb.vstack(lambda: (
             vb.widget(self.stop_text),
-            vb.hstack(lambda: (vb.spacer(), vb.widget(self.stop_go), vb.widget(self.stop_cancel))),
+            vb.hstack(lambda: (vb.spacer(), vb.widget(self.stop_cancel), vb.widget(self.stop_go))),
         ))
 
     def _column(self, vb) -> None:

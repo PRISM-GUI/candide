@@ -39,7 +39,12 @@ class TabsSide:
 
     def build(self, vb) -> None:
         w = self.w
-        vb.vstack(lambda: (vb.widget(w.ct_text), vb.hstack(w.ct_save, w.ct_discard, w.ct_cancel)))
+        vb.vstack(
+            lambda: (
+                vb.widget(w.ct_text),
+                vb.hstack(lambda: (vb.spacer(), vb.widget(w.ct_cancel), vb.widget(w.ct_discard), vb.widget(w.ct_save))),
+            )
+        )
 
     def chosen(self, label: str) -> None:
         action = {

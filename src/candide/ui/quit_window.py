@@ -46,10 +46,11 @@ class QuitSide:
                 vb.widget(w.qt_text),
                 vb.hstack(
                     lambda: (
-                        vb.visible_if(w.qt_can_save, lambda: vb.widget(w.qt_save)),
-                        vb.widget(w.qt_quit),
-                        vb.visible_if(w.qt_can_stop, lambda: vb.widget(w.qt_stop)),
+                        vb.spacer(),
                         vb.widget(w.qt_cancel),
+                        vb.visible_if(w.qt_can_stop, lambda: vb.widget(w.qt_stop)),
+                        vb.widget(w.qt_quit),
+                        vb.visible_if(w.qt_can_save, lambda: vb.widget(w.qt_save)),
                     )
                 ),
             )

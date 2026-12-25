@@ -255,6 +255,8 @@ class AgentsSide:
         self._task: Task | None = None  # what the new-session popup is open for
         self._takers: dict[str, int | Terminal] = {}  # who can take it without a new agent, by label
         self._leftovers: list = []
+        self._opening = 0  # sessions asked for that are not there yet
+        self._sent_early = False  # Enter in the prompt before there was a session: it gets the text
         self._current: int | None = None
         self._showing = False
         self._ask = tuple(
@@ -320,7 +322,7 @@ class AgentsSide:
             (w.ag_start, self._start_clicked),
             (w.ag_cancel, self._cancel_turn),
             (w.ag_next_back, self._take_back),
-            (w.ag_cancel_new, lambda: setattr(w.ag_popup, "open", False)),
+            (w.ag_cancel_new, self._not_started),
         ):
             button.observe(lambda _clicks, act=act: act())
 
@@ -760,14 +762,12 @@ class AgentsSide:
         if self._task is not None and agent is not None:
             self.starting.append(self._task)
         if past is not None:
-            self._submit(
-                self.sessions.resume, past, w.ag_new_auto.value, then=self._resumed, worker=self._opener
-            )
+            self._open_session(self.sessions.resume, past, w.ag_new_auto.value, then=self._resumed)
             return
         if agent is None:
             w.status.value = "Choose an agent first"
             return
-        self._submit(
+        self._open_session(
             self._open_for,
             self._task,
             agent,
@@ -775,8 +775,23 @@ class AgentsSide:
             w.ag_new_auto.value,
             project=self._projects.get(w.ag_project.value) if self._task is None else None,
             then=self._opened,
-            worker=self._opener,
         )
+
+    def _open_session(self, call, *args, then, **more) -> None:
+        self._opening += 1
+        if self._task is None:
+            self.w.ag_prompt.focus()
+        self._submit(self._opening_ends, call, *args, then=then, worker=self._opener, **more)
+
+    def _opening_ends(self, call, *args, **more) -> int:  # on the opener's thread
+        try:
+            return call(*args, **more)
+        finally:
+            self.w._post(lambda: setattr(self, "_opening", self._opening - 1))
+
+    def _not_started(self) -> None:
+        self._sent_early = False
+        self.w.ag_popup.open = False
 
     def _give_to(self, taker: int | Terminal, task: Task) -> None:
         if isinstance(taker, int):
@@ -827,10 +842,25 @@ class AgentsSide:
     def _opened(self, session_id: int) -> None:
         self._view(session_id)
         self._select(session_id)
+        if self._sent_early:
+            self._sent_early = False
+            self.submit(self.w.ag_prompt.value)
 
     def _prompt_entered(self, text: str) -> None:
-        if not self._completion.accept():
+        if self._completion.accept():
+            return
+        if self._current_view() is None and text.strip():
+            self._ask_who(text)
+        else:
             self.submit(text)
+
+    def _ask_who(self, text: str) -> None:
+        """Nobody to send it to: it stays in the prompt, for the session that starts or that the user starts now."""
+        self._sent_early = True
+        if self._opening:
+            self.w.status.value = "It is sent when the agent has started"
+        else:
+            self._open_new_popup(None)
 
     def submit(self, text: str) -> None:
         view = self._current_view()

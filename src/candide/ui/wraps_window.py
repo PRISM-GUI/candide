@@ -65,7 +65,7 @@ class WrapsSide:
 
     def build_confirm(self, vb) -> None:
         w = self.w
-        vb.vstack(lambda: (vb.widget(w.wraps_question), vb.hstack(w.wraps_yes, w.wraps_no)))
+        vb.vstack(lambda: (vb.widget(w.wraps_question), vb.hstack(lambda: (vb.spacer(), vb.widget(w.wraps_no), vb.widget(w.wraps_yes)))))
 
     def refresh(self) -> None:
         if self._available():  # quietly: it follows actions whose message must stay
