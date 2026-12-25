@@ -444,6 +444,24 @@ def _reopened(tmp_path, change=None):
     return build_window(open_workspace(tmp_path))
 
 
+def test_the_file_that_was_shown_is_the_current_one_again(tmp_path):
+    names = ["a.py", "b.py", "c.py"]
+    window = _window_with_files(tmp_path, names)
+    with prism.headless(window, timeout=20) as app:
+        for name in names:
+            window.open_file(name)
+        app.wait_until(lambda: window.current_path == "c.py", 10)
+        window.open_file("b.py")
+        app.wait_until(lambda: window.current_path == "b.py", 10)
+    window.close()
+    again = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(again, timeout=20) as app:
+            app.wait_until(lambda: again.current_path == "b.py" and again.status.value == "b.py", 10)
+    finally:
+        again.close()
+
+
 def test_a_layout_with_every_panel_on_a_side_bar_comes_back(tmp_path):
     (tmp_path / "a.py").write_text("", encoding="utf-8")
 

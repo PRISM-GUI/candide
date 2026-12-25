@@ -2126,6 +2126,7 @@ class _Window(prism.Model):
                     and _valid_layout(payload.get("layout"))
                 ):
                     self._saved_carets = _valid_carets(payload.get("carets"))
+                    self._saved_current = payload.get("current")
                     places, layout, panels = _saved_places(payload), payload["layout"], self.core.panels
                     if not payload.get("tools_apart"):  # saved when a new panel could land among the files
                         layout = panels.out_of_documents(layout)
@@ -2134,14 +2135,15 @@ class _Window(prism.Model):
                         layout, places["auto_hidden"], {*places["closed"], *places["floating"]}
                     )
                     return layout, {**places, "auto_hidden": folded}
-        self._saved_carets = {}
+        self._saved_carets, self._saved_current = {}, None
         layout, folded = self.core.panels.default_layout(_START)
         return layout, {**_saved_places({}), "auto_hidden": folded}
 
     def _reopen_saved_files(self) -> None:
         """The files the saved layout shows, open again so that it comes back as it was."""
         files = set(self.core.workspace.files())
-        for path in panel_names(self.layout.value):
+        last = lambda path: path == self._saved_current  # the one opened last is the current one
+        for path in sorted(panel_names(self.layout.value), key=last):
             if path in files:
                 self._open(path, recent=False, focus=False)
                 if path in self._saved_carets and path in self._documents:
@@ -2164,6 +2166,7 @@ class _Window(prism.Model):
                     "floating": self.layout.floating,
                     "auto_open": self.layout.auto_open,
                     "places": self.layout.places,
+                    "current": self.current_file.value,
                     "carets": {path: self._documents[path].caret for path in self.open_files.to_list() if path in self._documents},
                 },
             ),
