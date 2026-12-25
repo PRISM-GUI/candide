@@ -330,6 +330,11 @@ def _review_of(core, session_id: int) -> str:
         return ""
 
 
+def _reviews_in_use(core) -> set[str]:
+    sessions = core.agents.running() if core.agents is not None else ()
+    return {getattr(each.purpose, "key", "") for each in sessions if not each.ended}
+
+
 def activate(core):
     # simplify: a folder trusted after opening gets these commands at the next start.
     root = core.workspace.root
@@ -346,6 +351,6 @@ def activate(core):
     add_tools(core)
     GitLogCommands(core, GitLog(git))
     GitFacts(core, git)
-    core.change_review = ChangeReview(user_settings() / "review_talks", functools.partial(_review_of, core))
+    core.change_review = ChangeReview(user_settings() / "review_talks", functools.partial(_review_of, core), functools.partial(_reviews_in_use, core))
     add_commands(core.commands, core.change_review)
     return GitPlugin(core, git).stop

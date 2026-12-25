@@ -8,17 +8,17 @@ from __future__ import annotations
 import concurrent.futures
 import dataclasses
 import functools
-import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from candide.core.files import read_json, set_aside, write_atomic
+from candide.core.settings import SettingsError
 from candide.core.trust import user_settings
 from candide.plugins.change_review import USER, ChangeReview, Talk
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import Draft, LineComment
-from candide.plugins.local_review import CHANGES, NoOtherBranch, read_local
+from candide.plugins.local_review import CHANGES, NoOtherBranch, branch_is_gone, read_local
 from candide.plugins.pull_review import Pull, PullFile, commentable, read_pull
+from candide.plugins.review_kept import Kept, KeptReviews
 from candide.ui.pull_review_view import (
     Diff,
     SAID_LINK,
@@ -41,8 +41,6 @@ from candide.ui.review_agent import ReviewAgent
 from candide.ui.review_view import change_block
 
 _PREFIX = "pull:"
-_DRAFTS = "review_drafts.json"
-_MAX_DRAFTS_BYTES = 4 * 1024 * 1024
 _FAR = "GitHub takes comments on one change and the three lines around it."
 
 
@@ -63,18 +61,8 @@ class _Read:
     title: str
     diffs: dict[str, Diff]
     comments: list[LineComment]
-    kept: _Kept
+    kept: Kept
     note: str  # on what is not shown
-
-
-@dataclass
-class _Kept:
-    """What the user leaves of a review between two sittings."""
-
-    head: str = ""  # the version the drafts are about
-    drafts: list[Draft] = field(default_factory=list)
-    seen: dict[str, str] = field(default_factory=dict)  # path -> digest of the changes seen
-    typed: dict[tuple[str, str, int], str] = field(default_factory=dict)  # at a place, not added
 
 
 class PullReviewSide:
@@ -84,6 +72,7 @@ class PullReviewSide:
         # two: files on disk do not wait for GitHub
         self._worker = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-review")
         self._stopped = False
+        self._store_of = KeptReviews(user_settings())
         self._review: ChangeReview = window.core.change_review
         self._review.on_change = lambda: window._post(self._talks_changed)
         self._people = window.new_document("")  # shown nowhere
@@ -101,7 +90,10 @@ class PullReviewSide:
         self._stale = False  # and they changed meanwhile
         self._sending = False
         self._submitting: tuple[Pull, list[Draft]] | None = None  # what the form is open for
-        self._sizes = [20.0, 56.0, 24.0]
+        self._sizes, self._heights = [20.0, 56.0, 24.0], [65.0, 35.0]
+        self._forgot = False  # the reviews of branches that are gone
+        self._unobserve = window.core.settings.observe(lambda now: window._post(lambda: self._place_talk(now.review_talk_below)))
+        self._place_talk(window.core.settings.current.review_talk_below)
         files = window.pv_files_source
         files.open, files.see = self._show_file, self._see
         window.pv_files.observe_activate(files.activate)
@@ -139,12 +131,35 @@ class PullReviewSide:
                 ),
                 vb.visible_if(w.pv_note_show, lambda: vb.widget(w.pv_note)),
                 vb.split(
-                    [lambda: vb.tree(w.pv_files, detail=False, filter=True), lambda: self._build_diff(vb), lambda: self._build_talk(vb)],
+                    [
+                        lambda: vb.tree(w.pv_files, detail=False, filter=True),
+                        lambda: self._build_middle(vb),
+                        (w.pv_talk_beside, lambda: self._build_talk(vb)),
+                    ],
                     sizes=self._sizes,
                     on_resize=lambda sizes: setattr(self, "_sizes", sizes),
                 ),
             )
         )
+
+    def _build_middle(self, vb) -> None:
+        vb.split(
+            [lambda: self._build_diff(vb), (self.w.pv_talk_below, lambda: self._build_talk(vb))],
+            sizes=self._heights,
+            on_resize=lambda sizes: setattr(self, "_heights", sizes),
+            vertical=True,
+        )
+
+    def move_talk(self) -> None:
+        """The conversation goes under the changes, for a narrow window, or back beside them."""
+        settings = self.w.core.settings
+        try:
+            settings.set("review_talk_below", not settings.current.review_talk_below)
+        except (SettingsError, OSError) as error:
+            self.w.status.value = str(error)
+
+    def _place_talk(self, below: bool) -> None:
+        self.w.pv_talk_below.value, self.w.pv_talk_beside.value = below, not below
 
     def _build_diff(self, vb) -> None:
         w = self.w
@@ -243,6 +258,7 @@ class PullReviewSide:
             self._keep_typed()
             self._store()
         self._agent.stop()
+        self._unobserve()
         self._review.on_change = lambda: None
 
     def end(self) -> None:
@@ -279,10 +295,11 @@ class PullReviewSide:
     def _read(self, what: int | str) -> _Read:
         if isinstance(what, str):
             pull = read_local(self._github.root, what)
-            return _Read(pull, pull.title, {file.path: diff_of(file) for file in pull.files}, [], _Kept(), "")
+            self._forget_gone_branches(pull.key)
+            return _Read(pull, pull.title, {file.path: diff_of(file) for file in pull.files}, [], Kept(), "")
         number = what
         now = self._github.pull_commits(number)
-        kept = _kept(f"{now.repository}#{number}")
+        kept = self._store_of.read(f"{now.repository}#{number}")
         pull = read_pull(self._github, number, now, kept.head if kept.drafts else now.head)
         diffs = {file.path: diff_of(file) for file in pull.files}
         if pull.head != now.head:  # GitHub's line numbers are the newest version's
@@ -293,6 +310,14 @@ class PullReviewSide:
         left = len(comments) - len(placed)
         note = f"{left} more on GitHub, not on a line shown here" if left else ""
         return _Read(pull, now.title, diffs, placed, kept, note)
+
+    def _forget_gone_branches(self, shown: str) -> None:
+        if self._forgot:
+            return
+        self._forgot = True
+        gone = functools.cache(branch_is_gone(self._github.root, shown))
+        self._store_of.forget(gone)
+        self._review.forget(gone)
 
     def _started(self, asked: int, quiet: bool, future) -> None:
         if asked != self._asked:
@@ -316,7 +341,7 @@ class PullReviewSide:
             every = "every change is committed" if pull.local == CHANGES else f"no commit in {pull.title}"
             self.w.status.value = f"Nothing to review: {every}"
             return
-        read.kept = _kept(pull.key)  # as it is now: the reading took a while, and the user went on
+        read.kept = self._store_of.read(pull.key)  # as it is now: the reading took a while, and the user went on
         if read.kept.drafts and read.kept.head != pull.head:  # begun meanwhile, on the version shown
             self.start(pull.number)
             return
@@ -695,7 +720,7 @@ class PullReviewSide:
 
     def _store(self) -> None:
         self._read_one.kept.typed = dict(self._unsaved)
-        _keep(self.pull, self._read_one.kept)
+        self._store_of.write(self.pull.key, self.pull.head, self._read_one.kept)
 
     def _keep_typed(self) -> None:
         """What was typed at a place and not added comes back with the caret."""
@@ -782,9 +807,9 @@ class PullReviewSide:
             return
         self.w.pv_body.value = ""
         self.w.status.value = "Review sent"
-        kept = _kept(pull.key)
+        kept = self._store_of.read(pull.key)
         kept.drafts = [draft for draft in kept.drafts if draft not in sent]  # one written while it was sent
-        _keep(pull, kept)
+        self._store_of.write(pull.key, pull.head, kept)
         if self.active and self.pull.key == pull.key:
             self._read_one.kept = kept
             self._show_files()
@@ -803,52 +828,3 @@ def _name_of(pull: Pull) -> str:
         return f"pull request #{pull.number}"
     return "my uncommitted changes" if pull.local == CHANGES else "the branch checked out here"
 
-
-# On disk: {"SciQLop/speasy#12": {"head": commit, "drafts": [...], "seen": {path: digest},
-# "typed": [[path, side, line, text], ...]}}
-
-
-def _stored() -> dict:
-    stored = read_json(user_settings() / _DRAFTS, _MAX_DRAFTS_BYTES)
-    return stored if isinstance(stored, dict) else {}
-
-
-def _kept(key: str) -> _Kept:
-    entry = _stored().get(key)
-    if not isinstance(entry, dict):
-        return _Kept()
-    seen, drafts = entry.get("seen"), entry.get("drafts")
-    return _Kept(
-        str(entry.get("head", "")),
-        [draft for draft in map(_draft, drafts if isinstance(drafts, list) else []) if draft],
-        {str(path): str(digest) for path, digest in seen.items()} if isinstance(seen, dict) else {},
-        _typed(entry.get("typed")),
-    )
-
-
-def _typed(entries: object) -> dict[tuple[str, str, int], str]:
-    try:
-        return {(str(path), str(side), int(line)): str(text) for path, side, line, text in entries or ()}
-    except (TypeError, ValueError):  # not ours
-        return {}
-
-
-def _draft(entry: object) -> Draft | None:
-    try:
-        return Draft(**entry)
-    except TypeError:  # not ours
-        return None
-
-
-def _keep(pull: Pull, kept: _Kept) -> None:
-    # simplify: no lock, so two windows writing in the same instant can lose one's drafts; a file
-    # per pull request if that shows.
-    entries = {key: entry for key, entry in _stored().items() if key != pull.key}
-    if kept.drafts or kept.seen or kept.typed:
-        drafts = [dataclasses.asdict(draft) for draft in kept.drafts]
-        entries[pull.key] = {"head": pull.head, "drafts": drafts, "seen": kept.seen, "typed": [[*place, text] for place, text in kept.typed.items()]}
-    path = user_settings() / _DRAFTS
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not isinstance(read_json(path, _MAX_DRAFTS_BYTES), dict):
-        set_aside(path)
-    write_atomic(path, json.dumps(entries, indent=1))

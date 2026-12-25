@@ -221,7 +221,7 @@ def test_comments_left_come_back_on_the_version_they_are_about(window, remote): 
         assert side._read_one.comments == [] and "It changed since" in window.pv_note.value
         _at(window, app, 3)
         _on_logic_thread(window, app, side._delete_draft)
-        assert side.drafts == [] and json.loads((user_settings() / "review_drafts.json").read_text()) == {}
+        assert side.drafts == [] and not list((user_settings() / "review_drafts").iterdir())
 
 
 def test_a_project_cannot_bring_comments_to_send(folder, window, remote):  # noqa: F811
@@ -230,6 +230,17 @@ def test_a_project_cannot_bring_comments_to_send(folder, window, remote):  # noq
         (folder / ".candide" / name).write_text(json.dumps(planted))
     with prism.headless(window, timeout=30) as app:
         assert _review(window, app).drafts == []
+
+
+def test_the_conversation_goes_under_the_changes_and_back(window, remote):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        _review(window, app)
+        assert window.pv_talk_beside.value and not window.pv_talk_below.value
+        _on_logic_thread(window, app, lambda: window.core.commands.run("review.move_talk"))
+        app.wait_until(lambda: window.pv_talk_below.value and not window.pv_talk_beside.value, 5)
+        assert window.core.settings.current.review_talk_below
+        _on_logic_thread(window, app, lambda: window.core.commands.run("review.move_talk"))
+        app.wait_until(lambda: window.pv_talk_beside.value, 5)
 
 
 def test_a_review_closed_while_it_is_read_stays_closed(window, remote):  # noqa: F811

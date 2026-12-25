@@ -6,7 +6,9 @@ import pytest
 from candide.agents.review_prompt import review_prompt
 from candide.app import build_window
 from candide.core.core import open_workspace
-from candide.core.trust import Trust
+from candide.core.trust import Trust, user_settings
+from candide.plugins.git import Git
+from candide.plugins.review_kept import Kept, KeptReviews
 from candide.ui.pull_review_view import moved_line
 from test_app_agents import FAKE_SPEC, _git, _on_logic_thread
 from test_app_pull_review import _at
@@ -127,6 +129,16 @@ def test_a_branch_is_reviewed_and_left_when_another_is_checked_out(repo, window)
         _git(repo, "checkout", "main")
         _on_logic_thread(window, app, window._git.refresh)
         app.wait_until(lambda: not side.active and window.open_files.to_list() == [], 10)
+
+
+def test_what_was_kept_for_a_branch_goes_with_it(repo, window):
+    kept, top = KeptReviews(user_settings()), Git(window._pulls._github.root).root
+    for name in ("merged", "main"):
+        kept.write(f"{top}#branch {name}", "h", Kept(seen={"a.txt": "1"}))
+    _change(repo / "a.txt", 3)
+    with prism.headless(window, timeout=30) as app:
+        _review(window, app)
+        assert kept.read(f"{top}#branch merged") == Kept() and kept.read(f"{top}#branch main").seen
 
 
 def test_an_agent_answers_on_local_changes_and_may_fix_them_when_asked(repo, window):

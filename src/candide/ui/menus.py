@@ -170,6 +170,7 @@ REVIEW_MENU = (
     Item("Next Conversation", "review.next_talk", "Alt+F8", needs="pull"),
     Item("Previous Conversation", "review.previous_talk", "Shift+Alt+F8", needs="pull"),
     Item("Next File to Review", "review.next_file", "Ctrl+Alt+N", needs="pull"),
+    Item("Conversation Below or Beside", "review.move_talk", needs="pull"),
     Item("Keep All Changes", "review.keep_all", "Ctrl+Alt+Shift+K", needs="review"),
 )
 # The window's menu fields and what each holds.

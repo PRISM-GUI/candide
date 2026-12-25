@@ -13,6 +13,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.trust import Trust, user_settings
 from candide.plugins.change_review import AGENT, USER, Talk
+from candide.plugins.review_kept import file_name
 from test_app_agents import _on_logic_thread
 from test_app_github import folder, github, window  # noqa: F401  (fixtures)
 from test_app_pull_review import _at, _notes, _review, _write, remote  # noqa: F401
@@ -127,14 +128,14 @@ def test_a_file_name_does_not_speak_for_the_user():
 
 
 def test_a_file_of_drafts_that_cannot_be_read_is_set_aside(window, remote):  # noqa: F811
-    stored = user_settings() / "review_drafts.json"
+    stored = user_settings() / "review_drafts" / file_name("a/b#9")
     stored.parent.mkdir(parents=True, exist_ok=True)
     stored.write_text('{"mine": ')
     with prism.headless(window, timeout=30) as app:
         side = _review(window, app)
         _on_logic_thread(window, app, lambda: side._see(["a.txt"], True))
-        assert "a/b#9" in json.loads(stored.read_text())
-        assert [path.read_text() for path in stored.parent.glob("review_drafts.json.*")] == ['{"mine": ']
+        assert json.loads(stored.read_text())["key"] == "a/b#9"
+        assert [path.read_text() for path in stored.parent.glob(f"{stored.name}.*")] == ['{"mine": ']
 
 
 def test_the_task_does_not_repeat_what_strangers_wrote():

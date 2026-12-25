@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import hashlib
 import pathlib
+import re
+from collections.abc import Callable
 
-from candide.plugins.changed_files import changed_files, disk_text, whole
+from candide.plugins.changed_files import changed_files, new_files
 from candide.plugins.git import Git
 from candide.plugins.pull_review import Pull
 
@@ -26,11 +28,27 @@ def read_local(root: pathlib.Path, what: str) -> Pull:
     return _changes(git) if what == CHANGES else _branch(git)
 
 
+def branch_is_gone(root: pathlib.Path, shown: str) -> Callable[[str], bool]:
+    """Whether a review's key is of a branch this repository no longer has; never of the one `shown`. One of a commit
+    checked out without a branch is gone with that commit."""
+    git = Git(root)
+    code, out, _ = git._run(["git", "for-each-ref", "--format=%(refname:short)", "refs/heads"])
+    names, begin = set(out.splitlines()), f"{git.root}#{BRANCH} "
+
+    def gone(key: str) -> bool:
+        if code != 0 or not key.startswith(begin) or key == shown:
+            return False
+        name = key.removeprefix(begin)
+        return name not in names and not (re.fullmatch("[0-9a-f]{8}", name) and _commit(git, name))
+
+    return gone
+
+
 def _changes(git: Git) -> Pull:
     base, new = git._base(), [path for path in git.untracked() if not path.endswith("/")]  # another repository
     if len(new) > MOST_FILES:
         raise RuntimeError(f"{len(new)} files are new, too many to review: does .gitignore miss a folder?")
-    files = (*changed_files(git, base, here=True), *(whole(path, disk_text(git.root, path)) for path in new))
+    files = (*changed_files(git, base, here=True), *new_files(git.root, new))
     files = tuple(sorted(files, key=lambda file: file.path))
     version = hashlib.sha256(repr((base, files)).encode("utf-8", "replace")).hexdigest()
     return Pull(str(git.root), 0, base, version, files, CHANGES, "Uncommitted changes", f"{git.root}#{CHANGES}")

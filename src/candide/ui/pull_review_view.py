@@ -190,7 +190,7 @@ def moved_line(old: str, new: str, line: int) -> int:
 
 def digest_of(file: PullFile) -> str:
     """The same for the same changes: a file seen stays seen until they are others."""
-    return hashlib.sha256(repr((file.kind, file.text, file.hunks)).encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return hashlib.sha256(repr((file.kind, file.text, file.hunks, *filter(None, [file.version]))).encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
 def _anchor(hunk: PullHunk) -> int:

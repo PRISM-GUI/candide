@@ -14,6 +14,7 @@ from candide.plugins.git import _NO_PROGRAMS, Git
 
 _SECONDS = 60.0
 _MAX_BYTES = 5 * 1024 * 1024
+_MOST_NEW_BYTES = 64 * 1024 * 1024
 _AT_ONCE = 100  # files named to one run of git
 _TRIES = 3
 _HUNK = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
@@ -39,6 +40,7 @@ class PullFile:
     kind: str  # "modified" | "new" | "deleted"
     text: str | None  # the new version, "" once deleted; None: not text, or too big
     hunks: tuple[PullHunk, ...]
+    version: str = ""  # another one when a file that is not text changes
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,34 @@ def disk_text(root: pathlib.Path, path: str) -> str | None:
         return None
 
 
+def disk_version(root: pathlib.Path, path: str) -> str:
+    """Of a file whose content is not read: another one once it was written again."""
+    try:
+        found = os.lstat(root / path)
+        return f"{found.st_size} {found.st_mtime_ns}"
+    except OSError:
+        return ""
+
+
+def new_files(root: pathlib.Path, paths: Sequence[str]) -> list[PullFile]:
+    """Those git does not follow. The smallest are read first: past `_MOST_NEW_BYTES` together, the others are listed only."""
+    files, room = [], _MOST_NEW_BYTES
+    for size, path in sorted((_size(root / path), path) for path in paths):
+        room -= size
+        files.append(whole(path, text) if room >= 0 and (text := disk_text(root, path)) is not None
+                     else PullFile(path, "new", None, (), disk_version(root, path)))
+    return files
+
+
+def _size(file: pathlib.Path) -> int:
+    """What reading it takes."""
+    try:
+        size = os.lstat(file).st_size
+    except OSError:
+        return 0
+    return size if size <= _MAX_BYTES else 0
+
+
 def whole(path: str, text: str | None) -> PullFile:
     """A new file."""
     count = text.count("\n") + (not text.endswith("\n")) if text else 0
@@ -101,7 +131,9 @@ def _read(git: Git, base: str, head: str | None, here: bool) -> tuple[PullFile, 
     if head is None and any(entry.kind != "deleted" and _on_disk(git, entry.path) != texts[entry][1] for entry in readable):
         return None
     return tuple(
-        PullFile(entry.path.decode("utf-8", "replace"), entry.kind, texts[entry][1] if entry in hunks else None, hunks.get(entry, ()))
+        PullFile(entry.path.decode("utf-8", "replace"), entry.kind, texts[entry][1], hunks[entry])
+        if entry in hunks
+        else PullFile(entry.path.decode("utf-8", "replace"), entry.kind, None, (), entry.new if head else disk_version(git.root, os.fsdecode(entry.path)))
         for entry in entries
     )
 

@@ -10,12 +10,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Reviewing a change with an agent
 
 - Never run with a real agent.
-- A narrow window should put the conversation under the diff.
-- Two windows that save drafts at the same instant can lose one's.
-- The files of every review opened stay in memory until the project closes.
-- A picture or another file that is not text shows no change when it changes again; up to 2000 new files of 5 MB each are
-  read whole into memory.
-- What is kept of a branch's review stays in the user's settings after the branch is gone.
+- "Review > Conversation Below or Beside" is the user's to choose: a window that gets narrow does not do it by itself (PRISM
+  does not tell a window's width to Python).
+- One review open in two windows keeps the drafts the last one wrote.
+- A file that is not text, or one of new files over 64 MB together, is only said to have changed.
 
 ## Projects in the background
 
@@ -38,10 +36,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Dots and notifications
 
 - Never seen on a real desktop (tests only): Linux's notification and its click, macOS's, the blinking icon.
-- macOS shows the notification as "Script Editor" and a click does not come back to Candide. Windows has none: the
-  window's icon blinks instead.
-- A dot does not say what is new; new commits on GitHub are only said in the status bar.
-- The list of an agent's sessions has a dot for a question, not for an answer not read.
+- Windows has no notification: the window's icon blinks instead.
+- A dot does not say what is new: PRISM's panels have no tooltip that Python can change.
 
 ## Markdown pages
 
@@ -114,7 +110,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Notifications
 
-- Mac: a click on an older notification opens the panel of the newest one; the picture on them is a script's, not Candide's.
+- Mac: a click on an older notification opens the panel of the newest one (a script is not told which one was clicked);
+  the picture on them is a script's, not Candide's.
 - Windows has none.
 
 ## Terminal and consoles

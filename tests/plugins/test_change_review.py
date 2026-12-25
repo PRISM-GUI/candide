@@ -241,3 +241,28 @@ def test_a_resolved_conversation_makes_room_for_another(run, review):
         run("change.comment", path="src/a.txt", line=line, text="look")
     run("change.resolve", conversation=1)
     run("change.comment", path="src/a.txt", line=31, text="look")
+
+
+def test_only_the_last_reviews_and_those_of_agents_keep_their_files(tmp_path):
+    review = ChangeReview(tmp_path, in_use=lambda: {"b"})
+    for key in "abcd":
+        review.open(key, key, FILES)
+    assert {key: bool(each.files) for key, each in review._reviews.items()} == {"a": False, "b": True, "c": True, "d": True}
+    talk = review.begin("src/a.txt", 2, None, "why?", who=USER)
+    for key in "aab":
+        review.open(key, key, FILES)
+    review.open("d", "d", FILES)
+    assert "src/a.txt" in review.files_text() and [each.id for each in review.talks()] == [talk.id]
+
+
+def test_the_conversations_of_a_review_that_is_gone_are_deleted(tmp_path):
+    review = ChangeReview(tmp_path)
+    for key in ("a", "b"):
+        review.open(key, key, FILES)
+        review.begin("src/a.txt", 2, None, "why?", who=USER)
+    review.forget(lambda key: key == "a")
+    again = ChangeReview(tmp_path)
+    again.open("a", "a", FILES)
+    assert again.talks() == ()
+    again.open("b", "b", FILES)
+    assert len(again.talks()) == 1

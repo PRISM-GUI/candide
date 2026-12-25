@@ -1062,6 +1062,10 @@ class _Window(prism.Model):
         else:
             self._review.step(forward)
 
+    def _move_talk(self) -> None:
+        if self._pulls is not None:
+            self._pulls.move_talk()
+
     def _step_talk(self, forward: bool) -> None:
         if self._pulls is not None:
             self._pulls.step_talk(forward)
@@ -2632,6 +2636,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pv_diff = prism.document("")
         pv_place = prism.label("")
         pv_talk = prism.document("")
+        pv_talk_beside = prism.field(True)
+        pv_talk_below = prism.field(False)
         pv_may_type = prism.field(False)
         pv_may_write = prism.field(False)
         pv_text = prism.text_area("", rows=4, placeholder="A comment or a question")

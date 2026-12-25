@@ -176,3 +176,42 @@ def test_a_file_saved_as_it_was_is_no_change(root):
     (root / "f.txt").write_text((root / "f.txt").read_text())
     (root / "sub" / "g.txt").write_text("x\n")
     assert [path for path, file in _files(root).items() if file.hunks] == ["sub/g.txt"]
+
+
+def test_a_picture_that_changes_again_is_another_version(root):
+    from candide.ui.pull_review_view import digest_of
+
+    (root / "kept.png").write_bytes(b"\0one")
+    _git(root, "add", "kept.png")
+    _git(root, "commit", "-m", "picture")
+    seen = []
+    for content in (b"\0two", b"\0three", b"\0three"):
+        for name in ("kept.png", "new.png"):
+            if (root / name).read_bytes() != content if (root / name).exists() else True:
+                (root / name).write_bytes(content)
+        pull = read_local(root, CHANGES)
+        files = {file.path: file for file in pull.files}
+        assert files["kept.png"].text is files["new.png"].text is None
+        seen.append((pull.head, digest_of(files["kept.png"]), digest_of(files["new.png"])))
+    assert seen[1] == seen[2] and all(one != two for one, two in zip(seen[0], seen[1]))
+
+
+def test_new_files_too_big_together_are_listed_without_their_text(root, monkeypatch):
+    monkeypatch.setattr("candide.plugins.changed_files._MOST_NEW_BYTES", 1000)
+    for name, size in (("a_big.txt", 900), ("b_small.txt", 90), ("c_small.txt", 90)):
+        (root / name).write_text("x" * size)
+    texts = {file.path: file.text for file in read_local(root, CHANGES).files if file.path.endswith("g.txt") or "small" in file.path}
+    assert texts == {"a_big.txt": None, "b_small.txt": "x" * 90, "c_small.txt": "x" * 90}
+
+
+def test_a_branch_that_is_gone_is_told_from_the_others(root):
+    from candide.plugins.local_review import branch_is_gone
+
+    _git(root, "branch", "left")
+    commit = _git_out(root, "rev-parse", "HEAD")[:8]
+    key = f"{root}#branch "
+    gone = branch_is_gone(root, f"{key}shown")
+    assert gone(f"{key}merged") and gone(f"{key}deadbeef")
+    for other in (f"{key}left", f"{key}{commit}", f"{key}shown", f"{root}#changes", "a/b#9", f"{root}2#branch merged"):
+        assert not gone(other)
+    assert not branch_is_gone(root.parent, "")(f"{root.parent}#branch merged")  # git does not answer there
