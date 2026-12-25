@@ -216,20 +216,25 @@ class Profiler:
             return why
         if (program := processes.find(pid, self._root)) is None:
             return f"No program of yours to profile has the number {pid}"
-        if program.is_python:
-            return self._sample_running(program)
-        return self._no_perf() or self._record_running(program)
-
-    def _sample_running(self, program: processes.Running) -> str:
-        """Only the Python it runs in can bring something into it."""
-        if why := processes.refusal():
+        if why := processes.refusal() if program.is_python else self._no_perf():
             return why
+        outside = not processes.is_started_here(pid)
+        out = _aside() if outside else self._new_file()  # an agent reads what is in the project
+        try:
+            about, refused = (self._sample_running if program.is_python else self._record_running)(program, out)
+            return self._joined(out, program, about, refused, outside)
+        finally:
+            if outside and not out.with_name(out.name + ".py").exists():  # one that did not answer may still run it: nobody else is to write one there
+                shutil.rmtree(out.parent, ignore_errors=True)
+
+    def _sample_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str]:
+        """Only the Python it runs in can bring something into it. What the times are, and why there may be none."""
         if (python := processes.executable(program.pid)) is None:
-            return "Its Python was not found"
-        out, said = self._new_file(), []
+            return "", "Its Python was not found"
+        said: list[str] = []
         argv = [python, "-I", str(SAMPLER), str(out), "--join", str(program.pid), str(_JOINED_SECONDS)]
         self._run.aside(argv, self._root, said.append)
-        return self._joined(out, program, _CLOCK, " ".join(said))
+        return _CLOCK, " ".join(said)
 
     # C and C++
 
@@ -256,8 +261,8 @@ class Profiler:
         about = "; ".join(filter(None, [_WORK, reader.note]))
         return self._read(out, _text_of(out), title, finished, about, perf.refused(list(finished.lines)))
 
-    def _record_running(self, program: processes.Running) -> str:
-        perf_program, out, said = self._perf() or "perf", self._new_file(), []
+    def _record_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str]:
+        perf_program, said = self._perf() or "perf", []
         data = out.with_suffix(".perf")
         reader = perf.Reader()
         try:
@@ -267,7 +272,7 @@ class Profiler:
             out.write_text(reader.folded(), encoding="utf-8")
         finally:
             data.unlink(missing_ok=True)
-        return self._joined(out, program, "; ".join(filter(None, [_WORK, reader.note])), perf.refused(said))
+        return "; ".join(filter(None, [_WORK, reader.note])), perf.refused(said)
 
     def _tool_checks(self) -> list[setup.Check]:
         if sys.platform != "linux" or build_system(self._core) not in COMPILED:
@@ -287,13 +292,12 @@ class Profiler:
         self._show(profile, asked=False)
         return f"{ended}. Profiled: {profiles.amount(profile.total, 's')}, {len(profile.rows)} functions"
 
-    def _joined(self, out: pathlib.Path, program: processes.Running, about: str, refused: str) -> str:
+    def _joined(self, out: pathlib.Path, program: processes.Running, about: str, refused: str, outside: bool) -> str:
         profile = profiles.read(_text_of(out), f"{program.name[:_MOST_TITLE]} ({program.pid})", unit="s", per_unit=1e6, threads=True, note=about)
-        profile = replace(profile, outside=not processes.is_started_here(program.pid))
         if not profile.stacks:
             out.unlink(missing_ok=True)
             return refused or "It did nothing: it waits. Debug > Debug a Running Program shows where"
-        self._show(profile, asked=False)
+        self._show(replace(profile, outside=outside), asked=False)
         return f"Profiled for {_JOINED_SECONDS} seconds: {len(profile.rows)} functions. The program goes on"
 
     def _show(self, profile: Profile, asked: bool) -> None:
@@ -306,7 +310,8 @@ class Profiler:
 
     def _new_file(self) -> pathlib.Path:
         """In the project's own `.candide`, or a temporary folder nobody else can write in: others are made beside it."""
-        folder = self._folder() or tempfile.mkdtemp(prefix="candide-profile-")
+        if (folder := self._folder()) is None:
+            return _aside()
         handle, name = tempfile.mkstemp(suffix=".folded", prefix="profile-", dir=folder)
         os.close(handle)
         return pathlib.Path(name)
@@ -324,6 +329,12 @@ class Profiler:
         except OSError:
             return None
         return folder
+
+
+def _aside() -> pathlib.Path:
+    out = pathlib.Path(tempfile.mkdtemp(prefix="candide-profile-")) / "profile-.folded"
+    out.touch()
+    return out
 
 
 def _text_of(out: pathlib.Path) -> str:

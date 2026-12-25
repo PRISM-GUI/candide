@@ -60,7 +60,8 @@ class DebugPlugin:
         self._building = False  # a target's build is running, and so Stop has it to cancel
         self._stopped = False  # Stop came while a target was building: it must not start
         self._on_board = False  # the session's program is on a board
-        self._joined: int | None = None  # it ran already: the number of its process
+        self._joined = False  # it ran already
+        self._is_outside = False  # and was not started from here: it is not for an agent, until another session began
         self._again: Callable[[], str | None] | None = None  # the start the user made, for Restart
         for name, function, mutating in (
             ("debug.file", self.file, True),
@@ -211,7 +212,7 @@ class DebugPlugin:
             return not_installed(language.display_name)
         said = {key: pid if value == "{pid}" else value for key, value in adapter.attach.items()}
         title = f"Debugging {program.name[:_MOST_TITLE]} ({pid})"
-        return self._begin(adapter, {"request": "attach", **said}, self._core.workspace.root, title, joined=pid)
+        return self._begin(adapter, {"request": "attach", **said}, self._core.workspace.root, title, joined=True, outside=not processes.is_started_here(pid))
 
     def attach(self, adapter: Debugger, launch: dict, title: str, again: str, env: dict[str, str] | None = None) -> Callable[[], None]:
         """Debug a program that is on a board. `again`: the command that starts over. Returns what ends this session, and no other."""
@@ -279,7 +280,7 @@ class DebugPlugin:
         if self._building:
             return "A build is running: not restarting"
         session = self._live()
-        if session is not None and not self._on_board and self._joined is None and session.restart():
+        if session is not None and not self._on_board and not self._joined and session.restart():
             return None
         return "Nothing to restart" if self._again is None else self._again()
 
@@ -399,7 +400,7 @@ class DebugPlugin:
         }
 
     def _is_closed_to_the_caller(self) -> bool:
-        return self._live() is not None and self._joined is not None and processes.not_for_an_agent(self._joined) != ""
+        return self._is_outside and CALLER.get() is not None
 
     def _variables(self) -> dict[str, dict[str, str]]:
         """Scope -> name -> value, of the selected frame; what the adapter is slow to say is left out."""
@@ -489,14 +490,14 @@ class DebugPlugin:
 
     def _begin(
         self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "", env: dict[str, str] | None = None, on_board: bool = False,
-        joined: int | None = None,
+        joined: bool = False, outside: bool = False,
     ) -> None:
-        """`joined`: the process it already is, which may be what the Run panel runs: that one is not stopped then."""
+        """`joined`: it runs already, maybe from the Run panel: that one is not stopped then."""
         argv = debug_adapters.resolve(adapter)
+        self._is_outside = self._is_outside or outside
         if self._session is not None:
             self._session.stop()
-        self._joined = joined
-        if joined is None:
+        if not joined:
             self._stop_run()
         run = self._core.output.start(title, channel=RUN_CHANNEL, cwd=pathlib.Path(cwd))
         session = DebugSession(
@@ -512,9 +513,10 @@ class DebugPlugin:
             functools.partial(self._run_in_terminal, tab) if tab else None,
             reads_only=on_board,
         )
-        self._session, self._on_board = session, on_board
+        self._session, self._on_board, self._joined = session, on_board, joined
         self._core.debugger.source = session
         session.start()
+        self._is_outside = outside  # not sooner: until then the last session's state shows
 
     def _run_in_terminal(self, tab: str, argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> None:
         show = self._core.run_in_terminal

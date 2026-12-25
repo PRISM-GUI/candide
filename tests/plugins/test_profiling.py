@@ -294,6 +294,7 @@ def test_an_agent_does_not_read_the_profile_of_a_program_that_is_not_ours(core, 
     monkeypatch.setattr(processes.Running, "is_python", False)
     monkeypatch.setattr(processes, "is_started_here", lambda _pid: False)
     core.commands.run("run.profile_running", pid=program.pid)
+    assert not (core.persist_dir / "profiles").exists()  # an agent reads the project's files
     assert "only the user sees it" in as_agent(core, "run.hottest") and "app::fill" in core.commands.run("run.hottest")
     monkeypatch.setattr(processes, "is_started_here", lambda _pid: True)
     core.commands.run("run.profile_running", pid=program.pid)
@@ -301,8 +302,9 @@ def test_an_agent_does_not_read_the_profile_of_a_program_that_is_not_ours(core, 
 
 
 @pytest.mark.skipif(os.name == "nt", reason="rights of files")
-def test_without_a_folder_of_the_project_a_profile_is_where_nobody_else_writes(core, monkeypatch):
+def test_without_a_folder_of_the_project_a_profile_is_where_nobody_else_writes(core, monkeypatch, tmp_path):
     monkeypatch.setattr(core.profiler, "_folder", lambda: None)
+    monkeypatch.setattr(profiling.tempfile, "tempdir", str(tmp_path))
     assert core.profiler._new_file().parent.stat().st_mode & 0o077 == 0
 
 
