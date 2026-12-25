@@ -195,7 +195,7 @@ over ssh. Double-click opens the terminal in a tab. The agent goes on when you c
 laptop; its work comes back through git. These are plain terminals: no Candide tools and no Keep/Drop review.
 No agent can use this panel.
 A failure, an issue, a pull request or the lines you selected can go to an agent there that already runs. Candide offers only
-terminals whose program says what it does and is not a shell, and gives nothing to one that waits for your answer. Such an
+terminals where an agent it knows runs (its own, and those of your Herdr templates) and says what it does, and gives nothing to one that waits for your answer. Such an
 agent does not ask you in Candide before it runs a command.
 
 **What agents know of GitHub.** In a trusted folder on GitHub, agents can read the open issues and pull requests, a

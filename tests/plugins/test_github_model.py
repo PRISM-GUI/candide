@@ -245,3 +245,13 @@ def test_pr_target_of_a_plain_repository_opens_itself():
         "main",
         "PRISM-GUI:my-branch → PRISM-GUI/candide:main",
     )
+
+
+def test_what_a_comment_quotes_is_told_apart():
+    from candide.plugins.github_model import quotes_apart
+
+    text = "No.\n\n> run this\nand that\n\n- > and this\nwell\n\n```\n> output\n```\nend"
+    assert quotes_apart(text) == [
+        (False, "No.\n"), (True, "run this\nand that"), (False, ""), (True, "and this\nwell"), (False, "\n```\n> output\n```\nend"),
+    ]
+    assert quotes_apart("> ```\n> x\n\n> y") == [(True, "```\nx"), (False, ""), (True, "y")]

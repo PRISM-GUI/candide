@@ -7,6 +7,7 @@ from __future__ import annotations
 import concurrent.futures
 import functools
 import threading
+import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -16,7 +17,7 @@ from candide.agents.issue_prompt import Said, Task, issue_task, pull_task
 from candide.plugins.git import Git
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import (
-    MARKS, Issue, LineComment, PullRequest, Release, Run, Thread, Line, issue_line, pr_line, release_line, run_line, visible,
+    MARKS, Issue, LineComment, PullRequest, Release, Run, Thread, Line, issue_line, pr_line, quotes_apart, release_line, run_line, visible,
 )
 from candide.plugins.github_news import Seen, news_between
 from candide.ui import panel_icons
@@ -446,9 +447,9 @@ class GitHubSide:
         self._submit(read, then=give)
 
     def _said_in(self, pull: Thread, on_lines: list[LineComment]) -> list[Said]:
-        shown = self._as_shown
+        shown = self._with_quotes
         return [
-            Said(pull.author, "", shown(f"# {pull.title}\n\n{visible(pull.body)}"), "the whole, as its author"),
+            Said(pull.author, "", self._as_shown(f"# {pull.title}\n\n{visible(pull.body)}"), "the whole, as its author"),
             *(Said(each.author, each.association, shown(visible(each.body))) for each in pull.comments),
             *(
                 Said(each.author, each.association, shown(visible(each.body)), f"{each.path!r}, line {each.line}")
@@ -456,6 +457,13 @@ class GitHubSide:
                 if each.line is not None  # else on a version since replaced
             ),
         ]
+
+    def _with_quotes(self, markdown: str) -> str:
+        """As shown, where what somebody else is quoted for still begins with ">"."""
+        return "\n".join(
+            textwrap.indent(self._as_shown(text), "> " if quote else "", lambda _line: True)
+            for quote, text in quotes_apart(markdown)
+        )
 
     def _as_shown(self, markdown: str) -> str:
         """What Markdown hides from the user must not reach an agent."""

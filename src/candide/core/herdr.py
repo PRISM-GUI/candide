@@ -8,14 +8,17 @@ import json
 import logging
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import socket
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
+
+from candide.core.agents import load_agents
 
 _LOGGER = logging.getLogger(__name__)
 _CALL_SECONDS = 20.0
@@ -23,8 +26,8 @@ _SETTLE_SECONDS = 0.15  # events come in bursts
 _AGAIN_SECONDS = 3.0
 _QUIET = ("size", "foreground", "doc")  # changes the list does not show
 HERE = ""  # this computer, among the machines
-_SHELLS = ("sh", "ash", "bash", "dash", "zsh", "fish", "csh", "tcsh", "ksh", "mksh", "nu", "elvish", "xonsh", "pwsh", "powershell", "cmd")
-_HIDE_ANOTHER = ("ssh", "mosh", "mosh-client", "tmux", "screen", "zellij", "sudo", "su", "docker", "podman", "login")  # a shell perhaps
+_INTERPRETER = re.compile(r"(node|nodejs|bun|deno|python[\d.]*)")  # its script says what runs
+_RUNS_ANYTHING = re.compile(r"\w*sh|env|sudo|ssh|tmux|cmd|uvx?|npx")  # a template's program that names no agent
 
 
 class HerdrError(Exception):
@@ -39,17 +42,16 @@ class Terminal:
     status: str = ""  # the program's own word: working, blocked, done, error, idle; "" when it says nothing
     message: str = ""
     program: str = ""  # what runs in front there; "" when Herdr does not tell
+    argv: tuple[str, ...] = ()  # its command line
 
     @property
     def machine(self) -> str:
         return self.address.rpartition("/")[0]
 
-    @property
-    def is_agent(self) -> bool:
-        """It says what it does, and what runs in front is known not to be a shell, which would run a prompt's lines:
-        the word of an agent that has left may still show."""
-        name = pathlib.PurePosixPath(self.program).stem.lstrip("-").lower()
-        return bool(self.status and name) and name not in (*_SHELLS, *_HIDE_ANOTHER)
+    def is_agent(self, known: Collection[str]) -> bool:
+        """It says what it does, and what runs in front is one of `known`: the word of an agent that has left may still
+        show, and a shell would run a prompt's lines."""
+        return bool(self.status) and _agent_name(self.argv, self.program) in known
 
 
 @dataclass(frozen=True)
@@ -138,10 +140,10 @@ def start(argv: list[str], machine: str = HERE, folder: str = "") -> str:
 def prompt(address: str, text: str) -> bool:
     """Gives something to do to the agent in a terminal; False when it did not begin. Raises HerdrError, also when the
     agent waits for an answer: Herdr's own call refuses then too, so no text of ours can answer a question."""
-    text = _typed(text)
+    text, known = _typed(text), known_agents()
     agent = _terminal(call("terminal.get", terminal=address))  # last thing before sending: Herdr has no call for both
-    if not agent.is_agent:
-        raise HerdrError(f"no agent runs in {address} any more")
+    if not agent.is_agent(known):
+        raise HerdrError(f"nothing was sent: what runs in {address} ({agent.program or 'not known'}) is not an agent Candide knows")
     if agent.status == "blocked":
         raise HerdrError(f"{agent.title} ({address}) waits for your answer: give it in its terminal first")
     unchanged = {"if": agent.status} if agent.status in ("idle", "working") else {}  # the words Herdr can compare
@@ -150,8 +152,41 @@ def prompt(address: str, text: str) -> bool:
 
 def templates() -> list[str]:
     """The agents the user described for Herdr (~/.config/herdr-core/templates)."""
-    found = call("templates.list").get("templates", [])
-    return [str(each["name"]) for each in found if not each.get("error")]
+    return [str(each["name"]) for each in _templates()]
+
+
+def _templates() -> list[dict]:
+    return [each for each in call("templates.list").get("templates", []) if not each.get("error")]
+
+
+def own_agents() -> frozenset[str]:
+    return frozenset(spec.name for spec in load_agents())
+
+
+def known_agents() -> frozenset[str]:
+    """The programs that can be given a prompt: Candide's own agents, and those of the user's templates."""
+    programs = {_name(command[0]) for each in _templates() if (command := _words(str(each.get("command", ""))))}
+    return own_agents() | {name for name in programs if not _INTERPRETER.fullmatch(name) and not _RUNS_ANYTHING.fullmatch(name)}
+
+
+def _words(command: str) -> list[str]:
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return []
+
+
+def _agent_name(argv: tuple[str, ...], program: str) -> str:
+    """What an interpreter runs, by its command line; else the program. "" when that is not told."""
+    name = _name(program)
+    if not _INTERPRETER.fullmatch(name):
+        return name
+    return _name(argv[1]) if len(argv) > 1 and not argv[1].startswith("-") else ""
+
+
+def _name(path: str) -> str:
+    name = path.replace("\\", "/").rpartition("/")[2].lower()
+    return name if _INTERPRETER.fullmatch(name) else re.sub(r"\.(exe|cmd|js|mjs|cjs|py)$", "", name)
 
 
 # Only sh reads the command: fish and csh understand quotes in their own way. csh takes no -l with -c.
@@ -285,7 +320,8 @@ def _result(answer: dict) -> dict:
 
 def _terminal(said: dict) -> Terminal:
     status = said.get("status") or {}
-    running = str((said.get("foreground") or {}).get("name") or "")
+    front = said.get("foreground") or {}
+    running = str(front.get("name") or "")
     began_as = next(iter(said.get("argv") or []), "")
     title = said.get("name") or status.get("title") or said.get("title") or running or began_as or said["address"]
     folder = (said.get("foreground") or {}).get("cwd") or said.get("cwd") or ""
@@ -293,6 +329,7 @@ def _terminal(said: dict) -> Terminal:
         str(said["address"]), _plain(str(title)), _plain(str(folder)),
         _plain(str(status.get("state") or "")), _plain(str(status.get("msg") or "")),
         _plain(running),
+        tuple(map(str, front.get("argv") or ())),
     )
 
 

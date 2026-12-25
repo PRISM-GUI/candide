@@ -145,6 +145,7 @@ class HerdrSide:
         self.w = window
         self._follower: Follower | None = None
         self._last: Snapshot | None = None
+        self._known = herdr.own_agents()  # with those of the user's templates once Herdr is there
         self._worker = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-herdr")
         self._folders: dict[str, str] = {}  # machine -> the folder given last
         self._opened = False  # the machines' rows were unfolded
@@ -178,6 +179,7 @@ class HerdrSide:
         """Listens to Herdr from now on; starts it when it does not run."""
         if self._follower is None:
             self._follower = Follower(lambda snapshot: self.w._post(lambda: self.show(snapshot)))
+            self._submit(herdr.known_agents, then=lambda known: setattr(self, "_known", known))
 
     def show(self, snapshot: Snapshot | None) -> None:
         w = self.w
@@ -196,7 +198,7 @@ class HerdrSide:
     def agents(self) -> list[Terminal]:
         """The agents that can take something to do; one that waits for an answer cannot."""
         shown = self._last.terminals if self._last is not None else ()
-        return [terminal for terminal in shown if terminal.is_agent and terminal.status != "blocked"]
+        return [terminal for terminal in shown if terminal.is_agent(self._known) and terminal.status != "blocked"]
 
     def give(self, terminal: Terminal, text: str, refused: Callable[[], None]) -> None:
         w = self.w

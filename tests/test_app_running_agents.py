@@ -15,25 +15,27 @@ pytestmark = pytest.mark.timeout(60)
 
 
 def _agent(address, folder, status="idle", title="claude"):
-    return Terminal(address, title, str(folder), status, program="node")
+    return Terminal(address, title, str(folder), status, program="node", argv=("node", "/usr/bin/claude"))
 
 
 @pytest.fixture
 def terminals(window, monkeypatch, tmp_path):  # noqa: F811
     """What Herdr has, and what it was asked: `said` answers a call."""
-    calls, said = [], {"terminal.send": {"started": True, "turn": 1}}
+    calls, said = [], {"terminal.send": {"started": True, "turn": 1}, "templates.list": {}}
     shown = [_agent("t1", "/elsewhere/api"), _agent("box/t2", f"/srv/{tmp_path.name}", "working"), _agent("t3", tmp_path, "blocked"),
              Terminal("t4", "zsh", str(tmp_path), "done", program="zsh"), Terminal("t5", "top", str(tmp_path), program="top"),
-             Terminal("t6", "gone", str(tmp_path), "idle"), Terminal("t7", "far", str(tmp_path), "idle", program="ssh")]
+             Terminal("t6", "gone", str(tmp_path), "idle"), Terminal("t7", "far", str(tmp_path), "idle", program="ssh"),
+             Terminal("t8", "server", str(tmp_path), "idle", program="node", argv=("node", "server.js"))]
 
     def call(method, **params):
-        calls.append((method, params))
+        if method != "templates.list":
+            calls.append((method, params))
         answer = said.get(method)
         if isinstance(answer, Exception):
             raise answer
         if method == "terminal.get":
             it = next(each for each in shown if each.address == params["terminal"])
-            return answer or {"address": it.address, "name": it.title, "status": {"state": it.status}, "foreground": {"name": it.program, "cwd": it.folder}}
+            return answer or {"address": it.address, "name": it.title, "status": {"state": it.status}, "foreground": {"name": it.program, "argv": it.argv, "cwd": it.folder}}
         return answer
 
     monkeypatch.setattr(herdr, "call", call)
@@ -73,13 +75,13 @@ def test_an_agent_of_herdr_gets_the_task_by_herdrs_own_call(window, terminals, t
         assert params["if"] == "idle" and "force" not in params and window.core.agents.running() == []
 
 
-@pytest.mark.parametrize("status, program, why", [
-    ("blocked", "node", "waits for your answer"), ("done", "zsh", "no agent runs"), ("idle", "-Bash", "no agent runs"),
-    ("idle", "ssh", "no agent runs"), ("idle", "", "no agent runs"),
+@pytest.mark.parametrize("status, argv, why", [
+    ("blocked", ("claude",), "waits for your answer"), ("done", ("zsh",), "is not an agent"), ("idle", ("some-tool",), "is not an agent"),
+    ("idle", ("node", "server.js"), "is not an agent"), ("idle", ("",), "not known"),
 ])
-def test_a_question_or_a_shell_gets_nothing_and_the_task_is_not_lost(window, terminals, status, program, why):  # noqa: F811
+def test_a_question_or_another_program_gets_nothing_and_the_task_is_not_lost(window, terminals, status, argv, why):  # noqa: F811
     calls, said = terminals
-    said["terminal.get"] = {"address": "t1", "status": {"state": status}, "foreground": {"name": program, "cwd": "/"}}
+    said["terminal.get"] = {"address": "t1", "status": {"state": status}, "foreground": {"name": argv[0], "argv": argv, "cwd": "/"}}
     with prism.headless(window, timeout=30) as app:
         _asked(window, app)
         window.ag_task.value = "as I wrote it"
@@ -105,9 +107,25 @@ def test_what_a_terminal_began_as_does_not_say_what_runs_there(monkeypatch):
     said = {"address": "t1", "argv": ["claude"], "status": {"state": "idle"}, "foreground": None}
     calls = []
     monkeypatch.setattr(herdr, "call", lambda method, **_params: calls.append(method) or said)
-    with pytest.raises(HerdrError, match="no agent runs"):
+    with pytest.raises(HerdrError, match="is not an agent Candide knows"):
         herdr.prompt("t1", "rm -rf x")
-    assert calls == ["terminal.get"]
+    assert calls == ["templates.list", "terminal.get"]
+
+
+@pytest.mark.parametrize("name, argv, known", [
+    ("claude", ("claude",), True), ("node", ("node", "/usr/local/bin/claude", "--resume"), True), ("vibe", (), True),
+    ("python3.13", ("python3.13", "/home/me/.local/bin/vibe"), True), ("python.exe", ("python.exe", "C:\\bin\\vibe.exe"), True),
+    ("mine", ("mine",), True), ("node", (), False), ("node", ("node",), False), ("node", ("node", "server.js", "claude"), False),
+    ("python3", ("python3", "-c", "claude"), False), ("bash", ("bash", "/usr/bin/claude"), False), ("zsh", ("claude",), False), ("", ("claude",), False),
+])
+def test_only_agents_that_are_known_can_be_given_something(monkeypatch, name, argv, known):
+    """Those of Candide, and the programs of the user's templates that name one."""
+    commands = ("mine --fast", "bash -c 'x'", "node y.js", "'", "")
+    monkeypatch.setattr(herdr, "call", lambda _method: {"templates": [{"name": "t", "command": command} for command in commands]})
+    agents = herdr.known_agents()
+    assert agents >= {"claude", "opencode", "vibe", "mine"} and not agents & {"bash", "node", ""}
+    assert Terminal("t1", "x", "/", "idle", program=name, argv=argv).is_agent(agents) is known
+    assert not Terminal("t1", "x", "/", program=name, argv=argv).is_agent(agents)  # it says nothing
 
 
 def test_herdrs_own_refusal_is_said(window, terminals):  # noqa: F811

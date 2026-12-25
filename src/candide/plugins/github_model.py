@@ -92,6 +92,26 @@ def visible(body: str) -> str:
     return _HIDDEN.sub("", body).strip()
 
 
+_QUOTE = re.compile(r"(?:\s|[*+-]\s|\d+[.)]\s)*>\s?")
+_FENCE = re.compile(r"\s*(```|~~~)")
+
+
+def quotes_apart(markdown: str) -> list[tuple[bool, str]]:
+    """The text in parts, each with whether it quotes somebody else ("> …"). As Markdown has it, the lines right below a
+    quote belong to it, until an empty one."""
+    parts: list[tuple[bool, list[str]]] = []
+    fenced = quoted = False
+    for line in markdown.splitlines():
+        mark = None if fenced else _QUOTE.match(line)
+        if not quoted and _FENCE.match(line):
+            fenced = not fenced
+        quoted = mark is not None or (quoted and bool(line.strip()))
+        if not parts or parts[-1][0] != quoted:
+            parts.append((quoted, []))
+        parts[-1][1].append(line[mark.end():] if mark else line)
+    return [(quote, "\n".join(lines)) for quote, lines in parts]
+
+
 @dataclass(frozen=True)
 class Run:
     """One run of a workflow."""
