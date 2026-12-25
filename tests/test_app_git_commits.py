@@ -1,0 +1,76 @@
+"""The Changes tab's "…" menu: the last commit amended or undone."""
+
+import pytest
+
+from git_help import commit, git, made, rows, shown, write
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = made(tmp_path / "work", a_txt="one\n")
+    commit(root, "second\n\nits body", a_txt="one\ntwo\n")
+    return root
+
+
+def _push(root):
+    git(root.parent, "init", "--bare", "-b", "main", "server.git")
+    git(root, "remote", "add", "origin", "../server.git")
+    git(root, "push", "-u", "origin", "main")
+
+
+
+def test_amend_shows_the_last_message_and_gives_the_typed_one_back(repo):
+    write(repo, a_txt="one\ntwo\nthree\n")
+    git(repo, "add", "-A")
+    with shown(repo) as (window, app):
+        app.wait_until(lambda: window.git_commit.text == "Commit (1 staged)", 10)
+        window.git_message.value = "for later"
+        window._post(lambda: window._git._more_choice("Amend the last commit"))
+        app.wait_until(lambda: window.git_commit.text == "Amend (1 staged)", 10)
+        assert window.git_message.value == "second\n\nits body"
+        assert "Do not amend" in window.git_more.items
+        window.git_message.value = "second, better\n\nits body"
+        window.git_commit.value += 1
+        app.wait_until(lambda: window.git_commit.text == "Commit", 10)
+        assert window.git_message.value == "for later"
+    assert git(repo, "log", "-1", "--format=%B").strip() == "second, better\n\nits body"
+    assert git(repo, "show", "HEAD:a.txt") == "one\ntwo\nthree\n"
+    assert git(repo, "rev-list", "--count", "HEAD").strip() == "2"
+
+
+def test_amend_can_be_left(repo):
+    with shown(repo) as (window, app):
+        window._post(lambda: window._git._more_choice("Amend the last commit"))
+        app.wait_until(lambda: window.git_commit.text == "Amend", 10)
+        window._post(lambda: window._git._more_choice("Do not amend"))
+        app.wait_until(lambda: window.git_commit.text == "Commit" and window.git_message.value == "", 10)
+
+
+def test_a_pushed_commit_is_asked_about_once(repo):
+    _push(repo)
+    with shown(repo) as (window, app):
+        window._post(lambda: window._git._more_choice("Amend the last commit"))
+        app.wait_until(lambda: window.discard_popup.open, 10)
+        assert "“second” is already on the server" in window.discard_text.value
+        assert window.git_commit.text == "Commit"
+        window.discard_yes.value += 1
+        app.wait_until(lambda: window.git_commit.text == "Amend", 10)
+        assert not window.discard_popup.open
+
+
+def test_undo_stages_what_the_last_commit_changed_and_keeps_its_message(repo):
+    with shown(repo) as (window, app):
+        window._post(lambda: window._git._more_choice("Undo the last commit"))
+        app.wait_until(lambda: "Staged (1)" in rows(window), 10)
+        assert window.git_message.value == "second\n\nits body"
+        assert git(repo, "log", "--format=%s") == "first\n"
+
+
+def test_undo_of_a_pushed_commit_can_be_refused(repo):
+    _push(repo)
+    with shown(repo) as (window, app):
+        window._post(lambda: window._git._more_choice("Undo the last commit"))
+        app.wait_until(lambda: window.discard_popup.open, 10)
+        window.discard_no.value += 1
+        app.wait_until(lambda: not window.discard_popup.open, 10)
+    assert git(repo, "log", "--format=%s") == "second\nfirst\n"

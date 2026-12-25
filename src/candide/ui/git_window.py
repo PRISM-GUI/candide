@@ -22,6 +22,7 @@ from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget
 from candide.ui import panel_icons
 from candide.ui.clipboard import copy_text
+from candide.ui.commit_box import CommitBox
 from candide.ui.diff_parts import DiffParts
 from candide.ui.git_view import (
     DIFF,
@@ -45,6 +46,7 @@ TRUST_QUESTION = (
     "Trust this folder? Git runs programs that a repository's own settings name. "
     "Trust it only if you know where it came from."
 )
+_MORE = ["Review changes", "Review branch", "Stage all", "Unstage all"]
 _OFF = "Git is off: activate to trust this folder"
 
 
@@ -186,6 +188,7 @@ class GitSide:
         )
         self.log = LogSide(window, self)
         self.parts = DiffParts(window, self)
+        self.box = CommitBox(window, self)
         window.core.panels.add(PANEL, "Git", self.build_panel, area="right", icon=panel_icons.CHANGES)
         for button, name in (
             (window.git_fetch, "fetch"),
@@ -195,7 +198,8 @@ class GitSide:
             button.observe(lambda _clicks, name=name: self._act_named(name))
         window.git_branches.observe(lambda _clicks: self.log.pick_branch())
         window.git_more.on_choice(self._more_choice)
-        window.git_commit.observe(lambda _clicks: self._commit())
+        window.git_commit.observe(lambda _clicks: self.box.commit())
+        self.show_more()
         window.pr_base.observe(lambda _base: self._show_target_text())
         window.pr_create.observe(lambda _clicks: self._create_pull_request())
         window.pr_cancel.observe(
@@ -302,7 +306,7 @@ class GitSide:
     def _build_changes(self, vb) -> None:
         w = self.w
         vb.shortcuts(
-            {"Ctrl+Enter": self._commit},
+            {"Ctrl+Enter": self.box.commit},
             lambda: (
                 vb.widget(w.git_message),
                 vb.widget(w.git_commit),
@@ -403,9 +407,7 @@ class GitSide:
                 for row in self._rows
             ],
         )
-        n = staged_count(status)
-        w.git_commit.text = f"Commit ({n} staged)" if n else "Commit"
-        w.git_commit.primary = n > 0  # stands out once there is something to commit
+        self.box.show_staged(staged_count(status))
         w.git_rows.refresh()
         self._heads.update(heads)
         self.log.heads(refs, self.git)
@@ -415,11 +417,19 @@ class GitSide:
         if w._pulls is not None:
             w._pulls.changed()
 
-    def _act_named(self, name: str, *args, then=None) -> None:
+    def _act_named(self, name: str, *args, then=None, of=None) -> None:
+        """The method `name` of git, or of what `of` makes with it."""
         if self.git is None:
             self.w.status.value = "Trust this folder first"
             return
-        self._act(getattr(self.git, name), *args, then=then)
+        self._act(getattr(of(self.git) if of else self.git, name), *args, then=then)
+
+    def read(self, call: Callable[[Git], object], then) -> None:
+        """`then(future)` with what `call(git)` found."""
+        if self.git is None:
+            self.w.status.value = "Trust this folder first"
+        else:
+            self._submit(call, self.git, then=then)
 
     def _act(self, action, *args, then=None) -> None:
         self.w.status.value = "git…"
@@ -472,8 +482,14 @@ class GitSide:
     def _menu_choice(self, label: str) -> None:
         self._choose(self._menu_row, label)
 
+    def show_more(self) -> None:
+        self.w.git_more.items = [*_MORE, "-", *self.box.items()]
+
     def _more_choice(self, label: str) -> None:
-        self._choose(None, label)
+        if label in self.box.items():
+            self.box.choose(label)
+        else:
+            self._choose(None, label)
 
     def _show_in_files(self, path: str) -> None:
         node = self.w.tree_source.id_of(path)
@@ -571,15 +587,6 @@ class GitSide:
                 w.pr_draft.value,
                 then=self._reread_pulls,
             )
-
-    def _commit(self) -> None:
-        message = self.w.git_message.value.strip()
-        if not message:
-            self.w.status.value = "Write a commit message first"
-            return
-        self._act_named(
-            "commit", message, then=lambda: setattr(self.w.git_message, "value", "")
-        )
 
     def _open_diff(self, target: tuple) -> None:
         if target[0] == "file":

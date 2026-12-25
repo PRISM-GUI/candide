@@ -18,6 +18,7 @@ from candide.plugins.notebook_diff import notebook_diff
 
 _NETWORK_SECONDS = 60.0
 _SECONDS = 10.0
+HOOK_SECONDS = 300.0  # what may run the user's hooks, or sign: a check of the whole project takes minutes
 _LOG_FORMAT = "%H%x00%an%x00%at%x00%s"
 # Candide runs status and diffs by itself, on opening a folder: a .git/config that came with the
 # folder (an unpacked archive) must not run its programs through them. simplify: filter drivers
@@ -39,6 +40,9 @@ def _environment() -> dict[str, str]:
         # Reading the status at each save must not lock the index: a commit in the user's terminal would fail.
         "GIT_OPTIONAL_LOCKS": "0",
         "GCM_INTERACTIVE": "never",
+        # ":" is git's own word for no editor: one that opened here would wait for nobody.
+        "GIT_EDITOR": ":",
+        "GIT_SEQUENCE_EDITOR": ":",
         "LC_ALL": "C",
     }
 
@@ -204,7 +208,7 @@ class Git:
         return self._action(["git", "reset", "-q"])
 
     def commit(self, message: str) -> tuple[bool, str]:
-        return self._action(["git", "commit", "-m", message])
+        return self._action(["git", "commit", "-m", message], HOOK_SECONDS)
 
     def _log(self, revision_range: str, limit: int) -> list[Commit]:
         code, out, _ = self._run(
