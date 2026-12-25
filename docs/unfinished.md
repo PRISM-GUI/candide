@@ -97,7 +97,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Sequence diagrams: lost, asynchronous and two-way messages have a plain head (PRISM's Diagram has no other).
 - A picture of a diagram for an agent has Latin letters only.
 - A call the language server cannot see is told from the name in the source's code: one in what a macro leaves out counts.
-- An SVG names its font (Noto Sans) and does not carry it: another font shows where it is not installed.
 - Mermaid: charts are not read.
 
 ## Symbols, search, code

@@ -6,9 +6,16 @@ from collections.abc import Callable
 
 import prism
 
+from candide.core.svg_text import steady
+
+
+def svg_of(diagram, *, light: bool = False) -> bytes:
+    return steady(diagram.svg(light=light)).encode()
+
+
 LOOKS = {
-    "Save as SVG…": ("svg", lambda diagram: diagram.svg().encode()),
-    "Save as SVG, light…": ("svg", lambda diagram: diagram.svg(light=True).encode()),
+    "Save as SVG…": ("svg", svg_of),
+    "Save as SVG, light…": ("svg", lambda diagram: svg_of(diagram, light=True)),
     "Save as PNG…": ("png", lambda diagram: diagram.png(max_side=4000)),
 }
 _KINDS = {"svg": "SVG picture", "png": "PNG picture"}
