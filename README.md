@@ -105,6 +105,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
 - **Jupyter notebooks.** An `.ipynb` file opens as a page: its text, code, tables, pictures and errors, each cell edited
   in its place. Shift+Enter runs a cell and goes to the next one, Ctrl+Enter only runs it, the arrows go from cell to
   cell, Enter edits a text, Ctrl+F finds in all of them; the rest is in the Notebook menu and on a right click. Cells run in the project's own Python, which needs `ipykernel`: Candide offers to install it.
+  "Notebook > Kernel" lists the other Jupyter kernels of the machine (R, Julia...). When a cell asks something (`input()`), a line under it takes the answer.
   Nothing runs, and nothing is loaded from the web, when a notebook opens. A saved file only changes where you changed it.
   Agents can read cells, and change and run them once you agree (`notebook.*`).
 - **Agents.** Claude Code, opencode and Mistral Vibe side by side in the Agents panel. Each session gets Candide's
@@ -260,9 +261,12 @@ Your hands know Vim? "Neovim keys" in the settings, or in the palette, lets your
 editors: every motion, macro, register, `.`, mapping and text plugin is the real one. The status bar shows the mode, the command
 line and the messages.
 
-- `:w`, `:q`, `:e file` and `gf` save, close and open in Candide. Language servers, agents and formatters go on as before: what
+- `:w`, `:q`, `:e file` and `gf` save, close and open in Candide; `:e` of a new name makes the file, `:w other-name` writes a copy
+  in the project. Language servers, agents and formatters go on as before: what
   they change reaches Neovim, and the other way round. Ctrl+Space, and typing, open Candide's completions.
-- Neovim has the plain keys and Ctrl with a letter, except Ctrl+S, Ctrl+P, Ctrl+Q and Ctrl+Z and the keys you gave to actions
+- What a search found is lit, `:s` shows what it would do while you type it, and Ctrl+N's words show above the caret.
+- Undo, with `u`, Ctrl+Z or the Edit menu, is Neovim's. Several carets (Alt+click) type together until Esc.
+- Neovim has the plain keys and Ctrl with a letter, except Ctrl+S, Ctrl+P and Ctrl+Q and the keys you gave to actions
   yourself. The others stay Candide's (Ctrl+Shift+P, F12…). Ctrl+V is Vim's in normal mode and pastes in insert mode.
 - Your configuration is loaded in folders you trust. `vim.g.candide` is set before it, to leave out what Candide does already:
 

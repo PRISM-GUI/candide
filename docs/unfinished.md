@@ -68,13 +68,14 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Notebooks
 
-- Only the project's Python runs, no other kernel (R, Julia): such notebooks can be read and edited.
-- Widgets, `input()`, plots in JavaScript, formulas, and outputs that change in place (`update_display`) do not show. A table with
-  merged cells shows as plain text.
+- Another kernel (R, Julia) needs `jupyter_client` in the project's Python, and gets no completions, hover or problems. Tried with a
+  bash kernel only. One that is inside the project must be chosen again in each window.
+- Widgets and plots in JavaScript do not show. Formulas are one line of text: a matrix or a tall fraction is hard to read.
+- What a cell's threads print after the cell has ended is lost.
 - In a cell: no rename; its problems are known while the notebook is open only.
 - A review shows what changed in one as its JSON (its diff and the History show cells): a comment goes to a line of the file, which cells do not have.
-- A notebook with hundreds of cells was not measured.
-- Never run with a real ipykernel: the tests' machine has none, and its test (`test_a_real_kernel`) is skipped there.
+- With hundreds of cells PRISM lays out all of them at each change, also those out of sight (300 cells: about 9 ms a frame).
+- The tests have no real ipykernel (`test_a_real_kernel` is skipped): one was tried by hand, on Linux only.
 
 ## Python environments
 
@@ -94,14 +95,14 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Neovim keys
 
 - Never run on macOS or Windows, nor with a large configuration of a user (LazyVim and the like).
-- Not shown: what a search matched (`hlsearch`), Neovim's own popup of completions (Ctrl+N works, unseen), signs, virtual text,
-  folds, `:help`, splits, the quickfix list, and what `:s` would change while it is typed.
-- `:e` of a file that does not exist makes none: Candide says that it is gone.
-- `:w other-name` is refused; `:1,3w file` is written by Neovim itself.
+- Not shown: signs, virtual text, folds, `:help`, splits, the quickfix list.
+- What a search matched has the colour of a name's uses, up to 2000 places around the caret. A pattern over several lines is not lit.
+- `:s` shown while typed: 200 lines at most, and not for a replacement that is an expression (`\=`).
+- `:saveas` and `:file` are refused: a file is renamed in Candide.
 - When an agent and the user change the same line at the same instant, the agent's change stays and the letter typed is lost.
-- Several carets (Alt+click) are one again at the next key.
+- With several carets (Alt+click), Candide's editor types until Esc: Neovim's commands work at one caret only.
 - Two `:q` in the same instant end Neovim; the status bar says how to start it again.
-- Undo in the Edit menu takes back Candide's steps, `u` Neovim's: each sees the other's as a new change.
+- Undo is Neovim's while its keys are on. What was typed before they were turned on cannot be taken back meanwhile.
 
 ## Set Up Tools
 
