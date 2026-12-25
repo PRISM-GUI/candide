@@ -41,7 +41,7 @@ from candide.ui.git_view import (
     letter_tone,
     menu_items,
     row_actions,
-    staged_count,
+    staged_files,
     tree_letters,
 )
 from candide.ui.log_window import LogSide
@@ -448,7 +448,7 @@ class GitSide:
                 for row in self._rows
             ],
         )
-        self.box.show_staged(staged_count(status))
+        self.box.show_staged(staged_files(status))
         w.git_rows.refresh()
         self._heads.update(seen.heads)
         self.log.heads(seen.refs, self.git)

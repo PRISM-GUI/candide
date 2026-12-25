@@ -68,7 +68,7 @@ class CommitMoves:
             (f"Keep {after}, staged (soft)", functools.partial(self._reset, commit.sha, SOFT)),
             (f"Keep {after}, as changes (mixed)", functools.partial(self._reset, commit.sha, MIXED)),
             (f"Lose {after}, and your changes (hard)…", functools.partial(self._reset, commit.sha, HARD)),
-        ])  # fmt: skip
+        ], f"Move the branch back to {commit.sha[:7]}: {commit.subject}")  # fmt: skip
 
     def _reset(self, sha: str, how: str) -> None:
         self._side.read(lambda git: GitMoves(git).leaving(sha), lambda done: self._ask_reset(sha, how, done.result()))

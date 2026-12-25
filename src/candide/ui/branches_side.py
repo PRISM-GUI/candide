@@ -54,7 +54,7 @@ class BranchesSide:
         others = {branch_label(branch): branch for branch in branches if not branch.current}
         self.w._quick.choose(
             [("New branch…", self._side.log.new_branch), *((label, functools.partial(self.check_out, branch)) for label, branch in others.items())],
-            {label: self._items(branch, current) for label, branch in others.items()},
+            menus={label: self._items(branch, current) for label, branch in others.items()},
         )
 
     def _items(self, branch: Branch, current: str) -> list[tuple[str, object]]:
@@ -96,7 +96,7 @@ class BranchesSide:
         error = future.exception()
         if isinstance(error, WentApart):
             self._say(f"{error}: merge or rebase?")
-            self.w._quick.choose([(text, functools.partial(self.pull, how, always)) for text, how, always in pull_choices(error)])
+            self.w._quick.choose([(text, functools.partial(self.pull, how, always)) for text, how, always in pull_choices(error)], f"{error}: merge or rebase?")
         else:
             self._side._acted(future)
 

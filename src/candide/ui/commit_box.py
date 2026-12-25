@@ -7,6 +7,12 @@ from collections.abc import Callable
 from candide.plugins.git_commits import GitCommits, LastCommit
 
 AMEND, UNDO, LEAVE = "Amend the last commit", "Undo the last commit", "Do not amend"
+_NAMED = 3
+
+
+def unsaved_question(files: list[str]) -> str:
+    named = ", ".join(files[:_NAMED]) + (f" and {len(files) - _NAMED} more" if len(files) > _NAMED else "")
+    return f"Not saved: {named}. The commit leaves out what you typed there since."
 
 
 def pushed_question(last: LastCommit, done: str) -> str:
@@ -21,7 +27,7 @@ class CommitBox:
 
     def __init__(self, window, side):
         self.w, self._side = window, side
-        self._staged = 0
+        self._staged: list[str] = []
         self._amended: LastCommit | None = None  # None: a new commit is written
         self._typed = ""  # what was in the box before the last message took its place
 
@@ -32,8 +38,8 @@ class CommitBox:
     def choose(self, label: str) -> None:
         {AMEND: self._ask_amend, UNDO: self._ask_undo, LEAVE: self._leave}[label]()
 
-    def show_staged(self, count: int) -> None:
-        self._staged = count
+    def show_staged(self, staged: list[str]) -> None:
+        self._staged, count = staged, len(staged)
         word = "Amend" if self._amended else "Commit"
         self.w.git_commit.text = f"{word} ({count} staged)" if count else word
         self.w.git_commit.primary = count > 0 or self._amended is not None  # stands out once there is something to commit
@@ -42,7 +48,13 @@ class CommitBox:
         message = self.w.git_message.value.strip()
         if not message:
             self.w.status.value = "Write a commit message first"
-        elif self._amended is not None:
+        elif unsaved := sorted(set(self._staged) & set(self.w.unsaved_files())):
+            self._side.ask(unsaved_question(unsaved), "Commit without it", lambda: self._commit(message))
+        else:
+            self._commit(message)
+
+    def _commit(self, message: str) -> None:
+        if self._amended is not None:
             self._side._act_named("amend", message, self._amended, then=self._leave, of=GitCommits)
         else:
             self._side._act_named("commit", message, then=lambda: self._show_message(""))

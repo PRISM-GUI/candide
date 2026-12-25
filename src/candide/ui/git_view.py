@@ -87,8 +87,8 @@ def tree_letters(status: GitStatus) -> dict[str, str]:
     return {change.path: status_letter(change) for change in status.files}
 
 
-def staged_count(status: GitStatus) -> int:
-    return sum(1 for change in status.files if _staged(change))
+def staged_files(status: GitStatus) -> list[str]:
+    return [change.path for change in status.files if _staged(change)]
 
 
 def _staged(change: FileChange) -> bool:

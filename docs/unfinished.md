@@ -123,7 +123,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Go to File, the palette and the lists to pick from sit in the middle of the window and change size at each letter typed: PRISM's popups have no
   place nor least height to ask for.
 - The two icons at the end of a row of tabs (fold away, float) have no tooltip.
-- A commit does not say that some files are not saved, and leaves their edits out.
 
 ## Set Up Tools
 

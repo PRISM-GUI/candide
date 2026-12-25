@@ -71,6 +71,7 @@ def test_a_right_click_does_not_choose_the_row():
         quick_query = prism.text_field("")
         quick_results = prism.list_field([])
         quick_menu = prism.context_menu([])
+        quick_hint = prism.label("")
 
         def _post(self, call):
             posted.append(call)
@@ -82,7 +83,7 @@ def test_a_right_click_does_not_choose_the_row():
     quick = QuickOpenSide(window)
     rows = [("main", lambda: chosen.append("main")), ("fix", lambda: chosen.append("fix"))]
     menu = [("Merge", lambda: chosen.append("merged"))]
-    quick.choose(rows, {"fix": menu})
+    quick.choose(rows, menus={"fix": menu})
 
     def run_posted():
         while posted:
@@ -95,7 +96,7 @@ def test_a_right_click_does_not_choose_the_row():
         prism._click(window, "Merge")
         run_posted()
         assert chosen == ["merged"]
-        quick.choose(rows, {"fix": menu})
+        quick.choose(rows, menus={"fix": menu})
         prism._click(window, "fix")
         run_posted()
         assert chosen == ["merged", "fix"]

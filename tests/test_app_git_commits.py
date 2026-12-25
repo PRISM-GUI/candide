@@ -74,3 +74,21 @@ def test_undo_of_a_pushed_commit_can_be_refused(repo):
         window.discard_no.value += 1
         app.wait_until(lambda: not window.discard_popup.open, 10)
     assert git(repo, "log", "--format=%s") == "second\nfirst\n"
+
+
+def test_a_commit_asks_about_a_staged_file_that_is_not_saved(repo):
+    write(repo, a_txt="one\ntwo\nthree\n")
+    git(repo, "add", "-A")
+    with shown(repo) as (window, app):
+        app.wait_until(lambda: window.git_commit.text == "Commit (1 staged)", 10)
+        window.open_file("a.txt")
+        app.wait_until(lambda: window.current_path == "a.txt", 10)
+        window._documents["a.txt"].replace((0, 0), (0, 0), "zero ")
+        app.wait_until(lambda: window.unsaved_files() == ["a.txt"], 10)
+        window.git_message.value = "third"
+        window.git_commit.value += 1
+        app.wait_until(lambda: window.discard_popup.open, 10)
+        assert window.discard_text.value.startswith("Not saved: a.txt.")
+        window._post(window._git._said_yes)
+        app.wait_until(lambda: window.git_commit.text == "Commit", 10)
+    assert git(repo, "show", "HEAD:a.txt") == "one\ntwo\nthree\n"
