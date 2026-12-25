@@ -15,7 +15,7 @@ _DATA_LABEL = re.compile(r'\blabel:\s*("[^"]*"|[^,]+)')
 _AND = re.compile(r"\s*&\s*")
 _HEAD = r"(?:>|[ox](?=[\s|]))"
 # A whole arrow (`-->`, `---`, `-.->`, `==>`, `<-->`, `--o`, longer ones too), or one with its label inside.
-_ARROW = re.compile(
+ARROW = re.compile(
     rf"\s*(?P<tail><|[ox](?=[-=]))?(?:"
     rf"(?P<line>--+{_HEAD}|---+|==+{_HEAD}|===+|-\.+-{_HEAD}?|~~~+)"
     rf"|(?P<solid>--)\s*(?P<on_solid>[^\s\->].*?)\s*(?P<end_solid>--+{_HEAD}|---+)"
@@ -79,7 +79,7 @@ def _scan(stmt: str) -> tuple[list[list[re.Match]], list[re.Match]] | None:
             return steps, arrows
         if more := _AND.match(stmt, pos):
             pos = more.end()
-        elif arrow := _ARROW.match(stmt, pos):
+        elif arrow := ARROW.match(stmt, pos):
             arrows.append(arrow)
             steps.append([])
             pos = arrow.end()
@@ -114,14 +114,23 @@ def _span(drawn: str) -> int:
 _HEADS = {">": "arrow", "o": "arrow", "x": "cross"}
 
 
+def drawn_line(arrow: re.Match) -> str:
+    """`-->`, without the label it may hold."""
+    return arrow["line"] or arrow["end_solid"] or arrow["end_thick"] or arrow["end_dots"]
+
+
+def arrow_label(arrow: re.Match) -> str:
+    return one_line(arrow["pipe"] or arrow["on_solid"] or arrow["on_thick"] or arrow["on_dots"] or "")
+
+
 def _connect(b: Builder, source: str, target: str, arrow: re.Match, line: int) -> None:
-    drawn = arrow["line"] or arrow["end_solid"] or arrow["end_thick"] or arrow["end_dots"]
+    drawn = drawn_line(arrow)
     span = _span(drawn)
     if drawn.startswith("~"):
         b.keep_apart(source, target, line, span)
         return
     kind, style = _STYLES["." if "." in drawn else drawn[0]]
-    label = one_line(arrow["pipe"] or arrow["on_solid"] or arrow["on_thick"] or arrow["on_dots"] or "")
+    label = arrow_label(arrow)
     head = _HEADS.get(drawn[-1], "none")
     b.connect(source, target, line, kind=kind, style=style, head=head, label=label, span=span)
     if arrow["tail"] and head != "none":

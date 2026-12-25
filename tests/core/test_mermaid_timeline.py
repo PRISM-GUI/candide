@@ -50,7 +50,7 @@ def test_a_long_timeline_is_read_fast():
     assert time.monotonic() - started < 3
 
 
-@pytest.mark.parametrize("kind", ["sankey-beta", "C4Context", "requirementDiagram", "block-beta"])
+@pytest.mark.parametrize("kind", ["radar-beta", "C4Context", "treemap-beta", "architecture-beta"])
 def test_a_kind_that_is_not_read_says_so(kind):
     p = parse(f"%% x\n{kind}\n  title A\n")
     assert [(e.line, e.message.partition(";")[0]) for e in p.errors] == [(2, f"Candide does not read Mermaid's {kind.split('-')[0]}")]

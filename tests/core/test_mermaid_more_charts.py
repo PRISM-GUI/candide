@@ -1,4 +1,4 @@
-"""Mermaid's gantt, journey, quadrantChart, gitGraph, kanban and packet: what is read, what is said of a mistake, and the drawing."""
+"""Mermaid's gantt, journey, quadrantChart, gitGraph, kanban, packet, sankey and block: what is read, what is said of a mistake, and the drawing."""
 
 import re
 import time
@@ -10,7 +10,7 @@ import pytest
 from candide.core import gantt_svg
 from candide.core.chart_pictures import ChartPicture, count_of, summary_of, table_of
 from candide.core.mermaid import parse
-from candide.core.mermaid.model import Bits, Card, JourneyStep, Point
+from candide.core.mermaid.model import Bits, Card, CellLink, Flow, JourneyStep, Point
 from candide.core.mermaid.moments import written
 from candide.core.svg_text import steady
 
@@ -72,7 +72,28 @@ title UDP
 32-95: "Data"
 96: "End"
 """
-ALL = [GANTT, JOURNEY, QUADRANTS, GIT, KANBAN, PACKET]
+SANKEY = '''sankey-beta
+%% source,target,value
+Coal,Electricity,30
+Gas,Electricity,20.5
+Gas, "Heat, ""warm""", 25
+Electricity,Homes,0
+'''
+BLOCKS = """block-beta
+  columns 3
+  front["The front"] go<["asks"]>(right, down) back("Back end")
+  space:2 pick{"Fresh?"}
+  block:data["Where data is"]:2
+    columns 2
+    db[("Database")] log:5
+  end
+  disk((Disk)):::big
+  front -- "logs" --> log
+  db -.-> disk ==> data
+  pick <--> disk
+  style disk fill:#f00
+"""
+ALL = [GANTT, JOURNEY, QUADRANTS, GIT, KANBAN, PACKET, SANKEY, BLOCKS]
 
 
 def chart(source):
@@ -236,6 +257,59 @@ def test_a_packet_has_its_fields():
     assert messages('packet\n+0: "a"\n') == [(2, "a field has at least one bit")]
 
 
+def test_a_sankey_has_its_flows():
+    c = chart(SANKEY)
+    assert c.flows == (
+        Flow("Coal", "Electricity", 30), Flow("Gas", "Electricity", 20.5), Flow("Gas", 'Heat, "warm"', 25), Flow("Electricity", "Homes", 0),
+    )  # fmt: skip
+    assert summary_of(c) == "Sankey of 4 flows between 5 names" and table_of(c)[2] == ["Gas", "Electricity", "20.5"]
+    assert {"Coal 30", "Gas 45.5", "Electricity 50.5"} <= set(texts(drawn(SANKEY)))
+
+
+def test_the_bars_of_a_sankey_are_as_tall_as_what_goes_through_them():
+    bars = {round(float(each.get("x"))): float(each.get("height")) for each in drawn("sankey\na,b,10\nb,c,5\nb,d,5\n").iter(f"{NS}rect")}
+    a, b, last = [height for x, height in sorted(bars.items()) if x]
+    assert a == b == pytest.approx(2 * last, abs=0.2)
+
+
+@pytest.mark.parametrize(("line", "said"), [
+    ("a,b", "cannot read this line: 'a,b'; a flow goes as in Coal,Heat,12.5"), ("a,b,c", "cannot read this line: 'a,b,c'; a flow goes as in Coal,Heat,12.5"),
+    ("a,,1", "a flow goes from a name to another one"), ("a,b,-1", "a flow is a number from 0 to 1e+15"), ("a,b,nan", "a flow is a number from 0 to 1e+15"),
+])  # fmt: skip
+def test_a_mistake_in_a_sankey_is_said_with_its_line(line, said):
+    assert messages(f"sankey\nx,y,1\n{line}\n") == [(3, said)]
+    assert messages("sankey\na,b,1\nb,c,1\nc,a,1\n")[0][1].startswith("a sankey does not flow in a circle: ")
+    assert messages("sankey\n") == [(1, "nothing to draw: a sankey needs flows such as Coal,Heat,12.5")]
+
+
+def test_a_block_diagram_has_its_blocks_groups_and_arrows():
+    c = chart(BLOCKS)
+    front, go, back, space, pick, data, disk = c.root.cells
+    assert c.root.columns == 3 and (front.label, back.shape, pick.shape, disk.shape) == ("The front", "round", "diamond", "round")
+    assert (go.shape, go.label, go.points) == ("arrow", "asks", ("right", "down")) and (space.shape, space.span) == ("space", 2)
+    assert (data.label, data.span, data.columns, [cell.label for cell in data.cells]) == ("Where data is", 2, 2, ["Database", "log"])
+    assert c.links == (
+        CellLink("front", "log", "logs", "solid", True, False), CellLink("db", "disk", "", "dashed", True, False),
+        CellLink("disk", "data", "", "thick", True, False), CellLink("pick", "disk", "", "solid", True, True),
+    )  # fmt: skip
+    assert summary_of(c) == "Block diagram of 7 blocks"
+    assert table_of(c)[1] == ["The front", "", "log (logs)"] and ["Database", "Where data is", "Disk"] in table_of(c)
+
+
+def test_the_blocks_of_a_block_diagram_lie_in_its_columns():
+    page, a, b, wide = drawn("block\ncolumns 2\na b wide:2\n").iter(f"{NS}rect")
+    x, y, width = ([float(each.get(name)) for each in (a, b, wide)] for name in ("x", "y", "width"))
+    assert x[0] == x[2] < x[1] and y[0] == y[1] < y[2] and width[0] == width[1] < width[2] / 2
+
+
+@pytest.mark.parametrize(("line", "said"), [
+    ("end", '"end" without a matching "block"'), ("columns 99", "a block has 1 to 24 columns"), ("a -->", "cannot read this line: 'a -->'"),
+    ("a<[\"b\"]>(north)", "a block's arrow goes right, left, up, down, x, y"), ("a [b", "cannot read this line: 'a [b'"), ("block:x", 'this block is never closed with "end"'),
+])  # fmt: skip
+def test_a_mistake_in_a_block_diagram_is_said_with_its_line(line, said):
+    assert messages(f"block\nz\n{line}\n") == [(3, said)]
+
+
 def test_a_bar_of_a_gantt_is_as_long_as_its_task():
     root = drawn("gantt\nA :2026-01-01, 2d\nB :4d\n")
     short, long = [each for each in root.iter(f"{NS}rect")][1:]
@@ -340,6 +414,12 @@ BAD = "</text><image href='file:///etc/passwd'/>&\x07"
         "gitGraph\n" + f'commit id: "{"m" * 300}"\n' + "commit\n" * 199,
         "kanban\n" + "".join(f" {BAD}\n" + f"  {'m' * 300} {BAD}\n" * 20 for _ in range(10)),
         "packet\n" + "".join(f'+1: "{BAD}"\n' for _ in range(2048)),
+        "sankey\n" + "".join(f'"{BAD}{at}","{"w" * 300}",{at}\n' for at in range(200)),
+        "sankey\n" + "".join(f"n{at},n{at + 1},1e-9\n" for at in range(200)),
+        "sankey\na,b,0\nb,c,1e15\n",
+        "block\ncolumns 1\n" + "".join(f'block\nb{at}["{BAD.replace("]", "")}"]\nend\n' for at in range(50)),
+        "block\n" + "block\ncolumns 24\n" * 6 + 'a["' + "w" * 300 + '"]:24 b --> a\n' + "end\n" * 6,
+        "block\n" + " ".join(f"b{at}:999" for at in range(100)) + "\nb1 --> b1\nb1 --> b2\n",
     ],
 )
 def test_no_words_or_numbers_break_a_drawing(source, light):
@@ -357,6 +437,9 @@ def test_no_words_or_numbers_break_a_drawing(source, light):
         ("journey\n" + "A: 1\n" * 300, (202, "a journey has at most 200 steps and 8 people")),
         ("quadrantChart\n" + "A: [0, 0]\n" * 201, (202, "a quadrantChart has at most 200 points")),
         ("gitGraph\n" + "commit\n" * 300, (202, "a gitGraph has at most 200 commits and 20 branches")),
+        ("sankey\n" + "a,b,1\n" * 300, (202, "a sankey has at most 200 flows")),
+        ("block\n" + " ".join(f"b{at}" for at in range(300)) + "\nc\n", (2, "a block diagram has at most 100 blocks")),
+        ("block\n" + "a --> b\n" * 201 , (202, "a block diagram has at most 200 arrows")),
         ("kanban\n" + "a\n" * 30, (12, "a kanban has at most 10 columns and 200 cards")),
     ],
 )
@@ -369,7 +452,7 @@ def test_too_many_of_them_are_said(source, said):
     ["a" * 100_000 + ":", ":" * 100_000, "a :" + "," * 100_000, "excludes " + "a " * 50_000, "x: [" * 25_000, "commit " + 'id:"' * 25_000,
      "a@{" + "ticket:" * 15_000, "a" + " " * 100_000 + "b", '0-1: "' + " " * 100_000, "commit " + "a" * 100_000 + ":", "x" + ":::a" * 25_000 + ": [0,"],
 )
-@pytest.mark.parametrize("header", ["gantt", "journey", "quadrantChart", "gitGraph", "kanban", "packet"])
+@pytest.mark.parametrize("header", ["gantt", "journey", "quadrantChart", "gitGraph", "kanban", "packet", "sankey", "block", "requirementDiagram"])
 def test_a_line_made_to_be_slow_is_not(header, line):
     started = time.monotonic()
     parse(f"{header}\n{line}\n")

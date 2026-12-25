@@ -1,4 +1,4 @@
-"""A reader for the Mermaid diagrams agents draw for Candide: flowcharts, class, state and entity
+"""A reader for the Mermaid diagrams agents draw for Candide: flowcharts, class, state, entity and requirement
 diagrams, mindmaps, timelines, sequence diagrams and charts (a gantt or a git graph among them), each in a module of its own. Lines that only change the looks are ignored."""
 
 from __future__ import annotations
@@ -8,7 +8,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from candide.core.mermaid import (
-    charts, classes, entities, flowchart, gantt, git_graph, journey, kanban, mindmap, packet, quadrants, sequence, states, timeline,
+    blocks, charts, classes, entities, flowchart, gantt, git_graph, journey, kanban, mindmap, packet, quadrants, requirements, sankey, sequence,
+    states, timeline,
 )
 from candide.core.mermaid.builder import DIRECTIONS, Builder
 from candide.core.mermaid.model import AnyChart, Arrow, Box, Chart, Group, Parsed, ParseError, Series, Step
@@ -40,6 +41,7 @@ _TYPES = (
     _Type("class", classes.HEADER, classes.read),
     _Type("state", states.HEADER, states.read, lookup=False),
     _Type("er", entities.HEADER, entities.read, lookup=False),
+    _Type("requirement", requirements.HEADER, requirements.read, lookup=False),
 )
 _BY_LINES = (("mindmap", mindmap), ("sequence", sequence))  # those that read all their lines themselves
 _BY_HEADER = (  # and those whose header says more
@@ -52,13 +54,15 @@ _BY_HEADER = (  # and those whose header says more
     ("gitGraph", git_graph.HEADER, git_graph.read),
     ("kanban", kanban.HEADER, kanban.read),
     ("packet", packet.HEADER, packet.read),
+    ("sankey", sankey.HEADER, sankey.read),
+    ("block", blocks.HEADER, blocks.read),
 )
 _ACCEPTED = (
     "flowchart, graph, classDiagram, sequenceDiagram, stateDiagram-v2, erDiagram, mindmap, timeline, pie, xychart, gantt, journey, "
-    "quadrantChart, gitGraph, kanban, packet"
+    "quadrantChart, gitGraph, kanban, packet, sankey, block, requirementDiagram"
 )
 _NOT_READ = re.compile(  # Mermaid's others
-    r"^(?:requirementDiagram|sankey|block|architecture|radar|treemap|C4\w+|zenuml)\b"
+    r"^(?:architecture|radar|treemap|C4\w+|zenuml)\b"
 )
 _FRONT_MATTER = "---"
 _LONGEST_LABEL = 12  # lines a quoted label may run over

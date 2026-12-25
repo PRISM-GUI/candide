@@ -82,9 +82,18 @@ def draw_box(x: float, y: float, width: float, height: float, colour: str = "", 
     return f'<rect x="{x:.1f}" y="{y:.1f}" width="{width:.1f}" height="{height:.1f}"{looks}/>'
 
 
-def draw_line(points: list[tuple[float, float]], colour: str, width: float) -> str:
-    places = " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
-    return f'<polyline points="{places}" fill="none" stroke="{colour}" stroke-width="{width:g}" stroke-linejoin="round"/>'
+def draw_line(points: list[tuple[float, float]], colour: str, width: float, *, dashed: bool = False) -> str:
+    places, dashes = _places(points), ' stroke-dasharray="6 4"' if dashed else ""
+    return f'<polyline points="{places}" fill="none" stroke="{colour}" stroke-width="{width:g}" stroke-linejoin="round"{dashes}/>'
+
+
+def draw_shape(corners: list[tuple[float, float]], colour: str, *, opacity: float = 1) -> str:
+    looks = f' fill-opacity="{opacity:g}"' if opacity < 1 else ""
+    return f'<polygon points="{_places(corners)}" fill="{colour}"{looks}/>'
+
+
+def _places(points: list[tuple[float, float]]) -> str:
+    return " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
 
 
 def draw_dot(x: float, y: float, radius: float, colour: str, edge: str) -> str:

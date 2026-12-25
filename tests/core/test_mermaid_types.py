@@ -216,3 +216,41 @@ def test_an_entity_written_on_one_line():
 @pytest.mark.parametrize("line", ["A { " + "a" * 50_000, "A { " + "a " * 50_000, "A " + ";" * 50_000 + "x", "#" * 50_000, " " * 50_000 + ";" * 50_000])
 def test_a_long_broken_line_of_an_entity_is_answered_quickly(line):
     parse(f"erDiagram\n{line}\n")
+
+
+REQUIREMENTS = """requirementDiagram
+    direction LR
+    functionalRequirement "test req" {
+    id: 1.1
+    text: "the test text."
+    risk: High
+    verifyMethod: Test
+    }
+    element entity:::big {
+    type: simulation
+    docRef: a/b.md
+    }
+    designConstraint small { }
+    entity - satisfies -> "test req"
+    "test req" <- copies - other
+    small - contains -> entity
+    classDef big fill:#f00
+"""
+
+
+def test_a_requirement_diagram():
+    parsed = read(REQUIREMENTS)
+    assert (parsed.kind, parsed.direction) == ("requirement", "left_to_right")
+    assert {box.id: box.members for box in parsed.boxes} == {
+        "test req": ("<<functional requirement>>", "id: 1.1", "the test text.", "risk: High", "verified by: Test"),
+        "entity": ("<<element>>", "type: simulation", "document: a/b.md"), "small": ("<<design constraint>>",), "other": (),
+    }  # fmt: skip
+    assert [(a.source, a.target, a.label, a.style) for a in parsed.arrows] == [
+        ("entity", "test req", "satisfies", "dashed"), ("other", "test req", "copies", "dashed"), ("small", "entity", "contains", "solid"),
+    ]  # fmt: skip
+    assert not any(box.lookup for box in parsed.boxes)
+
+
+@pytest.mark.parametrize("line", ["a - likes -> b", "requirement a { id: 1", "requirement a {\nid: 1", "requirement a {\ncolour: red\n}"])
+def test_a_requirement_diagrams_mistakes_are_said(line):
+    assert parse(f"requirementDiagram\n{line}\n").errors

@@ -176,7 +176,48 @@ class Packet:
     fields: tuple[Bits, ...]
 
 
-AnyChart = Chart | Gantt | Journey | Quadrants | GitGraph | Kanban | Packet
+@dataclass(frozen=True)
+class Flow:
+    source: str
+    target: str
+    value: float
+
+
+@dataclass(frozen=True)
+class Sankey:
+    flows: tuple[Flow, ...]  # not in a circle
+
+
+@dataclass(frozen=True)
+class Cell:
+    """A block of a block diagram."""
+
+    id: str
+    label: str
+    span: int = 1  # columns it takes
+    shape: str = "box"  # "box" | "round" | "diamond" | "arrow" | "space" (nothing is drawn) | "group"
+    points: tuple[str, ...] = ()  # an arrow's ends: "left", "right", "up", "down"
+    columns: int = 0  # a group's; 0: all its cells in a row
+    cells: tuple["Cell", ...] = ()  # in a group
+
+
+@dataclass(frozen=True)
+class CellLink:
+    source: str
+    target: str
+    label: str
+    style: str  # "solid" | "dashed" | "thick"
+    has_head: bool
+    both_ways: bool
+
+
+@dataclass(frozen=True)
+class Blocks:
+    root: Cell
+    links: tuple[CellLink, ...]
+
+
+AnyChart = Chart | Gantt | Journey | Quadrants | GitGraph | Kanban | Packet | Sankey | Blocks
 
 
 @dataclass(frozen=True)
