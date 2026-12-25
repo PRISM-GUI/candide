@@ -23,6 +23,7 @@ _MUTATING = frozenset(
         "window.run_target",
         "window.profile_file",
         "window.profile_target",
+        "window.profile_running",
         "window.simulate",
         "window.debug_file",
         "window.debug_target",
@@ -107,6 +108,10 @@ _POSTED = {
     "window.profile_target": (
         lambda w: w._profile.choose_target(),
         "Builds an executable target of the build folder, runs it and shows where its time went: picks one.",
+    ),
+    "window.profile_running": (
+        lambda w: w._profile.choose_program(),
+        "Notes for ten seconds where the time of a program that runs already goes: picks one.",
     ),
     "window.profile": (lambda w: w._profile.show(), "Shows the last profile: where a program's time went."),
     "window.run_test_at_cursor": (

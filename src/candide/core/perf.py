@@ -24,8 +24,17 @@ _FILE = re.compile(r" \((?=[/\[])")
 
 
 def record_command(perf: str, data: pathlib.Path, program: list[str]) -> list[str]:
+    return [*_record(perf, data), "--", *program]
+
+
+def join_command(perf: str, data: pathlib.Path, pid: int, seconds: int) -> list[str]:
+    """Of a program that runs already."""
+    return [*_record(perf, data), "-p", str(pid), "--", "sleep", str(seconds)]
+
+
+def _record(perf: str, data: pathlib.Path) -> list[str]:
     # -B: reading every library again at the end can take longer than Stop waits
-    return [perf, "record", "-F", str(RATE), "--call-graph", "dwarf", "-B", "-o", str(data), "--", *program]
+    return [perf, "record", "-F", str(RATE), "--call-graph", "dwarf", "-B", "-o", str(data)]
 
 
 def script_command(perf: str, data: pathlib.Path) -> list[str]:

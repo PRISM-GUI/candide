@@ -2,7 +2,8 @@
 `python sampler.py OUT -m PACKAGE [args]` for a package that runs.
 
 It runs in the project's Python, whatever is installed there: only the standard library, Python 3.8 or later, and nothing
-of Candide's. In a notebook's kernel, `start_here(OUT)` and `end_here()` note what a cell does, and the processes it starts in
+of Candide's. `python sampler.py OUT --join PID SECONDS` notes a program that runs already, from Python 3.14 on, with the Python it
+runs in. In a notebook's kernel, `start_here(OUT)` and `end_here()` note what a cell does, and the processes it starts in
 the folder `OUT.processes`. A thread looks at every thread's stack about every 5 ms and gives it the time gone since its last look; so a
 C function that keeps the others from running counts for as long as it took. OUT gets a line a stack, from the outside in:
 `thread;function (file:first line);... microseconds`.
@@ -28,6 +29,8 @@ _MOST_NAMES = 20000
 _MOST_LETTERS = 24000000
 _WRITE_EVERY = 1.0
 _CUT = "..."
+_OVER = ".over"  # after the name of OUT: a program that was joined is noted to the end
+_ANSWERS = 5.0  # seconds a program has to let us in
 _OWN = (lambda: 0).__code__.co_filename
 _FOLDER = "CANDIDE_PROFILE_PROCESSES"
 _LAST = -1000  # of what multiprocessing does at the end of a process
@@ -305,6 +308,48 @@ def _say(error):
     sys.excepthook(type(error), error, trace)
 
 
+def watch(out, seconds, until):
+    """In a program that runs already, on its main thread. `until`: after that time (time_ns) nobody waits for it any more."""
+    if time_ns() < until:
+        threading.Thread(target=_watch, args=(out, seconds), name="sampler's end", daemon=True).start()
+
+
+def _watch(out, seconds):
+    mine = Sampler(out, ignored=[threading.get_ident()])
+    mine.start()
+    sleep(seconds)
+    mine.finish()
+    with contextlib.suppress(OSError):
+        io.open(out + _OVER, "w").close()
+
+
+_BRINGS = """import importlib.util as util
+found = util.spec_from_file_location("candide_sampler", %r)
+sampler = util.module_from_spec(found)
+found.loader.exec_module(sampler)
+sampler.watch(%r, %r, %r)
+"""
+
+
+def join(out, pid, seconds):
+    if not hasattr(sys, "remote_exec"):
+        sys.exit("It runs in Python %d.%d: a profiler can join one from 3.14 on" % sys.version_info[:2])
+    out, waited = os.path.abspath(out), seconds + _ANSWERS
+    with io.open(out + ".py", "w", encoding="utf-8") as script:
+        script.write(_BRINGS % (os.path.abspath(_OWN), out, seconds, time_ns() + int(_ANSWERS * 1e9)))
+    try:
+        sys.remote_exec(pid, out + ".py")
+    except (OSError, RuntimeError) as error:
+        os.remove(out + ".py")
+        sys.exit("The program was not joined: %s" % error)
+    over = perf_counter() + waited
+    while perf_counter() < over and not os.path.exists(out + _OVER):
+        sleep(0.05)
+    if os.path.exists(out + _OVER):  # else the program may still read the script
+        os.remove(out + ".py")
+        os.remove(out + _OVER)
+
+
 def main(arguments):
     out, path = arguments[:2]
     package = arguments[2] if path == "-m" else None
@@ -323,6 +368,9 @@ def main(arguments):
 
 
 if __name__ == "__main__":
+    if sys.argv[2:3] == ["--join"]:
+        join(sys.argv[1], int(sys.argv[3]), float(sys.argv[4]))
+        sys.exit()
     if len(sys.argv) < (4 if sys.argv[2:3] == ["-m"] else 3):
         sys.exit("usage: python sampler.py OUT PATH [args], or OUT -m PACKAGE [args]")
     main(sys.argv[1:])

@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import psutil
 
+from candide.core.commands import CALLER
+
 _SCOPE = pathlib.Path("/proc/sys/kernel/yama/ptrace_scope")
 _PYTHON = re.compile(r"python[\d.]*t?(\.exe)?", re.IGNORECASE)
 
@@ -43,9 +45,24 @@ def find(pid: int, root: pathlib.Path) -> Running | None:
     return next((each for each in running(root) if each.pid == pid), None)
 
 
+def executable(pid: int) -> str | None:
+    """The file it runs from; None when that is not told."""
+    try:
+        return psutil.Process(pid).exe() or None
+    except (psutil.Error, OSError):
+        return None
+
+
 def is_started_here(pid: int) -> bool:
     """Whether Candide started it, or a program Candide started did."""
     return any(each.pid == pid for each in psutil.Process().children(recursive=True))
+
+
+def not_for_an_agent(pid: int) -> str:
+    """Why an agent that calls may not look into it, "" when it may, or when the user asks."""
+    if CALLER.get() is None or is_started_here(pid):
+        return ""
+    return f"{pid} was not started from this window: only the user can look into it"
 
 
 def refusal() -> str:

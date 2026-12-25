@@ -84,7 +84,7 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
 - **Debugging.** Breakpoints, stepping, variables and an expression console, through debugpy for
   Python, gdb or lldb-dap for C, C++, Rust and Fortran, and js-debug for JavaScript and TypeScript.
-  "Debug a Running Program…" joins one that hangs, say: it shows where it is, and goes on when you leave it.
+  "Debug a Running Program…" (or a right click on its row in the Monitor) joins one that hangs, say: it shows where it is, and goes on when you leave it.
 - **Profiles.** "Run > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where
   the time went: a flame graph, and the functions with their own and total time. An agent can be asked how to make
   it faster. A `.folded` file, as py-spy writes, opens the same way.
@@ -513,6 +513,9 @@ clock's: a function that waits (a download, a sleep, another thread) counts too.
 
 "Profile Cell", in the Notebook menu, runs the chosen cell in its kernel, with what the others left there, and shows the same for it. "Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
 test of Meson, CMake, Cargo or Go it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
+
+"Run > Profile a Running Program…" looks for ten seconds into one that runs already, and leaves it running: with `perf`, or from inside for a
+program in Python 3.14 or later.
 
 "Run > Profile Target…" builds a C, C++, Fortran or Rust program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is
 the processor's: waiting does not count. A build with debug symbols (`buildtype=debugoptimized`, `RelWithDebInfo`) gives the best names.

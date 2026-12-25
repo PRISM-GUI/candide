@@ -26,6 +26,20 @@ _MOST_COMMAND = 100
 _BREAKPOINT_PROMPTS = {"condition": "Condition", "hit_condition": "Hit count", "log_message": "Log message"}
 
 
+def choose_running(w, act, title: str) -> None:
+    """`act(program)` with one of those that run. Reading them takes a moment: not on the window's thread."""
+
+    def read(done) -> None:
+        if done.exception() is not None:
+            w.status.value = f"No list of programs: {done.exception()}"
+            return
+        there = {f"{each.text[:_MOST_COMMAND]}  ({each.pid})": each for each in done.result()}
+        w._choose(list(there), lambda label: act(there[label]), title, "No program runs")
+
+    asked = w._installer.submit(processes.running, w.core.workspace.root)
+    asked.add_done_callback(lambda done: w._post(lambda: read(done)))
+
+
 def _value_rows(value: str) -> list[tuple[str, str]]:
     return [(line, "normal") for line in value.splitlines() or [""]]
 
@@ -178,16 +192,7 @@ class DebugSide:
         )
 
     def show_running(self) -> None:
-        """Reading what runs takes a moment: not on the window's thread."""
-        asked = self.w._installer.submit(processes.running, self.w.core.workspace.root)
-        asked.add_done_callback(lambda done: self.w._post(lambda: self._running_read(done)))
-
-    def _running_read(self, done) -> None:
-        if done.exception() is not None:
-            self.w.status.value = f"No list of programs: {done.exception()}"
-            return
-        there = {f"{each.text[:_MOST_COMMAND]}  ({each.pid})": each for each in done.result()}
-        self.w._choose(list(there), lambda label: self.debug_running(there[label]), "Debug which program? It goes on running afterwards", "No program runs")
+        choose_running(self.w, self.debug_running, "Debug which program? It goes on running afterwards")
 
     def debug_running(self, program: processes.Running) -> None:
         self.start(language_of_running(self.w.core, program), "debug.running", {"pid": program.pid})

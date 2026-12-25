@@ -197,8 +197,8 @@ class DebugPlugin:
         """Debug a program that runs already, by the number of its process (monitor.programs has them). It goes on running when
         debugging stops. An agent can only join what was started from here."""
         self._again = lambda: self.running(pid)
-        if CALLER.get() is not None and not processes.is_started_here(pid):
-            return f"{pid} was not started from this window: only the user can debug it"
+        if why := processes.not_for_an_agent(pid):
+            return why
         if (program := processes.find(pid, self._core.workspace.root)) is None:
             return f"No program of yours to debug has the number {pid}"
         if why := processes.refusal():

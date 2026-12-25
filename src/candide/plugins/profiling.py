@@ -13,7 +13,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import replace
 
-from candide.core import perf, profiles, setup, trace_events
+from candide.core import perf, processes, profiles, setup, trace_events
 from candide.core.build_system import COMPILED, build_system
 from candide.core.core import Core
 from candide.core.files import read_regular
@@ -31,9 +31,11 @@ from candide.plugins.run import Program, RunPlugin, exit_line, kind_of, python_e
 
 SAMPLER = pathlib.Path(__file__).parent.parent / "sampler.py"
 NOTHING = "Nothing was profiled yet: run.profile_file and run.profile_target do it"
+_JOINED_SECONDS = 10
 _KEPT = 10  # profiles in the project's folder; the older ones go
 _CLOCK = "the time that went by: waiting counts"
 _WORK = "time at work: waiting does not count"
+_MOST_TITLE = 60
 _LOGGER = logging.getLogger(__name__)
 
 Observer = Callable[[Profile, bool], None]
@@ -59,6 +61,7 @@ class Profiler:
             ("run.hottest", self.hottest, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
+        core.commands.command("run.profile_running", always_asks=True)(self.running)
         core.tool_checks.append(self._tool_checks)
 
     def observe(self, callback: Observer) -> Callable[[], None]:
@@ -108,6 +111,12 @@ class Profiler:
         model, test = found
         started = Program(list(test.command), model.folder / test.folder, dict(test.environment))
         return self._run.repeatable(lambda: self._record(name, started))
+
+    def running(self, pid: int) -> str:
+        """Note for ten seconds where the time of a program that runs already goes, by the number of its process
+        (monitor.programs has them): with Linux's perf, or from inside for one in Python 3.14 or later. It goes on. run.hottest then
+        says it, and the user's Profile tab shows it. An agent can only look into what was started from here."""
+        return self._run.repeatable(lambda: self._look_into(pid))
 
     def compiling(self, path: str) -> str:
         """Compile a C or C++ file with clang, as the project does, and note where the compiler's time goes: the headers
@@ -192,6 +201,27 @@ class Profiler:
         out.write_text(text, encoding="utf-8")
         return self._read(out, shown(text), title, finished, "; ".join(filter(None, [_CLOCK, said])))
 
+    def _look_into(self, pid: int) -> str:
+        """Asked anew each time: Run Again may be an agent's, and the number another program's."""
+        if why := processes.not_for_an_agent(pid):
+            return why
+        if (program := processes.find(pid, self._root)) is None:
+            return f"No program of yours to profile has the number {pid}"
+        if program.is_python:
+            return self._sample_running(program)
+        return self._no_perf() or self._record_running(program)
+
+    def _sample_running(self, program: processes.Running) -> str:
+        """Only the Python it runs in can bring something into it."""
+        if why := processes.refusal():
+            return why
+        if (python := processes.executable(program.pid)) is None:
+            return "Its Python was not found"
+        out, said = self._new_file(), []
+        argv = [python, "-I", str(SAMPLER), str(out), "--join", str(program.pid), str(_JOINED_SECONDS)]
+        self._run.aside(argv, self._root, said.append)
+        return self._joined(out, program, _CLOCK, " ".join(said))
+
     # C and C++
 
     def _no_perf(self) -> str | None:
@@ -217,6 +247,19 @@ class Profiler:
         about = "; ".join(filter(None, [_WORK, reader.note]))
         return self._read(out, _text_of(out), title, finished, about, perf.refused(list(finished.lines)))
 
+    def _record_running(self, program: processes.Running) -> str:
+        perf_program, out, said = self._perf() or "perf", self._new_file(), []
+        data = out.with_suffix(".perf")
+        reader = perf.Reader()
+        try:
+            self._run.aside(perf.join_command(perf_program, data, program.pid, _JOINED_SECONDS), self._root, said.append)
+            if data.is_file():
+                self._run.aside(perf.script_command(perf_program, data), self._root, reader.line)
+            out.write_text(reader.folded(), encoding="utf-8")
+        finally:
+            data.unlink(missing_ok=True)
+        return self._joined(out, program, "; ".join(filter(None, [_WORK, reader.note])), perf.refused(said))
+
     def _tool_checks(self) -> list[setup.Check]:
         if sys.platform != "linux" or build_system(self._core) not in COMPILED:
             return []
@@ -234,6 +277,15 @@ class Profiler:
             return f"{ended}. {refused or 'It was too short to profile'}"
         self._show(profile, asked=False)
         return f"{ended}. Profiled: {profiles.amount(profile.total, 's')}, {len(profile.rows)} functions"
+
+    def _joined(self, out: pathlib.Path, program: processes.Running, about: str, refused: str) -> str:
+        name = os.path.basename(program.command[0]) if not program.is_python else program.text
+        profile = profiles.read(_text_of(out), f"{name[:_MOST_TITLE]} ({program.pid})", unit="s", per_unit=1e6, threads=True, note=about)
+        if not profile.stacks:
+            out.unlink(missing_ok=True)
+            return refused or "It did nothing: it waits. Debug > Debug a Running Program shows where"
+        self._show(profile, asked=False)
+        return f"Profiled for {_JOINED_SECONDS} seconds: {len(profile.rows)} functions. The program goes on"
 
     def _show(self, profile: Profile, asked: bool) -> None:
         self.latest = profile

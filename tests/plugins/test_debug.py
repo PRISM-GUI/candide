@@ -963,7 +963,7 @@ def test_an_agent_joins_only_what_was_started_from_here_and_asks_each_time(tmp_p
     core = _joining(tmp_path)
     (info,) = [info for info in core.commands.list() if info.name == "debug.running"]
     assert info.mutating and info.always_asks is True
-    assert "only the user can debug it" in as_agent(core, "debug.running", pid=os.getppid())
+    assert "only the user can look into it" in as_agent(core, "debug.running", pid=os.getppid())
     assert as_agent(core, "debug.running", pid=program.pid) is None
 
 

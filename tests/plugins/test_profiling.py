@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import sys
 import threading
 import time
@@ -7,7 +9,7 @@ import pytest
 
 from conftest import write_program
 
-from candide.core import perf
+from candide.core import perf, processes
 from candide.core.core import open_workspace
 from candide.plugins import profiling
 from candide.plugins.build_model import BuildModel, Target, Test
@@ -226,6 +228,65 @@ def test_a_test_of_the_build_is_profiled_as_the_build_tool_runs_it(core, target)
     assert core.profiler.latest.title == "quick"
     recorded = json.loads((target / "asked.txt").read_text().splitlines()[0])
     assert recorded[-2:] == [str(build / "prog"), "--fast"]
+
+
+@pytest.fixture
+def running(core, tmp_path, monkeypatch):
+    """Starts a Python program that goes on until the test is over; gives its number."""
+    monkeypatch.setattr(profiling, "_JOINED_SECONDS", 1)
+    started = []
+
+    def start(text):
+        (tmp_path / "live.py").write_text(text)
+        started.append(subprocess.Popen([sys.executable, str(tmp_path / "live.py")], stdout=subprocess.PIPE))
+        started[-1].stdout.readline()  # it is up
+        return started[-1]
+
+    yield start
+    for each in started:
+        each.kill()
+        each.communicate()
+
+
+_LIVES = BUSY + "print('up', flush=True)\nwhile True: busy(0.01)\n"
+
+
+def test_a_program_that_runs_is_profiled_with_perf_and_goes_on(core, target, running, monkeypatch):
+    program = running(_LIVES)
+    monkeypatch.setattr(processes.Running, "is_python", False)
+    assert core.commands.run("run.profile_running", pid=program.pid) == "Profiled for 1 seconds: 2 functions. The program goes on"
+    record = json.loads((target / "asked.txt").read_text().splitlines()[0])
+    assert record[-5:] == ["-p", str(program.pid), "--", "sleep", "1"] and program.poll() is None
+    assert core.profiler.latest.title.endswith(f"({program.pid})")
+    (target / "refused").touch()
+    assert "Linux does not let" in core.commands.run("run.profile_running", pid=program.pid)
+
+
+@pytest.mark.skipif(not hasattr(sys, "remote_exec"), reason="Python joins one from 3.14 on")
+def test_a_python_program_that_runs_is_profiled_from_inside(core, running):
+    if why := processes.refusal():
+        pytest.skip(why)
+    program = running(_LIVES)
+    answer = core.commands.run("run.profile_running", pid=program.pid)
+    if "was not joined" in answer:
+        pytest.skip(answer)
+    assert answer.startswith("Profiled for 1 seconds") and program.poll() is None
+    assert "busy, " in core.commands.run("run.hottest")
+    assert [name.rpartition(".")[2] for name in _kept(core)] == ["folded"]
+
+
+def test_an_older_python_says_it_cannot_be_joined(tmp_path):
+    text = "import sys, runpy\nif hasattr(sys, 'remote_exec'): del sys.remote_exec\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n"
+    done = subprocess.run([sys.executable, "-c", text, str(profiling.SAMPLER), str(tmp_path / "out"), "--join", "1", "1"], capture_output=True, text=True)
+    assert done.returncode == 1 and "a profiler can join one from 3.14 on" in done.stderr and not list(tmp_path.iterdir())
+
+
+def test_an_agent_profiles_only_what_was_started_from_here(core, as_agent):
+    (info,) = [info for info in core.commands.list() if info.name == "run.profile_running"]
+    assert info.mutating and info.always_asks is True
+    assert "only the user can look into it" in as_agent(core, "run.profile_running", pid=os.getppid())
+    assert "only the user can look into it" in as_agent(core, "run.again")
+    assert "No program of yours" in core.commands.run("run.profile_running", pid=os.getpid())
 
 
 def test_a_kernel_that_refuses_is_said_with_what_to_do(core, target, monkeypatch, tmp_path):

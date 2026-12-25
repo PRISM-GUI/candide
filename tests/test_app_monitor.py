@@ -44,7 +44,7 @@ def test_the_panel_lists_the_programs_and_draws_the_chosen_one(window, monkeypat
         app.wait_until(lambda: window.mo_title.value == "Candide and its programs")
 
 
-def test_a_program_that_runs_is_debugged_from_its_row(window, monkeypatch):
+def test_a_program_that_runs_is_debugged_and_profiled_from_its_row(window, monkeypatch):
     asked = []
     monkeypatch.setattr(window.core.monitor, "programs", lambda: [_program(7, "sensor")])
     monkeypatch.setattr(window._debug, "start", lambda language, command, args: asked.append((language.name, command, args)))
@@ -56,6 +56,9 @@ def test_a_program_that_runs_is_debugged_from_its_row(window, monkeypatch):
         app.wait_until(lambda: "Debug it" in (window._monitor._menu() or []))
         window._post(lambda: window._monitor._choose("Debug it"))
         app.wait_until(lambda: asked == [("cpp", "debug.running", {"pid": 7})])
+        monkeypatch.setattr(window._profile, "_run", lambda command, **args: asked.append((command, args)))
+        window._post(lambda: window._monitor._choose("Profile it for ten seconds"))
+        app.wait_until(lambda: asked[1:] == [("run.profile_running", {"pid": 7})])
         window.core.commands.run("window.debug_running")
         app.wait_until(lambda: [label for label, _action in window._quick.choices or []] == ["sensor -v  (7)"])
 

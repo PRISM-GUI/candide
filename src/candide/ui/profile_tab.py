@@ -13,6 +13,7 @@ from candide.core.code_model import Symbol
 from candide.core.location import Location, Position, Range
 from candide.core.profiles import Function, Profile
 from candide.plugins.diagrams import workspace_key
+from candide.ui.debug_window import choose_running
 
 PROFILE_KEY = "profile:"  # its tab among the files; no file in the workspace is named so
 HOW = (
@@ -145,6 +146,13 @@ class ProfileSide:
             self.w._choose(
                 self.w._executables(), lambda name: self._run("run.profile_target", target=name), "Build and profile which program?", NO_TARGETS
             )
+
+    def choose_program(self) -> None:
+        choose_running(self.w, lambda program: self.profile_running(program.pid), "Profile which program? For ten seconds, while it runs")
+
+    def profile_running(self, pid: int) -> None:
+        self.w.status.value = "Profiling for ten seconds\u2026"
+        self._run("run.profile_running", pid=pid)
 
     def compile_time(self) -> None:
         w = self.w

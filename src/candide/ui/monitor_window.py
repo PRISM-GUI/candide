@@ -14,6 +14,7 @@ PANEL = "monitor"
 _COLUMNS = ("Program", "CPU", "Memory", "Peak", "Disk", "Processes", " ")
 _STOP = "Stop it and what it started"
 _DEBUG = "Debug it"
+_PROFILE = "Profile it for ten seconds"
 _DAYS = "Its peaks over the days"
 
 
@@ -156,12 +157,14 @@ class MonitorSide:
         program = self._program()
         if program is None:
             return None
-        return [_DAYS, *([_DEBUG, _STOP] if program.ended is None and program.name != "Candide" else [])]
+        return [_DAYS, *([_PROFILE, _DEBUG, _STOP] if program.ended is None and program.name != "Candide" else [])]
 
     def _choose(self, label: str) -> None:
         program = self._program()
         if label == _DAYS and program is not None:
             self.w._trends.show_detail("Memory peak per program", program.name)
+        elif label == _PROFILE and program is not None:
+            self.w._profile.profile_running(program.pid)
         elif label == _DEBUG and program is not None:
             self.w._debug.debug_pid(program.pid)
         elif label == _STOP and program is not None:
