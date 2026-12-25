@@ -36,7 +36,7 @@ HINTS = {
     "cargo": "Build and test with these, not by running cargo yourself: the results show in the user's Build panel.",
     "go": "Build, vet and test with these, not by running go yourself: the results show in the user's Build panel.",
     "node": "Run the tests with node.test and the scripts of package.json with run.target, not npm yourself: the user sees the results.",
-    "fpga": "Simulate with fpga.simulate, not by running a simulator yourself, then read fpga.waves; fpga.blocks says how the design is wired.",
+    "fpga": "Simulate with fpga.simulate, not by running a simulator yourself, then read fpga.waves; fpga.blocks says how the design is wired, and fpga.chip, after a build, what each module takes of the chip and the slowest path.",
     "mcu": "The project runs on a microcontroller board: build it with the tools above. mcu.load writes it to the board: only when the user asks.",
     "diagram": (
         "To show a design, draw it with diagram.show, look at it with diagram.picture and redraw what reads badly. "

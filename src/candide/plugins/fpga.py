@@ -30,6 +30,8 @@ from candide.plugins.fpga_boards import (
     Board, BoardError, Plan, chip_found, detect_step, folder_of, load_steps, options_refused, programs as board_programs, read_board, report_of, report_text,
     steps, usb_rights,
 )
+from candide.plugins.chip_layout import layout_text
+from candide.plugins.chip_reader import ChipReader
 from candide.plugins.hdl_blocks import blocks_text
 from candide.plugins.hdl_design import HdlDesign, Reading, reading
 from candide.plugins.hdl_messages import Moment, Said, read_messages
@@ -156,6 +158,7 @@ class FpgaPlugin(BuildPlugin):
         self._unwatch = core.workspace.observe(self._files_changed)
         core.tool_checks.append(self._tool_checks)
         self._design = core.hdl_design = HdlDesign(self._root, core.runner, self._trusted_project, self._program)
+        self._chip = core.chip = ChipReader(self._root, self._board_folder, lambda: files_of(self._root, self._read_project().sources))
 
     def stop(self) -> None:
         self._unwatch()
@@ -224,6 +227,7 @@ class FpgaPlugin(BuildPlugin):
             self._found = None
             self._say_board()
             self._design.changed()
+            self._chip.changed()
             self._tell()
 
     def _tell(self) -> None:
@@ -245,6 +249,7 @@ class FpgaPlugin(BuildPlugin):
             "where": (self.where, False),
             "blocks": (self.blocks, False),
             "read_design": (self.read_design, True),
+            "chip": (self.chip, False),
             "cancel": (self.cancel, False),
         }
 
@@ -337,7 +342,7 @@ class FpgaPlugin(BuildPlugin):
 
     def _make(self, plan: Plan) -> Finished:
         self._folder(plan.folder)
-        for old in filter(None, (plan.bitstream, plan.report, plan.options)):
+        for old in filter(None, (plan.bitstream, plan.report, plan.options, plan.placed)):
             (self._root / old).unlink(missing_ok=True)
         return self._run_steps(plan.steps)
 
@@ -350,6 +355,7 @@ class FpgaPlugin(BuildPlugin):
             )
         note = "" if plan is None else self._said_of(read_board(project.board), plan)
         self._say_board()
+        self._chip.changed()
         return replace(self._result(runs, said), note=note)
 
     def _said_of(self, board: Board, plan: Plan) -> str:
@@ -411,6 +417,16 @@ class FpgaPlugin(BuildPlugin):
     def read_design(self) -> str:
         """Reads the design for fpga.blocks. One in Python (Amaranth, LiteX) is run for that; the other languages do not need it."""
         return blocks_text(self._design.design(run_code=True))
+
+    def chip(self) -> str:
+        """Where the last build put the design on the chip, as text: what each module takes, and the slowest path with the lines of
+        code its steps come from."""
+        said = layout_text(self._chip.layout())
+        return f"{said}\n\nThe code changed since this was built" if self._chip.is_old() else said
+
+    def _board_folder(self) -> str:
+        board = self._board_or_none()
+        return "" if board is None else folder_of(board)
 
     def _usual(self) -> str:
         last, known = self.simulated(), self.tests()

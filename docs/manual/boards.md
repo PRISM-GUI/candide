@@ -48,6 +48,14 @@ the blocks of the chip, and the wires. Double-click a module to go in, "Back" to
 code's right-click menu, opens the diagram at the module under the caret. Clocks and resets go everywhere, so they are written on the ports (`clk = fast`) and not drawn, but for a clock to what reads it as data. The diagram
 follows the files as you save them. A design may be in both VHDL and Verilog, one using the other: the diagram and the bitstream have both. Agents read the same as text with `fpga.blocks`.
 
+### Where the design is on the chip
+
+Once a project was built for a board, "View > Chip" shows where nextpnr put it: each cell is a box in its tile, registers on the right, in
+the colour of its module. The red line is the slowest path, the one that limits the clock; the "Slowest Path" list says how long each step of
+it takes, and a double click on one opens its line. A click on a cell says what it is and "Code" opens its line; a click on a module, in the
+list, lights its cells. "Show on the Chip", in the code's right-click menu, lights what the line under the caret became. The wheel zooms, a
+double click shows the whole chip. Agents read the modules' sizes and the slowest path with `fpga.chip`.
+
 ### Boards
 
 Three more lines of `fpga.toml` name the board, so "New Project… > FPGA board" writes them:

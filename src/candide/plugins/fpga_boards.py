@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 
 from candide.core.trust import user_settings
+from candide.plugins.chip_reader import PLACED
 from candide.plugins.hdl_design import YOSYS, Reading
 
 FOLDER = "build/board"
@@ -53,6 +54,7 @@ class Plan:
     pins: str
     steps: Iterable[tuple[str, ...]]
     options: str = ""  # the file of what the platform adds to the synthesis
+    placed: str = ""  # the file of where each cell is
 
 
 @dataclass(frozen=True)
@@ -74,7 +76,7 @@ class _Job:
 
     @property
     def placed(self) -> tuple[str, ...]:
-        return ("--freq", str(self.clock), "--report", self.report)
+        return ("--write", f"{self.made}{PLACED}", "--freq", str(self.clock), "--report", self.report)
 
 
 def _gowin(job: _Job):
@@ -82,8 +84,8 @@ def _gowin(job: _Job):
     return ".fs", (
         job.yosys(f"synth_gowin{job.design.top_option} -family {job.chip['synth']}"),
         (job.program("nextpnr-himbaechel"), "-q", "--device", job.chip["device"], "--vopt", f"family={part}", "--vopt", f"cst={job.pins}",
-         "--json", f"{job.made}.json", "--write", f"{job.made}.pnr.json", *job.placed),
-        (job.program("gowin_pack"), "-c", "-d", part, "-o", f"{job.made}.fs", f"{job.made}.pnr.json"),
+         "--json", f"{job.made}.json", *job.placed),
+        (job.program("gowin_pack"), "-c", "-d", part, "-o", f"{job.made}.fs", f"{job.made}{PLACED}"),
     )
 
 
@@ -156,7 +158,7 @@ def steps(
     ending, made = _FAMILIES[board.family].steps(job)
     if design.options:
         made = _with_options(job, _FAMILIES[board.family], lambda: read(design.options))
-    return Plan(folder, job.made + ending, job.report, pins, design.then(made), design.options)
+    return Plan(folder, job.made + ending, job.report, pins, design.then(made), design.options, job.made + PLACED)
 
 
 def _with_options(job: _Job, family: _Family, said: Callable[[], str]) -> Iterator[tuple[str, ...]]:

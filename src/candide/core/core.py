@@ -77,6 +77,7 @@ class Core:
         self.module_map = None  # the module map plugin, once loaded
         self.assembler = None  # what shows the assembly of C and C++ files, the same way
         self.hdl_design = None  # an FPGA project's modules and wires, the same way
+        self.chip = None  # where its last build put them on the chip, the same way
         self.board = ProjectBoard()  # the board this project is made for, said by the plugin that builds for it
         self.serial = SerialMonitor()
         self.board.observe(self._board_came)

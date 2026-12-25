@@ -174,6 +174,7 @@ VIEW_MENU = (
     Item("Profile", "window.profile"),
     Item("Waves", "window.waves", needs="simulates"),
     Item("Block Diagram", "window.blocks", needs="simulates"),
+    Item("Chip", "window.chip", needs="simulates"),
     SEPARATOR,
     Item("Show or Hide the Last Panel", "window.toggle_panel", "Ctrl+J"),
     Item("Move Tab to the Other Side", "window.move_tab", "Ctrl+Alt+\\", needs="file"),

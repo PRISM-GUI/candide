@@ -1,0 +1,292 @@
+"""The Chip tab of an FPGA project: where the last build put the design. Each cell is a box in its tile, coloured by module; the
+slowest path is a line over them; a cell, a module and a step of the path lead to the code, and the code to its cells."""
+
+from __future__ import annotations
+
+from concurrent.futures import Future
+from dataclasses import dataclass
+
+from candide.core.location import Location, Position, Range
+from candide.plugins.chip_layout import Cell, Layout, LayoutError, Path, Plan, Source, Step, place_text, plain, plan, said_of
+
+CHIP_KEY = "chip:"  # its tab among the files; no file in the workspace is named so
+HOW = (
+    "Each box is a cell of the chip in its tile, registers on the right, in the colour of its module. The red line is the slowest path. "
+    "A click on a cell says what it is; the wheel zooms, a drag moves"
+)
+_COLOURS = ("#4f8fd6", "#d6a04f", "#4fbf74", "#c065c9", "#b07d62", "#45b8b8", "#a8b545", "#8b78d8", "#d67fa8", "#8a9a5b")
+_OTHERS = "#7d8794"  # the modules after those
+_UNLIT = "#5a6270"
+_LIT = "#ffb000"
+_SLOWEST = "#ff3b30"  # no module's
+_PARTS = ("", "Module", "Logic", "Registers")
+_STEPS = ("ns", "Through", "Code")
+_THROUGH = {"routing": "wire {}", "clk-to-q": "register {}", "setup": "into register {}"}
+
+
+@dataclass(frozen=True)
+class Drawn:
+    layout: Layout
+    plan: Plan
+    colours: dict[str, str]  # of each module
+
+
+def drawn(layout: Layout) -> Drawn:
+    names = [part for part, _logic, _registers in layout.parts()]
+    return Drawn(layout, plan(layout.cells), {name: _COLOURS[place] if place < len(_COLOURS) else _OTHERS for place, name in enumerate(names)})
+
+
+def through(step: Step) -> str:
+    return _THROUGH.get(step.what, "logic of {}").format(plain(step.net or step.cell))
+
+
+def path_line(shown: Drawn, path: Path) -> tuple[list[float], list[float]]:
+    """Through the middle of each cell of the path, on the plot."""
+    boxes = {shown.layout.cells[box.cell].name: box for box in shown.plan.boxes}
+    names = [path.start, *(step.cell for step in path.steps)]
+    through = [name for place, name in enumerate(names) if name in boxes and (place == 0 or name != names[place - 1])]
+    places = [shown.plan.middle(boxes[name]) for name in through]
+    return [x for x, _y in places], [y for _x, y in places]
+
+
+class _Rows:
+    """What prism.table_field reads."""
+
+    def __init__(self, titles: tuple[str, ...], widths: tuple[int, ...], numbers: tuple[int, ...]):
+        self._titles, self._widths, self._numbers = titles, widths, numbers
+        self.cells: list[tuple[str, ...]] = []
+        self.colours: list[str] = []  # behind each row's first cell
+
+    def column_count(self) -> int:
+        return len(self._titles)
+
+    def row_count(self) -> int:
+        return len(self.cells)
+
+    def header(self, col: int) -> str:
+        return self._titles[col]
+
+    def column_width(self, col: int) -> float:
+        return self._widths[col]
+
+    def align_right(self, col: int) -> bool:
+        return col in self._numbers
+
+    def cell_text(self, row: int, col: int) -> str:
+        return self.cells[row][col] if row < len(self.cells) else ""
+
+    def cell_fill(self, row: int, col: int) -> str | None:
+        return self.colours[row] if col == 0 and row < len(self.colours) else None
+
+
+def part_rows() -> _Rows:
+    return _Rows(_PARTS, (18, 0, 70, 80), (2, 3))
+
+
+def step_rows() -> _Rows:
+    return _Rows(_STEPS, (60, 0, 150), (0,))
+
+
+class ChipSide:
+    """Held by the window, `w`: its ch_* fields. UI thread, but for the reading."""
+
+    def __init__(self, window):
+        self.w = window
+        self._drawn: Drawn | None = None
+        self._cells: dict[str, Cell] = {}  # by name
+        self._chosen: int | None = None  # the cell a click was on
+        self._lit: frozenset[int] | None = None  # None: all, in their colours
+        self._wanted: tuple[str, int] | None = None  # the code whose cells are lit once the design is read
+        self._reading = self._again = False
+        self._unsubscribe = None
+        window.ch_plot.observe_click(self._clicked)
+        window.ch_code.observe(lambda _clicks: self._open_code())
+        window.ch_all.observe(lambda _clicks: self._light(None, ""))
+        window.ch_path.observe(lambda _shown: self._draw_path())
+        window.ch_parts.observe_selection(self._part_chosen)
+        window.ch_steps.observe_selection(self._step_chosen)
+        window.ch_steps.observe_activate(self._step_opened)
+
+    def build(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.hstack(lambda: [vb.widget(each) for each in (w.ch_code, w.ch_all, w.ch_path, w.ch_title)]),
+                vb.visible_if(w.ch_has_note, lambda: vb.widget(w.ch_note)),
+                vb.split(
+                    [
+                        lambda: vb.canvas(w.ch_plot),
+                        lambda: vb.tabs(
+                            w.ch_list,
+                            [
+                                ("Modules", lambda vb: vb.table(w.ch_parts, stretch=1)),
+                                ("Slowest Path", lambda vb: vb.table(w.ch_steps, stretch=1)),
+                            ],
+                        ),
+                    ],
+                    sizes=[900, 380],
+                ),
+            )
+        )
+
+    # Reading
+
+    def show(self) -> None:
+        self.w._open_tool_tab(CHIP_KEY)
+        if self._reader is None:
+            self._say("This is no FPGA project")
+            return
+        if self._unsubscribe is None:
+            self._unsubscribe = self._reader.observe(lambda: self.w._post(self._read))
+        self._read()
+
+    def show_code(self, path: str, line: int) -> None:
+        """The cells this line of code became."""
+        self._wanted = path, line
+        self.show()
+
+    def leave(self) -> None:
+        """Its tab was closed: nothing is read until it is asked for."""
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+        self._unsubscribe, self._drawn, self._lit, self._chosen, self._wanted = None, None, None, None, None
+
+    @property
+    def _reader(self):
+        return self.w.core.chip
+
+    def _read(self) -> None:
+        if self._unsubscribe is None:
+            return
+        if self._reading:
+            self._again = True
+            return
+        self._reading = True
+        future = self.w._runner.submit(self._read_now, self._reader, self._drawn)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._arrived(done)))
+
+    @staticmethod
+    def _read_now(reader, before: Drawn | None) -> tuple[Drawn, bool]:  # worker thread
+        layout = reader.layout()
+        return before if before is not None and before.layout is layout else drawn(layout), reader.is_old()
+
+    def _arrived(self, done: Future) -> None:
+        self._reading = False
+        if self._unsubscribe is None or done.cancelled():
+            return
+        if (error := done.exception()) is not None:
+            said = str(error) if isinstance(error, LayoutError) else f"the placed design cannot be read: {error}"
+            self._say(said[:1].upper() + said[1:])
+        else:
+            found, old = done.result()
+            self._say("The code changed since this was built: build again to see where it goes now" if old else "")
+            if found is not self._drawn:
+                self._show(found)
+        if self._wanted is not None and self._drawn is not None:
+            self._light_wanted()
+        if self._again:
+            self._again = False
+            self._read()
+
+    # Showing
+
+    def _show(self, found: Drawn) -> None:
+        w, self._drawn, self._lit, self._chosen = self.w, found, None, None
+        layout = found.layout
+        w.ch_parts_source.cells = [("", part or f"{layout.top}, its own", str(logic), str(registers)) for part, logic, registers in layout.parts()]
+        w.ch_parts_source.colours = [found.colours[part] for part, _logic, _registers in layout.parts()]
+        steps = layout.path.steps if layout.path is not None else ()
+        self._cells = {cell.name: cell for cell in layout.cells}
+        w.ch_steps_source.cells = [(f"{step.delay:.2f}", through(step), said_of(self._code_of(step))) for step in steps]
+        for table in (w.ch_parts, w.ch_steps):
+            table.selection = []
+            table.refresh()
+        self._say_title("")
+        self._draw_cells()
+        self._draw_path()
+        w.ch_plot.x_range, w.ch_plot.y_range = found.plan.busy()
+
+    def _draw_cells(self) -> None:
+        shown = self._drawn
+        cells, boxes = shown.layout.cells, shown.plan.boxes
+        colour = lambda box: shown.colours[cells[box.cell].part] if self._lit is None else _LIT if box.cell in self._lit else _UNLIT
+        self.w.ch_plot.set_spans(
+            [box.left for box in boxes], [box.right for box in boxes], lanes=[box.lane for box in boxes],
+            labels=[cells[box.cell].slot for box in boxes], lane_names=list(shown.plan.rows),
+            colors=[colour(box) for box in boxes], tips=[place_text(cells[box.cell]) for box in boxes], unit="", row_height=0,
+        )
+
+    def _draw_path(self) -> None:
+        shown = self._drawn
+        path = shown.layout.path if shown is not None and self.w.ch_path.value else None
+        xs, ys = path_line(shown, path) if path is not None else ([], [])
+        self.w.ch_plot.replace_series(xs, ys, color=_SLOWEST)
+
+    def _say(self, note: str) -> None:
+        self.w.ch_note.value, self.w.ch_has_note.value = note, bool(note)
+
+    def _say_title(self, what: str) -> None:
+        layout = self._drawn.layout
+        path = f", slowest path {layout.path.delay:.2f} ns" if layout.path is not None else ""
+        self.w.ch_title.value = what or f"{len(layout.cells)} cells{path}"
+
+    def _light(self, cells: frozenset[int] | None, what: str) -> None:
+        if self._drawn is not None:
+            self._lit = cells
+            self._draw_cells()
+            self._say_title(what)
+
+    def _light_wanted(self) -> None:
+        (path, line), self._wanted = self._wanted, None
+        cells = self._drawn.layout.of_line(path, line)
+        if cells:
+            self._light(cells, f"{path}:{line + 1}: {len(cells)} cells")
+        else:
+            self._say(f"No cell comes from line {line + 1} of {path}, nor from above it")
+
+    # What the user chooses
+
+    def _clicked(self, hit) -> None:
+        if self._drawn is None or not hasattr(hit, "lane") or not 0 <= hit.index < len(self._drawn.plan.boxes):
+            return
+        self._chosen = self._drawn.plan.boxes[hit.index].cell
+        self._say_title(place_text(self._drawn.layout.cells[self._chosen]).replace("\n", "   "))
+
+    def _open_code(self) -> None:
+        if self._chosen is None or self._drawn is None:
+            self._say("Choose a cell first: its code then opens")
+        else:
+            self._open(self._drawn.layout.cells[self._chosen].sources)
+
+    def _part_chosen(self, rows: list[int]) -> None:
+        if self._drawn is not None and rows and rows[0] < len(parts := self._drawn.layout.parts()):
+            part = parts[rows[0]][0]
+            cells = self._drawn.layout.of_part(part) if part else frozenset(n for n, cell in enumerate(self._drawn.layout.cells) if not cell.part)
+            self._light(cells, f"{part or self._drawn.layout.top}: {len(cells)} cells")
+
+    def _step_chosen(self, rows: list[int]) -> None:
+        if (step := self._step(rows)) is not None:
+            cells = frozenset(number for number, cell in enumerate(self._drawn.layout.cells) if cell.name == step.cell)
+            self._chosen = next(iter(cells), None)
+            self._light(cells, f"{step.what}, {step.delay:.2f} ns, to {step.cell}")
+
+    def _step_opened(self, row: int) -> None:
+        if (step := self._step([row])) is not None:
+            self._open(self._code_of(step))
+
+    def _code_of(self, step: Step) -> tuple[Source, ...]:
+        """The line itself, not all those of the cell that is gone through."""
+        cell = self._cells.get(step.cell)
+        return step.sources or (cell.sources[-1:] if cell is not None else ())
+
+    def _step(self, rows: list[int]):
+        path = self._drawn.layout.path if self._drawn is not None else None
+        return path.steps[rows[0]] if path is not None and rows and rows[0] < len(path.steps) else None
+
+    def _open(self, sources: tuple[Source, ...]) -> None:
+        """The last one: synthesis writes what a cell comes from outwards in."""
+        if not sources:
+            self._say("Where this is in the code is not known")
+            return
+        at = Position(sources[-1].line, 0)
+        self.w._jump_to(self.w._here(), Location(sources[-1].path, Range(at, at)), "")

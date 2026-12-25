@@ -1,0 +1,116 @@
+"""The window on an FPGA project that was built for a board: its cells on the chip."""
+
+import os
+import time
+
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.core import open_workspace
+from candide.core.trust import Trust
+from candide.ui.chip_tab import CHIP_KEY, drawn, path_line
+from plugins.test_chip_layout import PLACED, REPORT
+
+
+@pytest.fixture
+def root(tmp_path):
+    root = tmp_path / "project"
+    made = root / "build" / "board" / "ulx3s"
+    made.mkdir(parents=True)
+    (root / "src").mkdir()
+    (root / "src" / "div.v").write_text("module div(input clk);\n" + "  // a line\n" * 9 + "endmodule\n")
+    (root / "src" / "top.v").write_text("module top(input clk);\n  div d1(.clk(clk));\nendmodule\n")
+    (root / "fpga.toml").write_text('top = "top"\nsources = ["src/*.v"]\nboard = "ulx3s"\nchip = "85F"\npins = "p.lpf"\n')
+    (made / "top.pnr.json").write_text(PLACED)
+    (made / "report.json").write_text(REPORT)
+    Trust().trust(root)
+    return root
+
+
+@pytest.fixture
+def window(root):
+    window = build_window(open_workspace(root))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window.app = app
+            yield window
+    finally:
+        window.close()
+
+
+def _shown(window):
+    window._post(window._chip.show)
+    window.app.wait_until(lambda: window._chip._drawn is not None, 20)
+
+
+def test_the_cells_the_modules_and_the_slowest_path_show(window):
+    _shown(window)
+    assert window.current_file.value == CHIP_KEY
+    assert window.ch_title.value == "5 cells, slowest path 1.75 ns" and window.ch_note.value == ""
+    assert window.ch_parts_source.cells == [("", "d1", "1", "1"), ("", "top, its own", "1", "0"), ("", "d2", "0", "1"), ("", "u2.fifo", "1", "0")]
+    assert window.ch_parts_source.cell_fill(2, 0) == window._chip._drawn.colours["d2"] and window.ch_parts_source.cell_fill(2, 1) is None
+    assert window.ch_steps_source.cells == [("1.25", "wire d1.n[4]", "src/div.v:3"), ("0.50", "into register d1.n_FF_Q_3", "src/div.v:3")]
+    assert window.ch_plot.x_range == (43, 47)
+    assert window.ch_plot.series_len(0) == 2
+    window.ch_path.value = False
+    window.app.wait_until(lambda: window.ch_plot.series_len(0) == 0, 5)
+
+
+def test_a_module_and_a_step_are_lit_and_a_step_opens_its_code(window):
+    _shown(window)
+    names = lambda: sorted(window._chip._drawn.layout.cells[number].name for number in window._chip._lit or ())
+    window._post(lambda: window._chip._part_chosen([0]))
+    window.app.wait_until(lambda: window.ch_title.value == "d1: 2 cells", 5)
+    assert names() == ["d1.n_FF_Q_3", "d1.n_LUT_10"]
+    window._post(lambda: window._chip._step_chosen([1]))
+    window.app.wait_until(lambda: names() == ["d1.n_FF_Q_3"], 5)
+    window._post(lambda: window._chip._light(None, ""))
+    window.app.wait_until(lambda: window._chip._lit is None, 5)
+    window._post(lambda: window._chip._step_opened(0))
+    window.app.wait_until(lambda: window.current_file.value == "src/div.v", 20)
+    assert window._caret_location().range.start.line == 2
+
+
+def test_a_line_of_code_shows_its_cells(window):
+    window._post(lambda: window._open("src/div.v"))
+    window.app.wait_until(lambda: window.current_path == "src/div.v", 10)
+    assert "Show on the Chip" in window._editor_menu_items()
+    window._post(lambda: (window._documents["src/div.v"].set_caret(4, 0), window._editor_menu_choice("Show on the Chip")))
+    window.app.wait_until(lambda: window.ch_title.value == "src/div.v:5: 2 cells", 20)
+    window._post(lambda: window._chip.show_code("src/div.v", 0))
+    window.app.wait_until(lambda: "No cell comes from line 1" in window.ch_note.value, 20)
+
+
+def test_a_new_build_shows_and_a_change_says_the_picture_is_old(window, root):
+    _shown(window)
+    later = time.time() + 60
+    os.utime(root / "src" / "div.v", (later, later))
+    window._post(window.core.chip.changed)
+    window.app.wait_until(lambda: window.ch_note.value.startswith("The code changed"), 20)
+    placed = root / "build" / "board" / "ulx3s" / "top.pnr.json"
+    placed.write_text(PLACED.replace('"led_LUT"', '"other_LUT"'))
+    os.utime(placed, (later + 5, later + 5))
+    window._post(window.core.chip.changed)
+    window.app.wait_until(lambda: any(cell.name == "other_LUT" for cell in window._chip._drawn.layout.cells) and not window.ch_note.value, 20)
+    window._post(lambda: window.open_files.erase(window.open_files.to_list().index(CHIP_KEY)))
+    window.app.wait_until(lambda: window._chip._unsubscribe is None, 20)
+
+
+def test_before_a_build_it_says_what_to_do(window, root):
+    (root / "build" / "board" / "ulx3s" / "top.pnr.json").unlink()
+    window._post(window._chip.show)
+    window.app.wait_until(lambda: window.ch_note.value.startswith("Nothing was placed on the chip yet"), 20)
+
+
+def test_an_agent_reads_the_same(window):
+    said = window.core.commands.run("fpga.chip")
+    assert "d1: 1 + 1" in said and "Slowest path: 1.75 ns" in said and "The code changed" not in said
+
+
+def test_the_path_goes_through_the_middle_of_its_cells(window):
+    _shown(window)
+    shown = window._chip._drawn
+    xs, ys = path_line(shown, shown.layout.path)
+    assert len(xs) == len(ys) == 2 and 44 < xs[0] < xs[1] < 45 and ys == [-0.5, -0.5]
+    assert drawn(shown.layout).colours["d1"] != shown.colours["d2"]

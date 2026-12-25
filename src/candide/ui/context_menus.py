@@ -37,7 +37,7 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
 
 
 def editor_items(
-    markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, test: bool = False
+    markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, chip: bool = False, test: bool = False
 ) -> list[str]:
     """`test`: the line clicked is in one."""
     return [
@@ -55,6 +55,7 @@ def editor_items(
         *(["Show Assembly"] if cpp else []),
         *(["Show in Waves"] if waves else []),
         *(["Show in Block Diagram"] if blocks else []),
+        *(["Show on the Chip"] if chip else []),
         "-",
         "Format Document",
         "Format Selection",

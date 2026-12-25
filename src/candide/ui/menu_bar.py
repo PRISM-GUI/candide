@@ -145,6 +145,7 @@ class MenuBar:
             "Trends": self.w._show_trends,
             "Waves": self.w._waves.show,
             "Block Diagram": self.w._blocks.show,
+            "Chip": self.w._chip.show,
             "Profile": self.w._profile.show,
             "Reset Layout": self.w._reset_layout,
             "Show or Hide the Last Panel": self.w._toggle_panel,

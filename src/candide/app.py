@@ -103,6 +103,7 @@ from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
 from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
+from candide.ui.chip_tab import CHIP_KEY, HOW as CHIP_HOW, ChipSide, part_rows, step_rows
 from candide.ui.profile_tab import HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
 from candide.ui.run_window import RunSide
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
@@ -230,6 +231,8 @@ def _tab_title(key: str, library: set[str]) -> str:
         return "Waves"
     if key == BLOCKS_KEY:
         return "Block Diagram"
+    if key == CHIP_KEY:
+        return "Chip"
     if key == PROFILE_KEY:
         return "Profile"
     if is_page_key(key):
@@ -440,6 +443,7 @@ class _Window(prism.Model):
             core.panels.add(system, TITLES[system], self._meson.build_panel, area="right", icon=panel_icons.MESON)
         self._waves = WavesSide(self)
         self._blocks = BlocksSide(self)
+        self._chip = ChipSide(self)
         self._profile = ProfileSide(self)
         self._runs = RunSide(self)
         self._file_pages = FilePages(self)
@@ -881,6 +885,7 @@ class _Window(prism.Model):
             "Show Assembly": self._assembly.show,
             "Show in Waves": self._show_in_waves,
             "Show in Block Diagram": self._show_in_blocks,
+            "Show on the Chip": self._show_on_chip,
             "Show diagram": self._show_diagram_here,
             "History of this file": lambda: self._show_history(self._path),
             "History of these lines": self._show_lines_history,
@@ -1153,6 +1158,7 @@ class _Window(prism.Model):
             self._trends.stop()
             self._waves.stop()
             self._blocks.diagram.leave()
+            self._chip.leave()
             self._modules.map.close()
             self._assembly.close()
             if self._tests is not None:
@@ -1699,6 +1705,10 @@ class _Window(prism.Model):
         if (here := self._caret_location()) is not None:
             self._blocks.show_code(here.path, here.range.start.line)
 
+    def _show_on_chip(self) -> None:
+        if (here := self._caret_location()) is not None:
+            self._chip.show_code(here.path, here.range.start.line)
+
     def _show_rename(self) -> None:
         here, word = self._name_at_caret()
         if here is None:
@@ -1779,6 +1789,7 @@ class _Window(prism.Model):
             markdown=self._path is not None and _is_markdown(self._path), agents=self.core.agents is not None,
             cpp=language is not None and language.name == "cpp", waves=self._waves.waves is not None,
             blocks=self.core.hdl_design is not None and self._path is not None and is_source(self._path),
+            chip=self.core.chip is not None and self.core.board.now is not None and self._path is not None and is_source(self._path),
             test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         )
 
@@ -2013,6 +2024,9 @@ class _Window(prism.Model):
         if path == BLOCKS_KEY:
             self._blocks.build(vb)
             return
+        if path == CHIP_KEY:
+            self._chip.build(vb)
+            return
         if path == PROFILE_KEY:
             self._profile.build(vb)
             return
@@ -2161,7 +2175,7 @@ class _Window(prism.Model):
             self.open_files.set(names.index(key), key)
 
     def _tab_tooltip(self, key: str) -> str:
-        if key in (TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, PROFILE_KEY) or any(
+        if key in (TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, CHIP_KEY, PROFILE_KEY) or any(
             is_one(key) for is_one in (is_page_key, is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
         ):
             return key
@@ -2381,11 +2395,13 @@ class _Window(prism.Model):
             self._modules.map.leave()
         if BLOCKS_KEY not in names:
             self._blocks.diagram.leave()
+        if CHIP_KEY not in names:
+            self._chip.leave()
         names = self._notebooks.tabs_closed(names)
         names = self._file_pages.tabs_closed(names)
         if ASSEMBLY_KEY not in names:
             self._assembly.leave()
-        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, PROFILE_KEY}
+        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, CHIP_KEY, PROFILE_KEY}
         for key in self._library - names:
             self._library.discard(key)
             del self._documents[key], self._names[key]
@@ -2758,6 +2774,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     used = ProgramTable()
     trends = TrendRows()
     timed = FunctionRows()
+    parts, steps = part_rows(), step_rows()
     signals = SignalTree()
     matrix = MatrixRows()
     folded = MoreSource()
@@ -2952,6 +2969,18 @@ def build_window(core: Core, initial=None) -> prism.Model:
         bl_path = prism.label("", tooltip="Double-click a module to go in")
         bl_note = prism.label("")
         bl_diagram = prism.Diagram()
+        ch_code = prism.button("Code", primary=False, tooltip="The chosen cell in the code")
+        ch_all = prism.button("All Modules", primary=False, tooltip="Every cell in the colour of its module")
+        ch_path = prism.checkbox(True, "Slowest path")
+        ch_title = prism.label("", tooltip=CHIP_HOW)
+        ch_note = prism.label("", wrap=True)
+        ch_has_note = prism.field(False)
+        ch_plot = prism.plot_field()
+        ch_list = prism.tabs()
+        ch_parts_source = parts
+        ch_parts = prism.table_field(parts)
+        ch_steps_source = steps
+        ch_steps = prism.table_field(steps)
         pf_title = prism.label("", wrap=True, tooltip=PROFILE_HOW)
         pf_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
         pf_can_ask = prism.field(False)

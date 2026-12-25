@@ -45,7 +45,7 @@ def test_the_ulx3s_has_four_chips():
     assert [" ".join(step) for step in plan.steps] == [
         f"yosys -q -f verilog -sv -p synth_ecp5 -top blink -json {out}/blink.json src/blink.v",
         f"nextpnr-ecp5 -q --12k --package CABGA381 --speed 6 --lpf pins/it --json {out}/blink.json --textcfg {out}/blink.config"
-        f" --freq 25 --report {out}/report.json",
+        f" --write {out}/blink.pnr.json --freq 25 --report {out}/report.json",
         f"ecppack --compress --input {out}/blink.config --bit {out}/blink.bit",
     ]
     assert "--85k" in _plan("ulx3s").steps[1]
@@ -58,7 +58,7 @@ def test_the_gatemate_board():
     assert [" ".join(step) for step in _plan("gatemate_evb").steps] == [
         f"yosys -q -f verilog -sv -p synth_gatemate -top blink -luttree -nomx8 -json {out}/blink.json src/blink.v",
         f"nextpnr-himbaechel -q --device=CCGM1A1 --router router2 --vopt ccf=pins/it --vopt out={out}/blink.txt --json {out}/blink.json"
-        f" --freq 10 --report {out}/report.json",
+        f" --write {out}/blink.pnr.json --freq 10 --report {out}/report.json",
         f"gmpack {out}/blink.txt {out}/blink.bit",
     ]
 
