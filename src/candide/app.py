@@ -5,6 +5,7 @@ import functools
 import itertools
 import json
 import logging
+import os
 import pathlib
 import queue
 import re
@@ -54,7 +55,7 @@ from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
-from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, open_web, thread_title
+from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
 from candide.plugins.github_model import VERDICTS
 from candide.ui.pull_review_view import ReviewFiles
 from candide.ui.pull_review_window import PullReviewSide, is_pull_key, pull_title
@@ -86,6 +87,7 @@ from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_export import ExportMenu
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.offers import Offer, Offers
+from candide.ui.page_links import follow, line_of_fragment, open_web
 from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
 from candide.ui.packages_window import THE_PROJECT, PackageTable
@@ -840,30 +842,34 @@ class _Window(prism.Model):
         if target is None:
             self.status.value = missing
             return
-        if is_outside(target.path):
-            self.status.value = f"outside the workspace: {target.path}"
-            return
         if here is not None:
             self._jumps.jumped(here)
         self._show_location(target)
 
     def _show_location(self, target) -> None:
-        self._open(target.path)
-        opened = self.core.documents.get(target.path)
-        if opened is not None:
-            self._select(opened.path, opened.text, target.range)
+        path = os.path.normpath(self.core.workspace.root / target.path) if is_outside(target.path) else target.path
+        self._open(path)
+        opened = self.core.documents.get(path)
+        key = opened.path if opened is not None else path
+        if key in self._documents:
+            self._select(key, self._documents[key].text, target.range)
 
     def _select(self, path: str, text: str, span) -> None:
         self._documents[path].jump_to(*byte_position(text, span.start), end=byte_position(text, span.end))
 
+    def _here(self):
+        """The caret's place, in a read-only library file too."""
+        document = self._documents.get(self._path) if self._path in self._library else None
+        return self._caret_location() if document is None else location_at(self._path, document.text, *document.caret)
+
     def _go_back(self) -> None:
-        here = self._caret_location()
+        here = self._here()
         target = self._jumps.back(here) if here is not None else None
         if target is not None:
             self._show_location(target)
 
     def _go_forward(self) -> None:
-        here = self._caret_location()
+        here = self._here()
         target = self._jumps.forward(here) if here is not None else None
         if target is not None:
             self._show_location(target)
@@ -1249,6 +1255,7 @@ class _Window(prism.Model):
             "Find Next": lambda: self._find("find_step", 1),
             "Find Previous": lambda: self._find("find_step", -1),
             **{label: functools.partial(self._edit_lines, what) for label, what in _LINE_EDITS.items()},
+            **{label: functools.partial(self._add_carets, where) for label, where in _MORE_CARETS.items()},
             "Format Document": self._format_document,
             "Quick Fix\u2026": self._quick_fix,
             "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),
@@ -1264,6 +1271,9 @@ class _Window(prism.Model):
             self.status.value = "This file is not the project's: it is not edited here"
         else:
             self._at_caret(lambda document, _line: document.edit_lines(what))
+
+    def _add_carets(self, where: str) -> None:
+        self._at_caret(lambda document, _line: document.add_carets(where))
 
     def _set_typing(self, path: str) -> None:
         self._documents[path].set_close_pairs(self.core.settings.current.close_pairs)
@@ -1575,22 +1585,28 @@ class _Window(prism.Model):
             self.status.value = "Save your files and end what runs first"
             self.offer_reopen()
 
+    def _follow_in_page(self, page: str, target: str) -> None:
+        def go_to(path: str, fragment: str) -> None:
+            document = self._documents.get(path)
+            line = line_of_fragment(document.text, fragment) if document is not None else None
+            if line is None:
+                self.status.value = f"no {fragment} in {path}"
+            else:
+                document.jump_to(line, 0)
+
+        follow(target, page, self.core.workspace.root, open_file=self._open, go_to=go_to, say=lambda text: setattr(self.status, "value", text))
+
     def _open_link(self, target: str) -> None:
         place = _PLACE.match(target)
         if place is None:
             self.status.value = f"cannot open {target}"
             return
         path, line, column = place.groups()
-        if pathlib.PurePosixPath(path).is_absolute():
-            # simplify: not opened; open such files read-only when the editor has a read-only mode.
-            self.status.value = f"{path} is outside the workspace"
-            return
         self._open(path)
         document = self._documents.get(path)
         if document is not None:
-            text = self.core.documents.get(path).text
             units = self._column_of_message(path, int(line), int(column))
-            document.jump_to(int(line), utf16_to_byte(line_of(text, int(line)), units))
+            document.jump_to(int(line), utf16_to_byte(line_of(document.text, int(line)), units))
 
     def _column_of_message(self, path: str, line: int, column: int) -> int:
         """The editor's column for one that a build's output gives, in the compiler's own count."""
@@ -1830,6 +1846,7 @@ class _Window(prism.Model):
         )
         if prism.has_markdown and _is_markdown(path):
             self._rendered[path] = self.new_document("")
+            self._rendered[path].set_link_click(functools.partial(self._follow_in_page, path))
             self._render(path)
         self._refresh_marks(path)
         self._git.opened(path)
@@ -2139,7 +2156,9 @@ class _Window(prism.Model):
             return
         block, byte = document.caret
         column = len(line_of(document.text, block).encode()[:byte].decode("utf-8", "ignore"))
-        self.caret_place.value = f"Ln {block + 1}, Col {column + 1}"
+        carets = len(document.selections)
+        several = f" ({carets} carets)" if carets > 1 else ""
+        self.caret_place.value = f"Ln {block + 1}, Col {column + 1}{several}"
 
 
 def _is_markdown(path: str) -> bool:
@@ -2152,6 +2171,12 @@ _LINE_EDITS = {
     "Move Line Down": "move_down",
     "Duplicate Line": "duplicate",
     "Delete Line": "remove",
+}
+_MORE_CARETS = {
+    "Select Next Match": "next_match",
+    "Select All Matches": "all_matches",
+    "Add Caret Above": "above",
+    "Add Caret Below": "below",
 }
 _REVIEW_COMMANDS = {item.text: item.id for item in menus.REVIEW_MENU}
 _BUILD_COMMANDS = {

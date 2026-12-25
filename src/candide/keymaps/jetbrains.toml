@@ -17,5 +17,7 @@
 "debug.run_to_cursor" = "Alt+F9"
 "window.settings" = "Ctrl+Alt+S"
 "edit.duplicate_line" = "Ctrl+D"
+"edit.select_next_match" = "Alt+J"
+"edit.select_all_matches" = "Ctrl+Alt+Shift+J"
 "edit.move_line_up" = "Alt+Shift+Up"
 "edit.move_line_down" = "Alt+Shift+Down"

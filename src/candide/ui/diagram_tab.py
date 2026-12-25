@@ -11,6 +11,7 @@ from candide.core.diagram_check import ArrowCheck, Resolution
 from candide.core.location import Location
 from candide.core.mermaid import Arrow, Box, Group, Step, card_lines
 from candide.plugins.diagrams import AGENT_DIAGRAM, ArrowKey, Shown
+from candide.ui.diagram_legend import CHECKED, FAMILIES, NAMES_NO_CODE
 from candide.ui.symbol_graph_panel import FAMILY_OF_KIND, register_family_colors, where
 
 PREFIX = "diagram:"
@@ -77,6 +78,7 @@ class DiagramPlan:
     sequence: bool = False
     steps: tuple[Step, ...] = ()  # of a sequence: its messages are the links, in order
     spacers: tuple[Arrow, ...] = ()  # not drawn: each keeps its target after its source
+    checked: bool = False  # some of its arrows say something of the code
 
 
 CARD_EMPHASIS = {"broken": "flagged", "unknown": "muted", "": "muted"}
@@ -162,6 +164,7 @@ def diagram_plan(
         parsed.kind == "sequence",
         parsed.steps,
         parsed.spacers,
+        any(_claims_a_use(a, boxes) for a in parsed.arrows),
     )
 
 
@@ -190,10 +193,19 @@ def _not_checked(boxes: int, arrows: int) -> str:
     return f"; {' and '.join(counted)} not checked" if counted else ""
 
 
+def legend_of(plan: DiagramPlan) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """What the arrows' and the boxes' colours mean; nothing on a drawing that names no code: it has one of each."""
+    names_code = any(card.family for card in plan.cards)
+    marked = any(card.emphasis != "normal" for card in plan.cards)
+    links = CHECKED if plan.checked else CHECKED[1:] if marked else []
+    return links, [*FAMILIES, NAMES_NO_CODE] if names_code else []
+
+
 def paint(diagram, plan: DiagramPlan) -> tuple[dict[str, int], list[int]]:
     """Fills the empty `diagram` with the plan and lays it out: the card of each box, the links in order."""
     diagram.set_direction(plan.direction)
     diagram.set_sequence(plan.sequence)
+    diagram.set_legend(*legend_of(plan))
     groups: dict[str, int] = {}
     for group in plan.groups:  # the parser lists a subgraph before the ones inside it
         groups[group.id] = diagram.add_group(group.title, groups.get(group.parent, 0), direction=group.direction)

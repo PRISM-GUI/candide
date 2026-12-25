@@ -194,14 +194,19 @@ def test_a_click_opens_what_the_agent_thought_and_another_closes_it(window):
         app.wait_until(lambda: "a deep idea" not in window.ag_transcript.text, 5)
 
 
-def test_a_link_that_names_no_known_diff_opens_nothing(window):
+def test_a_link_opens_a_known_diff_a_web_address_or_a_file_of_the_project(window, monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", opened.append)
     with prism.headless(window, timeout=20) as app:
         _start(window, app)
         _send(window, app, "edit")
         app.wait_until(lambda: window.ag_ask_has.value, 10)
         tabs = window.open_files.to_list()
         _on_logic_thread(window, app, lambda: window._agents.link_clicked("diff:call-9"))
+        _on_logic_thread(window, app, lambda: window._agents.link_clicked("file:///etc/passwd"))
+        assert opened == []
         _on_logic_thread(window, app, lambda: window._agents.link_clicked("https://example.com"))
+        assert opened == ["https://example.com"]
         assert window.open_files.to_list() == tabs
 
 

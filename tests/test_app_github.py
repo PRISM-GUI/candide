@@ -158,7 +158,7 @@ def test_the_panel_says_why_it_is_empty(folder, github, monkeypatch):
 
 def test_an_issue_opens_in_a_tab_and_takes_a_comment(window, github, monkeypatch):
     opened = []
-    monkeypatch.setattr("candide.ui.github_window.webbrowser.open", opened.append)
+    monkeypatch.setattr("webbrowser.open", opened.append)
     with prism.headless(window, timeout=20) as app:
         tab = _opened(window, app)
         app.wait_until(lambda: "Look" in tab.document.text, 5)
@@ -178,7 +178,7 @@ def test_only_web_links_open(monkeypatch):
     from candide.ui import github_window
 
     opened = []
-    monkeypatch.setattr(github_window.webbrowser, "open", opened.append)
+    monkeypatch.setattr("webbrowser.open", opened.append)
     for target in ("file:///etc/passwd", "vscode://x", "https://example.org"):
         github_window.open_web(target)
     assert opened == ["https://example.org"]

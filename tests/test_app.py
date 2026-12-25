@@ -1546,28 +1546,25 @@ def test_f12_selects_the_name_it_lands_on(tmp_path, monkeypatch):
         window.close()
 
 
-def test_a_definition_outside_the_workspace_is_named_in_the_status(
-    tmp_path, monkeypatch
-):
+def test_a_definition_outside_the_workspace_opens_read_only_and_back_returns(tmp_path_factory, tmp_path, monkeypatch):
     from candide.core.location import Location, Position, Range
 
-    outside = os.path.abspath("/usr/lib/python3/os.py")
-    target = Location(outside, Range(Position(0, 0), Position(0, 1)))
-    server = _FakeServer(definition=[target])
-    window = _window_with_server(tmp_path, monkeypatch, server, {"a.py": "x = 1\n"})
+    header = tmp_path_factory.mktemp("library") / "lib.py"
+    header.write_text("import os\ndef helper(): ...\n", encoding="utf-8")
+    target = Location(str(header), Range(Position(1, 4), Position(1, 10)))
+    window = _window_with_server(tmp_path, monkeypatch, _FakeServer(definition=[target]), {"a.py": "x = 1\n"})
     try:
         with prism.headless(window, timeout=10) as app:
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
             app.press_keys(["F12"])
-            app.wait_until(
-                lambda: (
-                    window.status.value
-                    == f"outside the workspace: {outside}"
-                ),
-                5,
-            )
-        assert window.open_files.to_list() == ["a.py"]
+            app.wait_until(lambda: window.current_path == str(header), 5)
+            assert window._documents[str(header)].selection == ((1, 4), (1, 10))
+            assert window._tab_title(str(header)) == "lib.py (read-only)"
+            window._post(window._go_back)
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._post(window._go_forward)
+            app.wait_until(lambda: window.current_path == str(header), 5)
     finally:
         window.close()
 
@@ -2435,6 +2432,25 @@ def test_a_refused_rename_says_why_and_changes_nothing(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not prism.has_markdown, reason="PRISM built without Markdown")
+def test_a_link_of_the_preview_goes_to_a_heading_or_a_file(tmp_path):
+    (tmp_path / "README.md").write_text("# Title\n\n[use](#usage) [more](doc.md)\n\n## Usage\n", encoding="utf-8")
+    (tmp_path / "doc.md").write_text("# Doc\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window.open_file("README.md")
+            app.wait_until(lambda: window.current_path == "README.md", 5)
+            window._post(lambda: window._follow_in_page("README.md", "#usage"))
+            app.wait_until(lambda: window._documents["README.md"].caret == (4, 0), 5)
+            window._post(lambda: window._follow_in_page("README.md", "#nothing"))
+            app.wait_until(lambda: window.status.value == "no nothing in README.md", 5)
+            window._post(lambda: window._follow_in_page("README.md", "doc.md#doc"))
+            app.wait_until(lambda: window.current_path == "doc.md", 5)
+    finally:
+        window.close()
+
+
+@pytest.mark.skipif(not prism.has_markdown, reason="PRISM built without Markdown")
 def test_a_markdown_file_shows_rendered_beside_its_editor_and_follows_edits(tmp_path):
     (tmp_path / "README.md").write_text("# Title\n\nSome *text*\n", encoding="utf-8")
     window = build_window(open_workspace(tmp_path))
@@ -2599,6 +2615,28 @@ def test_the_edit_menu_folds_the_code_around_the_caret(tmp_path):
             closed("Fold All", [0, 1, 4])
             closed("Unfold All", [])
             assert window.current_text == (tmp_path / "a.py").read_text()
+    finally:
+        window.close()
+
+
+def test_what_is_typed_goes_to_every_match_selected_from_the_keyboard(tmp_path):
+    window = _window_with_files(tmp_path, ["a.py"])
+    (tmp_path / "a.py").write_text("total = 1\nsubtotal = total\n")
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            document = window._documents["a.py"]
+            app.press_keys(["Ctrl+D"])
+            app.wait_until(lambda: document.selections == [((0, 0), (0, 5))], 5)
+            app.press_keys(["Ctrl+D"])
+            app.wait_until(lambda: window.caret_place.value == "Ln 2, Col 17 (2 carets)", 5)
+            app.type_text("n")
+            app.wait_until(lambda: document.text == "n = 1\nsubtotal = n\n", 5)
+            app.press_keys(["Escape"])
+            app.wait_until(lambda: window.caret_place.value == "Ln 2, Col 13", 5)
+            app.press_keys(["Ctrl+Alt+Up"])
+            app.wait_until(lambda: window.caret_place.value == "Ln 1, Col 6 (2 carets)", 5)
     finally:
         window.close()
 
@@ -3779,13 +3817,18 @@ def test_a_wrap_command_does_not_hide_the_rest_of_a_build(tmp_path):
         window.close()
 
 
-def test_a_link_outside_the_workspace_says_so(tmp_path):
+def test_a_link_outside_the_workspace_opens_read_only(tmp_path_factory, tmp_path):
+    header = tmp_path_factory.mktemp("include") / "lib.h"
+    header.write_text("#pragma once\nint x;\n", encoding="utf-8")
     window = _window_with_files(tmp_path, ["hello.c"])
     try:
         with prism.headless(window, timeout=10) as app:
-            window._post(lambda: window._open_link("/usr/include/stdio.h:0:0"))
-            app.wait_until(lambda: "outside the workspace" in window.status.value, 5)
-            assert window.current_path is None
+            window._post(lambda: window._open_link(f"{header}:1:4"))
+            app.wait_until(lambda: window.current_path == str(header), 5)
+            assert window._documents[str(header)].caret == (1, 4)
+            assert str(header) in window._library
+            window._post(lambda: window._open_link("/nowhere/lib.h:0:0"))
+            app.wait_until(lambda: "cannot be shown" in window.status.value, 5)
     finally:
         window.close()
 

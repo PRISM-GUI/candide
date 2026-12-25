@@ -17,6 +17,8 @@ from candide.ui.diagram_tab import (
     diagram_summary,
     diagram_title,
     is_diagram_key,
+    legend_of,
+    paint,
 )
 
 FLOW = """flowchart LR
@@ -521,3 +523,23 @@ def test_a_call_the_checker_cannot_see_is_drawn_like_any_other():
     boxes = {"A": found(), "C": found()}
     plan = plan_of("flowchart LR\nA --> C\nA --> C\n", boxes, arrows)
     assert [link.emphasis for link in plan.links] == ["normal", "muted"]
+
+
+def test_the_legend_says_what_the_colours_mean_unless_the_diagram_names_no_code():
+    boxes = {"Base": found("class"), "Derived": found("class")}
+    source = "classDiagram\nclass Base\nclass Derived\nBase <|-- Derived\n"
+    links, families = legend_of(plan_of(source, boxes, {("Derived", "Base", 0): ArrowCheck("unconfirmed")}))
+    assert ("flagged", "not found in the code") in links and ("class", "class") in families
+    steps = {"A": Resolution("unanchored"), "B": Resolution("unanchored")}
+    assert legend_of(plan_of("flowchart LR\nA[one] --> B[two]\n", steps)) == ([], [])
+
+
+def test_the_board_shows_the_legend_of_its_colours():
+    diagram = prism.Diagram()
+    source = "classDiagram\nclass Base\nclass Derived\nBase <|-- Derived\n"
+    boxes = {"Base": found("class"), "Derived": found("class")}
+    plan = plan_of(source, boxes, {(a.source, a.target, a.n): ArrowCheck("unconfirmed") for a in parse(source).arrows})
+    paint(diagram, plan)
+    drawn = diagram.svg()
+    assert ">not found in the code</text>" in drawn and ">class</text>" in drawn
+    assert ">the code agrees</text>" not in drawn

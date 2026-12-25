@@ -7,7 +7,6 @@ from __future__ import annotations
 import concurrent.futures
 import functools
 import threading
-import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -27,6 +26,7 @@ from candide.ui.git_view import check_look
 from candide.ui.meson_panel import Items
 from candide.ui.new_project import _field
 from candide.ui.pull_review_window import PullReviewSide
+from candide.ui.page_links import open_web
 from candide.ui.release_window import ReleaseSide
 
 ISSUES, PULLS, RUNS, RELEASES = KINDS = ("Issues", "Pull requests", "CI runs", "Releases")
@@ -479,9 +479,3 @@ class GitHubSide:
 
 def _seen(lists: dict[str, list]) -> Seen:
     return Seen(lists.get(ISSUES, []), lists.get(PULLS, []), lists.get(RUNS, []))
-
-
-def open_web(target: str) -> None:
-    """Anyone writes in an issue: only a web address opens, never a file or a program's own link."""
-    if target.startswith(("https://", "http://")):
-        webbrowser.open(target)

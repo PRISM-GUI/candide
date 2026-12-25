@@ -73,7 +73,7 @@ Left:
 - More settings as features need them: the font of the editor, the formatter. (Zoom, indentation, the monitor's limits: done 2026-12-24.)
 - Editing code, done 2026-12-24: indentation from `.editorconfig` or the file, lines moved, duplicated, put in comments.
   Brackets and quotes closed as they are typed: the same day (a setting turns it off).
-  Left: several carets.
+  Several carets (Ctrl+D, Ctrl+Shift+L, Alt+click, Ctrl+Alt+Up and Down): 2026-12-25.
 
 ## A Neovim mode
 
@@ -126,6 +126,15 @@ report it (OSC 7501); its trust model (`docs/security.md`), since a client can t
 - Git timeline (user, 2026-12-23), done the same day: the Git panel's History tab (lanes, branches and tags, search, the chosen commit's files, check
   out, new branch, ask an agent, one file's history). Since 2026-12-24 the history of a
   selection and two commits compared. Left: a bar over time to jump to a date.
+
+## Text that answers the pointer (done 2026-12-25)
+
+Asked by the user, 2026-12-25: "make MD preview more interactive, we should be able to select and copy text and click links/urls, also in
+code we should be able to open URLs maybe with CTRL+click".
+
+- Markdown preview: select text and copy it; a click opens a web address in the browser, a link to a file of the project in a tab, a link to
+  a heading (`#install`) goes there.
+- Code: Ctrl+click (Cmd on a Mac) opens the web address under the pointer; it is underlined while the key is held.
 
 ## Diagrams of algorithms
 

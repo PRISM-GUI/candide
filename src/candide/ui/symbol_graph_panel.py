@@ -14,6 +14,7 @@ from candide.core.core import NO_WINDOW
 from candide.core.location import Location, Position, Range
 from candide.core.symbol_graph import Answer, Related, SymbolNode, definition_at
 from candide.plugins.symbol_graph import Changes
+from candide.ui.diagram_legend import CALLS, FAMILIES, USES
 
 CAP = 12
 CHANGED_CAP = 50
@@ -70,6 +71,7 @@ def paint(diagram, plan: Plan, direction: str = "left_to_right") -> list[int]:
     diagram.clear()
     diagram.set_direction(direction)
     diagram.set_dependencies(plan.dependencies)
+    diagram.set_legend(USES if plan.dependencies else CALLS, FAMILIES)
     ids = [diagram.add(title=c.title, subtitle=c.subtitle, family=c.family, tooltip=c.tooltip) for c in plan.cards]
     for (source, target), weight in zip(plan.links, plan.weights or (1,) * len(plan.links), strict=True):
         diagram.link(ids[source], ids[target], weight=weight)

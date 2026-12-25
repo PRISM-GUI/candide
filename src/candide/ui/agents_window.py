@@ -639,8 +639,8 @@ class AgentsSide:
             self._showing = False
 
     def link_clicked(self, target: str) -> None:
-        """A link in the chat: only a tool call's diff and a thought of the shown session open, so
-        a link the agent wrote itself can at most open one of those."""
+        """A link in the chat: a tool call's diff or a thought of the shown session, else a web address or a file
+        of the project, wherever the agent's own words point."""
         view = self._current_view()
         if view is None:
             return
@@ -651,6 +651,8 @@ class AgentsSide:
         elif target.startswith(THINKING_LINK) and thought.isdecimal():
             view.transcript.toggle_thought(int(thought))
             self._render()
+        else:
+            self.w._follow_in_page("", target)
 
     def _choose_option(self, view: SessionView, key: str, index: int) -> None:
         ask = view.asks[key]
