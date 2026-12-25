@@ -120,8 +120,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - A tab does not say that its file is not saved; the status bar counts those that are not. PRISM asks for a tab's title only when the
   tabs are built again: `document_panel` in `dock_builder.hpp`. A `retitle` of one tab would do.
-- The theme changed while Candide runs: the text of the editors and of the panels that print keeps the old theme's colours, white on
-  white, until the window changes size. In PRISM, `text/view.cpp` compares the theme's address, not its colours, before it lays the text out again.
 - A list: a click on the row the arrows already chose does nothing (PRISM tells changes of the selection, not clicks), so the first row of
   Go to File, which Enter takes, is not lit either.
 - Go to File, the palette and the lists to pick from sit in the middle of the window and change size at each letter typed: PRISM's popups have no

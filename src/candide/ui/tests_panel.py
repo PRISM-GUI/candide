@@ -41,6 +41,7 @@ class TestsSide:
         self._seen: tuple[object, Tests] = (None, {})  # whose tests, and their results then
         self._copy = copy
         self._running = 0
+        self._looking = False  # pytest is asked for the tests, none runs
         self._unfolded: set[int] = set()  # groups opened for a failure: the user may fold them again
         source = window.tests_source
         source.run, source.open = lambda key: self.run([key]), self._open
@@ -116,7 +117,7 @@ class TestsSide:
     def _summary(self, tests: Tests) -> str:
         if self._by_build() and not tests:
             return _NO_BENCH if self._system == "fpga" else _NO_BUILD_FOLDER if self._model is None else _NO_BUILD_TEST
-        return summary(tests.values(), self._is_running())
+        return summary(tests.values(), "" if not self._is_running() else "Looking for tests" if self._looking else "Running")
 
     def _menu(self) -> list[str]:
         if self.w.tests_rows.selected is None:
@@ -202,6 +203,7 @@ class TestsSide:
 
     def _start(self, command: str, **arguments) -> None:
         self._running += 1
+        self._looking = command == "tests.find"
         self._show_running()
         future = self.w._run_command(command, worker=self.w.core.builder, **arguments)
         again = lambda: self._start(command, **arguments)  # noqa: E731
@@ -209,6 +211,7 @@ class TestsSide:
 
     def _ended(self, done, again) -> None:
         self._running -= 1
+        self._looking = False
         self._show_running()
         result = None if done.cancelled() or done.exception() else done.result()
         if self.w._python is not None and (missing := getattr(result, "missing", "")):

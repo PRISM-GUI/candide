@@ -78,4 +78,5 @@ def test_flat_names_are_shown_whole_one_row_each():
 
 
 def test_the_summary():
-    assert summary([], False).startswith("Find") and summary([TESTS[0][1]], True) == "Running… 1 passed"
+    assert summary([], "").startswith("Find") and summary([TESTS[0][1]], "Running") == "Running… 1 passed"
+    assert summary([], "Looking for tests") == "Looking for tests…"

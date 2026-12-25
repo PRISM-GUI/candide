@@ -139,8 +139,9 @@ class TestsTree:
             self.open(test)
 
 
-def summary(tests: Iterable[Test], running: bool) -> str:
+def summary(tests: Iterable[Test], doing: str) -> str:
+    """`doing`: "Running", "Looking for tests", or "" when nothing is under way."""
     said = counts(tests)
-    if running:
-        return f"Running\u2026 {said}"
+    if doing:
+        return f"{doing}\u2026 {said}".rstrip()
     return said or "Find the project's tests, or run them."
