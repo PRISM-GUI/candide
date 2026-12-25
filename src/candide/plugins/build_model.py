@@ -33,6 +33,9 @@ class Test:
     suites: tuple[str, ...] = ()
     path: str = ""  # where it is declared, relative to the project; CMake alone says it
     line: int = 0  # 0-based
+    command: tuple[str, ...] = ()  # what runs it; empty when it is not known before a build
+    folder: str = ""  # where it runs; "" for the build folder
+    environment: tuple[tuple[str, str], ...] = ()  # what is set for it beside the usual
 
 
 @dataclass(frozen=True)
@@ -63,6 +66,12 @@ class BuildModel:
     cross_files: tuple[str, ...] = ()
     results: tuple[TestResult, ...] = ()
     options: tuple[Option, ...] = ()
+
+
+def targets_of(model: BuildModel, test: Test) -> list[str]:
+    """The executables of the build folder that its command names."""
+    words = {pathlib.Path(word) for word in test.command}
+    return [target.name for target in model.targets if target.type == "executable" and words & {model.folder / name for name in target.filenames}]
 
 
 def python_paths(model: BuildModel) -> list[pathlib.Path]:

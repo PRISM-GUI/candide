@@ -14,7 +14,7 @@ from candide.core.run_options import RunOptions, of_target
 from candide.core.runner import RunHandle
 from candide.core.workspace import project_python
 from candide.plugins.meson_jobs import Finished, Jobs
-from candide.plugins.build_model import BuildModel
+from candide.plugins.build_model import BuildModel, Test
 
 RUN_CHANNEL = "run"
 # One program at a time: a new run cancels the one before it, whatever it was.
@@ -33,6 +33,19 @@ def executable_path(model: BuildModel, name: str) -> pathlib.Path | None:
         if target.name == name and target.type == "executable" and target.filenames:
             return model.folder / target.filenames[0]
     return None
+
+
+def test_of(core: Core, name: str) -> tuple[BuildModel, Test] | str:
+    """The test `name` of the active build folder, with the command that runs it; or why there is none."""
+    if build_system(core) is None:
+        return NO_BUILD
+    model = core.commands.run(build_command(core, "model"))
+    if model is None:
+        return NO_BUILD_FOLDER
+    test = next((test for test in model.tests if test.name == name), None)
+    if test is None:
+        return f"No test of the build folder is named {name}"
+    return (model, test) if test.command else f"What {name} runs is not known before the project is built: build it, then try again"
 
 
 def python_env(core: Core) -> dict[str, str]:

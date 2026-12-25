@@ -10,7 +10,7 @@ from conftest import write_program
 from candide.core import perf
 from candide.core.core import open_workspace
 from candide.plugins import profiling
-from candide.plugins.build_model import BuildModel, Target
+from candide.plugins.build_model import BuildModel, Target, Test
 from candide.plugins.meson_jobs import RunResult
 
 BUSY = "import time\ndef busy(seconds):\n    end = time.perf_counter() + seconds\n    while time.perf_counter() < end: pass\n"
@@ -205,6 +205,18 @@ def test_a_target_is_built_run_with_perf_and_read(core, target):
     assert record[-2:] == ["--", str(core.workspace.root / "build" / "prog")] and script[0] == "script"
     assert core.profiler.latest.rows[0].label in ("app::fill", "main")
     assert [name.rpartition(".")[2] for name in _kept(core)] == ["folded"]  # perf's own file is large
+
+
+def test_a_test_of_the_build_is_profiled_as_the_build_tool_runs_it(core, target):
+    build = core.workspace.root / "build"
+    test = Test("quick", command=(str(build / "prog"), "--fast"), folder=str(target))
+    model = BuildModel(build, targets=(Target("prog", "executable", "id", ("prog",)),), tests=(test,))
+    del core.commands._commands["meson.model"]
+    core.commands.command("meson.model")(lambda: model)
+    assert "Profiled" in core.commands.run("run.profile_build_test", name="quick")
+    assert core.profiler.latest.title == "quick"
+    recorded = json.loads((target / "asked.txt").read_text().splitlines()[0])
+    assert recorded[-2:] == [str(build / "prog"), "--fast"]
 
 
 def test_a_kernel_that_refuses_is_said_with_what_to_do(core, target, monkeypatch, tmp_path):

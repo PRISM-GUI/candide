@@ -174,11 +174,23 @@ def _tests(said: object, root: pathlib.Path) -> list[Test]:
         inside = not pathlib.PurePath(path).is_absolute()
         return (path, max(0, nodes[node].get("line", 1) - 1)) if inside else ("", 0)
 
-    return [Test(str(test["name"]), _labels(test), *place(test.get("backtrace"))) for test in said.get("tests", [])]
+    return [
+        Test(
+            str(test["name"]), _labels(test), *place(test.get("backtrace")),
+            command=tuple(map(str, test.get("command", []))),
+            folder=str(_property(test, "WORKING_DIRECTORY") or ""),
+            environment=tuple((name, value) for name, _, value in (str(each).partition("=") for each in _property(test, "ENVIRONMENT") or [])),
+        )
+        for test in said.get("tests", [])
+    ]
+
+
+def _property(test: dict, name: str) -> object:
+    return next((item.get("value") for item in test.get("properties", []) if item.get("name") == name), None)
 
 
 def _labels(test: dict) -> tuple[str, ...]:
-    found = next((item["value"] for item in test.get("properties", []) if item.get("name") == "LABELS"), ())
+    found = _property(test, "LABELS")
     return tuple(found) if isinstance(found, list) else ()
 
 

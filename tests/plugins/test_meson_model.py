@@ -18,7 +18,7 @@ def test_targets_and_tests_come_from_the_introspection_files():
     assert model.folder == FIXTURE
     assert model.targets[0] == Target("app", "executable", "app@exe", ("app",))
     assert [target.name for target in model.targets] == ["app", "_ext"]
-    assert model.tests == (Test("basic", ("meson_project:basic",)),)
+    assert model.tests == (Test("basic", ("meson_project:basic",), command=("app",), folder="builddir"),)
 
 
 def test_machine_files_come_from_the_setup_record():
@@ -114,3 +114,12 @@ def test_deeply_nested_introspection_and_test_log_give_nothing(tmp_path):
 
     assert model.targets == ()
     assert model.results == ()
+
+
+def test_how_a_test_is_run(tmp_path):
+    folder = tmp_path / "builddir"
+    (folder / "meson-info").mkdir(parents=True)
+    said = [{"name": "quick", "suite": ["p"], "cmd": [f"{folder}/hello", "--fast"], "workdir": None, "env": {"MODE": "x"}}, {"name": "old"}]
+    (folder / "meson-info" / "intro-tests.json").write_text(json.dumps(said))
+    quick, old = read_model(folder, lambda path: path.read_text() if path.is_file() else None).tests
+    assert (quick.command, quick.folder, quick.environment) == ((f"{folder}/hello", "--fast"), "", (("MODE", "x"),)) and old.command == ()

@@ -18,7 +18,8 @@ from candide.core.script_env import script_python
 from candide.core.workspace import project_python
 from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
-from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env
+from candide.plugins.build_model import targets_of
+from candide.plugins.run import RUN_CHANNEL, executable_path, kind_of, python_env, test_of
 
 _EVALUATE_TIMEOUT = 30.0
 # What one debug.state answer holds at most: an agent asks debug.evaluate for the rest.
@@ -49,6 +50,7 @@ class DebugPlugin:
             ("debug.file", self.file, True),
             ("debug.target", self.target, True),
             ("debug.test", self.test, True),
+            ("debug.build_test", self.build_test, True),
             ("debug.continue", self.resume, True),
             ("debug.step_over", self.step_over, True),
             ("debug.step_into", self.step_into, True),
@@ -135,6 +137,29 @@ class DebugPlugin:
         context = {"exe": str(executable), "build": str(model.folder), "root": str(self._core.workspace.root)}
         launch, cwd = self._as_wanted(of_target(target), debug_adapters.fill(adapter.launch, context), model.folder, {})
         return self._begin(adapter, launch, cwd, f"Debugging {target}", self._terminal_for(of_target(target), adapter, target))
+
+    def build_test(self, name: str) -> str | None:
+        """Build the program a test of Meson or CMake runs, then debug it as the test: with its arguments, folder and
+        environment."""
+        self._again = lambda: self.build_test(name)
+        found = test_of(self._core, name)
+        if isinstance(found, str):
+            return found
+        model, test = found
+        targets = targets_of(model, test)
+        if not any(executable_path(model, target) == pathlib.Path(test.command[0]) for target in targets):
+            return f"{name} is started by {pathlib.PurePath(test.command[0]).name}, not by a program of this project: it cannot be debugged from here"
+        language = self._core.languages.get("cpp")
+        adapter = debug_adapters.first_available(language) if language else None
+        if adapter is None:
+            return not_installed("C++")
+        for target in targets:
+            if (failure := self._built(target)) is not None:
+                return failure
+        folder = model.folder / test.folder
+        launch = debug_adapters.fill(adapter.launch, {"exe": test.command[0], "build": str(folder), "root": str(self._core.workspace.root)})
+        said = {"args": list(test.command[1:]), "env": dict(test.environment)}
+        return self._begin(adapter, {**launch, **{key: value for key, value in said.items() if value}}, folder, f"Debugging {name}")
 
     def _terminal_for(self, program: str, adapter: Debugger, tab: str) -> str:
         """The tab its program is to run in, "" when the user does not want one or there is none."""

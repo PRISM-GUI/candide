@@ -1,6 +1,7 @@
 """CMake projects, with the real cmake and ctest."""
 
 import json
+import pathlib
 import shutil
 import time
 
@@ -56,6 +57,8 @@ def test_a_folder_is_set_up_built_and_tested(opened, project):
     assert run("cmake.build").exit_code == 0
     assert run("cmake.tests") == ["good", "bad (1)"]
     assert [(test.path, test.line) for test in run("cmake.model").tests] == [("CMakeLists.txt", 9), ("CMakeLists.txt", 10)]
+    good = run("cmake.model").tests[0]
+    assert pathlib.Path(good.command[0]).stem == "app" and pathlib.Path(good.folder) == project / "build"
     tested = run("cmake.test")
     assert tested.failed_tests == ("bad (1)",)
     results = {result.name: result for result in run("cmake.model").results}

@@ -38,7 +38,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Functions the compiler put inside others count for the one that holds them (`perf script --no-inline`).
 - C and C++ on macOS and Windows; a program that already runs.
 - A program that starts others (`multiprocessing`, `subprocess`): only the first process of a Python file is measured.
-- One cell of a notebook, or a test of Meson or CMake, cannot be profiled.
+- One cell of a notebook cannot be profiled.
+- A test of Meson or CMake is debugged and profiled with the environment the project sets for it, not with what CMake's
+  ENVIRONMENT_MODIFICATION changes; one that a script starts can be profiled, not debugged.
 - PRISM's raw dumps go through `prism-trace` first. A Python or perf profile has no timeline: only a recording knows when each step ran.
 - "Profile Compile Time" needs clang, and code that clang compiles: a file with GCC's reflection cannot be timed.
 - The Python profile was tested on Linux with Candide's own Python only, not on 3.8, macOS or Windows.

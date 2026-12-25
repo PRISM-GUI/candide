@@ -136,6 +136,9 @@ class ProfileSide:
     def profile_test(self, id: str) -> None:
         self._run("run.profile_test", id=id)
 
+    def profile_build_test(self, name: str) -> None:
+        self._run("run.profile_build_test", name=name)
+
     def choose_target(self) -> None:
         self.w._choose(self.w._executables(), lambda name: self._run("run.profile_target", target=name))
 

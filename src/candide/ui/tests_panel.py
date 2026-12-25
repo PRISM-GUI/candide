@@ -123,7 +123,9 @@ class TestsSide:
         ask = ["-", ASK] if test is not None and test.bad and self.w._failures.can_ask else []
         if not self._by_build():
             return MENU + ask
-        return (BUILD_MENU if test is None or not test.path else ["Run", "Open", *BUILD_MENU[1:]]) + ask
+        tools = ["Debug", "Profile"] if test is not None and self._system in ("meson", "cmake") else []
+        place = ["Open"] if test is not None and test.path else []
+        return ["Run", *tools, *place, *BUILD_MENU[1:], *ask]
 
     def _selected_test(self) -> Test | None:
         """None on a row that groups several."""
@@ -191,6 +193,9 @@ class TestsSide:
         self.w._run_command(stop)  # on the command worker: the build worker is running them
 
     def _debug(self, id: str) -> None:
+        if self._by_build():
+            self.w._debug.start(self.w.core.languages.get("cpp"), "debug.build_test", {"name": id})
+            return
         self.w._debug.start(self.w.core.languages.get("python"), "debug.test", {"id": id})
 
     def _start(self, command: str, **arguments) -> None:
@@ -234,7 +239,8 @@ class TestsSide:
         elif label == "Debug":
             self._debug(source.key_of(node))
         elif label == "Profile":
-            self.w._profile.profile_test(source.key_of(node))
+            profile = self.w._profile.profile_build_test if self._by_build() else self.w._profile.profile_test
+            profile(source.key_of(node))
         elif label == "Open" and (test := source.test_of(node)) is not None:
             self.w._go_to_line(test.path, 0 if source.is_file(node) else test.line)
         elif label == ASK and (test := self._selected_test()) is not None:

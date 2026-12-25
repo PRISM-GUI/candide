@@ -10,6 +10,7 @@ import re
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import replace
 
 from candide.core import perf, profiles, setup, trace_events
 from candide.core.build_system import build_system
@@ -22,9 +23,10 @@ from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.workspace import project_python
 from candide.plugins.assembly import NoAssembly
+from candide.plugins.build_model import targets_of
 from candide.plugins.meson_jobs import Finished
 from candide.plugins.pytest_tests import refuse_option, reporter_env
-from candide.plugins.run import Built, Program, RunPlugin, exit_line, kind_of, python_env
+from candide.plugins.run import Program, RunPlugin, exit_line, kind_of, python_env, test_of
 
 SAMPLER = pathlib.Path(__file__).parent.parent / "sampler.py"
 NOTHING = "Nothing was profiled yet: run.profile_file and run.profile_target do it"
@@ -50,6 +52,7 @@ class Profiler:
             ("run.profile_file", self.file, True),
             ("run.profile_target", self.target, True),
             ("run.profile_test", self.test, True),
+            ("run.profile_build_test", self.build_test, True),
             ("run.profile_compiling", self.compiling, True),
             ("run.open_profile", self.open, False),
             ("run.hottest", self.hottest, False),
@@ -85,15 +88,28 @@ class Profiler:
     def target(self, target: str) -> str:
         """Build an executable target of the active build folder, run it there and note where its time goes, with
         Linux's perf; run.hottest then says it, and the user's Profile tab shows it."""
-        if sys.platform != "linux":
-            return "Compiled programs are profiled on Linux only"
-        program = self._perf()
-        if program is None:
-            return "perf is not installed: File > Set Up Tools says how to get it"
+        if (missing := self._no_perf()) is not None:
+            return missing
         built = self._run.built(target)
         if isinstance(built, str):
             return built
-        return self._run.repeatable(lambda: self._record(program, target, built))
+        started = Program([str(built.executable)], built.folder, {})
+        return self._run.repeatable(lambda: self._record(target, self._run.as_wanted(of_target(target), started)))
+
+    def build_test(self, name: str) -> str:
+        """Build what a test of Meson or CMake runs, run it as they do and note where its time goes, with Linux's perf;
+        run.hottest then says it, and the user's Profile tab shows it."""
+        if (missing := self._no_perf()) is not None:
+            return missing
+        found = test_of(self._core, name)
+        if isinstance(found, str):
+            return found
+        model, test = found
+        for target in targets_of(model, test):
+            if isinstance(built := self._run.built(target), str):
+                return built
+        started = Program(list(test.command), model.folder / test.folder, dict(test.environment))
+        return self._run.repeatable(lambda: self._record(name, started))
 
     def compiling(self, path: str) -> str:
         """Compile a C or C++ file with clang, as the project does, and note where the compiler's time goes: the headers
@@ -157,23 +173,28 @@ class Profiler:
 
     # C and C++
 
+    def _no_perf(self) -> str | None:
+        if sys.platform != "linux":
+            return "Compiled programs are profiled on Linux only"
+        return None if self._perf() else "perf is not installed: File > Set Up Tools says how to get it"
+
     def _perf(self) -> str | None:
         return find("perf", outside=[self._root])
 
-    def _record(self, program: str, target: str, built: Built) -> str:
+    def _record(self, title: str, started: Program) -> str:
+        program = self._perf() or "perf"
         out = self._new_file()
         data = out.with_suffix(".perf")
         try:
-            command = perf.record_command(program, data, [str(built.executable)])
-            finished = self._run.run(self._run.as_wanted(of_target(target), Program(command, built.folder, {})))
+            finished = self._run.run(replace(started, argv=perf.record_command(program, data, started.argv)))
             reader = perf.Reader()
             if data.is_file():
-                self._run.aside(perf.script_command(program, data), built.folder, reader.line)
+                self._run.aside(perf.script_command(program, data), started.cwd, reader.line)
             out.write_text(reader.folded(), encoding="utf-8")
         finally:
             data.unlink(missing_ok=True)  # it can be as large as gigabytes
         about = "; ".join(filter(None, [_WORK, reader.note]))
-        return self._read(out, target, finished, about, perf.refused(list(finished.lines)))
+        return self._read(out, title, finished, about, perf.refused(list(finished.lines)))
 
     def _tool_checks(self) -> list[setup.Check]:
         if sys.platform != "linux" or build_system(self._core) not in ("meson", "cmake"):

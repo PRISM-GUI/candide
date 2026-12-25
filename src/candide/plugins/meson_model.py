@@ -49,7 +49,13 @@ def _targets(items: list) -> list[Target]:
 
 def _tests(items: list) -> list[Test]:
     return [
-        Test(str(item["name"]), tuple(str(suite) for suite in item.get("suite", [])))
+        Test(
+            str(item["name"]),
+            tuple(str(suite) for suite in item.get("suite", [])),
+            command=tuple(map(str, item.get("cmd") or [])),
+            folder=str(item.get("workdir") or ""),
+            environment=tuple((str(name), str(value)) for name, value in (item.get("env") or {}).items()),
+        )
         for item in items
         if isinstance(item, dict) and "name" in item
     ]

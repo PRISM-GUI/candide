@@ -13,7 +13,7 @@ from candide.core.core import open_workspace
 from candide.core.languages import Debugger
 from candide.core.workspace import BuildFolder
 from candide.plugins.meson_jobs import RunResult
-from candide.plugins.build_model import BuildModel, Target
+from candide.plugins.build_model import BuildModel, Target, Test
 
 FAKE = str(pathlib.Path(__file__).parent.parent / "dap" / "fake_adapter.py")
 _opened = []
@@ -244,6 +244,34 @@ def test_debug_target_builds_it_then_debugs_its_executable_in_the_build_folder(t
     assert calls == ["hello"]
     launch = next(each["arguments"] for each in log() if each["command"] == "launch")
     assert launch == {"program": str(build / "hello"), "cwd": str(build), "env": COLOUR_ENV}
+
+
+def test_a_test_of_the_build_is_debugged_as_the_build_tool_runs_it(tmp_path, log):
+    build = tmp_path / "builddir"
+    (build / "data").mkdir(parents=True)
+    core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
+    calls = []
+    hello = str(build / "hello")
+    tests = (
+        Test("quick", command=(hello, "--fast"), folder=str(build / "data"), environment=(("MODE", "x"),)),
+        Test("script", command=("/usr/bin/python3", "check.py", hello)),
+        Test("unbuilt"),
+    )
+    model = BuildModel(build, targets=(Target("hello", "executable", "id", ("hello",)),), tests=tests)
+    _meson(core, build, calls=calls)
+    del core.commands._commands["meson.model"]
+    core.commands.command("meson.model")(lambda: model)
+
+    assert "started by python3" in core.commands.run("debug.build_test", name="script")
+    assert "before the project is built" in core.commands.run("debug.build_test", name="unbuilt")
+    assert "is named gone" in core.commands.run("debug.build_test", name="gone")
+    assert calls == []
+    assert core.commands.run("debug.build_test", name="quick") is None
+    _paused(core)
+
+    assert calls == ["hello"]
+    launch = next(each["arguments"] for each in log() if each["command"] == "launch")
+    assert launch == {"program": hello, "cwd": str(build / "data"), "args": ["--fast"], "env": {**COLOUR_ENV, "MODE": "x"}}
 
 
 def test_a_failed_build_does_not_start_the_debugger(tmp_path, log):
