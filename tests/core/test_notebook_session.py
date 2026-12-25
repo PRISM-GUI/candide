@@ -11,6 +11,7 @@ import pytest
 
 from candide.core import notebook as nb
 from candide.core import profiles
+from candide.core.profile_processes import with_processes
 from candide.core.notebook_kernel import HELPER, Kernel, understood
 from candide.core.notebook_session import Session
 
@@ -408,3 +409,27 @@ def test_threads_a_profiled_cell_starts_count_and_the_kernels_do_not(real, tmp_p
     profile = _profiled(real, cell, tmp_path / "out.folded")
     assert cell["outputs"][0]["ename"] == "ZeroDivisionError"
     assert {stack[0] for stack, _ in profile.stacks} == {"MainThread", "mine"}
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+def test_the_processes_a_profiled_cell_starts_are_noted_and_later_ones_are_not(real, tmp_path):
+    pool = "with multiprocessing.get_context('fork').Pool(2) as pool: pool.map(work, [{0}, {0}])\n"
+    another = "subprocess.run([sys.executable, '-c', 'import time; end = time.time() + 0.6\\nwhile time.time() < end: pass'])\n"
+    first, cell, after = _cells(
+        "import multiprocessing, os, subprocess, sys, time\nbefore = dict(os.environ)" + _WORK,
+        pool.format(0.6) + another,
+        pool.format(0.1) + "dict(os.environ) == before",
+    )
+    real.run(first)
+    out, folder = tmp_path / "out.folded", tmp_path / "out.folded.processes"
+    _profiled(real, cell, out)
+    noted = set(folder.iterdir())
+    text, said = with_processes(out.read_text(), folder)
+    profile = profiles.read(text, "cell", unit="s", per_unit=1e6, threads=True)
+    assert said == "with 3 processes it started, whose times add up"
+    (work,) = [row for row in profile.rows if row.function.name == "work"]
+    assert work.total == pytest.approx(1.2, abs=0.4) and (work.function.path, work.function.line) == ("In[1]", 3)
+    theirs = [stack for stack, _ in profile.stacks if stack[0] == "3 processes it started"]
+    assert "<string>" in {stack[1] for stack in theirs} and not any("ipykernel" in str(stack) for stack in theirs)
+    real.run(after)
+    assert "".join(after["outputs"][0]["data"]["text/plain"]) == "True" and set(folder.iterdir()) == noted

@@ -2,7 +2,8 @@
 `python sampler.py OUT -m PACKAGE [args]` for a package that runs.
 
 It runs in the project's Python, whatever is installed there: only the standard library, Python 3.8 or later, and nothing
-of Candide's. In a notebook's kernel, `start_here(OUT)` and `end_here()` note what a cell does. A thread looks at every thread's stack about every 5 ms and gives it the time gone since its last look; so a
+of Candide's. In a notebook's kernel, `start_here(OUT)` and `end_here()` note what a cell does, and the processes it starts in
+the folder `OUT.processes`. A thread looks at every thread's stack about every 5 ms and gives it the time gone since its last look; so a
 C function that keeps the others from running counts for as long as it took. OUT gets a line a stack, from the outside in:
 `thread;function (file:first line);... microseconds`.
 
@@ -154,11 +155,13 @@ class Sampler:
 
 
 _here = None  # what notes the cell that runs, in a kernel
+_before = {}  # what the kernel's environment had, while a cell is noted
+_follows_copies = False
 
 
 def start_here(out):
     """In a notebook's kernel, on the thread of the cells. The kernel's own threads do not count, those a cell starts do."""
-    global _here
+    global _here, _before
     shell = sys.modules["IPython"].get_ipython()
     named = getattr(shell.compile, "format_code_name", None)  # ("Cell", "In[3]"), from IPython 8 on
 
@@ -170,10 +173,22 @@ def start_here(out):
     others = set(sys._current_frames()) - {me}
     _here = Sampler(out, inside={me: shell.user_global_ns}, ignored=others, cell_of=cell_of)
     _here.start()
+    with contextlib.suppress(OSError):  # no folder: the cell alone is noted
+        os.makedirs(out + ".processes", exist_ok=True)
+        _before = {name: os.environ.get(name) for name in (_FOLDER, "PYTHONPATH")}
+        os.environ[_FOLDER] = os.path.abspath(out + ".processes")
+        _follow_the_others()
+        _follow_the_copies()
 
 
 def end_here():
     global _here
+    while _before:
+        name, value = _before.popitem()
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
     ended, _here = _here, None
     if ended is not None:
         ended.finish()
@@ -187,9 +202,9 @@ def _clean(name):
 _mine = None  # what notes this process
 
 
-def _note_this_one(out):
+def _note_this_one(out, inside=None, cell_of=None):
     global _mine
-    _mine = Sampler(out)
+    _mine = Sampler(out, inside=inside, cell_of=cell_of)
     _mine.start()
 
 
@@ -211,8 +226,15 @@ def _note_until_the_end(out):
     atexit.register(_finish)  # first in, last out: after the program's threads and its own atexit
     signal.signal(signal.SIGTERM, _on_stop)
     _note_this_one(out)
-    if _FOLDER in os.environ and hasattr(os, "register_at_fork"):
+    if _FOLDER in os.environ:
+        _follow_the_copies()
+
+
+def _follow_the_copies():
+    global _follows_copies
+    if not _follows_copies and hasattr(os, "register_at_fork"):
         os.register_at_fork(after_in_child=_follow_a_copy)
+        _follows_copies = True
 
 
 def _new_out():
@@ -223,8 +245,13 @@ def _follow_a_copy():
     """In a process fork has just made."""
     if _FOLDER not in os.environ:
         return
-    with contextlib.suppress(OSError, RuntimeError):  # no folder to be in, no thread more: it runs, not noted
-        _note_this_one(_new_out())
+    with contextlib.suppress(OSError, RuntimeError, ValueError):  # no folder to be in, no thread more: it runs, not noted
+        if _here is not None:  # of a kernel, in a cell: there the cell is what is noted
+            _note_this_one(_new_out(), dict.fromkeys([threading.get_ident()], *_here._inside.values()), _here._cell_of)
+            if signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:  # how a Pool ends its processes
+                signal.signal(signal.SIGTERM, _on_stop)
+        else:
+            _note_this_one(_new_out())
         util = sys.modules.get("multiprocessing.util")
         if util is not None:  # its processes end without atexit
             util.register_after_fork(_mine, lambda mine: util.Finalize(None, mine.finish, exitpriority=_LAST))

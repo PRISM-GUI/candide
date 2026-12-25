@@ -29,7 +29,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - perf 7.3 loses most stacks of some programs (CPython, for one): their time shows as `[stack not read]`, and the tab says how many.
 - Functions the compiler put inside others count for the one that holds them (`perf script --no-inline`).
 - C and C++ on macOS and Windows; a program that already runs.
-- The Python processes a file or a test starts are measured with it, but not those a cell of a notebook starts, nor one started with `-I` or `-E`; a copy made by a bare
+- The Python processes a file, a test or a notebook's cell starts are measured with it, but not one started with `-I` or `-E`, nor those that were there
+  before the cell (a pool kept from an earlier one, a "forkserver" started earlier: Python 3.14's usual way on Linux); a copy made by a bare
   `os.fork` that ends with `os._exit` loses up to its last second.
 - A cell of a notebook that asks for input, or a kernel other than the project's Python: not profiled. With IPython 7, the functions written in
   cells have the names of temporary files.

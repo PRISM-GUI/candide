@@ -7,6 +7,7 @@ import logging
 import os
 import pathlib
 import re
+import shutil
 import sys
 import tempfile
 from collections.abc import Callable
@@ -130,9 +131,13 @@ class Profiler:
         return self._new_file()
 
     def cell(self, out: pathlib.Path, title: str, notebook: str) -> str:
-        """Shows what the kernel left in `out`; says how it went."""
-        text = _text_of(out)
-        profile = replace(profiles.read(text, title, unit="s", per_unit=1e6, threads=True, note=_CLOCK), notebook=notebook)
+        """Shows what the kernel left in `out`, and those the cell started in a folder beside it; says how it went."""
+        folder = out.with_name(f"{out.name}.processes")
+        text, said = with_processes(_text_of(out), folder)
+        shutil.rmtree(folder, ignore_errors=True)
+        out.write_text(text, encoding="utf-8")
+        note = "; ".join(filter(None, [_CLOCK, said]))
+        profile = replace(profiles.read(text, title, unit="s", per_unit=1e6, threads=True, note=note), notebook=notebook)
         if not profile.stacks:
             out.unlink(missing_ok=True)
             return "The cell was too short to profile"
