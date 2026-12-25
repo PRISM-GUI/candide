@@ -16,6 +16,7 @@ from candide.core import perf, profiles, setup, trace_events
 from candide.core.build_system import COMPILED, build_system
 from candide.core.core import Core
 from candide.core.files import read_regular
+from candide.core.profile_processes import FOLDER, with_processes
 from candide.core.profiles import Profile
 from candide.core.programs import find
 from candide.core.python_env import names_its_needs
@@ -130,7 +131,7 @@ class Profiler:
 
     def cell(self, out: pathlib.Path, title: str, notebook: str) -> str:
         """Shows what the kernel left in `out`; says how it went."""
-        text = read_regular(out, profiles.MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
+        text = _text_of(out)
         profile = replace(profiles.read(text, title, unit="s", per_unit=1e6, threads=True, note=_CLOCK), notebook=notebook)
         if not profile.stacks:
             out.unlink(missing_ok=True)
@@ -171,15 +172,20 @@ class Profiler:
         out = self._new_file()
         sampled = [str(SAMPLER), str(out), path]
         argv = [each for part in command for each in (sampled if part == "{path}" else [part.format(python=python)])]
-        finished = self._run.run(self._run.as_wanted(path, Program(argv, self._root, python_env(self._core))))
-        return self._read(out, path, finished, _CLOCK)
+        return self._run_sampled(out, path, self._run.as_wanted(path, Program(argv, self._root, python_env(self._core))))
 
     def _sample_test(self, python: pathlib.Path, id: str) -> str:
         out = self._new_file()
         argv = [str(python), str(SAMPLER), str(out), "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", id]
         env = {**python_env(self._core), **reporter_env(self._core), "CANDIDE_PYTEST_ONE_PROCESS": "1"}
-        finished = self._run.run(Program(argv, self._root, env))
-        return self._read(out, id, finished, _CLOCK, shown=without_pytest)
+        return self._run_sampled(out, id, Program(argv, self._root, env), shown=without_pytest)
+
+    def _run_sampled(self, out: pathlib.Path, title: str, program: Program, shown: Callable[[str], str] = str) -> str:
+        with tempfile.TemporaryDirectory(prefix="candide-profile-", ignore_cleanup_errors=True) as folder:
+            finished = self._run.run(replace(program, env={**program.env, FOLDER: folder}))
+            text, said = with_processes(_text_of(out), pathlib.Path(folder))
+        out.write_text(text, encoding="utf-8")
+        return self._read(out, shown(text), title, finished, "; ".join(filter(None, [_CLOCK, said])))
 
     # C and C++
 
@@ -204,7 +210,7 @@ class Profiler:
         finally:
             data.unlink(missing_ok=True)  # it can be as large as gigabytes
         about = "; ".join(filter(None, [_WORK, reader.note]))
-        return self._read(out, title, finished, about, perf.refused(list(finished.lines)))
+        return self._read(out, _text_of(out), title, finished, about, perf.refused(list(finished.lines)))
 
     def _tool_checks(self) -> list[setup.Check]:
         if sys.platform != "linux" or build_system(self._core) not in COMPILED:
@@ -214,10 +220,9 @@ class Profiler:
 
     # What they leave
 
-    def _read(self, out: pathlib.Path, title: str, finished: Finished, about: str, refused: str = "", shown: Callable[[str], str] = str) -> str:
+    def _read(self, out: pathlib.Path, text: str, title: str, finished: Finished, about: str, refused: str = "") -> str:
         """The run's outcome, once its profile is shown."""
-        text = read_regular(out, profiles.MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
-        profile = profiles.read(shown(text), title, unit="s", per_unit=1e6, threads=True, note=about)
+        profile = profiles.read(text, title, unit="s", per_unit=1e6, threads=True, note=about)
         ended = exit_line(finished)
         if not profile.stacks:
             out.unlink(missing_ok=True)
@@ -252,6 +257,10 @@ class Profiler:
         except OSError:
             return None
         return folder
+
+
+def _text_of(out: pathlib.Path) -> str:
+    return read_regular(out, profiles.MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
 
 
 def _recorded(recording: trace_events.Recording, title: str, note: str) -> Profile:

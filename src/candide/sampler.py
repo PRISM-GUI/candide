@@ -4,7 +4,10 @@
 It runs in the project's Python, whatever is installed there: only the standard library, Python 3.8 or later, and nothing
 of Candide's. In a notebook's kernel, `start_here(OUT)` and `end_here()` note what a cell does. A thread looks at every thread's stack about every 5 ms and gives it the time gone since its last look; so a
 C function that keeps the others from running counts for as long as it took. OUT gets a line a stack, from the outside in:
-`thread;function (file:first line);... microseconds`."""
+`thread;function (file:first line);... microseconds`.
+
+When CANDIDE_PROFILE_PROCESSES names a folder, each Python process the program starts writes the same in a file of it: a copy
+made by fork, or another Python, which sampler_start/sitecustomize.py brings here."""
 
 import atexit
 import contextlib
@@ -14,7 +17,7 @@ import signal
 import sys
 import threading
 import types
-from time import perf_counter, sleep  # kept: a program may replace those of the module
+from time import perf_counter, sleep, time_ns  # kept: a program may replace those of the module
 
 _EVERY = 0.005
 _LEAST_REST = 5  # times what a look cost: a program with many threads is not slowed down more than that
@@ -25,6 +28,8 @@ _MOST_LETTERS = 24000000
 _WRITE_EVERY = 1.0
 _CUT = "..."
 _OWN = (lambda: 0).__code__.co_filename
+_FOLDER = "CANDIDE_PROFILE_PROCESSES"
+_LAST = -1000  # of what multiprocessing does at the end of a process
 _ASKS = {"start_here", "end_here"}  # what Candide runs before and after a cell is no part of it
 
 
@@ -179,17 +184,64 @@ def _clean(name):
     return " ".join(name.replace(";", ":").split())
 
 
-def _on_stop(sampler):
+_mine = None  # what notes this process
+
+
+def _note_this_one(out):
+    global _mine
+    _mine = Sampler(out)
+    _mine.start()
+
+
+def _finish():
+    if _mine is not None:
+        _mine.finish()
+
+
+def _on_stop(number, _frame):
     """Stop ends the program where it is, as it would without us, once OUT is written."""
+    try:
+        _finish()
+    finally:
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)
 
-    def stop(number, _frame):
-        try:
-            sampler.finish()
-        finally:
-            signal.signal(number, signal.SIG_DFL)
-            os.kill(os.getpid(), number)
 
-    return stop
+def _note_until_the_end(out):
+    atexit.register(_finish)  # first in, last out: after the program's threads and its own atexit
+    signal.signal(signal.SIGTERM, _on_stop)
+    _note_this_one(out)
+    if _FOLDER in os.environ and hasattr(os, "register_at_fork"):
+        os.register_at_fork(after_in_child=_follow_a_copy)
+
+
+def _new_out():
+    return os.path.join(os.environ[_FOLDER], "%d-%d.folded" % (os.getpid(), time_ns()))
+
+
+def _follow_a_copy():
+    """In a process fork has just made."""
+    if _FOLDER not in os.environ:
+        return
+    with contextlib.suppress(OSError, RuntimeError):  # no folder to be in, no thread more: it runs, not noted
+        _note_this_one(_new_out())
+        util = sys.modules.get("multiprocessing.util")
+        if util is not None:  # its processes end without atexit
+            util.register_after_fork(_mine, lambda mine: util.Finalize(None, mine.finish, exitpriority=_LAST))
+
+
+def follow_this_one():
+    """In a Python the program has just started."""
+    if _FOLDER in os.environ:
+        with contextlib.suppress(OSError, RuntimeError, ValueError):  # the last: an interpreter within another
+            _note_until_the_end(_new_out())
+
+
+def _follow_the_others():
+    """The Pythons this one starts find sampler_start/sitecustomize.py before their own."""
+    if _FOLDER in os.environ:
+        start = os.path.join(os.path.dirname(os.path.abspath(_OWN)), "sampler_start")
+        os.environ["PYTHONPATH"] = os.pathsep.join([start] + [each for each in [os.environ.get("PYTHONPATH")] if each])
 
 
 def _program_of(package):
@@ -234,10 +286,8 @@ def main(arguments):
     if package:
         path = _program_of(package)
     sys.argv = [path, *arguments[3:]] if package else arguments[1:]
-    sampler = Sampler(out)
-    atexit.register(sampler.finish)  # first in, last out: after the program's threads and its own atexit
-    signal.signal(signal.SIGTERM, _on_stop(sampler))
-    sampler.start()
+    _follow_the_others()
+    _note_until_the_end(out)
     try:
         _run(path, package)
     except Exception as error:

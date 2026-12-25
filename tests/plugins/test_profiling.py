@@ -63,6 +63,15 @@ def test_a_python_file_is_run_and_its_hottest_functions_are_said(core):
     assert not (core.workspace.root / "out.folded").exists() and len(_kept(core)) == 1
 
 
+def test_the_processes_a_file_starts_count_too(core):
+    code = "import subprocess, sys\n" + BUSY + "if sys.argv[1:]:\n    busy(0.4)\nelse:\n    subprocess.run([sys.executable, __file__, 'child'])\n"
+    _write(core, "a.py", code)
+    core.commands.run("run.profile_file", path="a.py")
+    assert "with 1 process it started, whose times add up" in core.profiler.latest.note
+    assert any(stack[0] == "1 process it started" and "busy" in stack for stack, _ in core.profiler.latest.stacks)
+    assert len(_kept(core)) == 1
+
+
 def test_run_again_profiles_again_and_run_file_does_not(core):
     _write(core, "a.py", BUSY + "busy(0.1)\n")
     shown = []
