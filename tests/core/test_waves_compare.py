@@ -78,7 +78,7 @@ def test_a_signal_that_differs_has_the_other_one_below():
 
 
 def _lines(rows, beside=None):
-    return lines_of(rows, beside, "the run before", lambda signal: list(signal.trace.values))
+    return lines_of(rows, beside, "the run before", lambda _row, signal: list(signal.trace.values))
 
 
 def test_the_plot_has_a_line_for_each_signal_and_for_what_the_other_waves_have():

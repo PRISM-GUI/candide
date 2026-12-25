@@ -18,7 +18,7 @@ from candide.core.waves_compare import Compared, summary
 from candide.core.waves_kept import WavesKept
 from candide.core.waves_plot import Line, lines_of, rows_moved
 from candide.core.waves_view import (
-    RADICES, Row, View, first_signals, next_radix, next_time_it_is, reordered, selected, shifted, signals_named, values_of, with_look, with_radix,
+    RADICES, Row, View, first_signals, names_that_fit, next_radix, next_time_it_is, reordered, selected, shifted, signals_named, values_of, with_look, with_radix,
     with_rows,
 )
 from candide.ui.waves_open import OpenWaves, read_beside
@@ -29,7 +29,7 @@ HOW = "Click: values at that time. Shift and a click: measure from there. Drag o
 _LOGGER = logging.getLogger(__name__)
 _LAST_WRITE_SECONDS = 2.0
 _AS = {
-    "hex": "Show as Hexadecimal", "dec": "Show as Decimal", "signed": "Show as Signed", "bin": "Show as Binary", "oct": "Show as Octal",
+    "names": "Show by Name", "hex": "Show as Hexadecimal", "dec": "Show as Decimal", "signed": "Show as Signed", "bin": "Show as Binary", "oct": "Show as Octal",
     "ascii": "Show as Letters",
 }
 _COLORS = {"The usual one": "", "Green": "#4cb782", "Yellow": "#d9a441", "Orange": "#e0793c", "Pink": "#d66ba0", "Purple": "#9b7fe0", "Blue": "#4f8fe8"}
@@ -37,6 +37,7 @@ _CLOSER = 1.5
 _NEAR = 0.005  # of the times in sight
 _MOST_NAMED = 20
 _MOST_VALUES = 1000
+_WIDEST_NAMED = 16  # bits
 
 
 class SignalTree:
@@ -130,7 +131,8 @@ class WavesSide:
         self._compared_with = ""
         self._reading = self._read_again = False
         self._lines: list[Line] = []  # of the plot
-        self._changes: dict[int, object] = {}  # by the id of a trace of `waves`: what the plot keeps of it
+        self._changes: dict[tuple[int, bool], object] = {}  # by the id of a trace of `waves`, and if by name: what the plot keeps of it
+        self._names: dict[str, dict[int, str]] = {}  # what the code calls the values of the signals it was asked for
         self._under_pointer: int | None = None  # a time
         self._kept = WavesKept(window.core.persist_dir)
         self._saver = LastWord(self._kept.write, lambda error: _LOGGER.warning("the chosen waves are not kept: %s", error))
@@ -341,7 +343,7 @@ class WavesSide:
 
     def _take(self, shown, waves: Waves) -> None:
         before = self.view
-        self.waves, self._changes = waves, {}
+        self.waves, self._changes, self._names = waves, {}, {}
         self.view = _kept(before, waves) if self._bench == shown.bench else View()
         if not self.view.rows:
             self.view = View(self._kept.rows(shown.bench, waves) or tuple(map(Row, first_signals(waves))))
@@ -432,10 +434,30 @@ class WavesSide:
         self.w.wv_source.tick({row.signal.path for row in self.view.rows})
         self.w.wv_signals.refresh()
         self._show(selected(self.view, self.view.selected))
+        self._ask_for_names()
+
+    def _ask_for_names(self) -> None:
+        """Of the values of what is shown, as the states of a machine: read in the code."""
+        buses = [row.signal.path for row in self.view.rows if row.signal.kind == "bits" and 1 < row.signal.width <= _WIDEST_NAMED]
+        if asked := [path for path in buses if path not in self._names]:
+            self._names |= dict.fromkeys(asked, {})
+            waves = self.waves
+            future = self.w._runner.submit(self.w.core.commands.run, "fpga.value_names", signals=asked)
+            future.add_done_callback(lambda done: self.w._post(lambda: waves is self.waves and self._names_found(done)))
+
+    def _names_found(self, done) -> None:
+        if done.cancelled() or done.exception() is not None or not done.result():
+            return
+        self._names |= done.result()
+        self._show(self.view)
+
+    def _with_names(self, view: View) -> View:
+        rows = [row if row.names or not (names := self._names.get(row.signal.path)) else dataclasses.replace(row, names=names_that_fit(row.signal, names)) for row in view.rows]
+        return dataclasses.replace(view, rows=tuple(rows))
 
     def _radix_picked(self, radix: str | None) -> None:
         rows = self.view.rows
-        if radix in RADICES and rows and rows[self.view.selected].radix != radix:
+        if radix in RADICES and rows and rows[self.view.selected].written != radix:
             self._show(with_radix(self.view, self.view.selected, radix))
 
     def _select(self, row: int) -> None:
@@ -444,14 +466,14 @@ class WavesSide:
 
     def _say_selected(self) -> None:
         if self.view.rows:
-            self.w.wv_radix.value = self.view.rows[self.view.selected].radix
+            self.w.wv_radix.value = self.view.rows[self.view.selected].written
             self.w.wv_plot.picked_row = next((at for at, line in enumerate(self._lines) if line.row == self.view.selected), None)
 
     # The plot
 
     def _show(self, view: View) -> None:
         chosen = [_look(row) for row in view.rows] != [_look(row) for row in self.view.rows]
-        self.view = view
+        self.view = self._with_names(view)
         if chosen:
             self._keep()
         self._draw()
@@ -465,13 +487,15 @@ class WavesSide:
         self.w.wv_plot.set_waves([line.said for line in self._lines], end=self.waves.end, tick=10.0**self.waves.exponent)
         self._say_selected()
 
-    def _changes_of(self, signal: Signal):
+    def _changes_of(self, row: Row, signal: Signal):
         """Made once: a long simulation has millions of them."""
-        trace = signal.trace
-        if id(trace) not in self._changes:
+        trace, by_name = signal.trace, row.written == "names" and not row.curve
+        if (key := (id(trace), by_name)) not in self._changes:
             bit = signal.kind == "bits" and signal.width == 1
-            self._changes[id(trace)] = trace, prism.WaveChanges(trace.times, "".join(trace.values) if bit else trace.values)
-        return self._changes[id(trace)][1]
+            said = {value: row.text(value, signal) for value in set(trace.values)} if by_name else {}
+            values = [said[value] for value in trace.values] if by_name else "".join(trace.values) if bit else trace.values
+            self._changes[key] = trace, prism.WaveChanges(trace.times, values)
+        return self._changes[key][1]
 
     def _cursors_moved(self, first: float | None, second: float | None) -> None:
         cursor, marker = (None if time is None else round(time) for time in (first, second))
@@ -491,7 +515,7 @@ class WavesSide:
     def _line_picked(self, line: int | None) -> None:
         if line is not None and line < len(self._lines) and (row := self._lines[line].row) is not None:
             self.view = selected(self.view, row)
-            self.w.wv_radix.value = self.view.rows[row].radix
+            self.w.wv_radix.value = self.view.rows[row].written
 
     def _line_moved(self, line: int, to: int) -> None:
         self.view = reordered(self.view, rows_moved(self._lines, line, to))
@@ -590,7 +614,7 @@ class WavesSide:
         if row.signal.trace.values:
             code["Go to a Value\u2026"] = lambda: self._pick_value(row)
         bus = row.signal.kind == "bits" and row.signal.width > 1
-        ways = {_AS[radix]: lambda radix=radix: self._show(with_radix(view, view.selected, radix)) for radix in RADICES if bus and radix != row.radix}
+        ways = {_AS[radix]: lambda radix=radix: self._show(with_radix(view, view.selected, radix)) for radix in row.ways if bus and radix != row.written}
         looks = {"Colour\u2026": self._pick_color}
         if bus or row.signal.kind == "real":
             curve = "Draw Its Values" if row.curve else "Draw as a Curve"
@@ -599,7 +623,7 @@ class WavesSide:
         return [code, ways, looks, places]
 
     def _pick_value(self, row: Row) -> None:
-        values = values_of(row.signal, row.radix, _MOST_VALUES)
+        values = values_of(row, _MOST_VALUES)
         rows = [(text, functools.partial(self._go_to_value, row.signal, value)) for text, value in values.items()]
         self.w._quick.choose(rows, f"The next time {row.signal.path} is\u2026")
 

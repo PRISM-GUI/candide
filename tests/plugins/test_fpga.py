@@ -241,7 +241,7 @@ def test_waves_are_read_in_any_project_and_an_fst_file_asks_for_its_converter(tm
     core = new_core(root)
     fpga.activate(core)
     assert "count" in core.commands.run("fpga.waves", file="made.vcd")
-    assert [info.name for info in core.commands.list() if info.name.startswith("fpga.")] == ["fpga.waves", "fpga.where"]
+    assert [info.name for info in core.commands.list() if info.name.startswith("fpga.")] == ["fpga.waves", "fpga.where", "fpga.value_names"]
     assert [check for looks in core.tool_checks for check in looks()] == []
     (root / "made.fst").write_bytes(b"")
     core = new_core(root)

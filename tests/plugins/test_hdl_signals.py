@@ -1,4 +1,4 @@
-from candide.plugins.hdl_signals import Place, places_of
+from candide.plugins.hdl_signals import Place, places_of, value_names
 
 VHDL = {
     "src/counter.vhd": "-- count is counted\nentity Counter is\n  port (clk : in bit);\nend entity;\narchitecture a of Counter is\n  signal Count : bit;\nbegin\nend;\n",
@@ -82,3 +82,17 @@ def test_where_it_is_declared_comes_before_where_it_is_used():
 def test_a_signal_that_no_file_names_has_no_place():
     assert place_of("tb.dut.n12", VERILOG) is None
     assert place_of("tb.dut.a(b", VERILOG) is None
+
+
+def test_the_names_of_a_verilog_machine_are_found_from_the_test_bench():
+    texts = {
+        "sender.v": "module sender(input clk);\n  localparam IDLE = 2'd0, DATA = 2'd2;  // localparam FAKE = 1\n  reg [1:0] state;\n  reg [3:0] count;\n"
+        "  always @(posedge clk) case (state)\n    IDLE: state <= DATA;\n    DATA: state <= IDLE;\n  endcase\nendmodule\n",
+        "sender_tb.v": "module sender_tb;\n  sender dut(.clk(clk));\nendmodule\n",
+    }
+    assert value_names(["sender_tb.dut.state", "sender_tb.dut.count", "sender_tb.dut.nothing"], texts) == {"sender_tb.dut.state": {0: "IDLE", 2: "DATA"}}
+
+
+def test_a_signal_that_two_modules_may_have_gets_no_names():
+    one = "module {0};\n  localparam A = 0, B = 1;\n  reg [1:0] state;\n  always @* case (state) A: state = B; B: state = A; endcase\nendmodule\n"
+    assert value_names(["elsewhere.state"], {"a.v": one.format("one"), "b.v": one.format("two")}) == {}

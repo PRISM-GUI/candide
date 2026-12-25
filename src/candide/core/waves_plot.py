@@ -11,7 +11,8 @@ from candide.core.waves_compare import Compared
 from candide.core.waves_view import Row
 
 CURVE_ROWS = 3
-_RADICES = {"hex": "hex", "dec": "decimal", "signed": "signed", "bin": "binary", "oct": "octal", "ascii": "ascii"}  # PRISM's names
+Changes = Callable[[Row, Signal], object]
+_RADICES = {"names": "hex", "hex": "hex", "dec": "decimal", "signed": "signed", "bin": "binary", "oct": "octal", "ascii": "ascii"}  # PRISM's names
 _OTHERS = "#8a8f98"  # the colour of the waves beside
 
 
@@ -20,8 +21,8 @@ class Line(NamedTuple):
     said: dict  # what set_waves() takes
 
 
-def lines_of(rows: Sequence[Row], beside: Compared | None, beside_title: str, changes: Callable[[Signal], object]) -> list[Line]:
-    """`changes`: a signal's, as set_waves() takes them."""
+def lines_of(rows: Sequence[Row], beside: Compared | None, beside_title: str, changes: Changes) -> list[Line]:
+    """`changes`: a signal's in the way of its row, as set_waves() takes them."""
     scopes = [row.signal.scope for row in rows]
     shared = len(list(itertools.takewhile(lambda level: len(set(level)) == 1, zip(*scopes))))
     lines: list[Line] = []
@@ -53,7 +54,7 @@ def _carried(lines: Sequence[Line], line: int) -> list[int]:
     return list(dict.fromkeys(each.row for each in below))
 
 
-def _signal_lines(number: int, row: Row, beside: Compared | None, title: str, changes: Callable[[Signal], object]) -> list[Line]:
+def _signal_lines(number: int, row: Row, beside: Compared | None, title: str, changes: Changes) -> list[Line]:
     path = row.signal.path
     if beside is None or path not in beside.starts:
         return [Line(number, _said(row, row.signal, changes))]
@@ -62,10 +63,10 @@ def _signal_lines(number: int, row: Row, beside: Compared | None, title: str, ch
     return [Line(number, own), Line(number, other)]
 
 
-def _said(row: Row, signal: Signal, changes: Callable[[Signal], object]) -> dict:
-    said = {"name": signal.name, "changes": changes(signal)}
-    if signal.kind == "bits" and signal.width > 1:
-        said |= {"radix": _RADICES[row.radix], "width": signal.width}
+def _said(row: Row, signal: Signal, changes: Changes) -> dict:
+    said = {"name": signal.name, "changes": changes(row, signal)}
+    if signal.kind == "bits" and signal.width > 1 and (row.written != "names" or row.curve):
+        said |= {"radix": _RADICES[row.written], "width": signal.width}
     if row.color:
         said["color"] = row.color
     if row.curve and signal.kind != "text":

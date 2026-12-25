@@ -4,7 +4,7 @@ import pytest
 
 from candide.core.vcd import Signal, Trace, Waves
 from candide.core.waves_draw import as_text, left_width, names_of
-from candide.core.waves_view import Row, View, next_radix, reordered, selected, next_time_it_is, time_text, value_text, values_of
+from candide.core.waves_view import Row, View, names_that_fit, next_radix, reordered, selected, next_time_it_is, time_text, value_text, values_of
 
 
 def _signal(name, changes, width=1, kind="bits", scope=("tb",)):
@@ -109,7 +109,22 @@ def test_a_text_in_a_bus_is_read_as_letters():
 
 
 def test_the_values_a_signal_takes_and_when():
-    assert values_of(COUNT, "dec", 10) == {"uu": "uuuuuuuu", "0": "0", "31": "11111", "32": "100000"}
-    assert values_of(COUNT, "dec", 1) == {"uu": "uuuuuuuu"}
+    assert values_of(Row(COUNT, "dec"), 10) == {"uu": "uuuuuuuu", "0": "0", "31": "11111", "32": "100000"}
+    assert values_of(Row(COUNT, "dec"), 1) == {"uu": "uuuuuuuu"}
     assert [next_time_it_is(CLOCK, "1", after) for after in (-1, 5, 34, 35)] == [5, 15, 35, 5]
     assert next_time_it_is(CLOCK, "z", 0) is None
+
+
+def test_values_are_written_by_the_names_of_the_code():
+    state = _signal("state", [(0, "xx"), (1, "00"), (2, "10")], 2)
+    row = Row(state, names={0: "IDLE", 2: "DATA"})
+    assert [row.text(value) for value in ("xx", "0", "10", "11")] == ["x", "IDLE", "DATA", "3"]
+    assert values_of(row, 10) == {"x": "xx", "IDLE": "00", "DATA": "10"}
+    assert next_radix(View((row,)), 0).rows[0].written == "hex" and Row(state).written == "hex"
+    assert next_radix(View((Row(state),)), 0).rows[0].written == "dec"
+
+
+def test_names_that_do_not_cover_what_a_signal_does_are_not_used():
+    count = _signal("count", [(0, "x"), (1, "0"), (2, "1"), (3, "10")], 4)
+    assert names_that_fit(count, {0: "FIRST", 2: "LAST"}) == {} and names_that_fit(count, {2: "LAST"}) == {}
+    assert names_that_fit(count, {0: "A", 1: "B", 2: "C"}) == {0: "A", 1: "B", 2: "C"}

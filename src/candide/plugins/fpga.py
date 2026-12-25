@@ -42,7 +42,7 @@ from candide.plugins.hdl_project import (
     language_of, read_project,
 )
 from candide.plugins.hdl_python import LIBRARIES, PROGRAM, found_in, library_of, makes_a_processor
-from candide.plugins.hdl_signals import Place, places_of
+from candide.plugins.hdl_signals import Place, places_of, value_names
 from candide.plugins.hdl_simulation import FOLDER, Simulation, programs, simulation
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.waves_text import waves_text
@@ -105,13 +105,23 @@ def _add_waves_of_files(core) -> None:
     @core.commands.command("fpga.where")
     def where(signal: str) -> list[Place]:
         """Where a signal of the waves may be in the project's VHDL, Verilog, Amaranth or Migen: its path, as "counter_tb.dut.count"."""
-        return _places(core, signal, [path for path in core.workspace.files() if is_source(path) and not is_vendored(path)][:MOST_FILES])
+        return places_of(signal, _hardware(core, _sources(core)))
+
+    @core.commands.command("fpga.value_names")
+    def names_of_values(signals: list[str]) -> dict[str, dict[int, str]]:
+        """What the project's code calls the values of signals of the waves, as the states of a machine: by their paths, as
+        "counter_tb.dut.state"; those without names are left out."""
+        return value_names(signals, _hardware(core, _sources(core)))
 
 
-def _places(core, signal: str, files: Iterable[str]) -> list[Place]:
-    """Of the files in Python, those that describe hardware."""
+def _sources(core) -> list[str]:
+    return [path for path in core.workspace.files() if is_source(path) and not is_vendored(path)][:MOST_FILES]
+
+
+def _hardware(core, files: Iterable[str]) -> dict[str, str]:
+    """The texts of the files, by their paths; of those in Python, the ones that describe hardware."""
     texts = {path: _own_source(core.workspace.root, path) for path in files if is_source(path)}
-    return places_of(signal, {path: text for path, text in texts.items() if language_of(path) != PYTHON or describes_hardware(text)})
+    return {path: text for path, text in texts.items() if language_of(path) != PYTHON or describes_hardware(text)}
 
 
 def _own_source(root: pathlib.Path, path: str) -> str:
@@ -409,7 +419,7 @@ class FpgaPlugin(BuildPlugin):
         """Where a signal of the waves is in the code: its path, as "counter_tb.dut.count". Several places when more than one
         module has a signal of that name and which is meant is not known."""
         project = self._read_project()
-        return _places(self._core, signal, files_of(self._root, (*project.sources, *project.tests)))
+        return places_of(signal, _hardware(self._core, files_of(self._root, (*project.sources, *project.tests))))
 
     def blocks(self, module: str = "") -> str:
         """A module of the design (without a name: the top one) as text: the modules inside it with their ports, the logic

@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from candide.plugins.hdl_project import PYTHON, VERILOG, VHDL, language_of, simulates, without_comments
+from candide.plugins.hdl_states import state_names
 
 MOST_PLACES = 50
 _LONGEST_NAME = 200
@@ -40,8 +41,27 @@ class _Unit:
 def places_of(signal: str, texts: Mapping[str, str]) -> list[Place]:
     """`signal`: its modules and its name, as "counter_tb.dut.count"; `texts`: the sources, by their paths. One place when the
     labels lead to the module; else one in each module that has a signal of that name."""
+    return _places_in(signal, *_read(texts))
+
+
+def value_names(signals: Iterable[str], texts: Mapping[str, str]) -> dict[str, dict[int, str]]:
+    """What the code calls the values of those of the signals whose one place is known, by their paths."""
+    code, units = _read(texts)
+    found = {}
+    for signal in signals:
+        places = _places_in(signal, code, units)
+        if len(places) == 1 and language_of(places[0].path) != PYTHON:
+            of = [unit for unit in units if (unit.path, unit.module.lower()) == (places[0].path, places[0].module.lower())]
+            found[signal] = state_names("\n".join(code[unit.path][unit.start : unit.end] for unit in of), signal.rpartition(".")[2])
+    return {signal: names for signal, names in found.items() if names}
+
+
+def _read(texts: Mapping[str, str]) -> tuple[dict[str, str], list[_Unit]]:
     code = {path: without_comments(path, text) for path, text in texts.items()}
-    units = [unit for path, text in code.items() for unit in _units_of(path, text)]
+    return code, [unit for path, text in code.items() for unit in _units_of(path, text)]
+
+
+def _places_in(signal: str, code: Mapping[str, str], units: list[_Unit]) -> list[Place]:
     *scope, name = signal.split(".")
     module = _module_of(scope, units, code)
     here = [unit for unit in units if _same(unit, module)] if module else []

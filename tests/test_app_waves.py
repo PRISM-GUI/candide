@@ -143,7 +143,7 @@ def test_what_was_chosen_is_there_when_candide_opens_again(window, project):
     window._post(lambda: waves._toggle(waves.waves.signals[0], False))
     window._post(lambda: setattr(window.wv_radix, "value", "bin"))
     window.app.wait_until(lambda: waves.view.rows[0].radix == "bin", 5)
-    chosen = [("counter_tb.count", "bin"), ("counter_tb.dut.state", "hex")]
+    chosen = [("counter_tb.count", "bin"), ("counter_tb.dut.state", "names")]
 
     def kept():
         return WavesKept(project / ".candide").rows("counter_tb", waves.waves)
@@ -373,5 +373,30 @@ def test_a_file_opens_in_a_project_without_a_simulator(tmp_path):
             assert window._quick._labels == ["one  a.v:2", "two  a.v:5"]
             window._post(lambda: window._quick.open_row(1))
             app.wait_until(lambda: window.current_path == "a.v" and window._documents["a.v"].caret[0] == 4, 10)
+    finally:
+        window.close()
+
+
+def test_the_states_of_a_verilog_machine_are_shown_by_name(tmp_path):
+    (tmp_path / "sender.v").write_text(
+        "module sender(input clk);\n  localparam IDLE = 2'd0, DATA = 2'd2;\n  reg [1:0] state;\n"
+        "  always @(posedge clk) case (state)\n    IDLE: state <= DATA;\n    DATA: state <= IDLE;\n  endcase\nendmodule\n"
+    )
+    (tmp_path / "made.vcd").write_text(
+        "$timescale 1ns $end\n$scope module sender $end\n$var reg 2 ! state [1:0] $end\n$upscope $end\n$enddefinitions $end\n#0\nbxx !\n#5\nb0 !\n#9\nb10 !\n#12\n"
+    )
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window._post(lambda: window._see("made.vcd"))
+            app.wait_until(lambda: window._waves.view.rows and window._waves.view.rows[0].names, 10)
+            waves = window._waves
+            assert waves.view.rows[0].written == "names" and "radix" not in waves._lines[0].said
+            app.wait_until(lambda: window.wv_radix.value == "names", 5)
+            assert "Show by Name" not in waves._offered() and "Show as Hexadecimal" in waves._offered()
+            window._post(lambda: waves._chosen("Show as Hexadecimal"))
+            app.wait_until(lambda: waves.view.rows[0].written == "hex" and waves._lines[0].said.get("radix") == "hex", 5)
+            assert "Show by Name" in waves._offered()
     finally:
         window.close()

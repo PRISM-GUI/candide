@@ -6,7 +6,7 @@ import itertools
 
 from candide.core.vcd import Signal, Waves
 from candide.core.waves_compare import Compared, differs
-from candide.core.waves_view import Row, View, time_text, value_text
+from candide.core.waves_view import Row, View, time_text
 
 VALUE = 12
 _LONGEST_NAME = 28
@@ -58,7 +58,7 @@ def _time_line(waves: Waves, view: View, left: int) -> str:
 
 def _label(name: str, row: Row, signal: Signal, view: View) -> str:
     value = None if view.cursor is None else signal.trace.at(view.cursor)
-    return _fitted(name, name_width(view.rows)) + _fitted(value_text(value, signal, row.radix), VALUE)
+    return _fitted(name, name_width(view.rows)) + _fitted(row.text(value, signal), VALUE)
 
 
 def _ruler(waves: Waves, view: View, columns: int) -> str:
@@ -83,7 +83,7 @@ def _round_step(least: float) -> int:
 def _below(waves: Waves, row: Row, view: View, columns: int, beside: Compared) -> list[str]:
     other = beside.others[row.signal.path]
     marks = [_APART if _differ(row.signal, other, view, column, beside, min(waves.end, beside.end)) else " " for column in range(columns)]
-    return [_label("", row, other, view) + _wave(beside.end, Row(other, row.radix), view, columns), " " * left_width(view.rows) + "".join(marks)]
+    return [_label("", row, other, view) + _wave(beside.end, Row(other, row.radix, names=row.names), view, columns), " " * left_width(view.rows) + "".join(marks)]
 
 
 def _differ(signal: Signal, other: Signal, view: View, column: int, beside: Compared, end: int) -> bool:
@@ -131,7 +131,7 @@ def _held(row: Row, index: int, changed: int, width: int) -> str:
         return " " * width
     if changed > 1:
         return MANY * width
-    text = ("\u2502" if changed else "") + value_text(row.signal.trace.values[index], row.signal, row.radix)
+    text = ("\u2502" if changed else "") + row.text(row.signal.trace.values[index])
     if len(text) > width:
         text = text[: width - 1] + ("\u2026" if width > 1 else "\u2502")
     return text.ljust(width)

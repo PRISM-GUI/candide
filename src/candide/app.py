@@ -2969,7 +2969,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wv_fit = prism.button("Fit", primary=False, tooltip="The whole simulation")
         wv_before = prism.button("\u25c0", primary=False, tooltip="The selected signal's change before")
         wv_after = prism.button("\u25b6", primary=False, tooltip="The selected signal's next change")
-        wv_radix = prism.choice(["hex", "dec", "signed", "bin", "oct", "ascii"], default="hex", tooltip="How the selected signal's values are written")
+        wv_radix = prism.choice(["names", "hex", "dec", "signed", "bin", "oct", "ascii"], default="hex", tooltip="How the selected signal's values are written")
         wv_note = prism.label("", tooltip=WAVES_HOW)
         bl_back = prism.button("Back", primary=False)
         bl_code = prism.button("Code", primary=False, tooltip="The chosen box in the code")

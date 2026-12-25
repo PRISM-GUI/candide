@@ -5,11 +5,13 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import math
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from candide.core.vcd import Signal, Waves
 
-RADICES = ("hex", "dec", "signed", "bin", "oct", "ascii")
+RADICES = ("names", "hex", "dec", "signed", "bin", "oct", "ascii")
+_WIDEST_DECIMAL = 256  # bits, as in PRISM's plot
 _FIRST = 40  # signals shown before the user chooses
 _UNITS = ((0, "s"), (-3, "ms"), (-6, "us"), (-9, "ns"), (-12, "ps"), (-15, "fs"))
 
@@ -17,9 +19,25 @@ _UNITS = ((0, "s"), (-3, "ms"), (-6, "us"), (-9, "ns"), (-12, "ps"), (-15, "fs")
 @dataclass(frozen=True)
 class Row:
     signal: Signal
-    radix: str = "hex"
+    radix: str = "names"
     curve: bool = False  # a line as high as the value
     color: str = ""  # "#rrggbb"; "": the theme's
+    names: Mapping[int, str] = field(default_factory=dict, compare=False)  # what the code calls its values
+
+    @property
+    def written(self) -> str:
+        """The radix it is shown in: hexadecimal when the code has no names for its values."""
+        return "hex" if self.radix == "names" and not self.names else self.radix
+
+    @property
+    def ways(self) -> tuple[str, ...]:
+        return RADICES if self.names else RADICES[1:]
+
+    def text(self, value: str | None, signal: Signal | None = None) -> str:
+        """`signal`: the same one in other waves."""
+        if self.written == "names" and value and not value.strip("01") and int(value, 2) in self.names:
+            return self.names[int(value, 2)]
+        return value_text(value, signal or self.signal, "hex" if self.written == "names" else self.written)
 
 
 @dataclass(frozen=True)
@@ -72,16 +90,23 @@ def selected(view: View, row: int) -> View:
 
 
 def next_radix(view: View, row: int) -> View:
-    return with_radix(view, row, RADICES[(RADICES.index(view.rows[row].radix) + 1) % len(RADICES)])
+    ways = view.rows[row].ways
+    return with_radix(view, row, ways[(ways.index(view.rows[row].written) + 1) % len(ways)])
 
 
 def with_radix(view: View, row: int, radix: str) -> View:
     return with_look(view, row, radix=radix)
 
 
-def values_of(signal: Signal, radix: str, most: int) -> dict[str, str]:
+def names_that_fit(signal: Signal, names: Mapping[int, str]) -> Mapping[int, str]:
+    """None when it takes a value without a name: a counter compared with a constant is not a list of names."""
+    known = {int(value, 2) for value in set(signal.trace.values) if value and not value.strip("01")}
+    return names if len(names) > 1 and known <= names.keys() else {}
+
+
+def values_of(row: Row, most: int) -> dict[str, str]:
     """What it is at any time, as it is written, in the order of the first times; and the value as the file has it."""
-    return {value_text(value, signal, radix): value for value in itertools.islice(dict.fromkeys(signal.trace.values), most)}
+    return {row.text(value): value for value in itertools.islice(dict.fromkeys(row.signal.trace.values), most)}
 
 
 def next_time_it_is(signal: Signal, value: str, after: int) -> int | None:
@@ -141,7 +166,7 @@ def value_text(value: str | None, signal: Signal, radix: str) -> str:
     if radix == "ascii" and not value.strip("01"):
         return "".join(_letter(byte) for byte in int(value, 2).to_bytes(-(-signal.width // 8), "big"))
     known = not value.strip("01")
-    if radix == "hex" or not known or signal.width > 1024:
+    if radix == "hex" or not known or signal.width > _WIDEST_DECIMAL:
         return _digits(value, signal.width, 4)
     number = int(value, 2)
     negative = radix == "signed" and len(value) == signal.width and value[0] == "1"

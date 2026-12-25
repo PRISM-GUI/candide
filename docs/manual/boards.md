@@ -16,7 +16,7 @@ last one. "Build" (Ctrl+B) compiles them all without running them. A Verilog tes
 
 In the Waves tab: a click puts the cursor, and each signal's value at that time is beside its name; Shift and a click, or M at the cursor, puts a
 second one, and the time between the two is written. Dragging moves, the wheel zooms where the pointer is. Up and Down select a signal, Left and Right
-go to its change before and to the next one; R changes how its values are written (hexadecimal, decimal, signed, binary, octal, letters); Delete takes it
+go to its change before and to the next one; R changes how its values are written (by the names the code gives them, as the states of a machine, hexadecimal, decimal, signed, binary, octal, letters); Delete takes it
 off. Signals are below the name of their module; drag a name to put it elsewhere, a module's to move all it has. The tree on the left has every
 signal, with a filter; a tick shows it. The right-click menu has the same, and more: Go to Code, Draw as a Curve (a filter's output, a counter),
 Colour…, Go to a Value… (a list of all the values it takes), Zoom between the Cursors. Your choices stay when you simulate again and when you open the project again.
