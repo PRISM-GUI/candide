@@ -51,9 +51,9 @@ def _worst(facts: list[Fact]) -> int:
     return min(_RANK.get(severity(fact), 2) for fact in facts)
 
 
-def _spot(fact: Fact) -> tuple[str, int, int]:
+def _spot(fact: Fact) -> tuple[str, int, int, int]:
     start = fact.location.range.start
-    return fact.location.path, start.line, start.character
+    return fact.location.path, cell_of(fact) or 0, start.line, start.character
 
 
 class ProblemsTree:
@@ -104,10 +104,10 @@ class ProblemsTree:
     def all(self) -> list[Fact]:
         return [fact for path in self._order for fact in self._facts[path]]
 
-    def step(self, here: tuple[str, int, int], forward: bool) -> Fact | None:
-        """The next error after `here` (a path, a line, a character), going round; a warning when there is no error.
-        simplify: not those of notebooks, whose caret has no place in the file; add the cell to `here` for them."""
-        facts = [fact for fact in self.all() if cell_of(fact) is None]
+    def step(self, here: tuple[str, int, int, int], forward: bool) -> Fact | None:
+        """The next error after `here` (a path, a notebook's cell or 0, a line, a character), going round; a warning when
+        there is no error."""
+        facts = self.all()
         errors = [fact for fact in facts if severity(fact) == "error"]
         order = sorted(errors or [fact for fact in facts if severity(fact) == "warning"], key=_spot, reverse=not forward)
         return next((fact for fact in order if (_spot(fact) > here if forward else _spot(fact) < here)), order[0] if order else None)

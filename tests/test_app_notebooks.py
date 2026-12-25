@@ -14,6 +14,7 @@ from candide.core.code_model import Signature
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
+from candide.core.notebook_code import code_of
 from candide.core.trust import Trust
 from candide.ui import notebook_kernels, notebook_window
 
@@ -438,6 +439,35 @@ def test_a_problem_of_the_code_is_said_in_its_cell(tmp_path):
         shown.until(lambda: shown.tab.chosen is shown.cells[1] and first.code.caret == (1, 0))
         facts.replace("pyright", name, [])
         shown.until(lambda: not first.problems and not problems.all())
+
+
+def test_f4_goes_from_a_problem_of_a_cell_to_the_next_and_to_files(tmp_path):
+    (tmp_path / "z.txt").write_text("one\ntwo\n")
+    with Shown(tmp_path, ("code", "a = 1\nb = 2"), ("markdown", "text"), ("code", "c = 3")) as shown:
+        window = shown.window
+        facts, name = window.core.facts, "a.ipynb.cells.py"
+        shown.until(lambda: window.core.documents.get(name) is not None)
+        firsts = code_of(shown.cells).first_lines
+
+        def error(path, kind, line, character):
+            at = Range(Position(line, character), Position(line, character + 1))
+            return Fact(kind, Location(path, at), "me", 0, f"{path} {line}", data={"severity": "error"})
+
+        in_third = firsts[id(shown.cells[2])]
+        facts.replace("me", name, [error(name, "cell_diagnostic", *at) for at in ((1, 0), (1, 4), (in_third, 2))])
+        facts.replace("me", "z.txt", [error("z.txt", "diagnostic", 1, 1)])
+        shown.until(lambda: len(window.problems_source.all()) == 4)
+
+        def in_cell(at, caret):
+            shown.until(lambda: window._path != "z.txt" and shown.tab.chosen is shown.cells[at] and shown.tab.view.code.caret == caret)
+
+        for at, caret in ((0, (1, 0)), (0, (1, 4)), (2, (0, 2))):
+            window._post(lambda: window._step_problem(True))
+            in_cell(at, caret)
+        window._post(lambda: window._step_problem(True))
+        shown.until(lambda: window._path == "z.txt" and window._documents["z.txt"].caret == (1, 1))
+        window._post(lambda: window._step_problem(False))
+        in_cell(2, (0, 2))
 
 
 def test_a_line_of_the_file_opens_at_its_cell(tmp_path):

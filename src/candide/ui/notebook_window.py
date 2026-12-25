@@ -19,7 +19,7 @@ from candide.core import page_pictures
 from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.facts import Fact
 from candide.core.notebook import is_notebook
-from candide.core.location import Location, byte_to_utf16
+from candide.core.location import Location, byte_to_utf16, utf16_to_byte
 from candide.core.notebook_code import Code, code_of, problems_in_cells
 from candide.core.kernelspecs import Kernelspec
 from candide.core.notebook_kernel import Kernel
@@ -191,10 +191,18 @@ class NotebookSide:
         if tab.book is not None and place is not None and place[0] < len(tab.book.cells):
             self._go_to_source(tab, tab.book.cells[place[0]], place[1])
 
-    def go_to_cell(self, path: str, at: int, line: int) -> None:
+    def place(self) -> tuple[str, int, int, int] | None:
+        """Of the caret in the notebook in front: its path, the cell from 1, the line and the character."""
+        tab = self.shown()
+        if tab is None or tab.book is None or tab.chosen is None:
+            return None
+        line, byte = tab.view.code.caret
+        return tab.path, tab.book.index(tab.chosen) + 1, line, byte_to_utf16(line_of(tab.view.code.text, line), byte)
+
+    def go_to_cell(self, path: str, at: int, line: int, character: int = 0) -> None:
         tab = self.read_tab(path)
         if tab is not None and at < len(tab.book.cells):
-            self._go_to_source(tab, tab.book.cells[at], line)
+            self._go_to_source(tab, tab.book.cells[at], line, character)
 
     def go_to_number(self, path: str, number: int, line: int) -> None:
         """To a line of the cell that has this number now."""
@@ -205,10 +213,10 @@ class NotebookSide:
         else:
             self.go_to_cell(path, tab.book.index(cell), line)
 
-    def _go_to_source(self, tab: _Tab, cell: dict, line: int | None) -> None:
+    def _go_to_source(self, tab: _Tab, cell: dict, line: int | None, character: int = 0) -> None:
         self._go_to(tab, cell)
         if line is not None and tab.view.editing.value:
-            tab.view.code.jump_to(line, 0)
+            tab.view.code.jump_to(line, utf16_to_byte(line_of(tab.view.code.text, line), character))
 
     def _key(self, path: str) -> str:
         return self._file(path).relative_to(self._root).as_posix()

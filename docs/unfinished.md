@@ -124,7 +124,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   place nor least height to ask for.
 - The two icons at the end of a row of tabs (fold away, float) have no tooltip.
 - A commit does not say that some files are not saved, and leaves their edits out.
-- F4 does not stop at the problems of a notebook.
 
 ## Set Up Tools
 

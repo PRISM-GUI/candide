@@ -2507,10 +2507,14 @@ class _Window(prism.Model):
         elif self._notebooks.has(path):
             self._notebooks.go_to_line(path, line)
 
-    def _step_problem(self, forward: bool) -> None:
+    def _problem_place(self) -> tuple[str, int, int, int]:
         here = self._caret_location()
-        start = here.range.start if here is not None else None
-        fact = self.problems_source.step((here.path, start.line, start.character) if here is not None else ("", -1, 0), forward)
+        if here is None:
+            return self._notebooks.place() or ("", 0, -1, 0)
+        return here.path, 0, here.range.start.line, here.range.start.character
+
+    def _step_problem(self, forward: bool) -> None:
+        fact = self.problems_source.step(self._problem_place(), forward)
         if fact is None:
             self.status.value = "No problem to go to"
             return
@@ -2521,7 +2525,7 @@ class _Window(prism.Model):
         path, start = fact.location.path, fact.location.range.start
         self._open(path)
         if (cell := cell_of(fact)) is not None:
-            self._notebooks.go_to_cell(path, cell - 1, start.line)
+            self._notebooks.go_to_cell(path, cell - 1, start.line, start.character)
             return
         document = self._documents.get(path)
         if document is not None:
