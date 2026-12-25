@@ -151,7 +151,7 @@ Asked by the user, 2026-12-25.
 Asked by the user, 2026-12-25: better integration, for example an easy limit on how many files compile at the same time, for small machines.
 
 - The limit is done, 2026-12-25: Settings > "Files compiled at once", for Meson, CMake, Cargo, Go and Arduino, a number or
-  what the free memory allows. Left: one for a single project, the slowest files at its end. How far a build is (37 of 120) is in the status bar since 2026-12-25.
+  what the free memory allows. The two slowest files are said at the end of a long build. Left: a limit for a single project. How far a build is (37 of 120) is in the status bar since 2026-12-25.
 
 ## FPGA and microcontrollers
 

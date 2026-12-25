@@ -1,4 +1,4 @@
-from candide.plugins.ninja_log import made, read_steps
+from candide.plugins.ninja_log import longest, made, read_steps
 
 LOG = "# ninja log v7\n0\t1500\t11\ta.o\taaa\n10\t20\t12\tb.o\tbbb\n"
 
@@ -18,3 +18,11 @@ def test_only_what_a_build_ran_is_made():
     after = read_steps(LOG + "0\t1500\t99\ta.o\taaa\n1\t2\t3\tc.o\tccc\n")
     assert sorted(made(before, after)) == ["a.o", "c.o"]
     assert made(before, before) == {}
+
+
+def test_a_long_build_says_which_files_took_the_most():
+    ran = read_steps("0\t31400\t1\ta.o\tx\n0\t9000\t1\tb.o\tx\n0\t22000\t1\tc.o\tx\n0\t90000\t1\tapp\tx\n")
+    sources = {"a.o": "src/a.cpp", "b.o": "src/b.cpp", "c.o": "src/c.cpp", "other.o": "src/other.cpp"}
+    assert longest(ran, sources, 90) == "longest a.cpp 31 s, c.cpp 22 s"
+    assert longest(ran, sources, 19) == ""
+    assert longest({"a.o": ran["a.o"]}, sources, 32) == ""  # one file: the build's own time says it

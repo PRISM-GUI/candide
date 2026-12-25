@@ -21,7 +21,7 @@ from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics, shown
 from candide.plugins.failing_place import where_failed
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
-from candide.plugins.ninja_log import Step, made, read_steps
+from candide.plugins.ninja_log import Step, longest, made, read_steps
 
 _LOGGER = logging.getLogger(__name__)
 TEST_SOURCE = "meson.test"  # of CMake's too, as BUILD_SOURCE: what Trends reads
@@ -150,10 +150,10 @@ class BuildPlugin:
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
             found = diagnostics(finished.lines, folder, self._core.workspace.root)
             self._replace_facts(BUILD_SOURCE, found)
-            self._record_build(folder, finished, found, before, whole)
+            took = self._record_build(folder, finished, found, before, whole)
             severities = [fact.data["severity"] for fact in found]
             counts = {"errors": severities.count("error"), "warnings": severities.count("warning")}
-            return result_of(finished, **counts, note=self._note(folder, finished))
+            return result_of(finished, **counts, note=", ".join(filter(None, [took, self._note(folder, finished)])))
 
         return self._on_active(argv_of, True, facts)
 
@@ -209,12 +209,13 @@ class BuildPlugin:
 
     def _record_build(
         self, folder: pathlib.Path, finished: Finished, found: list[Fact], before: dict[str, Step], whole: bool
-    ) -> None:
+    ) -> str:
+        """Keeps what it found and how long each file took; which ones took the most, in words."""
         # simplify: ninja only; with another backend no step is seen and only failed builds are kept.
         steps = read_steps(self._core.runner.read_text(folder / ".ninja_log"))
         ran = made(before, steps)
         if not ran and not found:
-            return  # nothing to do: not worth a run
+            return ""  # nothing to do: not worth a run
         objects = compiled_files(folder, self._core.workspace.root, self._core.runner.read_text)
         ok = finished.exit_code == 0
         # Only a build that compiled every file prints every file's warnings.
@@ -228,6 +229,7 @@ class BuildPlugin:
             BUILD_SOURCE, [*found, *times], commit=self._core.commit(), complete=complete,
             ok=ok, seconds=finished.seconds,
         )
+        return longest(ran, objects, finished.seconds)
 
     def _run_tests(self, names: list[str], argv_of) -> RunResult:
         """Runs the active folder's tests; their results, and the lines they ran, become facts."""
