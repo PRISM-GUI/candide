@@ -40,15 +40,20 @@ _LONGEST = 5000
 
 _FORMULA = re.compile(
     r"(?P<code>^(?P<fence>`{3,}|~{3,}).*?(?:^(?P=fence)|\Z)|(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)|\\\$)"
-    r"|\$\$(?P<shown>.+?)\$\$"
+    r"|\$\$(?P<shown>(?:(?!\n[ \t]*\n).)+?)\$\$"
     r"|(?P<named>\\begin\{(?P<kind>equation|align|gather|eqnarray)\*?\}.+?\\end\{(?P=kind)\*?\})"
     r"|(?<![\w$])\$(?P<inside>(?=\S)[^$`\n]*?[^\s$`\\])\$(?!\w)|(?<![A-Za-z$])\$(?P<sure>[^$`\n]*[\\^][^$`\n]*)\$(?!\d)",
     re.DOTALL | re.MULTILINE,
 )
 
 
-def with_formulas(markdown: str, escaped: Callable[[str], str]) -> str:
-    """Code is left alone, but for GitHub's blocks of ```math. `escaped`: words as Markdown writes them. The lines of the text
+def escaped(text: str) -> str:
+    """Words as Markdown writes them, whatever they hold."""
+    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", text)
+
+
+def with_formulas(markdown: str, escaped: Callable[[str], str] = escaped) -> str:
+    """Code is left alone, but for GitHub's blocks of ```math. The lines of the text
     are as many as before: a page follows its editor by them."""
 
     def said(found: re.Match) -> str:

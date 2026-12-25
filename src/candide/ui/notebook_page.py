@@ -14,7 +14,7 @@ from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
 from candide.core.formulas import picture as formula_picture
-from candide.core.formulas import readable, with_formulas
+from candide.core.formulas import escaped, readable, with_formulas
 from candide.core.notebook import outputs_of, source_of, text_of
 
 PICTURE = "candide-picture:"  # begins the address of one that is in the notebook
@@ -81,10 +81,6 @@ def label(cell: dict, state: str = "") -> str:
         return _NAMES.get(cell["cell_type"], "Cell")
     count = cell.get("execution_count")
     return f"In [{'*' if state else count if type(count) is int else ' '}]{f' {state}' if state else ''}"
-
-
-def escaped(text: str) -> str:
-    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", text)
 
 
 def _with_attached(cell: dict, picture: Callable[[str, str], str]) -> str:

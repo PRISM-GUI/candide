@@ -29,7 +29,17 @@ def test_a_formula_is_drawn_in_the_windows_ink(latex, light):
     assert _colours(data) == {(0x24, 0x29, 0x2F) if light else (0xD6, 0xDA, 0xEA)}
 
 
-@pytest.mark.parametrize("latex", [r"\frac{a", r"\hspace{99999em} x", "x" * 5000, "{" * 2000])
+def _nested(begin, end, times):
+    return begin * times + "x" + end * times
+
+
+@pytest.mark.parametrize("latex", [
+    r"\frac{a", r"\hspace{99999em} x", "x" * 5000, "{" * 2000, r"\begin{matrix}" + r"\\" * 1400 + r"\end{matrix}", "",
+    _nested(r"\left(\begin{array}{c}", r"\end{array}\right)", 8), _nested(r"\begin{cases}", r"\end{cases}", 9),
+    _nested(r"\left(", r"\right)", 14), _nested(r"\frac{1}{", "}", 30), _nested(r"\begin{matrix}", r"\end{matrix}", 100),
+    r"\newcommand{\a}{xxxxxxxxxx}\newcommand{\b}{\a\a\a\a\a\a\a\a\a\a}\b", r"\def\a{x}\a",
+])  # fmt: skip
+@pytest.mark.timeout(20)
 def test_what_cannot_be_drawn_is_said_and_never_a_large_picture(latex):
     with pytest.raises(ValueError):
         draw_formula(address_of(latex), True)

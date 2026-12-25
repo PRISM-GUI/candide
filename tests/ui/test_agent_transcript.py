@@ -13,6 +13,7 @@ from candide.agents.events import (
     ToolCall,
     TurnEnded,
 )
+from candide.core.formula_pictures import address_of
 from candide.ui.agent_transcript import Card, Transcript
 
 
@@ -239,3 +240,12 @@ def test_an_answer_that_begins_with_a_block_keeps_it(text):
     transcript = Transcript()
     transcript.add(MessageChunk(text))
     assert transcript.markdown() == f"**agent:**\n\n{text}"
+
+
+def test_a_formula_of_an_answer_is_a_picture_and_two_answers_make_none_together():
+    transcript = Transcript()
+    transcript.add(MessageChunk("$$\nx^2\n$$"))
+    transcript.add(TurnEnded("end_turn"))
+    transcript.add(MessageChunk("costs $$ a\n\nand $$ b"))
+    assert transcript.markdown().startswith(f"**agent:**\n\n![x²]({address_of('x^2')})")
+    assert transcript.markdown().endswith("costs $$ a\n\nand $$ b")

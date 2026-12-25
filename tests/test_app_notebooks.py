@@ -39,8 +39,10 @@ def _write(tmp_path, *cells, name="a.ipynb"):
 class Shown:
     """The window and its notebook."""
 
-    def __init__(self, tmp_path, *cells, trusted=True):
+    def __init__(self, tmp_path, *cells, trusted=True, r_kernel=""):
         self.file = _write(tmp_path, *cells)
+        if r_kernel:  # before the window reads it
+            _in_r(tmp_path, r_kernel)
         if trusted:
             Trust().trust(tmp_path)
         self.window = build_window(open_workspace(tmp_path), self.file)
@@ -292,8 +294,7 @@ def _in_r(tmp_path, name="ir"):
 
 class ShownInR(Shown):
     def __init__(self, tmp_path, *cells, name="ir"):
-        super().__init__(tmp_path, *cells)
-        _in_r(tmp_path, name)
+        super().__init__(tmp_path, *cells, r_kernel=name)
 
 
 def _kernel_menu(shown):

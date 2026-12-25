@@ -75,7 +75,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Another kernel (R, Julia) needs `jupyter_client` in the project's Python, and gets no completions, hover or problems. Tried with a
   bash kernel only. One that is inside the project must be chosen again in each window.
 - Widgets and plots in JavaScript do not show. A formula inside a sentence is text (a fraction is `a/b`): a picture there needs PRISM to put it at
-  the letters' height. Formulas are not drawn in issues, pull requests or the agents' chat yet, nor numbered.
+  the letters' height. Formulas are not numbered, and stay LaTeX in issues and pull requests: an agent
+  may be given their text, and a formula can hide words from who reads it (`\phantom`).
 - A name renamed in a cell (F2) stays in the lines only IPython reads (`%time f()`), and the status bar says so. The problems of a notebook are
   known while it is open only.
 - The review of what an agent changed in its own copy (Keep, Drop) shows a notebook as its JSON; a review of a pull request, a branch or the

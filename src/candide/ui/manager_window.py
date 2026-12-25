@@ -42,7 +42,7 @@ from candide.ui.manager_rows import ProjectRows
 from candide.ui.manager_talk import Talk
 from candide.ui.quick_open import distinct, moved, rank
 from candide.ui.code_font import CodeFont
-from candide.ui.settings_window import apply_look
+from candide.ui.settings_window import apply_look, is_light
 from candide.ui.start_window import shown
 
 _LOGGER = logging.getLogger(__name__)
@@ -315,6 +315,8 @@ class ManagerWindow(prism.Model):
 
     def _look_read(self, settings: Settings) -> None:
         apply_look(settings)
+        self._pictures.set_light(is_light(settings))
+        prism.on_theme_change(lambda name: self._pictures.set_light(name == "light"))  # that of the system, when it is followed
         CodeFont().show(settings.font)
 
     def _read_kept(self, read: Callable[[], Kept], make: Callable[..., Manager]) -> None:

@@ -35,7 +35,6 @@ from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
 from candide.ui import breakpoint_marks, menus, panel_icons
-from candide.ui.notebook_page import escaped
 from candide.ui.at_caret import AtCaret
 from candide.ui.bookmarks_window import BookmarksSide
 from candide.ui.clipboard import copy_text
@@ -452,6 +451,7 @@ class _Window(prism.Model):
         self._grow = GrowSelection(self)
         self._tidy_code = TidyCode(self)
         self._git = GitSide(self, core.workspace.root)
+        self.light = is_light(core.settings.current)  # what pictures are drawn for
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
         self._monitor = MonitorSide(self, core.monitor) if core.monitor is not None else None
@@ -478,7 +478,6 @@ class _Window(prism.Model):
         self._indents: dict[str, Indent] = {}
         # Each open Markdown file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
-        self.light = is_light(core.settings.current)  # what pictures are drawn for
         self._page_pictures = PagePictures(self)
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
@@ -1361,7 +1360,7 @@ class _Window(prism.Model):
 
     def _render(self, path: str) -> None:
         if path in self._rendered:
-            self._rendered[path].set_text(with_formulas(self._documents[path].text, escaped), markdown=True)
+            self._rendered[path].set_text(with_formulas(self._documents[path].text), markdown=True)
             self._page_pictures.show(path, self._rendered[path])
 
     def _build_folder_changed(self) -> None:
@@ -2393,6 +2392,7 @@ class _Window(prism.Model):
             self.light = light
             self._page_pictures.draw_formulas_again()
             self._notebooks.draw_formulas_again()
+            self._agents.set_light(light)
 
     def _settings_changed(self, settings) -> None:
         self._post(functools.partial(self._apply_settings, settings))

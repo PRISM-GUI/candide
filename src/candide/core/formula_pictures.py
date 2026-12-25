@@ -8,9 +8,13 @@ import binascii
 import functools
 import re
 import threading
+from xml.etree import ElementTree
 
 FORMULA = "candide-formula:"  # begins the address of one
-LONGEST = 3000  # letters
+_LONGEST = 10_000  # letters
+_MOST_WORK = 4000  # about a millisecond each
+_NO_LEVEL = {"math", "mrow", "mstyle", "mtr", "mtd"}  # they cost no more than what they hold
+_OWN_COMMANDS = re.compile(r"\\(?:newcommand|def)\b")  # one made of others, made of others, never ends
 _SIZE = 19  # of its letters, more than those of the text around: indices stay readable
 _SCALE = 2  # pixels per unit: sharp on a dense screen
 _WIDEST, _HIGHEST = 2000, 1500
@@ -32,23 +36,42 @@ def draw_formula(address: str, light: bool) -> tuple[bytes, float]:
         latex = base64.urlsafe_b64decode(address.removeprefix(FORMULA)).decode()
     except (binascii.Error, UnicodeDecodeError) as error:
         raise ValueError("it holds no formula") from error
-    if len(latex) > LONGEST:
+    if len(latex) > _LONGEST:
         raise ValueError("it is too long")
-    import resvg_py  # both only now: most windows show no formula
+    if _OWN_COMMANDS.search(latex):
+        raise ValueError("it defines commands")
+    import resvg_py  # these only now: most windows show no formula
     import ziamath
+    from ziamath.tex import tex2mml
 
     ink = _LIGHT_INK if light else _DARK_INK
     try:
         with _drawing:
-            drawn = ziamath.Latex(_as_known(latex), size=_SIZE, color=ink)
+            formula = ElementTree.fromstring(tex2mml(_as_known(latex)))
+            if _work(formula) > _MOST_WORK:
+                raise ValueError("it takes too long")
+            formula.set("mathcolor", ink)
+            drawn = ziamath.Math(formula, size=_SIZE)
             width, height = drawn.getsize()
-            svg = drawn.svg() if width <= _WIDEST and height <= _HIGHEST else ""
+            svg = drawn.svg() if 0 < width <= _WIDEST and 0 < height <= _HIGHEST else ""
     except Exception as error:  # its reader raises whatever comes: ParseError, KeyError, AssertionError...
         raise ValueError(f"it cannot be read: {error or type(error).__name__}") from error
     if not svg:
-        raise ValueError("it is too large")
+        raise ValueError("it is empty or too large")
     # the line over or under letters keeps its own colour
     return bytes(resvg_py.svg_to_bytes(svg_string=svg.replace('"black"', f'"{ink}"'), zoom=_SCALE)), _SCALE
+
+
+def _work(formula: ElementTree.Element) -> int:
+    """That of drawing it: ziamath draws what an element holds twice, to know its size first."""
+    work, left = 0, [(formula, 0)]
+    while left and work <= _MOST_WORK:
+        element, depth = left.pop()
+        work += 1 << depth
+        fenced = any(child.get("fence") or child.get("stretchy") == "true" for child in element)
+        deeper = depth + (len(element) > 0 and (fenced or element.tag.rpartition("}")[2] not in _NO_LEVEL))
+        left += [(child, deeper) for child in element]
+    return work
 
 
 def _as_known(latex: str) -> str:

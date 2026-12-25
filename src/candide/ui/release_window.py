@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import prism
 
+from candide.core.formulas import with_formulas
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import MARKS, Release, Run, visible
 from candide.ui.late_fields import late_field
@@ -34,7 +35,7 @@ def release_markdown(release: Release, runs: list[Run]) -> str:
         [
             f"# {release.name or release.tag}",
             about,
-            visible(release.body) or "*No notes.*",
+            with_formulas(visible(release.body)) or "*No notes.*",
             *(["**Files**\n\n" + "\n".join(files)] if files else []),
             *(["**CI runs of the tag**\n\n" + "\n".join(ran)] if ran else []),
         ]

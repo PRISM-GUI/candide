@@ -9,6 +9,7 @@ import prism
 import pytest
 
 from candide.core import page_pictures
+from candide.core.formula_pictures import address_of
 from candide.ui.chat_pictures import ChatPictures
 
 pytestmark = pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
@@ -150,3 +151,13 @@ def test_the_disk_is_not_asked_for_an_address_before_it_is_checked(chat, tmp_pat
     chat.drawn(tmp_path, address)
     chat.wait(lambda: chat.document.given)
     assert chat.document.given == [(address, None)] and checked == [address] and asked == []
+
+
+def test_a_formula_is_drawn_for_the_look_of_the_window(chat):
+    formula = address_of("x^2")
+    chat.drawn(None, formula, "plot.png")
+    chat.wait(lambda: chat.document.given)
+    chat.drawn(None, formula)
+    chat.pictures.set_light(True)
+    chat.wait(lambda: len(chat.document.given) == 2)
+    assert chat.document.given[0] != chat.document.given[1] and chat.loaded == []

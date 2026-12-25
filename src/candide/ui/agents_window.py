@@ -323,7 +323,7 @@ class AgentsSide:
         for name, (menu, _show) in self._menus.items():
             menu.on_choice(lambda label, name=name: self._option_chosen(name, label))
         w.ag_transcript.set_link_click(self.link_clicked)
-        self._pictures = ChatPictures(w.ag_transcript, w.ag_menu, w._post, lambda text: setattr(w.status, "value", text))
+        self._pictures = ChatPictures(w.ag_transcript, w.ag_menu, w._post, lambda text: setattr(w.status, "value", text), w.light)
         for index, (button, _show) in enumerate(self._ask):
             button.observe(lambda clicks, index=index: self._ask_clicked(index, clicks))
         for button, act in (
@@ -585,6 +585,10 @@ class AgentsSide:
         self._show_options(view.options if view else ())
         w.ag_usage.value = self._status(view) if view else ""
         w.ag_usage_show.value = bool(w.ag_usage.value)
+
+    def set_light(self, light: bool) -> None:
+        if self.sessions is not None:  # without agents, nothing is shown
+            self._pictures.set_light(light)
 
     def _folder_of(self, view: SessionView) -> pathlib.Path:
         """Where its agent works."""

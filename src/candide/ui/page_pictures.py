@@ -75,7 +75,8 @@ class PagePictures:
         return self.w.core.settings.current.web_pictures and Trust().trusts(self.w.core.workspace.root)
 
     def _show(self, path: str, page, wanted: Callable[[str], bool], allowed: Callable[[str], bool] = lambda _: True) -> None:
-        """`wanted`: the addresses of the page to load; `allowed`: the web addresses that may be asked, on the way too."""
+        """`wanted`: the addresses of the page to load, besides its formulas; `allowed`: the web addresses
+        that may be asked, on the way too."""
         if path not in self._asked:
             self._asked[path] = set()
             self._load(path, page, wanted, allowed)
@@ -97,7 +98,7 @@ class PagePictures:
         named = page.images()
         self._pages[path] = page
         for address in named[:_MOST]:
-            if address not in asked and wanted(address):
+            if address not in asked and (address.startswith(FORMULA) or wanted(address)):
                 asked.add(address)
                 self._loaders.submit(self._give, path, page, address, allowed)
         if path in self._missing:
