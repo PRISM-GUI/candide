@@ -162,7 +162,7 @@ class DebugSide:
         )
 
     def show_targets(self) -> None:
-        if not self.w._meson.has_folder():
+        if not self.w._meson.has_folder(self.show_targets):
             return
         model = self.w._meson.model()
         names = [t.name for t in model.targets if t.type == "executable"] if model else []

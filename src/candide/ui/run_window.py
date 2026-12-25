@@ -67,7 +67,7 @@ class RunSide:
             self._run(w._path)
 
     def choose_target(self) -> None:
-        if self.w._meson.has_folder():
+        if self.w._meson.has_folder(self.choose_target):
             self.w._choose(self.w._runnable(), lambda name: self._run(of_target(name)), "Build and run which program?", NO_TARGETS)
 
     def again(self) -> None:

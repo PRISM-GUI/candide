@@ -1,5 +1,7 @@
 """Building before there is a build folder: the form that makes one opens, and Enter is enough."""
 
+import concurrent.futures
+
 import prism
 import pytest
 
@@ -36,10 +38,29 @@ def test_the_form_opens_when_there_is_nowhere_to_build(window, ask):
 
 def test_enter_in_the_form_makes_the_folder(window, monkeypatch):
     ran = []
-    monkeypatch.setattr(window, "_run_command", lambda command, /, **given: ran.append((command, given["name"])))
+    made = concurrent.futures.Future()
+    monkeypatch.setattr(window, "_run_command", lambda command, /, **given: ran.append((command, given.get("name"))) or made)
     with prism.headless(window, timeout=20) as app:
         app.press_keys(["Ctrl+B"])
         app.wait_until(lambda: window.setup_popup.open, 5)
         app.type_text("mine")  # the name is selected: typing replaces it
         app.press_keys(["Enter"])
         app.wait_until(lambda: ran == [("meson.setup", "mine")] and not window.setup_popup.open, 5)
+        monkeypatch.setattr(window._meson, "model", lambda: object())
+        made.set_result("done")
+        app.wait_until(lambda: ran[1:] == [("meson.build", None)], 5)  # what was asked in the first place
+
+
+def test_a_folder_asked_for_itself_or_that_failed_builds_nothing(window, monkeypatch):
+    ran = []
+    failed = concurrent.futures.Future()
+    failed.set_result("meson failed")
+    monkeypatch.setattr(window, "_run_command", lambda command, /, **_given: ran.append(command) or failed)
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._build_chosen("Build"))
+        _on_logic_thread(window, app, window._meson._submit_setup)
+        monkeypatch.setattr(window._meson, "model", lambda: object())
+        _on_logic_thread(window, app, lambda: window._build_chosen("New Build Folder…"))
+        _on_logic_thread(window, app, window._meson._submit_setup)
+        _on_logic_thread(window, app, lambda: None)
+        assert ran == ["meson.setup", "meson.setup"]

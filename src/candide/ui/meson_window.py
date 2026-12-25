@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import logging
+from collections.abc import Callable
 
 import prism
 
@@ -34,6 +35,7 @@ class MesonSide:
         self._menu_target: str | None = None  # the one the menu was opened on
         self._shown_targets: tuple = ()  # as shown, for their right-click menu (row index -> target)
         self._buildtype = BUILDTYPES[0]
+        self._after_setup: Callable[[], object] | None = None  # what waits for the folder of the open form
         window.setup_by_meson.value = self.system != "cmake"
         if self.system == "cmake":
             window.setup_cross_title.value = "Toolchain file"
@@ -235,18 +237,20 @@ class MesonSide:
             )
         )
 
-    def has_folder(self) -> bool:
-        """False, with the form that makes one, when there is nowhere to build yet."""
+    def has_folder(self, then: Callable[[], object]) -> bool:
+        """False, with the form that makes one, when there is nowhere to build yet; once it is made, `then` goes on
+        with what was asked."""
         if self.wants_trust:
             self.w._git.ask_trust()
             return False
         if self.system not in SET_UP or self.model() is not None:
             return True
-        self.show_setup()
+        self.show_setup(then)
         self.w.status.value = "Nothing is built yet: first choose how"
         return False
 
-    def show_setup(self) -> None:
+    def show_setup(self, then: Callable[[], object] | None = None) -> None:
+        self._after_setup = then
         self.w.setup_buildtype.value = BUILDTYPES[0]
         self.w.setup_name.value = f"build-{BUILDTYPES[0]}"
         self.w.setup_native.replace_all([])
@@ -290,7 +294,7 @@ class MesonSide:
 
     def _submit_setup(self) -> None:
         self.w.setup_popup.open = False
-        self.w._run_command(
+        made = self.w._run_command(
             self.command("setup"),
             worker=self.w.core.builder,
             name=self.w.setup_name.value.strip(),
@@ -299,3 +303,6 @@ class MesonSide:
             cross_files=self.w.setup_cross.to_list(),
             options=self.w.setup_options.value.split(),
         )
+        then, self._after_setup = self._after_setup, None
+        if then is not None:
+            made.add_done_callback(lambda _done: self.w._post(lambda: self.model() is not None and then()))

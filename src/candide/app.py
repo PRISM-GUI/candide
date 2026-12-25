@@ -1386,7 +1386,7 @@ class _Window(prism.Model):
         self._start.project.refresh()
 
     def _build_chosen(self, label: str) -> None:
-        if label in _NEED_FOLDER and not self._meson.has_folder():
+        if label in _NEED_FOLDER and not self._meson.has_folder(lambda: self._build_chosen(label)):
             return
         if label in _BUILD_COMMANDS:
             self._run_command(self._meson.command(_BUILD_COMMANDS[label]), worker=self.core.builder)

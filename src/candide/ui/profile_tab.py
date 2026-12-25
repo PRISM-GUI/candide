@@ -141,7 +141,7 @@ class ProfileSide:
         self._run("run.profile_build_test", name=name)
 
     def choose_target(self) -> None:
-        if self.w._meson.has_folder():
+        if self.w._meson.has_folder(self.choose_target):
             self.w._choose(
                 self.w._executables(), lambda name: self._run("run.profile_target", target=name), "Build and profile which program?", NO_TARGETS
             )
