@@ -28,6 +28,7 @@ from candide.core.new_project import (
     NewProjectError,
     destination as destination_of,
     fetch_questions,
+    folder_name,
     generate,
     local_folder,
     taken,
@@ -335,7 +336,7 @@ class NewProjectSide:
     def _defaultdestination_of(self) -> str:
         answers = self._answers()
         name = next((str(answers[n]) for n in _NAME_QUESTIONS if answers.get(n)), "project")
-        return str(_start_folder(self.store) / name)
+        return str(_start_folder(self.store) / folder_name(name))
 
     def refresh(self) -> None:
         """After any answer changes: show or hide questions, move the defaults the user has not

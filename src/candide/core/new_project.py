@@ -102,6 +102,11 @@ def _copy(*args, **keywords) -> None:
     copier.run_copy(*args, **keywords)
 
 
+def folder_name(name: str) -> str:
+    """One folder's name: a template proposes it, and must not lead elsewhere (`..`, `/x`, `C:x`, `\\\\computer\\share`)."""
+    return re.sub(r'[/\\:*?"<>|\x00-\x1f]+', "_", name).strip(" .") or "project"
+
+
 def taken(dest: Path) -> str:
     """Why no project can be made there; "" when one can."""
     try:

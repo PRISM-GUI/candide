@@ -455,6 +455,17 @@ def test_the_destination_follows_the_name_until_edited(window, tmp_path):
     assert window.np_dest.value == str(tmp_path / "mine")
 
 
+def test_a_template_cannot_send_the_new_folder_elsewhere(window, tmp_path, monkeypatch):
+    looked = []
+    monkeypatch.setattr(module, "taken", lambda dest: looked.append(dest) or "")
+    template = _fake_template(tmp_path)
+    (tmp_path / "fake" / "copier.yml").write_text("project_name:\n  type: str\n  default: //computer/share\n")
+    with prism.headless(window, timeout=10) as app:
+        window._post(lambda: window._new_project.choose(template))
+        app.wait_until(lambda: looked, 5)
+        assert {dest.name for dest in looked} == {"_computer_share"}
+
+
 def test_a_folder_that_is_already_there_is_said_before_create(window, tmp_path):
     (tmp_path / "full").mkdir()
     (tmp_path / "full" / "a.txt").write_text("mine")

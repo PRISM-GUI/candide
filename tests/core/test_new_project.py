@@ -5,7 +5,7 @@ from pathlib import Path
 import copier.errors
 import pytest
 
-from candide.core.new_project import Generated, NeedsTrust, NewProjectError, destination, generate, rewrite_answers
+from candide.core.new_project import Generated, NeedsTrust, NewProjectError, destination, folder_name, generate, rewrite_answers
 from candide.core.templates import Template
 
 TEMPLATE = Template("Fake", "gh:x/y", {"kind": "k"}, False, False)
@@ -487,3 +487,17 @@ def test_a_source_is_never_an_option_of_git(tmp_path, source):
 
     with pytest.raises(NewProjectError):
         fetch_questions(source, {}, run=lambda *_args, **_said: pytest.fail("ran"))
+
+
+@pytest.mark.parametrize("name, folder", [
+    ("My Project", "My Project"),
+    ("Modèle d'été", "Modèle d'été"),
+    ("//computer/share", "_computer_share"),
+    ("\\\\computer\\share", "_computer_share"),
+    ("C:x", "C_x"),
+    ("..", "project"),
+    ("../../.ssh", "_.._.ssh"),
+    ("", "project"),
+])  # fmt: skip
+def test_a_template_proposes_one_folder_and_leads_nowhere_else(name, folder, tmp_path):
+    assert folder_name(name) == folder and (tmp_path / folder_name(name)).resolve().parent == tmp_path.resolve()
