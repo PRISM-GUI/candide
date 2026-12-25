@@ -9,7 +9,7 @@ import tarfile
 import pytest
 from conftest import write_program
 
-from candide.core import download
+from candide.core import download, tools
 from candide.core.fpga_tools import DownloadError, Release, environment, install, latest, program, suite_dir
 
 URL = "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-12-24/oss-cad-suite-linux-x64-20261224.tgz"
@@ -144,19 +144,31 @@ def test_on_windows_the_programs_find_their_libraries():
     assert environment(False) == {}
 
 
-def test_the_tools_go_where_no_folder_has_a_space_and_an_older_copy_moves_there(tmp_path, monkeypatch):
-    support, home = tmp_path / "Application Support" / "candide", tmp_path / "home"
-    monkeypatch.setenv("CANDIDE_DATA_DIR", str(support))
-    monkeypatch.setattr(pathlib.Path, "home", lambda: home)
-    old = support / "oss-cad-suite" / "bin"
+@pytest.fixture
+def a_mac(tmp_path, monkeypatch):
+    monkeypatch.delenv("CANDIDE_DATA_DIR")
+    monkeypatch.setattr(tools.sys, "platform", "darwin")
+    monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    return tmp_path / "home"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a Mac's folders")
+def test_the_tools_go_where_no_folder_has_a_space_and_an_older_copy_moves_there(a_mac):
+    old = a_mac / "Library/Application Support/candide/oss-cad-suite/bin"
     old.mkdir(parents=True)
     write_program(old, "gowin_pack", "print('packed')")
-    found = program("gowin_pack", tmp_path / "project")
-    assert found == str(home / ".local/share/candide/oss-cad-suite/bin" / pathlib.Path(found).name)
-    assert not old.exists() and pathlib.Path(found).is_file()
+    assert " " not in str(suite_dir().relative_to(a_mac))
+    assert program("gowin_pack", a_mac / "project") == str(a_mac / ".local/share/candide/oss-cad-suite/bin/gowin_pack")
+    assert not old.exists() and (suite_dir() / "bin" / "gowin_pack").is_file()
 
 
-def test_with_a_space_in_the_home_folder_too_the_tools_stay_in_the_usual_place(tmp_path, monkeypatch):
-    monkeypatch.setenv("CANDIDE_DATA_DIR", str(tmp_path / "a b"))
+@pytest.mark.skipif(os.name == "nt", reason="a Mac's folders")
+def test_with_a_space_in_the_home_folder_too_the_tools_stay_in_the_usual_place(a_mac, tmp_path, monkeypatch):
     monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path / "Ada L")
+    assert suite_dir() == tmp_path / "Ada L/Library/Application Support/candide/oss-cad-suite"
+
+
+def test_the_folder_the_user_named_is_taken_as_it_is(tmp_path, monkeypatch):
+    monkeypatch.setenv("CANDIDE_DATA_DIR", str(tmp_path / "a b"))
     assert suite_dir() == tmp_path / "a b" / "oss-cad-suite"

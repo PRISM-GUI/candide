@@ -12,7 +12,7 @@ SCRIPT = "# /// script\n# dependencies = []\n# ///\nprint(1)\n"
 
 def _uv(tmp_path, monkeypatch, body):
     fake = tmp_path / "uv"
-    fake.write_text(f"#!/bin/sh\necho \"$@\" >> {tmp_path}/asked\n{body}\n")
+    fake.write_text(f"#!/bin/sh\necho \"$@\" >> '{tmp_path}/asked'\n{body}\n")
     fake.chmod(0o755)
     monkeypatch.setattr(script_env, "uv_program", lambda: str(fake))
 
@@ -22,7 +22,7 @@ def test_only_an_environment_of_scripts_counts_and_nothing_is_downloaded(tmp_pat
     for folder in (tmp_path / ".venv", tmp_path / "environments-v2" / "a-1f"):
         (folder / "bin").mkdir(parents=True)
         (folder / "pyvenv.cfg").touch()
-        _uv(tmp_path, monkeypatch, f"echo {folder}/bin/python")
+        _uv(tmp_path, monkeypatch, f"echo '{folder}/bin/python'")
         found = script_env.script_python(tmp_path / "a.py", tmp_path)
         assert found == (folder / "bin" / "python" if folder.name == "a-1f" else None)
     assert "--offline --no-python-downloads --script" in (tmp_path / "asked").read_text()

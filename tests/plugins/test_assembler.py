@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -65,7 +66,7 @@ def _project(root, compiler="g++", flags="-O2"):
     (root / "build").mkdir()
     (root / "src" / "shapes.cpp").write_text(SOURCE)
     (root / "src" / "twice.hpp").write_text(HEADER)
-    _command(root, f"{compiler} {flags} -o shapes.o -c ../src/shapes.cpp")
+    _command(root, f"{shlex.quote(compiler)} {flags} -o shapes.o -c ../src/shapes.cpp")
     Trust().trust(root)
     core = _core(root)
     core.workspace.active_build = BuildFolder(root / "build", "build", root / "build" / "compile_commands.json", [])
@@ -203,7 +204,7 @@ def test_a_compile_that_nobody_waits_for_ends(tmp_path):
 def test_an_agent_gets_nothing_run_but_an_installed_compiler(tmp_path, flags):
     ran = tmp_path / "ran"
     mine = tmp_path / "g++"
-    mine.write_text(f"#!/bin/sh\ntouch {ran}\n")
+    mine.write_text(f"#!/bin/sh\ntouch '{ran}'\n")
     mine.chmod(0o755)
     core, assembler = _project(tmp_path, compiler="g++" if flags else str(mine), flags=flags)
     (tmp_path / "build" / "hidden.rsp").write_text("-fplugin=mine.so")

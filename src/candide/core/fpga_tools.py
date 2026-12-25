@@ -33,7 +33,9 @@ _MOST_BYTES = 3_000_000_000  # of the archive; it is 0.7 GB
 
 def suite_dir() -> pathlib.Path:
     """A folder without a space if there is one: many of the suite's scripts, and the make that Verilator builds with, take
-    none, and a Mac's own place for such data is "Application Support"."""
+    none, and a Mac's own place for such data is "Application Support". A folder the user named is taken as it is."""
+    if os.environ.get("CANDIDE_DATA_DIR"):
+        return tools_dir().parent / SUITE
     usual, plain = tools_dir().parent, pathlib.Path.home() / ".local" / "share" / "candide"
     return (plain if " " in str(usual) and " " not in str(plain) else usual) / SUITE
 

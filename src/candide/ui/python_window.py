@@ -158,7 +158,8 @@ class PythonSide:
 
     def _command(self, package: str) -> str:
         program, *rest = installation(self._envs.current.python, package, uv=uv_program())
-        return shlex.join([pathlib.Path(program).name, *rest]).replace(f"{self._envs.root}{os.sep}", "")
+        inside = f"{self._envs.root}{os.sep}"
+        return shlex.join([pathlib.Path(program).name, *(part.replace(inside, "") for part in rest)])
 
     def _install(self, package: str, then: Callable[[], None]) -> None:
         self.w.status.value = f"Installing {package}\u2026"

@@ -480,7 +480,7 @@ def test_a_repository_config_cannot_run_the_program_that_checks_signatures(tmp_p
     commit = _SIGNED.format(tree=_out(root, "write-tree"), parent=_out(root, "rev-parse", "HEAD"))
     _git(root, "update-ref", "HEAD", _out(root, "hash-object", "-t", "commit", "-w", "--stdin", given=commit))
     program = tmp_path / "program"
-    program.write_text(f"#!/bin/sh\ntouch {ran}\n")
+    program.write_text(f"#!/bin/sh\ntouch '{ran}'\n")
     program.chmod(0o755)
     _git(root, "config", "gpg.program", str(program))
     _git(root, "config", "log.showSignature", "true")

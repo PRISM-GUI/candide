@@ -678,7 +678,8 @@ def test_an_esp32_is_loaded_by_its_own_tools_then_debugged_with_them(tmp_path, i
     _wait(lambda: _status(core) in ("running", "paused"))
     assert _asked(core) == ["load.py"]
     (attached,) = _attached(log)
-    assert "openocd -f board/esp32c3-builtin.cfg -c 'gdb_port pipe'" in attached["target"]
+    openocd = shlex.quote(str(tools / "openocd"))
+    assert f"{openocd} -f board/esp32c3-builtin.cfg -c 'gdb_port pipe'" in attached["target"]
     assert attached["program"] == str(core.workspace.root / "build" / "blink.elf")
     description = core.workspace.root / "build" / "project_description.json"
     description.write_text('{"app_elf": "../../other.elf"}')
