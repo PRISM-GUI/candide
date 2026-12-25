@@ -34,6 +34,7 @@ _MOST_VARIABLES = 100
 _MOST_VALUE = 500
 _MOST_WAIT = 60.0
 _MOST_TITLE = 80
+_NOT_FOR_AGENTS = "The user debugs a program that was not started from here: only they look into it"
 
 
 class NoDebugger(str):
@@ -59,6 +60,7 @@ class DebugPlugin:
         self._building = False  # a target's build is running, and so Stop has it to cancel
         self._stopped = False  # Stop came while a target was building: it must not start
         self._on_board = False  # the session's program is on a board
+        self._joined: int | None = None  # it ran already: the number of its process
         self._again: Callable[[], str | None] | None = None  # the start the user made, for Restart
         for name, function, mutating in (
             ("debug.file", self.file, True),
@@ -196,7 +198,7 @@ class DebugPlugin:
     def running(self, pid: int) -> str | None:
         """Debug a program that runs already, by the number of its process (monitor.programs has them). It goes on running when
         debugging stops. An agent can only join what was started from here."""
-        self._again = lambda: self.running(pid)
+        self._again = functools.partial(self._ask_again, "debug.running", pid=pid)
         if why := processes.not_for_an_agent(pid):
             return why
         if (program := processes.find(pid, self._core.workspace.root)) is None:
@@ -208,8 +210,8 @@ class DebugPlugin:
         if (adapter := next((each for each in joining if debug_adapters.resolve(each) is not None), None)) is None:
             return not_installed(language.display_name)
         said = {key: pid if value == "{pid}" else value for key, value in adapter.attach.items()}
-        title = f"Debugging {program.text[:_MOST_TITLE]} ({pid})"
-        return self._begin(adapter, {"request": "attach", **said}, self._core.workspace.root, title, ends_run=False)
+        title = f"Debugging {program.name[:_MOST_TITLE]} ({pid})"
+        return self._begin(adapter, {"request": "attach", **said}, self._core.workspace.root, title, joined=pid)
 
     def attach(self, adapter: Debugger, launch: dict, title: str, again: str, env: dict[str, str] | None = None) -> Callable[[], None]:
         """Debug a program that is on a board. `again`: the command that starts over. Returns what ends this session, and no other."""
@@ -217,10 +219,10 @@ class DebugPlugin:
         self._begin(adapter, launch, self._core.workspace.root, title, env=env, on_board=True)
         return self._session.stop
 
-    def _ask_again(self, command: str) -> str | None:
+    def _ask_again(self, command: str, **arguments) -> str | None:
         if CALLER.get() is not None:
             return f"Not restarted: {command} does it, and asks the user"
-        return self._core.commands.run(command)
+        return self._core.commands.run(command, **arguments)
 
     def _node_command(self, script: Target, options: str = "", tab: str = "") -> str | None:
         """Debug what a command starts of JavaScript. `options`: whose the user's own are, and `tab` its terminal's name."""
@@ -277,7 +279,7 @@ class DebugPlugin:
         if self._building:
             return "A build is running: not restarting"
         session = self._live()
-        if session is not None and not self._on_board and session.restart():
+        if session is not None and not self._on_board and self._joined is None and session.restart():
             return None
         return "Nothing to restart" if self._again is None else self._again()
 
@@ -383,6 +385,8 @@ class DebugPlugin:
         while debugger.state.status in ("starting", "running") and time.monotonic() < until:
             time.sleep(0.05)
         now = debugger.state
+        if self._is_closed_to_the_caller():
+            return {"status": now.status, "text": _NOT_FOR_AGENTS}
         paused = now.status == "paused"
         frames = now.frames if paused else ()
         return {
@@ -393,6 +397,9 @@ class DebugPlugin:
             "variables": self._variables() if frames else {},
             "breakpoints": self._breakpoint_places(),
         }
+
+    def _is_closed_to_the_caller(self) -> bool:
+        return self._live() is not None and self._joined is not None and processes.not_for_an_agent(self._joined) != ""
 
     def _variables(self) -> dict[str, dict[str, str]]:
         """Scope -> name -> value, of the selected frame; what the adapter is slow to say is left out."""
@@ -422,6 +429,8 @@ class DebugPlugin:
         """Evaluate an expression in the paused program's selected frame; its result as text."""
         if self._core.debugger.state.status != "paused":
             return "Not paused"
+        if self._is_closed_to_the_caller():
+            return _NOT_FOR_AGENTS
         # On a board, the debugger's own commands also write it, which an agent asks for each time.
         only_an_expression = self._on_board and CALLER.get() is not None
         future = self._core.debugger.evaluate(expression, context="watch" if only_an_expression else "repl")
@@ -480,13 +489,14 @@ class DebugPlugin:
 
     def _begin(
         self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "", env: dict[str, str] | None = None, on_board: bool = False,
-        ends_run: bool = True,
+        joined: int | None = None,
     ) -> None:
-        """`ends_run`: what the Run panel runs is stopped first; it may be the very program to debug."""
+        """`joined`: the process it already is, which may be what the Run panel runs: that one is not stopped then."""
         argv = debug_adapters.resolve(adapter)
         if self._session is not None:
             self._session.stop()
-        if ends_run:
+        self._joined = joined
+        if joined is None:
             self._stop_run()
         run = self._core.output.start(title, channel=RUN_CHANNEL, cwd=pathlib.Path(cwd))
         session = DebugSession(

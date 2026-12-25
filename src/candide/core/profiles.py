@@ -58,6 +58,7 @@ class Profile:
     note: str = ""  # what the times are, and what is missing
     timeline: tuple[tuple[str, list[tuple[float, float, str]]], ...] = ()  # for set_timeline; empty when only sums are known
     notebook: str = ""  # whose cells the functions of `In[3]` are in
+    outside: bool = False  # of a program that was not started from here: not for an agent to read
 
 
 def with_steps(profile: Profile, steps: Iterable[Step]) -> Profile:

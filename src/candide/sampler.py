@@ -335,7 +335,8 @@ def join(out, pid, seconds):
     if not hasattr(sys, "remote_exec"):
         sys.exit("It runs in Python %d.%d: a profiler can join one from 3.14 on" % sys.version_info[:2])
     out, waited = os.path.abspath(out), seconds + _ANSWERS
-    with io.open(out + ".py", "w", encoding="utf-8") as script:
+    mine = os.open(out + ".py", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # the program runs what is in it
+    with io.open(mine, "w", encoding="utf-8") as script:
         script.write(_BRINGS % (os.path.abspath(_OWN), out, seconds, time_ns() + int(_ANSWERS * 1e9)))
     try:
         sys.remote_exec(pid, out + ".py")

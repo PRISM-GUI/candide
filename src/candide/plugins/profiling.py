@@ -15,6 +15,7 @@ from dataclasses import replace
 
 from candide.core import perf, processes, profiles, setup, trace_events
 from candide.core.build_system import COMPILED, build_system
+from candide.core.commands import CALLER
 from candide.core.core import Core
 from candide.core.files import read_regular
 from candide.core.profile_processes import FOLDER, with_processes
@@ -116,7 +117,7 @@ class Profiler:
         """Note for ten seconds where the time of a program that runs already goes, by the number of its process
         (monitor.programs has them): with Linux's perf, or from inside for one in Python 3.14 or later. It goes on. run.hottest then
         says it, and the user's Profile tab shows it. An agent can only look into what was started from here."""
-        return self._run.repeatable(lambda: self._look_into(pid))
+        return self._run.repeatable(lambda: self._look_into(pid), again=lambda: self._look_again(pid))
 
     def compiling(self, path: str) -> str:
         """Compile a C or C++ file with clang, as the project does, and note where the compiler's time goes: the headers
@@ -172,7 +173,11 @@ class Profiler:
 
     def hottest(self, limit: int = 20) -> str:
         """The functions the last profile gives the most time to, each with its file and line when they are known."""
-        return NOTHING if self.latest is None else profiles.hottest(self.latest, self._root, limit)
+        if self.latest is None:
+            return NOTHING
+        if self.latest.outside and CALLER.get() is not None:
+            return "The last profile is of a program that was not started from here: only the user sees it, and can send it to you"
+        return profiles.hottest(self.latest, self._root, limit)
 
     # Python
 
@@ -201,8 +206,12 @@ class Profiler:
         out.write_text(text, encoding="utf-8")
         return self._read(out, shown(text), title, finished, "; ".join(filter(None, [_CLOCK, said])))
 
+    def _look_again(self, pid: int) -> str:
+        if CALLER.get() is not None:
+            return "Not run again: run.profile_running does it, and asks the user"
+        return self._look_into(pid)
+
     def _look_into(self, pid: int) -> str:
-        """Asked anew each time: Run Again may be an agent's, and the number another program's."""
         if why := processes.not_for_an_agent(pid):
             return why
         if (program := processes.find(pid, self._root)) is None:
@@ -279,8 +288,8 @@ class Profiler:
         return f"{ended}. Profiled: {profiles.amount(profile.total, 's')}, {len(profile.rows)} functions"
 
     def _joined(self, out: pathlib.Path, program: processes.Running, about: str, refused: str) -> str:
-        name = os.path.basename(program.command[0]) if not program.is_python else program.text
-        profile = profiles.read(_text_of(out), f"{name[:_MOST_TITLE]} ({program.pid})", unit="s", per_unit=1e6, threads=True, note=about)
+        profile = profiles.read(_text_of(out), f"{program.name[:_MOST_TITLE]} ({program.pid})", unit="s", per_unit=1e6, threads=True, note=about)
+        profile = replace(profile, outside=not processes.is_started_here(program.pid))
         if not profile.stacks:
             out.unlink(missing_ok=True)
             return refused or "It did nothing: it waits. Debug > Debug a Running Program shows where"
@@ -296,8 +305,9 @@ class Profiler:
                 _LOGGER.exception("a profile's observer failed")
 
     def _new_file(self) -> pathlib.Path:
-        """In the project's own `.candide`, or a temporary folder when it cannot be written."""
-        handle, name = tempfile.mkstemp(suffix=".folded", prefix="profile-", dir=self._folder())
+        """In the project's own `.candide`, or a temporary folder nobody else can write in: others are made beside it."""
+        folder = self._folder() or tempfile.mkdtemp(prefix="candide-profile-")
+        handle, name = tempfile.mkstemp(suffix=".folded", prefix="profile-", dir=folder)
         os.close(handle)
         return pathlib.Path(name)
 

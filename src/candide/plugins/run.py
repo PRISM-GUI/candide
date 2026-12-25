@@ -309,9 +309,9 @@ class RunPlugin:
         self._last = lambda: self._go(make)
         return exit_line(self.run(program))
 
-    def repeatable(self, act: Callable[[], str]) -> str:
-        """What Run Again does from now on."""
-        self._last = act
+    def repeatable(self, act: Callable[[], str], again: Callable[[], str] | None = None) -> str:
+        """What Run Again does from now on; `again`: when that is not quite the same."""
+        self._last = again or act
         return act()
 
     def run(self, program: Program) -> Finished:

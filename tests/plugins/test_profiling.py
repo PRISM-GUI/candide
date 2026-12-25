@@ -285,8 +285,25 @@ def test_an_agent_profiles_only_what_was_started_from_here(core, as_agent):
     (info,) = [info for info in core.commands.list() if info.name == "run.profile_running"]
     assert info.mutating and info.always_asks is True
     assert "only the user can look into it" in as_agent(core, "run.profile_running", pid=os.getppid())
-    assert "only the user can look into it" in as_agent(core, "run.again")
+    assert "run.profile_running does it, and asks the user" in as_agent(core, "run.again")
     assert "No program of yours" in core.commands.run("run.profile_running", pid=os.getpid())
+
+
+def test_an_agent_does_not_read_the_profile_of_a_program_that_is_not_ours(core, target, running, monkeypatch, as_agent):
+    program = running(_LIVES)
+    monkeypatch.setattr(processes.Running, "is_python", False)
+    monkeypatch.setattr(processes, "is_started_here", lambda _pid: False)
+    core.commands.run("run.profile_running", pid=program.pid)
+    assert "only the user sees it" in as_agent(core, "run.hottest") and "app::fill" in core.commands.run("run.hottest")
+    monkeypatch.setattr(processes, "is_started_here", lambda _pid: True)
+    core.commands.run("run.profile_running", pid=program.pid)
+    assert "app::fill" in as_agent(core, "run.hottest")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="rights of files")
+def test_without_a_folder_of_the_project_a_profile_is_where_nobody_else_writes(core, monkeypatch):
+    monkeypatch.setattr(core.profiler, "_folder", lambda: None)
+    assert core.profiler._new_file().parent.stat().st_mode & 0o077 == 0
 
 
 def test_a_kernel_that_refuses_is_said_with_what_to_do(core, target, monkeypatch, tmp_path):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 import pathlib
 import re
@@ -27,6 +28,18 @@ class Running:
     @property
     def is_python(self) -> bool:
         return _PYTHON.fullmatch(os.path.basename(self.command[0])) is not None
+
+    @property
+    def name(self) -> str:
+        """Without what it was given: that may be private."""
+        program = os.path.basename(self.command[0])
+        if not self.is_python:
+            return program
+        options = list(itertools.takewhile(lambda word: word.startswith("-") and word not in ("-m", "-c"), self.command[1:]))
+        rest = self.command[1 + len(options) :]
+        if not rest or rest[0] == "-c":
+            return program
+        return os.path.basename(rest[1] if rest[0] == "-m" and len(rest) > 1 else rest[0])
 
     @property
     def text(self) -> str:

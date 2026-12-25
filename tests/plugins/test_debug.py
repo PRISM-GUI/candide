@@ -965,6 +965,18 @@ def test_an_agent_joins_only_what_was_started_from_here_and_asks_each_time(tmp_p
     assert info.mutating and info.always_asks is True
     assert "only the user can look into it" in as_agent(core, "debug.running", pid=os.getppid())
     assert as_agent(core, "debug.running", pid=program.pid) is None
+    _paused(core)
+    assert as_agent(core, "debug.state")["stack"]
+    assert "debug.running does it, and asks the user" in as_agent(core, "debug.restart")
+
+
+def test_an_agent_does_not_look_into_a_program_the_user_joined(tmp_path, log, program, as_agent, monkeypatch):
+    core = _joining(tmp_path)
+    core.commands.run("debug.running", pid=program.pid)
+    _paused(core)
+    monkeypatch.setattr(processes, "is_started_here", lambda _pid: False)
+    assert set(as_agent(core, "debug.state")) == {"status", "text"} and "only they look into it" in as_agent(core, "debug.evaluate", expression="x")
+    assert core.commands.run("debug.state")["stack"]
 
 
 def test_a_program_is_joined_with_the_debugger_of_what_it_is(tmp_path):

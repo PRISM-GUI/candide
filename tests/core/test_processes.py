@@ -31,6 +31,20 @@ def test_which_programs_are_python(name, python):
     assert processes.Running(1, [name], 0.0).is_python is python
 
 
+@pytest.mark.parametrize(
+    "command, name",
+    [
+        (["/usr/bin/python3", "-u", "/home/me/serve.py", "--key", "secret"], "serve.py"),
+        (["python3", "-m", "http.server", "8000"], "http.server"),
+        (["python3", "-c", "secret()"], "python3"),
+        (["python3"], "python3"),
+        (["./sensor", "--key", "secret"], "sensor"),
+    ],
+)
+def test_a_name_says_nothing_of_what_a_program_was_given(command, name):
+    assert processes.Running(1, command, 0.0).name == name
+
+
 @pytest.mark.parametrize("scope, said", [("0\n", ""), ("1\n", "sudo sysctl"), ("3\n", "is 3).")])
 def test_a_system_that_forbids_it_says_so(monkeypatch, tmp_path, scope, said):
     (tmp_path / "scope").write_text(scope)
