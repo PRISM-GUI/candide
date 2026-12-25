@@ -1,5 +1,6 @@
 """Speaks as notebook_helper/candide_kernel.py does, without Jupyter: runs a cell with exec. `die()` ends it at once,
-`show(mime, data)` displays; a last line that is an expression is the result."""
+`show(mime, data, name)` displays, `again(mime, data, name)` draws it again, `clear(wait)` clears, `input` and `getpass`
+ask, `KERNEL` is the kernelspec it was given; a last line that is an expression is the result."""
 
 import _thread
 import ast
@@ -9,6 +10,7 @@ import os
 import queue
 import sys
 import threading
+import time
 import traceback
 
 
@@ -24,14 +26,27 @@ class Out:
 
 
 real = sys.stdout
+answers = queue.Queue()
 
 
 def say(what, **more):
     print(json.dumps({"say": what, **more}), file=real, flush=True)
 
 
-def show(mime, data):
-    say("output", output={"output_type": "display_data", "data": {mime: data, "text/plain": "<shown>"}, "metadata": {}})
+def show(mime, data, name=None):
+    output = {"output_type": "display_data", "data": {mime: data, "text/plain": "<shown>"}, "metadata": {}}
+    say("output", output=output, **({"display": name} if name else {}))
+
+
+def again(mime, data, name):
+    say("update", display=name, output={"output_type": "display_data", "data": {mime: data, "text/plain": "<shown>"}, "metadata": {}})
+
+
+def ask(prompt="", password=False):
+    say("ask", prompt=prompt, password=password)
+    while answers.empty():
+        time.sleep(0.01)
+    return answers.get()
 
 
 def run(code, names, count):
@@ -49,6 +64,8 @@ def listen(asked):
         what = json.loads(line)
         if what["do"] == "interrupt":
             _thread.interrupt_main()
+        elif what["do"] == "answer":
+            answers.put(what["text"])
         else:
             asked.put(what["code"])
     asked.put(None)
@@ -57,7 +74,10 @@ def listen(asked):
 def main():
     asked = queue.Queue()
     threading.Thread(target=listen, args=(asked,), daemon=True).start()
-    names = {"show": show, "die": lambda: os._exit(3)}
+    names = {
+        "show": show, "again": again, "input": ask, "getpass": lambda prompt: ask(prompt, True), "die": lambda: os._exit(3),
+        "clear": lambda wait=False: say("clear", wait=wait), "KERNEL": json.loads(sys.argv[1]) if len(sys.argv) > 1 else None,
+    }
     say("ready")
     count = 0
     while (code := asked.get()) is not None:

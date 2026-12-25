@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 
+from candide.core.drawn_text import DrawnText
 from candide.core.notebook import lines_of, text_of
 
 MOST_TEXT = 1_000_000  # characters of a cell
 MOST_DATA = 20_000_000  # characters of a cell's pictures and tables
 MOST_OUTPUTS = 500
+_TOO_MUCH = "[This cell gave too much: the rest is not kept]\n"
 _KINDS = ("stream", "display_data", "execute_result", "error")
 _LINES = ("application/javascript", "image/svg+xml")  # beside text/*, what nbformat writes line by line
 
@@ -24,53 +26,72 @@ class Results:
         self._clear_first = wait
         if not wait:
             self.outputs: list[dict] = []
-            self._size = {"text": 0, "data": 0}
+            self._text = 0  # characters of the streams that are over
+            self._data = 0
+            self._open = DrawnText()  # the last output's, when it is a stream
             self._full = False
 
     @property
     def failed(self) -> bool:
         return any(output["output_type"] == "error" for output in self.outputs)
 
-    def add(self, output: dict) -> None:
+    def add(self, output: dict) -> dict | None:
+        """The output as it is kept, when it is one of its own that can be drawn again."""
         clean = _as_kept(output)
         if clean is None:
-            return
+            return None
         if self._clear_first:
             self.clear()
-        if clean["output_type"] == "error" or self._fits(clean):
-            self.outputs = _joined(self.outputs, clean)
-        elif not self._full:
+        if clean["output_type"] == "stream":
+            self._write(clean["name"], text_of(output.get("text")))
+        elif clean["output_type"] == "error" or self._fits(clean):
+            self.outputs = [*self.outputs, clean]
+            return clean
+        else:
+            self._refuse()
+        return None
+
+    def draw_again(self, old: dict, output: dict) -> dict | None:
+        """`old`, one of the outputs, shows what `output` does from now on; None when it is gone or that is too much."""
+        clean = _as_kept({**output, "output_type": "display_data"})
+        at = next((at for at, each in enumerate(self.outputs) if each is old), None)
+        if at is None or self._data - _size(old) + _size(clean) > MOST_DATA:
+            return None
+        new = {**old, "data": clean["data"], "metadata": clean["metadata"]}
+        self._data += _size(new) - _size(old)
+        self.outputs = [*self.outputs[:at], new, *self.outputs[at + 1 :]]
+        return new
+
+    def _write(self, name: str, text: str) -> None:
+        last = self.outputs[-1] if self.outputs else {}
+        goes_on = last.get("name") == name and last["output_type"] == "stream"
+        drawn = self._open if goes_on else DrawnText()
+        so_far = self._text + self._open.size
+        if so_far > MOST_TEXT or (so_far + len(text) > MOST_TEXT and not DrawnText.moves(text)) or len(self.outputs) >= MOST_OUTPUTS:
+            self._refuse()
+            self._text = MOST_TEXT + 1  # nor what is short enough and comes after
+            return
+        if not goes_on:
+            self._text += self._open.size
+            self._open = drawn
+        drawn.write(text)
+        self.outputs = [*self.outputs[: -1 if goes_on else None], {"name": name, "output_type": "stream", "text": drawn.kept()}]
+
+    def _refuse(self) -> None:
+        if not self._full:
             self._full = True
-            self.outputs = [*self.outputs, _stream("stderr", "[This cell gave too much: the rest is not kept]\n")]
+            self._text += self._open.size
+            self._open = DrawnText()
+            self._open.write(_TOO_MUCH)
+            self.outputs = [*self.outputs, {"name": "stderr", "output_type": "stream", "text": self._open.kept()}]
 
     def _fits(self, output: dict) -> bool:
-        kind, most = ("text", MOST_TEXT) if output["output_type"] == "stream" else ("data", MOST_DATA)
-        self._size[kind] += len(text_of(output["text"])) if kind == "text" else len(json.dumps(output))
-        return self._size[kind] <= most and len(self.outputs) < MOST_OUTPUTS
+        self._data += _size(output)
+        return self._data <= MOST_DATA and len(self.outputs) < MOST_OUTPUTS
 
 
-def _joined(outputs: list[dict], new: dict) -> list[dict]:
-    last = outputs[-1] if outputs else {}
-    if new["output_type"] != "stream":
-        return [*outputs, new]
-    if last.get("output_type") != "stream" or last["name"] != new["name"]:
-        return [*outputs, {**new, "text": lines_of(_drawn_over(text_of(new["text"])))}]
-    *whole, open_line = [*last["text"], ""] if last["text"][-1:] and last["text"][-1].endswith("\n") else last["text"] or [""]
-    return [*outputs[:-1], {**last, "text": [*whole, *lines_of(_drawn_over(open_line + text_of(new["text"])))]}]
-
-
-def _drawn_over(text: str) -> str:
-    """A progress bar goes back to the start of its line and writes over it: only the last one is left."""
-    return "\n".join(map(_last_drawn, text.split("\n"))) if "\r" in text else text
-
-
-def _last_drawn(line: str) -> str:
-    body = line.rstrip("\r")
-    return body.rpartition("\r")[2] + line[len(body) :]
-
-
-def _stream(name: str, text: str) -> dict:
-    return {"name": name, "output_type": "stream", "text": lines_of(text)}
+def _size(output: dict) -> int:
+    return len(json.dumps(output))
 
 
 def _as_kept(output: dict) -> dict | None:
@@ -79,7 +100,7 @@ def _as_kept(output: dict) -> dict | None:
     if kind not in _KINDS:
         return None
     if kind == "stream":
-        return _stream("stderr" if output.get("name") == "stderr" else "stdout", _word(output.get("text")))
+        return {"name": "stderr" if output.get("name") == "stderr" else "stdout", "output_type": kind}
     if kind == "error":
         traceback = output.get("traceback")
         return {

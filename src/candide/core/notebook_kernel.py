@@ -22,6 +22,8 @@ _WORDS = {
     "failed": {"why": str},
     "count": {"count": int},
     "output": {"output": dict},
+    "update": {"display": str, "output": dict},
+    "ask": {"prompt": str, "password": bool},
     "clear": {"wait": bool},
     "done": {},
     "died": {},
@@ -48,6 +50,9 @@ class Kernel:
 
     def interrupt(self) -> None:
         self._ask({"do": "interrupt"})
+
+    def answer(self, text: str) -> None:
+        self._ask({"do": "answer", "text": text})
 
     def stop(self) -> None:
         """Returns at once. The helper ends its kernel, and is ended with it when it does not."""

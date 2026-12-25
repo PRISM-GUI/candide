@@ -1,8 +1,11 @@
 """Runs in the project's own Python (`python -I candide_kernel.py`): starts that Python's Jupyter kernel in the current
-folder and speaks for it, one JSON object a line. Only the standard library and what ipykernel brings.
+folder, or the kernel its argument describes (a kernelspec's JSON, for R or Julia), and speaks for it, one JSON object
+a line. Only the standard library and what ipykernel brings.
 
-In:  {"do": "run", "code": "..."}, one at a time; {"do": "interrupt"}. The end of the input ends the kernel.
-Out: {"say": ...}: ready, missing (package), failed (why), count (count), output (output), clear (wait), done, died.
+In:  {"do": "run", "code": "..."}, one at a time; {"do": "interrupt"}; {"do": "answer", "text": "..."} to what the cell
+     asks. The end of the input ends the kernel.
+Out: {"say": ...}: ready, missing (package), failed (why), count (count), output (output, and its display when it has a
+     name), update (display, output), ask (prompt, password), clear (wait), done, died.
 """
 
 import json
@@ -24,14 +27,24 @@ _OUTPUTS = {
 
 def main():
     say = _speaker()
+    told = json.loads(sys.argv[1]) if len(sys.argv) > 1 else None
     try:
-        import ipykernel  # noqa: F401
-        from jupyter_client.kernelspec import KernelSpecManager
+        if told is None:
+            import ipykernel  # noqa: F401
+        from jupyter_client.kernelspec import KernelSpec, KernelSpecManager
         from jupyter_client.manager import KernelManager
     except ImportError as error:
         return say("missing", package=error.name or "ipykernel", why=str(error))
+
+    class Told(KernelSpecManager):
+        """Knows the kernel Candide read and the user agreed to, whatever the files say now."""
+
+        def get_kernel_spec(self, kernel_name):
+            return KernelSpec(**told)
+
     # Without folders to look in, python3 is this Python's own kernel: a kernelspec file could name any program.
-    manager = KernelManager(kernel_name="python3", kernel_spec_manager=KernelSpecManager(kernel_dirs=[]))
+    specs = KernelSpecManager(kernel_dirs=[]) if told is None else Told(kernel_dirs=[])
+    manager = KernelManager(kernel_name="python3" if told is None else "told", kernel_spec_manager=specs)
     try:
         manager.start_kernel(cwd=os.getcwd())
         client = manager.client()
@@ -85,6 +98,7 @@ class _Ended(Exception):
 class _Conversation:
     def __init__(self, manager, client, asked, say):
         self._manager, self._client, self._asked, self._say = manager, client, asked, say
+        self._waits_for_answer = False
 
     def go_on(self):
         try:
@@ -107,11 +121,11 @@ class _Conversation:
 
     def _run(self, code):
         """False when the kernel ends first."""
-        sent = self._client.execute(code, allow_stdin=False)
+        sent = self._client.execute(code, allow_stdin=True)
+        self._waits_for_answer = False
         while True:
-            wanted = self._next(0)
-            if wanted is not None and wanted["do"] == "interrupt":
-                self._manager.interrupt_kernel()
+            self._obey(self._next(0))
+            self._pass_on_question(sent)
             try:
                 message = self._client.get_iopub_msg(timeout=_TURN_SECONDS)
             except queue.Empty:
@@ -125,6 +139,25 @@ class _Conversation:
                 break
         self._say("done")
         return True
+
+    def _obey(self, wanted):
+        if wanted is None:
+            return
+        if wanted["do"] == "answer" and self._waits_for_answer:
+            self._client.input(wanted["text"])
+        elif wanted["do"] == "interrupt":
+            self._manager.interrupt_kernel()
+        self._waits_for_answer = False
+
+    def _pass_on_question(self, sent):
+        try:
+            message = self._client.get_stdin_msg(timeout=0)
+        except queue.Empty:
+            return
+        if message["msg_type"] == "input_request" and message["parent_header"].get("msg_id") == sent:
+            self._waits_for_answer = True
+            content = message["content"]
+            self._say("ask", prompt=str(content.get("prompt", "")), password=bool(content.get("password")))
 
     def _replied(self, sent):
         while True:
@@ -141,9 +174,23 @@ class _Conversation:
             self._say("count", count=content.get("execution_count"))
         elif kind == "clear_output":
             self._say("clear", wait=bool(content.get("wait")))
+        elif kind == "update_display_data" and _display_of(content):
+            self._say("update", display=_display_of(content), output=_output("display_data", content))
         elif kind in _OUTPUTS:
-            self._say("output", output=dict({key: content.get(key) for key in _OUTPUTS[kind]}, output_type=kind))
+            named = {"display": _display_of(content)} if _display_of(content) else {}
+            self._say("output", output=_output(kind, content), **named)
         return kind == "status" and content.get("execution_state") == "idle"
+
+
+def _output(kind, content):
+    return dict({key: content.get(key) for key in _OUTPUTS[kind]}, output_type=kind)
+
+
+def _display_of(content):
+    """The name it is drawn again by, empty without one."""
+    transient = content.get("transient")
+    name = transient.get("display_id") if isinstance(transient, dict) else None
+    return name if isinstance(name, str) else ""
 
 
 if __name__ == "__main__":

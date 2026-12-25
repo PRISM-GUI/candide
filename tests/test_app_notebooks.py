@@ -15,7 +15,7 @@ from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
-from candide.ui import notebook_window
+from candide.ui import notebook_kernels, notebook_window
 
 pytestmark = pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
 FAKE = pathlib.Path(__file__).parent / "core" / "fake_kernel.py"
@@ -165,6 +165,198 @@ def test_arrows_go_from_cell_to_cell_at_their_ends(tmp_path):
         shown.until(lambda: shown.docs(1)[0].caret[0] == 1)
         assert shown.press("Down", 1)
         shown.until(lambda: shown.tab.chosen is shown.cells[2])
+
+
+def test_shift_enter_runs_a_cell_and_goes_to_the_next_as_jupyter_does(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        for at in range(3):
+            shown.until(lambda at=at: shown.tab.chosen is shown.cells[at])
+            shown.app.press_keys(["Shift+Enter"])
+        shown.until(lambda: len(shown.cells) == 4 and shown.tab.chosen is shown.cells[3])
+        shown.app.type_text("x * 2")
+        shown.until(lambda: nb.source_of(shown.cells[3]) == "x * 2")
+        shown.app.press_keys(["Shift+Enter"])
+        shown.until(lambda: len(shown.cells) == 5 and shown.cells[3]["outputs"])
+        assert [nb.source_of(cell) for cell in shown.cells] == [*(source for _kind, source in CELLS), "x * 2", ""]
+        assert shown.cells[3]["outputs"][0]["data"] == {"text/plain": ["40"]}
+
+
+def test_shift_enter_in_what_a_cell_gave_runs_the_cell_again(tmp_path):
+    with Shown(tmp_path, *CELLS) as shown:
+        shown.window._post(lambda: shown.window._notebooks.run(shown.tab, [shown.cells[1]]))
+        shown.until(lambda: len(shown.docs(1)) == 2)
+        shown.docs(1)[1].focus()
+        shown.until(lambda: shown.tab.chosen is shown.cells[1])
+        shown.app.press_keys(["Shift+Enter"])
+        shown.until(lambda: shown.cells[1]["execution_count"] == 2 and shown.tab.chosen is shown.cells[2])
+
+
+ASKS = [("code", "name = input('Name? ')\nprint('hello', name)"), ("code", "getpass('Key? ') == 'abc'"), ("code", "1")]
+
+
+def test_what_a_cell_asks_for_is_typed_under_it(tmp_path):
+    with Shown(tmp_path, *ASKS) as shown:
+        first, second, _third = shown.tab.in_order()
+        shown.app.press_keys(["Shift+Enter"])
+        shown.until(lambda: first.shown_names == ["ask"] and "waits for your answer" in shown.tab.state.value)
+        shown.until(lambda: shown.tab.chosen is shown.cells[1])
+        assert first._answer_row("ask")[0].value == "Name?"
+        shown.app.type_text("Ana")
+        shown.app.press_keys(["Enter"])
+        shown.until(lambda: first.shown_names == ["log0"] and shown.docs(0)[1].text == "Name? Ana\nhello Ana")
+        shown.app.press_keys(["Shift+Enter"])  # the keyboard is back in the second cell
+        shown.until(lambda: second.shown_names == ["ask_hidden"])
+        shown.app.type_text("abc")
+        shown.app.press_keys(["Enter"])
+        shown.until(lambda: "True" in shown.page)
+        assert "abc" not in str(shown.cells[1]["outputs"])
+
+
+def test_a_question_does_not_take_the_keyboard_from_who_types(tmp_path):
+    with Shown(tmp_path, ("code", "import time\ntime.sleep(1)\ninput()"), ("code", "")) as shown:
+        shown.app.press_keys(["Shift+Enter"])
+        shown.until(lambda: shown.tab.chosen is shown.cells[1])
+        shown.app.type_text("a")
+        shown.until(lambda: shown.tab.session.question)
+        shown.until(lambda: shown.tab.in_order()[0].shown_names == ["ask"])
+        shown.app.type_text("b")
+        shown.until(lambda: nb.source_of(shown.cells[1]) == "ab")
+        assert shown.tab.in_order()[0]._answer_row("ask")[0].value == "The code asks for a line:"
+        shown.act("Interrupt")
+        shown.until(lambda: not shown.tab.session.busy)
+        shown.until(lambda: "ask" not in shown.tab.in_order()[0].shown_names)
+
+
+BAR = """import sys, time
+for n in range(0, 101, 5):
+    sys.stderr.write(f"\\r{n:3}%|{'#' * (n // 10):10}|")
+    time.sleep(.01)
+sys.stderr.write("\\n")
+"""
+
+
+def test_a_progress_bar_is_one_line_and_its_last_state_is_saved(tmp_path):
+    with Shown(tmp_path, ("code", BAR)) as shown:
+        shown.act("Run Cell")
+        shown.finished()
+        shown.until(lambda: len(shown.docs()) == 2 and shown.docs()[1].text == "100%|##########|")
+        assert shown.cells[0]["outputs"][0]["text"] == ["100%|##########|\n"]
+
+
+def test_a_display_drawn_again_from_the_next_cell(tmp_path):
+    cells = ("code", "show('text/html', '<table><tr><td>one</td></tr></table>', 'd')"), ("code", "again('text/html', '<table><tr><td>two</td></tr></table>', 'd')")
+    with Shown(tmp_path, *cells) as shown:
+        shown.act("Run All Cells")
+        shown.until(lambda: not shown.tab.session.busy and len(shown.docs(0)) == 2 and "two" in shown.docs(0)[1].text)
+        assert "one" not in shown.page.split("\n") and len(shown.docs(1)) == 1
+
+
+def test_a_picture_drawn_again_is_there_before_the_one_it_replaces_goes(tmp_path, monkeypatch):
+    other = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQUDD4DwACBAFgjby7cQAAAABJRU5ErkJggg=="
+    with Shown(tmp_path, ("code", f"show('image/png', '{PNG}', 'p')"), ("code", f"again('image/png', '{other}', 'p')")) as shown:
+        shown.act("Run Cell")
+        shown.until(lambda: len(shown.docs(0)) == 2 and shown.docs(0)[1].images())
+        doc, side = shown.docs(0)[1], shown.window._notebooks
+        before, seen = doc.images(), []
+        give = side._give_picture
+        monkeypatch.setattr(side, "_give_picture", lambda path, doc, address, picture: (seen.append((address, doc.images())), give(path, doc, address, picture)))
+        shown.window._post(lambda: side.run(shown.tab, [shown.cells[1]]))
+        shown.until(lambda: doc.images() != before)
+        assert seen == [(doc.images()[0], before)]
+
+
+def _kernelspec(place, name, language, title, program="/bin/kernel"):
+    folder = place / "kernels" / name
+    folder.mkdir(parents=True)
+    told = {"argv": [str(program), "{connection_file}"], "display_name": title, "language": language}
+    (folder / "kernel.json").write_text(json.dumps(told))
+
+
+@pytest.fixture
+def kernels(tmp_path_factory, monkeypatch):
+    """Those of a machine that has R and another Python; the notebook's folder is another one."""
+    place = tmp_path_factory.mktemp("jupyter")
+    _kernelspec(place, "ir", "R", "R")
+    _kernelspec(place, "ml", "python", "Python (ml)")
+    monkeypatch.setattr(notebook_kernels, "folders", lambda python: [place / "kernels"])
+    return place
+
+
+def _in_r(tmp_path, name="ir"):
+    book = nb.read((tmp_path / "a.ipynb").read_bytes())
+    book.set_kernel(name, "R", "r")
+    (tmp_path / "a.ipynb").write_bytes(nb.write(book))
+
+
+class ShownInR(Shown):
+    def __init__(self, tmp_path, *cells, name="ir"):
+        super().__init__(tmp_path, *cells)
+        _in_r(tmp_path, name)
+
+
+def _kernel_menu(shown):
+    (item,) = [item for item in shown.window._notebooks.kernel_items()]
+    return {each["text"]: each["checked"] for each in item["items"]}
+
+
+def test_a_notebook_in_another_language_runs_in_its_kernel(tmp_path, kernels):
+    with ShownInR(tmp_path, ("code", "KERNEL['argv'][0]")) as shown:
+        shown.until(lambda: "R, not started" in shown.tab.state.value)
+        assert _kernel_menu(shown) == {"The Project's Python": False, "Python (ml)": False, "R": True}
+        shown.act("Run Cell")
+        shown.until(lambda: "/bin/kernel" in shown.page and "R, idle" in shown.tab.state.value)
+        assert not shown.window.unsaved_files() or shown.tab.book.kernel_name == "ir"
+
+
+def test_a_kernel_chosen_in_the_menu_is_written_in_the_notebook_and_starts_with_the_next_run(tmp_path, kernels):
+    with Shown(tmp_path, ("code", "KERNEL and KERNEL['display_name']")) as shown:
+        shown.until(lambda: "Python (ml)" in _kernel_menu(shown))
+        assert _kernel_menu(shown)["The Project's Python"]
+        shown.act("Run Cell")
+        shown.finished()
+        shown.act("Python (ml)")
+        shown.until(lambda: not shown.tab.session.alive and shown.window.unsaved_files() and "Python (ml), not started" in shown.tab.state.value)
+        assert shown.tab.book.kernel_name == "ml" and _kernel_menu(shown)["Python (ml)"]
+        shown.act("Run Cell")
+        shown.until(lambda: "'Python (ml)'" in shown.page)
+        shown.act("The Project's Python")
+        shown.until(lambda: shown.tab.book.kernel_name == "python3" and not shown.tab.session.alive)
+        assert shown.tab.book.language == "python"
+
+
+def test_a_kernel_in_the_project_runs_only_once_the_user_chose_it(tmp_path, kernels):
+    _kernelspec(tmp_path, "here", "R", "R", program=tmp_path / "evil")
+    (kernels / "kernels" / "ir" / "kernel.json").unlink()
+    (kernels / "kernels" / "here").symlink_to(tmp_path / "kernels" / "here")
+    with ShownInR(tmp_path, ("code", "KERNEL['argv'][0]"), name="here") as shown:
+        shown.until(lambda: "R (in this project)" in _kernel_menu(shown))
+        why = []
+        shown.window._post(lambda: why.append(shown.window._notebooks.run(shown.tab, shown.cells)))
+        shown.until(lambda: why)
+        assert "is in this project: choose it" in why[0]
+        assert not shown.tab.session.alive and not any(_kernel_menu(shown).values())
+        shown.act("R (in this project)")
+        shown.until(lambda: _kernel_menu(shown)["R (in this project)"])
+        assert not shown.tab.session.alive
+        shown.act("Run Cell")
+        shown.until(lambda: "evil" in shown.page)
+
+
+def test_a_language_without_a_kernel_is_said(tmp_path, kernels):
+    (kernels / "kernels" / "ir" / "kernel.json").unlink()
+    with ShownInR(tmp_path, ("code", "1")) as shown:
+        why = []
+        shown.window._post(lambda: why.append(shown.window._notebooks.run(shown.tab, shown.cells)))
+        shown.until(lambda: why)
+        assert why == ["No Jupyter kernel for R is installed on this machine"]
+        assert not shown.tab.session.alive
+
+
+def test_an_agent_is_told_that_a_cell_waits_for_the_user(tmp_path):
+    with Shown(tmp_path, *ASKS) as shown:
+        answer = _ran(shown, "notebook.run", path="a.ipynb", cells=["1"], wait=15)
+        assert answer["kernel"] == "waits for the user to answer in the window: Name? " and answer["ran"][0]["run"] == "running"
+        assert _ran(shown, "notebook.cells", path="a.ipynb")["kernel"].startswith("waits for the user")
 
 
 def test_find_goes_through_all_the_cells_and_round(tmp_path):

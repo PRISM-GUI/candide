@@ -9,12 +9,15 @@ from dataclasses import dataclass, field
 import prism
 
 from candide.core import notebook as nb
+from candide.core.ansi import strip_ansi
 from candide.core.facts import Fact
+from candide.core.notebook_session import Question
 from candide.ui import notebook_page
 from candide.ui.editor_lsp import marks_of
 from candide.ui.late_fields import late_field
 
 _EMPTY_TEXT = "*An empty text*"
+_ANSWERS = ("ask", "ask_hidden")  # among a cell's results: the row for a line of the user's, and for a password
 
 
 @dataclass
@@ -25,6 +28,7 @@ class Look:
     markdown: str  # the name of its colours in an editor
     state: str = ""  # "running" or "waiting"
     chosen: bool = False
+    question: Question | None = None  # what its code asks for
 
 
 @dataclass
@@ -36,10 +40,11 @@ class Acts:
     moved: Callable[[CellView], None]  # the caret in its code
     pressed: Callable[[CellView, object, str], bool]  # in this document of the cell
     edit: Callable[[CellView], None]
-    show_pictures: Callable[[Block, dict, CellView], None]
+    show_page: Callable[[Block, notebook_page.Page, CellView], None]
     open_link: Callable[[str], None]
     complete: Callable[[CellView, int, int], list]
     hover: Callable[[CellView, int, int], str | None]
+    answer: Callable[[CellView, str], None]
 
 
 @dataclass
@@ -50,7 +55,7 @@ class Block:
     content: str | None = None
     pictures: dict[str, object] = field(default_factory=dict)  # those the document has
 
-    def show(self, page: notebook_page.Page, log: bool, show_pictures: Callable[[Block, dict], None]) -> None:
+    def show(self, page: notebook_page.Page, log: bool, show_page: Callable[[Block, notebook_page.Page], None]) -> None:
         if page.text == self.content:
             return
         self.content = page.text
@@ -59,8 +64,7 @@ class Block:
             self.doc.clear()
             self.doc.append([decoder.line(line) for line in page.text.split("\n")])
         else:
-            self.doc.set_text(page.text, markdown=True)
-            show_pictures(self, page.pictures)
+            show_page(self, page)
 
 
 class CellView:
@@ -80,6 +84,9 @@ class CellView:
         self._source: str | None = None
         self._language: str | None = None
         self._outputs: object = None
+        self._question: Question | None = None
+        self._asked: Question | None = None  # the last one that had the row
+        self._answer_rows: dict[str, tuple] = {}
         self._loading = False
         self.problems: list[Fact] = []
         self.edit_link.observe(lambda *_: acts.edit(self))
@@ -99,7 +106,7 @@ class CellView:
 
     def docs(self) -> list:
         """Those in sight, from the top."""
-        return [self.code] * self.editing.value + [self.blocks[name].doc for name in self.shown_names]
+        return [self.code] * self.editing.value + [self.blocks[name].doc for name in self.shown_names if name not in _ANSWERS]
 
     def build(self, vb) -> None:
         vb.hstack(lambda: (vb.widget(self.head), vb.visible_if(self.can_edit, lambda: vb.widget(self.edit_link))))
@@ -107,6 +114,10 @@ class CellView:
         vb.each(self.names, self._build_block)
 
     def _build_block(self, vb, name: str) -> None:
+        if name in _ANSWERS:
+            prompt, answer = self._answer_row(name)
+            vb.hstack(lambda: (vb.widget(prompt), vb.widget(answer)))
+            return
         doc = self._block(name).doc
         if name.startswith("log"):
             vb.log_view(doc, grows=True)
@@ -128,7 +139,7 @@ class CellView:
         self.head.value = f"{'▸ ' if look.chosen else ''}{notebook_page.label(cell, look.state)}"
         self.can_edit.value = self.is_text and not self.editing.value
         self._show_source(look)
-        self._show_blocks()
+        self._show_blocks(look.question)
 
     def show_problems(self, problems: list[Fact]) -> None:
         self.problems = problems
@@ -152,18 +163,43 @@ class CellView:
         finally:
             self._loading = False
 
-    def _show_blocks(self) -> None:
+    def _show_blocks(self, question: Question | None) -> None:
         if self.is_text:
             wanted = [] if self.editing.value else [("page0", notebook_page.text_page(self.cell, _EMPTY_TEXT))]
-        elif (outputs := nb.outputs_of(self.cell)) is self._outputs:
+        elif (outputs := nb.outputs_of(self.cell)) is self._outputs and question is self._question:
             return
         else:
-            self._outputs = outputs
+            self._outputs, self._question = outputs, question
             wanted = [(f"{kind}{at}", page) for at, (kind, page) in enumerate(notebook_page.results_of(outputs))]
         for name, page in wanted:
-            self._block(name).show(page, name.startswith("log"), lambda block, pictures: self._acts.show_pictures(block, pictures, self))
-        if (names := [name for name, _page in wanted]) != self.shown_names:
+            self._block(name).show(page, name.startswith("log"), lambda block, page: self._acts.show_page(block, page, self))
+        if (names := [name for name, _page in wanted] + self._ask(question)) != self.shown_names:
             self.names.replace_all(names)
+
+    # What its code asks the user for
+
+    def _ask(self, question: Question | None) -> list[str]:
+        """The row for the answer, none without a question."""
+        if question is None or self.is_text:
+            return []
+        name = _ANSWERS[question.hidden]
+        prompt, answer = self._answer_row(name)
+        prompt.value = " ".join(strip_ansi(question.prompt).split()) or "The code asks for a line:"
+        if question is not self._asked:
+            self._asked, answer.value = question, ""
+        return [name]
+
+    def _answer_row(self, name: str) -> tuple:
+        if name not in self._answer_rows:
+            make = lambda what, made: late_field(self._window, made, f"notebook_{self.name}_{name}_{what}")
+            answer = make("field", prism.text_field("", placeholder="Your answer, then Enter", password=name == _ANSWERS[True]))
+            answer.on_submit(lambda *_: self._acts.answer(self, answer.value))
+            self._answer_rows[name] = make("prompt", prism.label("")), answer
+        return self._answer_rows[name]
+
+    def focus_answer(self) -> None:
+        if self._asked is not None:
+            self._answer_row(_ANSWERS[self._asked.hidden])[1].focus()
 
     def _block(self, name: str) -> Block:
         if name not in self.blocks:

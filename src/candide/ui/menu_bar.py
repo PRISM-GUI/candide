@@ -50,6 +50,8 @@ class MenuBar:
         there = self._there()
         for menu, items in menus.BAR.items():
             shown = menus.prism_items(items, self._keys, there)
+            if menu == "notebook_menu" and shown:
+                shown += self.w._notebooks.kernel_items()
             if shown != self._shown.get(menu):
                 self._shown[menu] = shown
                 getattr(self.w, menu).items = shown

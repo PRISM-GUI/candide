@@ -112,6 +112,56 @@ def test_a_restart_forgets_the_names_and_what_the_old_kernel_says(window):
     assert name["outputs"][0]["ename"] == "NameError" and len(window.kernels) == 2
 
 
+def test_a_line_the_code_asks_for_is_answered_and_kept_with_the_results(window):
+    (cell,) = _cells("name = input('Name? ')\nprint('hello', name)\ngetpass('Key? ') == 'secret'")
+    window.session.run([cell])
+    window.until(lambda: window.session.question)
+    assert window.session.question == ("Name? ", False) and window.session.busy
+    window.session.answer("Ana")
+    assert window.session.question is None
+    window.until(lambda: window.session.question)
+    window.session.answer("secret")
+    window.until(lambda: not window.session.busy)
+    assert _text(cell).startswith("Name? Ana\nhello Ana\nKey? ") and "secret" not in _text(cell)
+    assert cell["outputs"][-1]["data"] == {"text/plain": ["True"]}
+    window.session.answer("nobody asked")
+
+
+def test_an_interrupt_ends_a_question(window):
+    (cell,) = _cells("input('?')")
+    window.session.run([cell])
+    window.until(lambda: window.session.question)
+    window.session.interrupt()
+    window.until(lambda: not window.session.busy)
+    assert window.session.question is None and cell["outputs"][0]["ename"] == "KeyboardInterrupt"
+
+
+def _plain(cell):
+    return [output["data"]["text/html"] for output in cell["outputs"]]
+
+
+def test_a_display_is_drawn_again_in_each_cell_that_shows_it(window):
+    first, second = _cells("show('text/html', '0', 'bar')\nshow('text/html', 'other')", "show('text/html', '1', 'bar')\nagain('text/html', '2', 'bar')")
+    window.run(first)
+    assert _plain(first) == [["0"], ["other"]]
+    window.run(second)
+    assert _plain(first) == [["2"], ["other"]] and _plain(second) == [["2"]]
+
+
+def test_a_display_whose_results_were_cleared_stays_away(window):
+    first, second = _cells("show('text/html', '0', 'bar')", "again('text/html', '2', 'bar')\nagain('text/html', '2', 'unknown')")
+    window.run(first)
+    first["outputs"] = []
+    window.run(second)
+    assert first["outputs"] == second["outputs"] == []
+
+
+def test_results_cleared_for_what_comes_next_stay_until_it_comes(window):
+    (cell,) = _cells("for n in range(5):\n    clear(wait=True)\n    print(n)\nclear(wait=True)")
+    window.run(cell)
+    assert _text(cell) == "4\n"
+
+
 def test_a_cell_that_prints_a_lot_does_not_flood(window):
     (cell,) = _cells("for n in range(20000): print(n)")
     window.run(cell)
@@ -139,10 +189,13 @@ def test_what_is_not_the_helpers_language_is_left_out(line):
 _MANAGER = """
 import queue
 class Client:
-    def __init__(self): self.io, self.shell, self.n = queue.Queue(), queue.Queue(), 0
+    def __init__(self): self.io, self.shell, self.stdin, self.n = queue.Queue(), queue.Queue(), queue.Queue(), 0
     def start_channels(self): pass
     def wait_for_ready(self, timeout=None): print("noise on the output")
+    def get_stdin_msg(self, timeout): return self.stdin.get_nowait()
+    def input(self, text): self.io.put({"msg_type": "stream", "parent_header": {"msg_id": "1"}, "content": {"name": "stdout", "text": text}}); self.shell.put({"parent_header": {"msg_id": "1"}})
     def execute(self, code, allow_stdin=None):
+        assert allow_stdin
         self.n += 1
         me = {"msg_id": str(self.n)}
         say = lambda kind, parent=me, **content: self.io.put({"msg_type": kind, "parent_header": parent, "content": content})
@@ -150,6 +203,14 @@ class Client:
         say("status", execution_state="busy")
         say("execute_input", code=code, execution_count=self.n)
         if code == "loop": return "1"
+        if code == "ask":
+            for parent in ({"msg_id": "other"}, me): self.stdin.put({"msg_type": "input_request", "parent_header": parent, "content": {"prompt": parent["msg_id"] + "?", "password": False}})
+            return me["msg_id"]
+        if code == "draw":
+            shown = dict(data={"text/plain": "0"}, metadata={}, transient={"display_id": "bar"})
+            say("display_data", **shown); say("update_display_data", **shown); say("update_display_data", data={}, metadata={}, transient={})
+            say("status", execution_state="idle")
+            return me["msg_id"]
         if code == "die": Manager.alive = False; return me["msg_id"]
         if code == "lost": self.shell.put({"parent_header": me}); return me["msg_id"]
         say("stream", name="stdout", text=code)
@@ -160,7 +221,9 @@ class Client:
     def get_shell_msg(self, timeout): return self.shell.get_nowait()
 class Manager:
     alive = has_kernel = True
-    def __init__(self, kernel_name, kernel_spec_manager): assert kernel_spec_manager.kernel_dirs == []
+    def __init__(self, kernel_name, kernel_spec_manager):
+        assert kernel_spec_manager.kernel_dirs == []
+        if kernel_name != "python3": print("told", kernel_spec_manager.get_kernel_spec(kernel_name).argv, file=__import__("sys").stderr)
     def start_kernel(self, cwd): pass
     def client(self): self.one = Client(); return self.one
     def is_alive(self): return Manager.alive
@@ -178,7 +241,10 @@ def helper(tmp_path):
     (package.parent / "ipykernel.py").touch()
     (package / "__init__.py").touch()
     (package / "manager.py").write_text(_MANAGER)
-    (package / "kernelspec.py").write_text("class KernelSpecManager:\n    def __init__(self, kernel_dirs): self.kernel_dirs = kernel_dirs\n")
+    (package / "kernelspec.py").write_text(
+        "class KernelSpec:\n    def __init__(self, **told): self.__dict__ = told\n"
+        "class KernelSpecManager:\n    def __init__(self, kernel_dirs): self.kernel_dirs = kernel_dirs\n"
+    )
     process = subprocess.Popen(
         [sys.executable, str(HELPER)], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(package.parent)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
     )
@@ -221,6 +287,22 @@ def test_the_helper_interrupts_notices_a_lost_end_and_a_death(helper):
     _said(helper, "done")
     _ask(helper, do="run", code="die")
     _said(helper, "died")
+
+
+def test_the_helper_asks_once_and_gives_the_answer(helper):
+    _said(helper, "ready")
+    _ask(helper, do="answer", text="nobody asked")
+    _ask(helper, do="run", code="ask")
+    assert _said(helper, "ask")[-1] == {"say": "ask", "prompt": "1?", "password": False}
+    _ask(helper, do="answer", text="Ana")
+    assert {"say": "output", "output": {"output_type": "stream", "name": "stdout", "text": "Ana"}} in _said(helper, "done")
+
+
+def test_the_helper_names_what_is_drawn_again(helper):
+    _said(helper, "ready")
+    _ask(helper, do="run", code="draw")
+    shown = {"output_type": "display_data", "data": {"text/plain": "0"}, "metadata": {}}
+    assert _said(helper, "done")[1:-1] == [{"say": "output", "output": shown, "display": "bar"}, {"say": "update", "output": shown, "display": "bar"}]
 
 
 def test_a_python_without_ipykernel_says_so(tmp_path):

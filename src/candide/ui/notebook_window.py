@@ -21,12 +21,13 @@ from candide.core.facts import Fact
 from candide.core.notebook import is_notebook
 from candide.core.location import Location, byte_to_utf16
 from candide.core.notebook_code import Code, code_of, problems_in_cells
-from candide.core.notebook_kernel import HELPER, Kernel
+from candide.core.kernelspecs import Kernelspec
+from candide.core.notebook_kernel import Kernel
 from candide.core.notebook_session import Session
 from candide.core.trust import Trust
 from candide.core.workspace import project_python
 from candide.plugins.run import python_env
-from candide.ui import notebook_page
+from candide.ui import notebook_kernels, notebook_page
 from candide.ui.at_caret import AtCaret
 from candide.ui.cells_as_one import CellsAsOne
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text
@@ -34,6 +35,7 @@ from candide.ui.editor_lsp import answer_of, line_of, location_at
 from candide.ui.github_window import open_web
 from candide.ui.late_fields import late_field
 from candide.ui.notebook_cells import Acts, Block, CellView, Look
+from candide.ui.notebook_kernels import kernel_command
 from candide.ui.terminal_window import project_environment
 
 _LOGGER = logging.getLogger(__name__)
@@ -41,10 +43,6 @@ _SOON = 0.12  # seconds: what comes within them is drawn once
 _MOST_DELETED = 50
 _MOST_PICTURES = 200
 _KIND_WORDS = {"code": "code", "markdown": "text", "raw": "raw text"}
-
-
-def kernel_command(root: pathlib.Path) -> list[str]:
-    return [str(project_python(root)), "-I", str(HELPER)]
 
 
 @dataclass
@@ -65,6 +63,10 @@ class _Tab:
     views: dict[int, CellView] = field(default_factory=dict)  # by the cell's identity
     deleted: list[tuple[int, dict]] = field(default_factory=list)
     wanted: list[dict] = field(default_factory=list)  # the cells last asked to run
+    picked: bool = False  # `kernel` is the user's choice: else the notebook's
+    kernel: Kernelspec | None = None  # None: the project's Python
+    at_hand: bool = False  # the user ran the cells and has typed nothing since
+    asked: object = None  # the question the keyboard went to
     gave: int = 0
     drawing: bool = False
     last_found: tuple[int, int, int, int, int] = (-1, 0, 0, 0, 0)  # cell, document, line, its first and last byte
@@ -94,12 +96,13 @@ class NotebookSide:
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-notebook")  # one: saves stay in order
         self._painter = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-notebook-pictures")
         self._stopped = False
+        self._kernels: list[Kernelspec] = []
         self._place = AtCaret(window.core.code_model, window._post)
         self._deaf = window.core.facts.observe(lambda path: window._post(lambda: self._facts_changed(path)), kinds=("cell_diagnostic",))
         self._actions: dict[str, Callable[[_Tab], None]] = {
             "Run Cell": self._run_chosen,
             "Run Cell and Go Down": self._run_and_go_down,
-            "Run All Cells": lambda tab: self.run(tab, tab.book.cells),
+            "Run All Cells": lambda tab: self._run_by_hand(tab, tab.book.cells),
             "Insert Cell Above": lambda tab: self._insert(tab, 0),
             "Insert Cell Below": lambda tab: self._insert(tab, 1),
             "Move Cell Up": lambda tab: self._move(tab, -1),
@@ -167,6 +170,7 @@ class NotebookSide:
         tab = self._tabs.get(path) or self._make_tab(path)
         self.w._open_tool_tab(path)
         if tab.book is None:
+            self._look_for_kernels()
             self._submit(self._read, path, then=lambda done: self._opened(tab, done, focus))
         elif focus:
             tab.view.enter()
@@ -399,13 +403,16 @@ class NotebookSide:
         view.take(cell, look, editing=not nb.source_of(cell).strip())
 
     def _make_view(self) -> CellView:
-        acts = Acts(self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._load_pictures, open_web, self._complete, self._hover)
+        acts = Acts(
+            self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._show_page, open_web, self._complete, self._hover, self._answer
+        )
         view = CellView(self.w, f"cell{len(self._views)}", acts)
         self._views[view.name] = view
         return view
 
     def _look(self, tab: _Tab, cell: dict, state: str = "") -> Look:
-        return Look(tab.book.language, self._markdown, state, chosen=cell is tab.chosen)
+        question = tab.session.question if cell is tab.session.running else None
+        return Look(tab.book.language, self._markdown, state, chosen=cell is tab.chosen, question=question)
 
     def _states(self, tab: _Tab) -> dict[int, str]:
         running = {} if tab.session.running is None else {id(tab.session.running): "running"}
@@ -415,8 +422,23 @@ class NotebookSide:
         """None for a view that is not in use."""
         return next((tab for tab in self._tabs.values() if tab.views.get(id(view.cell)) is view), None)
 
-    def _load_pictures(self, block: Block, pictures: dict[str, notebook_page.Picture], view: CellView) -> None:
+    def _show_page(self, block: Block, page: notebook_page.Page, view: CellView) -> None:
+        """A picture that takes the place of another one is loaded first: a plot drawn again and again does not blink."""
+        new = {address: picture for address, picture in page.pictures.items() if address not in block.pictures}
         tab = self._tab_of(view)
+
+        def turn() -> None:
+            if block.content == page.text:
+                block.doc.set_text(page.text, markdown=True)
+                self._load_pictures(tab, block, page.pictures)
+
+        if not new or not any(address.startswith(notebook_page.PICTURE) for address in block.pictures):
+            turn()
+            return
+        block.pictures = {**block.pictures, **new}
+        self._painter.submit(self._give_pictures, tab.path, block.doc, new).add_done_callback(lambda _done: self.w._post(turn))
+
+    def _load_pictures(self, tab: _Tab, block: Block, pictures: dict[str, notebook_page.Picture]) -> None:
         inside = lambda address: address.startswith(notebook_page.PICTURE) or page_pictures.is_web(address)
         named = {address: None for address in block.doc.images() if not inside(address)}
         wanted = dict([*pictures.items(), *named.items()][:_MOST_PICTURES])
@@ -426,6 +448,10 @@ class NotebookSide:
         block.pictures = wanted
         for address, picture in new.items():
             self._painter.submit(self._give_picture, tab.path, block.doc, address, picture)
+
+    def _give_pictures(self, path: str, doc, pictures: dict[str, notebook_page.Picture]) -> None:
+        for address, picture in pictures.items():
+            self._give_picture(path, doc, address, picture)
 
     def _give_picture(self, path: str, doc, address: str, picture: notebook_page.Picture | None) -> None:
         try:
@@ -527,6 +553,7 @@ class NotebookSide:
     def _tell_code(self, tab: _Tab) -> Code | None:
         """To the language server: the cells' code as it is now."""
         if tab.book.language != "python":
+            self.w.core.documents.close(_code_name(tab.path))
             return None
         documents, name, code = self.w.core.documents, _code_name(tab.path), code_of(tab.book.cells)
         known = documents.get(name)
@@ -623,7 +650,8 @@ class NotebookSide:
         session, at = tab.session, tab.book.index(tab.chosen)
         kind = tab.chosen["cell_type"]
         tab.about.value = f"Cell {(at or 0) + 1} of {len(tab.book.cells)}, {_KIND_WORDS.get(kind, kind)}"
-        tab.state.value = _state_of(session, tab.book.language)
+        kernel = self._kernel_of(tab)
+        tab.state.value = _state_of(session, kernel.title if kernel is not None else tab.book.language[:20].capitalize())
         note = f"The project's Python has no {session.missing}, which running a notebook needs." if session.missing else session.trouble
         tab.note.value = note
         tab.note_there.value = bool(note)
@@ -631,6 +659,7 @@ class NotebookSide:
     def _typed(self, view: CellView) -> None:
         if (tab := self._tab_of(view)) is not None:
             nb.set_source(view.cell, view.code.text)
+            tab.at_hand = False
             self._touched(tab)
 
     def _touched(self, tab: _Tab) -> None:
@@ -646,14 +675,22 @@ class NotebookSide:
         return self.read_tab(self.w.current_file.value)
 
     def act(self, label: str) -> None:
-        if (tab := self.shown()) is not None:
+        if (tab := self.shown()) is None:
+            return
+        if label in self._actions:
             self._actions[label](tab)
+        elif label in (kernels := notebook_kernels.by_label(self._kernels)):
+            self._pick_kernel(tab, kernels[label])
 
     def _run_chosen(self, tab: _Tab) -> None:
         """Of a text: it shows as it reads."""
         tab.view.read(self._look(tab, tab.chosen))
         if tab.chosen["cell_type"] == "code":
-            self.run(tab, [tab.chosen])
+            self._run_by_hand(tab, [tab.chosen])
+
+    def _run_by_hand(self, tab: _Tab, cells: list[dict]) -> None:
+        tab.at_hand = True
+        self.run(tab, cells)
 
     def _run_and_go_down(self, tab: _Tab) -> None:
         self._run_chosen(tab)
@@ -741,9 +778,45 @@ class NotebookSide:
         if not Trust().trusts(self._root):
             self.w._git.ask_trust()
             return "A notebook runs programs: trust this folder first"
-        if tab.book.language != "python":
-            return f"Candide runs Python notebooks only: this one is in {tab.book.language[:20]}"
+        if tab.book.language != "python" and self._kernel_of(tab) is None:
+            self._look_for_kernels()  # it may have been installed since
+            return notebook_kernels.why_none(tab.book.language, self._kernels)
         return ""
+
+    # Its kernel
+
+    def _look_for_kernels(self) -> None:
+        self._submit(notebook_kernels.look, self._root, then=self._kernels_found)
+
+    def _kernels_found(self, done: concurrent.futures.Future) -> None:
+        self._kernels = done.result() if done.exception() is None else []
+        self.w._menu_bar.refresh()
+        if (tab := self.shown()) is not None:
+            self._tell(tab)
+
+    def _kernel_of(self, tab: _Tab) -> Kernelspec | None:
+        return tab.kernel if tab.picked else notebook_kernels.asked_by(tab.book, self._kernels)
+
+    def kernel_items(self) -> list[dict]:
+        """Of the menu, for the notebook in front."""
+        if (tab := self.shown()) is None:
+            return []
+        current = self._kernel_of(tab)
+        there = current is not None or tab.book.language == "python"
+        kernels = notebook_kernels.by_label(self._kernels)
+        return [{"text": "Kernel", "items": [{"text": label, "checked": there and spec == current} for label, spec in kernels.items()]}]
+
+    def _pick_kernel(self, tab: _Tab, spec: Kernelspec | None) -> None:
+        if tab.picked and tab.kernel == spec:
+            return
+        same = self._kernel_of(tab) == spec
+        tab.picked, tab.kernel = True, spec
+        if not same:
+            tab.session.stop()
+        if notebook_kernels.write_choice(tab.book, spec):
+            self._touched(tab)
+        self.w._menu_bar.refresh()
+        self._session_changed(tab)
 
     def _restart(self, tab: _Tab) -> None:
         if why := self._cannot_run(tab):
@@ -753,7 +826,9 @@ class NotebookSide:
 
     def _start_kernel(self, tab: _Tab, hear: Callable[[dict], None]) -> Kernel:
         environment = {**python_env(self.w.core), **project_environment(project_python(self._root), os.environ)}
-        return Kernel(kernel_command(self._root), self._file(tab.path).parent, hear, environment)
+        kernel = self._kernel_of(tab)
+        described = [kernel.described()] if kernel is not None else []
+        return Kernel([*kernel_command(self._root), *described], self._file(tab.path).parent, hear, environment)
 
     def _session_changed(self, tab: _Tab) -> None:
         if tab.book is None or self._stopped:
@@ -763,19 +838,38 @@ class NotebookSide:
             self._touched(tab)
         if tab.session.missing and tab.wanted and self.w._python is not None:
             wanted, tab.wanted = tab.wanted, []
-            self.w._python.offer_package("ipykernel", lambda: self.run(tab, wanted))
+            package = "ipykernel" if self._kernel_of(tab) is None else "jupyter_client"
+            self.w._python.offer_package(package, lambda: self.run(tab, wanted))
         self._tell(tab)
-        self._draw_soon(tab)
+        if tab.session.question is not tab.asked:
+            self._ask(tab)
+        else:
+            self._draw_soon(tab)
+
+    def _ask(self, tab: _Tab) -> None:
+        """The keyboard goes to the answer when the user ran the cell, and is not typing somewhere else in the notebook."""
+        tab.asked = tab.session.question
+        self._draw(tab)
+        if tab.asked is not None and tab.at_hand and self.shown() is tab and id(tab.session.running) in tab.views:
+            tab.views[id(tab.session.running)].focus_answer()
+
+    def _answer(self, view: CellView, text: str) -> None:
+        tab = self._tab_of(view)
+        if tab is not None and view.cell is tab.session.running and tab.session.question is not None:
+            tab.session.answer(text)
+            if tab.at_hand:
+                tab.view.code.focus()
 
 
 def _state_of(session: Session, language: str) -> str:
-    language = language[:20].capitalize()
     if not session.alive:
         return f"{language}, not started"
     if not session.ready:
         return f"{language}, starting"
     if session.running is None:
         return f"{language}, idle"
+    if session.question is not None:
+        return f"{language}, waits for your answer"
     return f"{language}, running" + (f", {len(session.waiting)} waiting" if session.waiting else "")
 
 

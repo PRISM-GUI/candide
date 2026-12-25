@@ -6,22 +6,40 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from candide.core.notebook import source_of
 from candide.core.notebook_outputs import Results
 
 _MOST_WAITING = 100
 _WHY = 300
+_LONGEST_PROMPT = 1000
+_HIDDEN = "\u2022" * 8  # for a password, however long
 
 
 class Runs(Protocol):
     def run(self, code: str) -> None: ...
     def interrupt(self) -> None: ...
+    def answer(self, text: str) -> None: ...
     def stop(self) -> None: ...
 
 
 Hear = Callable[[dict], None]
+
+
+class Question(NamedTuple):
+    """The cell that runs waits for a line of the user's: `input()`."""
+
+    prompt: str
+    hidden: bool  # a password
+
+
+class _Display(NamedTuple):
+    """An output that has a name, by which the kernel draws it again."""
+
+    cell: dict
+    results: Results  # the cell's, when it gave it
+    output: dict
 
 
 class Session:
@@ -32,6 +50,8 @@ class Session:
         self._kernel: Runs | None = None
         self._turn = 0  # of the kernel: what an ended one still says is not heard
         self._results = Results()
+        self._displays: dict[str, list[_Display]] = {}  # by name
+        self.question: Question | None = None
         self.gave = 0  # goes up when a cell's results or number change
         self.ready = False
         self.running: dict | None = None
@@ -64,6 +84,16 @@ class Session:
             self._kernel.interrupt()
         self._changed()
 
+    def answer(self, text: str) -> None:
+        """What was asked and the answer stay in the results, as in a terminal."""
+        question, self.question = self.question, None
+        if question is None or self._kernel is None:
+            return
+        self._results.add({"output_type": "stream", "name": "stdout", "text": f"{question.prompt}{_HIDDEN if question.hidden else text}\n"})
+        self._write_results()
+        self._kernel.answer(text)
+        self._changed()
+
     def restart(self) -> None:
         self.stop()
         self._open()
@@ -77,6 +107,7 @@ class Session:
 
     def _leave(self, trouble: str = "") -> None:
         self._kernel, self.ready, self.running, self.waiting = None, False, None, []
+        self.question, self._displays = None, {}
         self.trouble = trouble
 
     def _open(self) -> None:
@@ -94,6 +125,7 @@ class Session:
             return
         cell = self.running = self.waiting.pop(0)
         self._results = Results()
+        self._forget_displays(cell)
         cell["outputs"], cell["execution_count"] = [], None
         self.gave += 1
         self._kernel.run(source_of(cell))
@@ -114,8 +146,12 @@ class Session:
                 self.running["execution_count"] = message["count"]
                 self.gave += 1
             case "output" if self.running is not None:
-                self._results.add(message["output"])
+                self._name_display(message.get("display"), self._results.add(message["output"]))
                 self._write_results()
+            case "update":
+                self._draw_again(message["display"], message["output"])
+            case "ask" if self.running is not None:
+                self.question = Question(message["prompt"][:_LONGEST_PROMPT], message["password"])
             case "clear" if self.running is not None:
                 self._results.clear(message["wait"])
                 self._write_results()
@@ -132,8 +168,26 @@ class Session:
         self.running["outputs"] = self._results.outputs
         self.gave += 1
 
+    def _name_display(self, name: object, output: dict | None) -> None:
+        if isinstance(name, str) and output is not None:
+            self._displays.setdefault(name, []).append(_Display(self.running, self._results, output))
+
+    def _forget_displays(self, cell: dict) -> None:
+        kept = {name: [each for each in shown if each.cell is not cell] for name, shown in self._displays.items()}
+        self._displays = {name: shown for name, shown in kept.items() if shown}
+
+    def _draw_again(self, name: str, output: dict) -> None:
+        """Wherever it shows, in cells that have ended too; not where the results were cleared since."""
+        there = [each for each in self._displays.get(name, ()) if each.cell["outputs"] is each.results.outputs]
+        drawn = [each._replace(output=new) for each in there if (new := each.results.draw_again(each.output, output)) is not None]
+        for each in drawn:
+            each.cell["outputs"] = each.results.outputs
+        if drawn:
+            self._displays[name] = drawn
+            self.gave += 1
+
     def _done(self) -> None:
-        self.running = None
+        self.running = self.question = None
         if self._results.failed:
             self.waiting = []
         self._next()
@@ -144,13 +198,15 @@ class Session:
 
 
 def _merged(messages: list[dict]) -> list[dict]:
-    """What a cell prints comes in many small pieces: those in a row as one."""
+    """What a cell prints comes in many small pieces: those in a row as one. Of a display drawn many times, the last."""
     merged: list[dict] = []
     for message in messages:
         name = _stream_of(message)
         if name is not None and merged and _stream_of(merged[-1]) == name:
             before, text = merged[-1]["output"], message["output"]["text"]
             merged[-1] = {"say": "output", "output": {**before, "text": before["text"] + text}}
+        elif message["say"] == "update" and merged and merged[-1]["say"] == "update" and merged[-1]["display"] == message["display"]:
+            merged[-1] = message
         else:
             merged.append(message)
     return merged

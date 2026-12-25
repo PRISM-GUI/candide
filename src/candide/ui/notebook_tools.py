@@ -55,13 +55,14 @@ class NotebookTools:
         side = self.w._notebooks
 
         def start() -> list[dict]:
+            tab.at_hand = False
             wanted = [tab.book.cells[self._at(tab, cell)] for cell in cells] if cells else list(tab.book.cells)
             if why := side.run(tab, wanted):
                 raise ValueError(why)
             return [cell for cell in wanted if cell["cell_type"] == "code"]
 
         ran = self._ask(start)
-        self._wait(lambda: not tab.session.busy, min(max(wait, 0), _MOST_SECONDS))
+        self._wait(lambda: not tab.session.busy or tab.session.question is not None, min(max(wait, 0), _MOST_SECONDS))
         return self._ask(lambda: self._results(tab, ran))
 
     def _tab(self, path: str):
@@ -110,6 +111,8 @@ class NotebookTools:
 
     def _kernel(self, tab) -> str:
         session = tab.session
+        if session.question is not None:
+            return f"waits for the user to answer in the window: {session.question.prompt}"
         return "not started" if not session.alive else "running" if session.busy else "idle"
 
     def _said(self, tab, at: int, source: bool = True) -> dict:

@@ -53,6 +53,16 @@ class Notebook:
                 return told[key].lower()
         return "python"
 
+    @property
+    def kernel_name(self) -> str:
+        told = self.data.get("metadata", {}).get("kernelspec")
+        return told["name"] if isinstance(told, dict) and isinstance(told.get("name"), str) else ""
+
+    def set_kernel(self, name: str, title: str, language: str) -> None:
+        spec = {"display_name": title, "language": language, "name": name}
+        about = {} if language == self.language else {"language_info": {"name": language}}
+        self.data = {**self.data, "metadata": {**self.data.get("metadata", {}), "kernelspec": spec, **about}}
+
     def index(self, cell: dict) -> int | None:
         """By identity: two cells may hold the same."""
         return next((at for at, each in enumerate(self.cells) if each is cell), None)
