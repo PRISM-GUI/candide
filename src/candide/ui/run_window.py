@@ -12,6 +12,7 @@ import prism
 from candide.core.run_options import OptionsError, RunOptions, of_target
 from candide.plugins.run import Program
 
+_BEFORE = "Used before\u2026"
 _NOTHING = "Nothing here runs: open a file that does, or configure a build that makes a program"
 
 
@@ -19,8 +20,10 @@ class RunSide:
     def __init__(self, window):
         self.w = window
         self._programs: dict[str, str] = {}  # the program's name for the options, by what the form shows
+        self._before: dict[str, RunOptions] = {}  # by what the list shows
         self._in_terminal: Callable[[], None] | None = None  # what Run Again repeats, when it was not in the Run panel
         window.ro_program.observe(lambda _label: self._fill())
+        window.ro_before.observe(lambda label: label in self._before and self._show(self._before[label]))
         for field in (window.ro_arguments, window.ro_variables, window.ro_folder):
             field.observe(lambda _text: self._check())
             field.on_submit(lambda _text: self._save_and_run())
@@ -41,6 +44,7 @@ class RunSide:
                         prism.has_terminal and vb.form_row("", w.ro_terminal),
                     )
                 ),
+                vb.visible_if(w.ro_has_before, lambda: vb.widget(w.ro_before)),
                 vb.widget(w.ro_note),
                 vb.hstack(
                     lambda: (
@@ -132,7 +136,14 @@ class RunSide:
         w = self.w
         if w.ro_program.value not in self._programs:
             return
-        options = self._options(self._shown())
+        self._show(self._options(self._shown()))
+        before = w.core.run_options.before(self._shown())
+        self._before = {told(options): options for options in before}
+        w.ro_before.options = [_BEFORE, *self._before]
+        w.ro_before.value, w.ro_has_before.value = _BEFORE, bool(before)
+
+    def _show(self, options: RunOptions) -> None:
+        w = self.w
         w.ro_arguments.value, w.ro_variables.value = options.arguments, options.variables
         w.ro_folder.value, w.ro_terminal.value = options.folder, options.terminal
         self._check()
@@ -145,8 +156,8 @@ class RunSide:
         """Says what is wrong, or each argument on its own: a quote out of place is seen before the program runs."""
         root, typed = self.w.core.workspace.root, self._typed()
         try:
-            said = "  ".join(f"\u201c{word}\u201d" for word in typed.words())
-            typed.environment(), typed.cwd(root, root)
+            wanted = typed.wanted(root, root, self.w.core.shown_file())
+            said = "  ".join(f"\u201c{word}\u201d" for word in wanted.words)
         except OptionsError as error:
             said = None
             self.w.ro_note.value = f"{error}."
@@ -166,6 +177,12 @@ class RunSide:
         self.w.ro_popup.open = False
         self.w.status.value = f"Kept for {self.w.ro_program.value}: Run, Debug and Profile use it"
         return True
+
+
+def told(options: RunOptions) -> str:
+    """In a line, for a list."""
+    folder = f"in {options.folder}" if options.folder else ""
+    return "   ".join(filter(None, [options.arguments, options.variables, folder, "in the Terminal panel" if options.terminal else ""]))
 
 
 def _target(program: str) -> str | None:

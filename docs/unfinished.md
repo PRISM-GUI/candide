@@ -28,7 +28,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Run options
 
 - A debugged or profiled program cannot be answered: "in the Terminal panel" is for Run only.
-- Nothing stands for the shown file or the project's folder in the arguments (`{path}`), and there is one set of options for a program.
 
 ## Profiles
 

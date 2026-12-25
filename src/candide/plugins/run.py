@@ -107,9 +107,11 @@ class RunPlugin:
     def set_options(self, program: str, arguments: str = "", variables: str = "", folder: str = "", terminal: bool = False) -> str:
         """Keep how a program runs from now on, whoever starts it: a file's path, or `target:NAME`. `arguments` as typed in a
         shell, `variables` as `NAME=value OTHER=value`, `folder` from the project's ("": the program's own), `terminal`: in
-        the Terminal panel when the user runs it, for one that asks for something."""
+        the Terminal panel when the user runs it, for one that asks for something. `{file}` in them stands for the file the
+        user looks at, `{project}` for the project's folder."""
         options = RunOptions(arguments, variables, folder, terminal)
-        options.words(), options.environment(), options.cwd(self._core.workspace.root, self._core.workspace.root)
+        root = self._core.workspace.root
+        options.wanted(root, root, shown=".")
         self._core.run_options.keep(program, options)
         return "kept"
 
@@ -135,9 +137,9 @@ class RunPlugin:
         if arguments is not None:
             options = replace(options, arguments=arguments)
         root = self._core.workspace.root
-        folder = options.cwd(root, program.cwd)
-        argv = [str(root / name) if word == name and folder != root else word for word in program.argv]
-        return Program([*argv, *options.words()], folder, {**program.env, **options.environment()})
+        wanted = options.wanted(root, program.cwd, self._core.shown_file())
+        argv = [str(root / name) if word == name and wanted.folder != root else word for word in program.argv]
+        return Program([*argv, *wanted.words], wanted.folder, {**program.env, **wanted.environment})
 
     def built(self, target: str) -> Built | str:
         """The program of `target`, once its build is done; or why there is none."""

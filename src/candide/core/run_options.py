@@ -10,10 +10,13 @@ import re
 import shlex
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
+from typing import NamedTuple
 
 from candide.core.files import read_json, write_atomic
 
 _MOST = 200
+_EARLIER = 10  # for one program
+_PLACE = re.compile(r"\{(file|project)\}")
 _MOST_BYTES = 1 << 20
 _NAME = re.compile(r"[^=\0]+")
 _TARGET = "target:"
@@ -40,6 +43,12 @@ def words(text: str) -> list[str]:
         raise OptionsError("A quote is not closed") from None
 
 
+class Wanted(NamedTuple):
+    words: list[str]
+    environment: dict[str, str]
+    folder: pathlib.Path
+
+
 @dataclass(frozen=True)
 class RunOptions:
     arguments: str = ""  # as typed
@@ -63,6 +72,29 @@ class RunOptions:
             raise OptionsError(f"There is no folder {self.folder.strip() or own}")
         return folder
 
+    def wanted(self, root: pathlib.Path, own: pathlib.Path, shown: str | None) -> Wanted:
+        """For one run: `{file}` stands for `shown`, the file the user looks at, and `{project}` for `root`, in full."""
+        places = {"project": str(root), "file": None if shown is None else str(root / shown)}
+        folder = RunOptions(folder=_placed(self.folder, places)).cwd(root, own)
+        given = {name: _placed(value, places) for name, value in self.environment().items()}
+        return Wanted([_placed(word, places) for word in self.words()], given, folder)
+
+
+def _placed(word: str, places: Mapping[str, str | None]) -> str:
+    """After the words were separated: a path with a space stays one word."""
+
+    def place(found: re.Match) -> str:
+        if (path := places[found[1]]) is None:
+            raise OptionsError(f"Open a file: {found[0]} stands for the shown one")
+        return path
+
+    return _PLACE.sub(place, word)
+
+
+class _Entry(NamedTuple):
+    now: RunOptions
+    before: tuple[RunOptions, ...] = ()  # the latest first
+
 
 class KeptRunOptions:
     """In `file`, or while Candide runs only."""
@@ -70,14 +102,24 @@ class KeptRunOptions:
     def __init__(self, file: pathlib.Path | None = None):
         self._file = file
         stored = read_json(file, _MOST_BYTES, allow_symlink=False) if file is not None else None
-        self._kept = {name: _read(entry) for name, entry in stored.items() if isinstance(entry, dict)} if isinstance(stored, dict) else {}
+        entries = stored.items() if isinstance(stored, dict) else ()
+        self._kept = {name: _read_entry(entry) for name, entry in entries if isinstance(entry, dict)}
 
     def of(self, program: str) -> RunOptions:
-        return self._kept.get(program, RunOptions())
+        return self._entry(program).now
+
+    def before(self, program: str) -> tuple[RunOptions, ...]:
+        """What it ran with earlier, the latest first."""
+        return self._entry(program).before
+
+    def _entry(self, program: str) -> _Entry:
+        return self._kept.get(program, _Entry(RunOptions()))
 
     def keep(self, program: str, options: RunOptions) -> None:
+        now, before = self._entry(program)
+        earlier = tuple(each for each in dict.fromkeys((now, *before)) if each not in (options, RunOptions()))[:_EARLIER]
         others = {name: kept for name, kept in self._kept.items() if name != program}
-        self._write(others if options == RunOptions() else {**others, program: options})
+        self._write(others if options == RunOptions() and not earlier else {**others, program: _Entry(options, earlier)})
 
     def programs(self) -> list[str]:
         return list(self._kept)
@@ -86,10 +128,19 @@ class KeptRunOptions:
         if old in self._kept:
             self._write({new if name == old else name: kept for name, kept in self._kept.items() if name != new})
 
-    def _write(self, kept: Mapping[str, RunOptions]) -> None:
+    def _write(self, kept: Mapping[str, _Entry]) -> None:
         self._kept = dict(list(kept.items())[-_MOST:])
         if self._file is not None:
-            write_atomic(self._file, json.dumps({name: asdict(options) for name, options in self._kept.items()}, indent=1))
+            write_atomic(self._file, json.dumps({name: _written(entry) for name, entry in self._kept.items()}, indent=1))
+
+
+def _written(entry: _Entry) -> dict:
+    return {**asdict(entry.now), **({"before": [asdict(each) for each in entry.before]} if entry.before else {})}
+
+
+def _read_entry(entry: dict) -> _Entry:
+    before = entry.get("before")
+    return _Entry(_read(entry), tuple(_read(each) for each in before[:_EARLIER] if isinstance(each, dict)) if isinstance(before, list) else ())
 
 
 def _read(entry: dict) -> RunOptions:

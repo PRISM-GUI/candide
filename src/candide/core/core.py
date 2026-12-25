@@ -124,6 +124,10 @@ class Core:
         self.on_ui_thread = lambda: False
         self.current_line = lambda: None
 
+    def shown_file(self) -> str | None:
+        here = self.current_line()
+        return None if here is None else here[0]
+
     def post(self, call: Callable[[], None]) -> None:
         """Any thread: runs `call` on the UI thread (here and at once when there is no window)."""
         poster = self._poster

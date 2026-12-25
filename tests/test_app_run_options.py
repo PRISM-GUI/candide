@@ -54,6 +54,14 @@ def test_the_form_keeps_how_a_file_runs_and_runs_it(window):
     _choose(window, "a.py", "Run Options\u2026")
     window.app.wait_until(lambda: window.ro_popup.open, 20)
     assert (window.ro_arguments.value, window.ro_variables.value) == ('--name "ada l"', "MODE=fast")
+    assert not window.ro_has_before.value
+    window.ro_arguments.value = "{file}"
+    window.ro_run.value += 1
+    window.app.wait_until(lambda: f"got ['{window.core.workspace.root}/a.py'] fast" in _said(window), 30)
+    _choose(window, "a.py", "Run Options\u2026")
+    window.app.wait_until(lambda: window.ro_popup.open and window.ro_has_before.value, 20)
+    window.ro_before.value = '--name "ada l"   MODE=fast'
+    window.app.wait_until(lambda: window.ro_arguments.value == '--name "ada l"', 20)
 
 
 def test_a_file_that_does_not_run_has_no_form(window):

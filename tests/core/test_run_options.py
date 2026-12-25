@@ -45,7 +45,30 @@ def test_they_are_kept_for_each_program_and_follow_a_file(tmp_path):
     assert again.of("b.py") == RunOptions("--n 3", terminal=True) and again.of("a.py") == RunOptions()
     assert again.of(of_target("app")).folder == "data"
     again.keep("b.py", RunOptions())  # nothing to keep
-    assert KeptRunOptions(file).programs() == [of_target("app")]
+    assert KeptRunOptions(file).of("b.py") == RunOptions() and KeptRunOptions(file).before("b.py") == (RunOptions("--n 3", terminal=True),)
+
+
+def test_what_a_program_ran_with_earlier_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_options, "_EARLIER", 2)
+    kept = KeptRunOptions(tmp_path / "run.json")
+    for arguments in ("1", "2", "1", "3", "", "4"):
+        kept.keep("a.py", RunOptions(arguments))
+    again = KeptRunOptions(tmp_path / "run.json")
+    assert again.of("a.py") == RunOptions("4") and again.before("a.py") == (RunOptions("3"), RunOptions("1"))
+    kept.keep("b.py", RunOptions())
+    assert kept.programs() == ["a.py"]
+
+
+def test_the_shown_file_and_the_project_have_a_name(tmp_path):
+    root = tmp_path / "two words"
+    (root / "data").mkdir(parents=True)
+    options = RunOptions("--in {file} --json {} x{project}/y", "FILE={file} ROOT={project}", "{project}/data")
+    wanted = options.wanted(root, root, "src/a.py")
+    assert wanted.words == ["--in", f"{root}/src/a.py", "--json", "{}", f"x{root}/y"]
+    assert wanted.environment == {"FILE": f"{root}/src/a.py", "ROOT": str(root)} and wanted.folder == root / "data"
+    with pytest.raises(OptionsError, match="{file} stands for the shown one"):
+        options.wanted(root, root, None)
+    assert RunOptions("a").wanted(root, root, None).words == ["a"]
 
 
 def test_a_file_that_says_something_else_is_passed_over(tmp_path):

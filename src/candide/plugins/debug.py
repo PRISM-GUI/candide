@@ -137,9 +137,8 @@ class DebugPlugin:
 
     def _as_wanted(self, name: str, launch: dict, cwd: pathlib.Path, env: dict[str, str]) -> tuple[dict, pathlib.Path]:
         """The launch, and the folder, with the options the user keeps for the program."""
-        options = self._core.run_options.of(name)
-        env, folder = {**env, **options.environment()}, options.cwd(self._core.workspace.root, cwd)
-        said = {"args": options.words(), "env": env, "cwd": str(folder) if folder != cwd else launch.get("cwd")}
+        words, given, folder = self._core.run_options.of(name).wanted(self._core.workspace.root, cwd, self._core.shown_file())
+        said = {"args": words, "env": {**env, **given}, "cwd": str(folder) if folder != cwd else launch.get("cwd")}
         return {**launch, **{key: value for key, value in said.items() if value}}, folder
 
     def resume(self) -> str | None:
