@@ -1,0 +1,18 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+"""Counts the clock's rising edges while enable is high, and starts again after the last value."""
+
+from migen import If, Module, Signal
+
+
+class {{ name }}(Module):
+    """The clock and the reset are those of the domain `sys`: no port says so."""
+
+    def __init__(self, width=4):
+        self.enable = Signal()
+        self.count = Signal(width)
+        self.counting = Signal()
+
+        self.sync += [
+            self.counting.eq(self.enable),
+            If(self.enable, self.count.eq(self.count + 1)),
+        ]

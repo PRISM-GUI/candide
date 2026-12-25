@@ -99,6 +99,7 @@ _PACKAGES = {
     "gdb": {"dnf": "gdb", "apt": "gdb", "pacman": "gdb"},
     "perf": {"dnf": "perf", "pacman": "perf"},  # Debian and Ubuntu do not name it alike
     "nvim": {"dnf": "neovim", "apt": "neovim", "pacman": "neovim", "brew": "neovim", "winget": "Neovim.Neovim"},
+    "riscv-gcc": {"dnf": "gcc-riscv64-linux-gnu", "apt": "gcc-riscv64-unknown-elf", "pacman": "riscv64-elf-gcc", "brew": "riscv64-elf-gcc"},
 }
 _PAGES = {
     "git": "https://git-scm.com/downloads",
@@ -109,6 +110,7 @@ _PAGES = {
     "gdb": "https://lldb.llvm.org/use/lldbdap.html",
     "perf": "https://perfwiki.github.io/main/",
     "nvim": "https://neovim.io/doc/install/",
+    "riscv-gcc": "https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/docs/install/",
 }
 _INSTALLS = {
     "dnf": "sudo dnf install {}", "apt": "sudo apt install {}", "pacman": "sudo pacman -S {}",

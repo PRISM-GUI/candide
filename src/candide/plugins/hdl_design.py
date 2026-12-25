@@ -1,5 +1,5 @@
-"""An FPGA project's design as its modules and wires: GHDL turns VHDL into Verilog, Yosys reads it. Nothing is made for a
-chip, and nothing of the project runs."""
+"""An FPGA project's design as Yosys reads it, for its diagram and for a bitstream: GHDL turns VHDL into Verilog, the project's own
+Python writes what Amaranth and LiteX make. Here its modules and wires: nothing is made for a chip."""
 
 from __future__ import annotations
 
@@ -7,15 +7,16 @@ import pathlib
 import subprocess
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from candide.core import fpga_tools
 from candide.core.ansi import strip_ansi
 from candide.core.runner import RunHandle, Runner
 from candide.plugins.hdl_blocks import FOLDER, BlocksError, Design, read_design
-from candide.plugins.hdl_project import Project, files_of, is_vhdl, top_is_vhdl
+from candide.plugins.hdl_project import PYTHON, VHDL, Project, ReadText, file_of_top, files_of, in_language, language_of
+from candide.plugins.hdl_python import design_step
 
 _NETLIST = f"{FOLDER}/design.json"
-_VERILOG = f"{FOLDER}/design.v"
 YOSYS = ("-q", "-f", "verilog -sv")
 _MOST_BYTES = 200_000_000
 _MOST_SECONDS = 300
@@ -25,13 +26,39 @@ def to_verilog(ghdl: str, top: str, files: list[str], folder: str, made: str) ->
     return (ghdl, "synth", "--std=08", f"--workdir={folder}", "--out=verilog", f"-o={made}", *files, "-e", top)
 
 
-def steps(top: str, files: list[str], vhdl: bool, program: Callable[[str], str]) -> list[tuple[str, ...]]:
+@dataclass(frozen=True)
+class Reading:
+    """How Yosys gets a design: what must run before it, what it runs first, and the files it is given."""
+
+    top: str
+    language: str
+    before: tuple[tuple[str, ...], ...] = ()
+    script: str = ""
+    files: tuple[str, ...] = ()
+    pins: str = ""  # the file of the pins, when the steps before write it
+
+
+def reading(
+    root: pathlib.Path, project: Project, folder: str, read_text: ReadText, program: Callable[[str], str], diagram: bool = False
+) -> Reading:
+    files = files_of(root, project.sources)
+    source = file_of_top(root, project, files, read_text)
+    language = language_of(source)
+    ours = in_language(files, language)
+    if language == VHDL:
+        top, made = project.top.lower(), f"{folder}/design.v"  # GHDL names what it makes in lower case
+        return Reading(top, language, (to_verilog(program("ghdl"), top, ours, folder, made),), files=(made,))
+    if language == PYTHON:
+        made = f"{folder}/{project.top}"
+        before = design_step(root, ours, source, project, folder, program, diagram)
+        return Reading(project.top, language, (before,), f"script {made}.ys; ", pins=f"{made}.pins" if project.platform else "")
+    return Reading(project.top, language, files=tuple(ours))
+
+
+def steps(design: Reading, program: Callable[[str], str]) -> list[tuple[str, ...]]:
     """`hierarchy` and `proc` rather than `prep`: that one refuses a design with a block of the chip, such as a PLL."""
-    script = f"hierarchy -top {top}; proc; write_json {_NETLIST}"
-    yosys = (program("yosys"), *YOSYS, "-p", script)
-    if not vhdl:
-        return [(*yosys, *files)]
-    return [to_verilog(program("ghdl"), top, files, FOLDER, _VERILOG), (*yosys, _VERILOG)]
+    script = f"{design.script}hierarchy -top {design.top}; proc; write_json {_NETLIST}"
+    return [*design.before, (program("yosys"), *YOSYS, "-p", script, *design.files)]
 
 
 class HdlDesign:
@@ -72,19 +99,17 @@ class HdlDesign:
             return design
 
     def _read(self, project: Project) -> Design:
-        files = files_of(self._root, project.sources)
-        vhdl = top_is_vhdl(self._root, project, files, self._runner.read_text)
-        top = project.top.lower() if vhdl else project.top  # GHDL names what it makes in lower case
+        design = reading(self._root, project, FOLDER, self._runner.read_text, self._program, diagram=True)
         (self._root / FOLDER).mkdir(parents=True, exist_ok=True)
         netlist = self._root / _NETLIST
         netlist.unlink(missing_ok=True)
-        for step in steps(top, [path for path in files if is_vhdl(path) == vhdl], vhdl, self._program):
+        for step in steps(design, self._program):
             self._run(step)
         if not netlist.is_file():
             raise BlocksError("Yosys wrote no netlist")
         if netlist.stat().st_size > _MOST_BYTES:
             raise BlocksError("the design is too large to be shown")
-        return read_design(netlist.read_bytes(), vhdl)
+        return read_design(netlist.read_bytes(), design.language)
 
     def _run(self, step: tuple[str, ...]) -> None:
         lines: list[str] = []

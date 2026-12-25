@@ -1,0 +1,53 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+{% set clock = {'tangnano20k': '27e6', 'ulx3s': '25e6', 'gatemate_evb': '10e6'}[board] %}
+{% set led = {'tangnano20k': 'led_n', 'ulx3s': 'user_led', 'gatemate_evb': 'user_led_n'}[board] %}
+{% if design == 'soc' %}
+"""A small processor with a serial port, and a LED that blinks beside it once a second.
+
+The processor starts LiteX's own program: type `help` in a serial monitor, at 115200 bauds."""
+{% else %}
+"""Lights a LED for half a second, and leaves it dark for the next half."""
+{% endif %}
+
+{% if design == 'soc' %}
+from litex.gen import LiteXModule
+from litex.soc.integration.soc_core import SoCCore
+from migen import If, Signal
+from migen.genlib.io import CRG
+
+{% else %}
+from litex.gen import LiteXModule
+from migen import ClockDomain, If, Signal
+
+{% endif %}
+CLOCK = {{ clock }}  # Hz
+
+
+class {{ name }}(LiteXModule):
+    def __init__(self, half):
+        self.lit = Signal()
+        count = Signal(max=half)
+        self.sync += If(count == half - 1, count.eq(0), self.lit.eq(~self.lit)).Else(count.eq(count + 1))
+
+
+{% if design == 'soc' %}
+class Top(SoCCore):
+    def __init__(self, platform):
+        self.crg = CRG(platform.request(platform.default_clk_name))
+        super().__init__(
+            platform, CLOCK, ident="{{ project_slug }}", cpu_type="vexriscv", cpu_variant="minimal",
+            integrated_rom_size=0x8000, integrated_sram_size=0x1000,
+        )
+{% else %}
+class Top(LiteXModule):
+    def __init__(self, platform):
+        self.cd_sys = ClockDomain(reset_less=True)
+        self.comb += self.cd_sys.clk.eq(platform.request(platform.default_clk_name))
+{% endif %}
+        self.{{ project_slug }} = {{ name }}(half=int(CLOCK // 2))
+{% if board == 'ulx3s' %}
+        self.comb += platform.request("{{ led }}", 0).eq(self.{{ project_slug }}.lit)
+        self.comb += platform.request("wifi_gpio0").eq(1)  # the board's ESP32 then leaves it alone
+{% else %}
+        self.comb += platform.request("{{ led }}", 0).eq(~self.{{ project_slug }}.lit)  # the LED is lit by a 0
+{% endif %}

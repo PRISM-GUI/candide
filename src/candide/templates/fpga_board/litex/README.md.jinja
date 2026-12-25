@@ -1,0 +1,21 @@
+# {{ project_name }}
+
+{% if design == 'soc' %}
+A small processor with a serial port, and a LED that blinks once a second, on the {{ {'tangnano20k': 'Tang Nano 20K', 'ulx3s': 'ULX3S', 'gatemate_evb': 'Olimex GateMateA1-EVB'}[board] }}, written in Python with [LiteX](https://github.com/enjoy-digital/litex/wiki).
+{% else %}
+A LED that blinks once a second on the {{ {'tangnano20k': 'Tang Nano 20K', 'ulx3s': 'ULX3S', 'gatemate_evb': 'Olimex GateMateA1-EVB'}[board] }}, written in Python with [LiteX](https://github.com/enjoy-digital/litex/wiki).
+{% endif %}
+
+`src/` has the module and the description of the board, `test/` its test bench, and `fpga.toml` names them all.
+
+In Candide:
+
+- "Run > Python Environment…" makes the environment, the first time.
+- F5 simulates the test bench and shows its waves.
+- Ctrl+B makes the bitstream, and says how full the chip is.
+- "Build > Load into the Board" runs it on the board until the power goes off; "Write to Flash…" keeps it there.
+{% if design == 'soc' %}
+- The processor speaks on the board's serial port, at 115200 bauds: type `help`.
+
+The processor's first program is compiled with the design: it takes a RISC-V GCC, which "File > Set Up Tools…" looks for.
+{% endif %}

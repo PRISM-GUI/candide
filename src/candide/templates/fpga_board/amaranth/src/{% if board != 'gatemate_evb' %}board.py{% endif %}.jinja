@@ -1,0 +1,34 @@
+{% if board == 'tangnano20k' %}
+"""The Tang Nano 20K, which amaranth-boards does not have: its chip, and which pin is what."""
+
+from amaranth.build import Attrs, Clock, Pins, Resource
+from amaranth.vendor import GowinPlatform
+from amaranth_boards.resources import ButtonResources, LEDResources, UARTResource
+
+_LVCMOS33 = Attrs(IO_TYPE="LVCMOS33")
+
+
+class Platform(GowinPlatform):
+    part = "GW2AR-LV18QN88C8/I7"
+    family = "GW2AR-18C"
+    default_clk = "clk27"
+    resources = [
+        Resource("clk27", 0, Pins("4", dir="i"), Clock(27e6), _LVCMOS33),
+        *LEDResources(pins="15 16 17 18 19 20", invert=True, attrs=_LVCMOS33),
+        *ButtonResources(pins="88 87", attrs=_LVCMOS33),
+        UARTResource(0, rx="70", tx="69", attrs=_LVCMOS33),
+    ]
+    connectors = []
+{% else %}
+"""The ULX3S of amaranth-boards, and the pin that keeps its ESP32 from starting the board again."""
+
+from amaranth.build import Attrs, Pins, Resource
+from amaranth_boards.ulx3s import ULX3S_{{ chip }}_Platform
+
+
+class Platform(ULX3S_{{ chip }}_Platform):
+    resources = [
+        *ULX3S_{{ chip }}_Platform.resources,
+        Resource("wifi_gpio0", 0, Pins("L2", dir="o"), Attrs(IO_TYPE="LVCMOS33", PULLMODE="UP")),
+    ]
+{% endif %}

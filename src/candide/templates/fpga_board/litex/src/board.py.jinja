@@ -1,0 +1,25 @@
+{% if board == 'tangnano20k' %}
+"""The Tang Nano 20K of litex-boards, built with the open tools."""
+
+from litex_boards.platforms import sipeed_tang_nano_20k
+
+
+def Platform():
+    return sipeed_tang_nano_20k.Platform(toolchain="apicula")
+{% elif board == 'ulx3s' %}
+"""The ULX3S of litex-boards, built with the open tools."""
+
+from litex_boards.platforms import radiona_ulx3s
+
+
+def Platform():
+    return radiona_ulx3s.Platform(device="LFE5U-{{ chip }}", toolchain="trellis")
+{% else %}
+"""The GateMateA1-EVB of litex-boards, built with the open tools."""
+
+from litex_boards.platforms import olimex_gatemate_a1_evb
+
+
+def Platform():
+    return olimex_gatemate_a1_evb.Platform(toolchain="peppercorn")
+{% endif %}

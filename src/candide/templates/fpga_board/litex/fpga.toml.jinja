@@ -1,0 +1,14 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+# What Candide simulates and builds here. The paths are from this folder, * is any name and ** any folder.
+top = "Top"
+sources = ["src/**/*.py"]
+
+# A test bench is a file that runs a simulation.
+tests = ["test/*_sim.py"]
+
+board = "{{ board }}"
+{% if board == 'ulx3s' %}
+chip = "{{ chip }}"
+{% endif %}
+# What describes the board and its pins: a class or a function of src/board.py.
+platform = "board:Platform"

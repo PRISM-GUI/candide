@@ -1,0 +1,25 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+"""With a half of 4 periods, the LED is lit after 4 edges of the clock and dark again after 8."""
+
+from amaranth.sim import Simulator
+
+from {{ project_slug }} import {{ name }}
+
+dut = {{ name }}(half=4)
+
+
+async def check(ctx, edges, expected):
+    await ctx.tick().repeat(edges)
+    assert ctx.get(dut.lit) == expected, "the LED is not as expected"
+
+
+async def bench(ctx):
+    await check(ctx, 3, 0)
+    await check(ctx, 1, 1)
+    await check(ctx, 4, 0)
+
+
+simulator = Simulator(dut)
+simulator.add_clock(10e-9)
+simulator.add_testbench(bench)
+simulator.run()

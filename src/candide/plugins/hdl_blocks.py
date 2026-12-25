@@ -1,5 +1,5 @@
 """A design as boxes and wires: each module with the modules inside it, what is written between them, and what leads from
-one to the other. Read from the netlist Yosys writes (write_json), which is the same for VHDL and Verilog. Pure."""
+one to the other. Read from the netlist Yosys writes (write_json), which is the same for every language. Pure."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from candide.core.workspace import names_a_project_file
+from candide.plugins.hdl_project import PYTHON, VERILOG, VHDL
 
 FOLDER = "build/blocks"
 MOST_LOGIC = 12  # boxes of logic in a module; more are shown as one
@@ -79,11 +80,11 @@ class Design:
         return found[0]
 
 
-def read_design(netlist: bytes, vhdl: bool = False) -> Design:
+def read_design(netlist: bytes, language: str = VERILOG) -> Design:
     try:
         modules = json.loads(netlist)["modules"]
         clocks = _Clocks(modules)
-        read = {key: _Reader(key, module, modules, clocks, vhdl).module() for key, module in modules.items()}
+        read = {key: _Reader(key, module, modules, clocks, language).module() for key, module in modules.items()}
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise BlocksError("Yosys wrote no netlist that can be read") from error
     if not read:
@@ -121,8 +122,9 @@ class _Clocks:
 class _Reader:
     """One module of the netlist. A bit is a number there; the wires are found bit by bit."""
 
-    def __init__(self, key: str, module: dict, modules: dict, clocks: _Clocks, vhdl: bool):
-        self._key, self._raw, self._modules, self._vhdl = key, module, modules, vhdl
+    def __init__(self, key: str, module: dict, modules: dict, clocks: _Clocks, language: str):
+        self._key, self._raw, self._modules, self._language = key, module, modules, language
+        self._vhdl = language == VHDL
         self._names = self._names_of_bits()
         self._everywhere = clocks.bits(key) | self._bits_named_as_clocks()
         self._from_outside = {bit for port in module["ports"].values() if port["direction"] == "input" for bit in port["bits"]}
@@ -142,7 +144,14 @@ class _Reader:
 
     def _title(self, key: str) -> str:
         name = self._modules[key]["attributes"].get("hdlname", key) if key in self._modules else key
+        if self._language == PYTHON:
+            return self._last_part(name)
         return _GHDL_MODULE.sub("", name) if self._vhdl else name
+
+    def _last_part(self, name: str) -> str:
+        """Amaranth names a module after all those that hold it, Top.uart.tx; so does LiteX, Top__uart__tx."""
+        held = [len(key) + len(mark) for key in self._modules for mark in (".", "__") if name.startswith(key + mark)]
+        return name[max(held, default=0):]
 
     # The names
 
@@ -277,8 +286,8 @@ def _part(name: str, width: int, places: list[int]) -> str:
 
 
 def _place(cell: dict) -> tuple[str, int]:
-    """Where the code says it: "a.vhd:14.2-14.9|…", or nowhere for a file Candide made or one that is not the project's."""
-    match = re.match(r"([^|]+?):(\d+)\.\d+", str(cell["attributes"].get("src", "")))
+    """Where the code says it: "a.vhd:14.2-14.9|…", "a.py:14" of Amaranth, or nowhere for a file Candide made or one that is not the project's."""
+    match = re.match(r"([^|]+?):(\d+)(?:\.\d+|\||$)", str(cell["attributes"].get("src", "")))
     if match is None or not names_a_project_file(match[1]) or match[1].startswith(f"{FOLDER}/"):
         return "", 0
     return match[1], max(int(match[2]) - 1, 0)

@@ -7,20 +7,24 @@ import pytest
 
 from candide.core.trust import user_settings
 from candide.plugins.fpga_boards import BoardError, chip_found, load_steps, read_board, report_text, steps, usb_rights
+from candide.plugins.hdl_design import Reading
 
 LISTED = sorted(path.stem for path in (pathlib.Path(read_board.__code__.co_filename).parent.parent / "boards").glob("*.toml"))
 
 
-def _plan(name, chip="", vhdl=False):
+VERILOG = Reading("blink", "verilog", files=("src/blink.v",))
+
+
+def _plan(name, chip="", design=VERILOG):
     board = read_board(name)
-    return steps(board, board.chip(chip), "blink", ["src/blink.vhd" if vhdl else "src/blink.v"], vhdl, "pins/it", str)
+    return steps(board, board.chip(chip), design, "pins/it", str)
 
 
 def test_the_three_boards_are_there():
     assert LISTED == ["gatemate_evb", "tangnano20k", "ulx3s"]
     for name in LISTED:
         board = read_board(name)
-        assert board.title and board.clock and board.chips and steps(board, board.chip(""), "a", ["a.v"], False, "p", str)
+        assert board.title and board.clock and board.chips and steps(board, board.chip(""), VERILOG, "p", str)
 
 
 def test_the_tang_nano_20k():
@@ -59,10 +63,12 @@ def test_the_gatemate_board():
     ]
 
 
-def test_vhdl_becomes_verilog_first():
-    first, second, *_ = _plan("ulx3s", vhdl=True).steps
-    assert first[:2] == ("ghdl", "synth") and "-o=build/board/ulx3s/blink.v" in first
-    assert second[-1] == "build/board/ulx3s/blink.v"
+def test_what_makes_the_design_comes_first_and_its_own_pins_are_taken():
+    design = Reading("Top", "python", (("python", "it"),), "script it.ys; ", pins="made.pins")
+    first, second, third, _ = _plan("ulx3s", design=design).steps
+    assert first == ("python", "it")
+    assert second[-1].startswith("script it.ys; synth_ecp5 -top Top ")
+    assert third[third.index("--lpf") + 1] == "made.pins" == _plan("ulx3s", design=design).pins
 
 
 def test_loading_writes_the_memory_and_the_flash_only_when_told():

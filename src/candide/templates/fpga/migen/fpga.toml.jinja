@@ -1,0 +1,7 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+# What Candide simulates here. The paths are from this folder, * is any name and ** any folder.
+top = "{{ name }}"
+sources = ["src/**/*.py"]
+
+# A test bench is a file that runs a simulation.
+tests = ["test/*_sim.py"]

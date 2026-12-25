@@ -8,6 +8,7 @@ import shlex
 from candide.plugins.build_model import BuildModel
 from candide.core.ansi import strip_ansi
 from candide.plugins.compiler_output import shown
+from candide.plugins.hdl_project import FILE as FPGA_FILE
 from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of
 from candide.plugins.pytest_tests import CHANNEL
 from candide.ui import panel_icons
@@ -22,7 +23,7 @@ _COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir 
 NO_TESTS = "This project has no test Candide can run"
 _NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
 _NO_BUILD_TEST = "The build folder has no test."
-_NO_BENCH = "No test bench: a module without a port, in the files of tests in fpga.toml."
+_NO_BENCH = "No test bench: a module without a port, or a simulation in Python, in the files of tests in fpga.toml."
 _NO_PLACE = "The build does not tell which lines a test is: run it from the Tests panel"
 
 
@@ -106,7 +107,8 @@ class TestsSide:
 
     def _by_build(self) -> bool:
         declares_none = self._model is not None and not self._model.tests
-        return self._system is not None and not (declares_none and self._pytest)
+        only_found = self._system == "fpga" and not (self.w.core.workspace.root / FPGA_FILE).is_file()  # among a Python project's own tests
+        return self._system is not None and not ((declares_none or only_found) and self._pytest)
 
     def _known(self) -> Tests:
         return self._build_tests if self._by_build() else self.w.core.tests.known()

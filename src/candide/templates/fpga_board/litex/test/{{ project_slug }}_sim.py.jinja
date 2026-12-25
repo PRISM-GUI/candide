@@ -1,0 +1,24 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+"""With a half of 4 periods, the LED is lit after 4 edges of the clock and dark again after 8."""
+
+from migen import run_simulation
+
+from {{ project_slug }} import {{ name }}
+
+dut = {{ name }}(half=4)
+
+
+def check(edges, expected):
+    for _ in range(edges):
+        yield
+    lit = yield dut.lit
+    assert lit == expected, "the LED is not as expected"
+
+
+def bench():
+    yield from check(3, 0)
+    yield from check(1, 1)
+    yield from check(4, 0)
+
+
+run_simulation(dut, bench(), clocks={"sys": 10})

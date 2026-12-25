@@ -1,0 +1,32 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+from migen import run_simulation
+
+from {{ project_slug }} import {{ name }}
+
+dut = {{ name }}()
+
+
+def expect(value):
+    count = yield dut.count
+    assert count == value, f"expected {value}, got {count}"
+
+
+def enabled(value, periods):
+    yield dut.enable.eq(value)
+    for _ in range(periods):
+        yield
+    yield dut.enable.eq(0)
+    yield  # what the last edge did is seen after it
+
+
+def bench():
+    yield from expect(0)
+    yield from enabled(1, 5)
+    yield from expect(5)
+    yield from enabled(0, 3)
+    yield from expect(5)
+    yield from enabled(1, 11)
+    yield from expect(0)
+
+
+run_simulation(dut, bench(), clocks={"sys": 10})

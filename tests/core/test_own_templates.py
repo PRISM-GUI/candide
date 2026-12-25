@@ -135,3 +135,36 @@ def test_the_form_offers_every_board_and_chip():
     questions = {q.name: q for q in load_questions(pathlib.Path(FPGA_BOARD.source) / "copier.yml", {})}
     assert {value for _, value in questions["board"].choices} == set(_files())
     assert [value for _, value in questions["chip"].choices] == list(read_board("ulx3s").chips)
+
+
+@pytest.mark.parametrize(
+    ("template", "answers", "library"),
+    [
+        (FPGA, {"language": "amaranth"}, "amaranth"),
+        (FPGA, {"language": "migen"}, "migen"),
+        *((FPGA_BOARD, {"language": "amaranth", "board": board, "chip": "25F"}, "amaranth") for board in ("tangnano20k", "ulx3s", "gatemate_evb")),
+        *(
+            (FPGA_BOARD, {"language": "litex", "board": board, "chip": "25F", "design": design}, "litex")
+            for board in ("tangnano20k", "ulx3s", "gatemate_evb") for design in ("led", "soc")
+        ),
+    ],
+)
+def test_a_design_in_python_is_one_candide_simulates_and_builds(tmp_path, template, answers, library):
+    from candide.core.python_env import read_project as read_python_project
+    from candide.plugins.fpga_boards import read_board
+    from candide.plugins.hdl_project import benches, file_of_top, files_of, read_project
+    from candide.plugins.hdl_python import library_of
+
+    folder = made(tmp_path, template, **answers)
+    project, read = read_project(folder), lambda path: path.read_text()
+    assert library_of(folder, read_python_project(folder)) == library
+    assert file_of_top(folder, project, files_of(folder, project.sources), read) == "src/my_tool.py"
+    assert [bench.path for bench in benches(folder, project, read)] == ["test/my_tool_sim.py"]
+    if template is FPGA_BOARD:
+        assert read_board(project.board).chip(project.chip)
+        assert (folder / (project.pins or "src/board.py")).is_file() and bool(project.pins) != bool(project.platform)
+    there = [path for path in folder.rglob("*") if path.is_file() and ".git/" not in path.as_posix()]
+    assert not any("{" in path.name or path.suffix == ".jinja" or path.name.startswith(".jinja") for path in there)
+    assert not any("{%" in path.read_text() or "\n\n\n\n" in path.read_text() for path in there)
+    for file in folder.rglob("*.py"):
+        ast.parse(file.read_text(encoding="utf-8"))

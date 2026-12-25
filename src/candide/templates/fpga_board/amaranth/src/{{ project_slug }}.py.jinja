@@ -1,0 +1,58 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+"""Lights a LED for half a second, and leaves it dark for the next half."""
+
+{% if board == 'gatemate_evb' %}
+from amaranth.hdl import ClockDomain, Module, Signal
+from amaranth.lib import wiring
+from amaranth.lib.wiring import In, Out
+{% else %}
+from amaranth.hdl import Elaboratable, Module, Signal
+from amaranth.lib import wiring
+from amaranth.lib.wiring import Out
+{% endif %}
+
+
+class {{ name }}(wiring.Component):
+    lit: Out(1)
+
+    def __init__(self, half):
+        self.half = half  # of the clock's periods
+        super().__init__()
+
+    def elaborate(self, platform):
+        m = Module()
+        count = Signal(range(self.half))
+        with m.If(count == self.half - 1):
+            m.d.sync += [count.eq(0), self.lit.eq(~self.lit)]
+        with m.Else():
+            m.d.sync += count.eq(count + 1)
+        return m
+
+
+{% if board == 'gatemate_evb' %}
+class Top(wiring.Component):
+    """Amaranth does not know the chips of GateMate: the ports are here, and pins/gatemate_evb.ccf says their pins."""
+
+    clk: In(1)
+    led: Out(1)
+
+    def elaborate(self, platform):
+        m = Module()
+        m.domains.sync = sync = ClockDomain("sync", reset_less=True)
+        m.submodules.{{ project_slug }} = {{ project_slug }} = {{ name }}(half=5_000_000)  # of 10 MHz
+        m.d.comb += [
+            sync.clk.eq(self.clk),
+            self.led.eq(~{{ project_slug }}.lit),  # the LED is lit by a 0
+        ]
+        return m
+{% else %}
+class Top(Elaboratable):
+    def elaborate(self, platform):
+        m = Module()
+        m.submodules.{{ project_slug }} = {{ project_slug }} = {{ name }}(half=int(platform.default_clk_frequency // 2))
+        m.d.comb += platform.request("led", 0).o.eq({{ project_slug }}.lit)
+{% if board == 'ulx3s' %}
+        m.d.comb += platform.request("wifi_gpio0").o.eq(1)  # the board's ESP32 then leaves it alone
+{% endif %}
+        return m
+{% endif %}

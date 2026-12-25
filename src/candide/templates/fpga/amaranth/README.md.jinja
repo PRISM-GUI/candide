@@ -1,0 +1,12 @@
+# {{ project_name }}
+
+`src/` has the module, written in Python with [Amaranth](https://amaranth-lang.org/docs/amaranth/latest/), `test/` its test bench, and `fpga.toml` says which is which.
+
+In Candide, "Run > Python Environment…" makes the environment the first time, then F5 simulates the test bench and shows its waves.
+
+By hand:
+
+```sh
+uv sync
+PYTHONPATH=src uv run python test/{{ project_slug }}_sim.py
+```

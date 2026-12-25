@@ -1,13 +1,15 @@
-"""How a test bench is simulated: GHDL runs one in VHDL, Icarus Verilog one in Verilog. Each step is a command line,
-run from the project's folder. Pure."""
+"""How a test bench is simulated: GHDL runs one in VHDL, Icarus Verilog one in Verilog, the project's Python one of Amaranth or
+Migen. Each step is a command line, run from the project's folder."""
 
 from __future__ import annotations
 
+import pathlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from candide.plugins.hdl_project import Bench, is_vhdl
+from candide.plugins.hdl_project import PYTHON, STOP, VHDL, Bench, in_language
+from candide.plugins.hdl_python import PROGRAM, simulate_step
 
 FOLDER = "build/sim"
 _PICOSECONDS = {"fs": 0, "ps": 1, "ns": 10**3, "us": 10**6, "ms": 10**9, "s": 10**12}
@@ -23,14 +25,18 @@ class Simulation:
 
 
 def programs(bench: Bench) -> tuple[str, ...]:
-    return ("ghdl",) if bench.is_vhdl else ("iverilog", "vvp")
+    return {VHDL: ("ghdl",), PYTHON: (PROGRAM,)}.get(bench.language, ("iverilog", "vvp"))
 
 
-def simulation(bench: Bench, files: list[str], stop: str, program: Callable[[str], str]) -> Simulation:
+def simulation(root: pathlib.Path, bench: Bench, files: list[str], stop: str, program: Callable[[str], str]) -> Simulation:
     folder = f"{FOLDER}/{bench.name}"
     waves = f"{folder}/{bench.name}.vcd"
-    made = _by_ghdl if bench.is_vhdl else _by_icarus
-    writes, steps = made(bench, [path for path in files if is_vhdl(path) == bench.is_vhdl], stop, program, folder, waves)
+    ours = in_language(files, bench.language)
+    if bench.language == PYTHON:
+        writes, steps = (), (simulate_step(root, ours, bench.path, waves, stop, program),)
+    else:
+        made = _by_ghdl if bench.language == VHDL else _by_icarus
+        writes, steps = made(bench, ours, stop or STOP, program, folder, waves)
     return Simulation(folder, waves, f"{folder}/work-obj08.cf", writes, steps)
 
 

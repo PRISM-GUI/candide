@@ -229,6 +229,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - FPGA boards: nothing was loaded into a real board yet, nor written to a flash. The size of a ULX3S's chip is asked in New Project, and checked
   against the board before loading, by a name openFPGALoader is expected to say; its flash is not written when the board does not say it. Yosys and nextpnr name lines of the Verilog
   GHDL makes, not of the VHDL. A design in both languages is built from those of the top module's language only.
+- Amaranth and LiteX: Candide's own steps make the bitstream (Amaranth's for Gowin asks for a `nextpnr-gowin` that is no longer in the tools), so what a
+  platform adds to its tools' command lines (LiteX's `yosys_opts`, Amaranth's `synth_opts`) is not taken; its pins and clocks are. The place of a
+  module in the diagram is known for Amaranth; LiteX writes none. A project whose `pyproject.toml` does not name them needs a `fpga.toml`. A
+  test bench counts one test, also when its file has several simulations: the waves are those of the first that fails, else of the last.
+- LiteX: its processor was built for the three boards with xPack's RISC-V GCC only; those of the distributions were not tried.
 - FPGA tools: the download was tried on Linux only; there is no GHDL in it for Windows. Old copies are replaced when asked, never by themselves.
 
 ## PRISM

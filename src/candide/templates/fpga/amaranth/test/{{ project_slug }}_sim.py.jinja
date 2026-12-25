@@ -1,0 +1,33 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+from amaranth.sim import Simulator
+
+from {{ project_slug }} import {{ name }}
+
+dut = {{ name }}()
+
+
+async def expect(ctx, value):
+    count = ctx.get(dut.count)
+    assert count == value, f"expected {value}, got {count}"
+
+
+async def bench(ctx):
+    await expect(ctx, 0)
+
+    ctx.set(dut.enable, 1)
+    await ctx.tick().repeat(5)
+    await expect(ctx, 5)
+
+    ctx.set(dut.enable, 0)
+    await ctx.tick().repeat(3)
+    await expect(ctx, 5)
+
+    ctx.set(dut.enable, 1)
+    await ctx.tick().repeat(11)
+    await expect(ctx, 0)
+
+
+simulator = Simulator(dut)
+simulator.add_clock(10e-9)
+simulator.add_testbench(bench)
+simulator.run()

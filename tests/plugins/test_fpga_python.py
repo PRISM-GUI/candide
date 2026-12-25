@@ -1,0 +1,199 @@
+"""FPGA projects in Python: Candide's helper with small stand-ins for Amaranth and Migen, and fake tools."""
+
+import os
+
+import pytest
+
+from candide.core.trust import Trust
+from candide.core.vcd import read_vcd
+from candide.plugins import fpga
+from candide.plugins.hdl_project import ProjectError
+from conftest import write_program
+from plugins.hdl_libraries import AMARANTH, MIGEN, make_environment
+from plugins.test_fpga import new_core
+from plugins.test_fpga_load import TOOL, TOOLS
+
+BLINK = """from amaranth import Elaboratable
+
+
+class Blink(Elaboratable):
+    def elaborate(self, platform):
+        return None
+
+
+class Top(Elaboratable):
+    def elaborate(self, platform):
+        Blink()
+"""
+SIM = """from amaranth.sim import Simulator
+
+from blink import Blink
+
+
+def bench():
+    yield 10_000
+    assert LIT, "the LED is dark"
+    yield 5_000
+
+
+sim = Simulator(Blink())
+sim.add_testbench(bench)
+sim.run()
+"""
+MIGEN_SIM = """from migen.sim import run_simulation
+
+
+def bench():
+    yield 5
+    assert LIT, "the LED is dark"
+    yield 5
+
+
+run_simulation(None, bench())
+"""
+TOML = 'top = "Top"\nsources = ["src/*.py"]\ntests = ["test/*.py"]\n'
+BOARD = "from amaranth.vendor import Platform\n\n\nclass Broken(Platform):\n    def build(self, *_args, **_more):\n        raise ValueError('no pin 99')\n"
+
+
+def _write(root, **files):
+    for path, text in files.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    bin, root = tmp_path / "bin", tmp_path / "project"
+    bin.mkdir()
+    for name in TOOLS:
+        write_program(bin, name, TOOL)
+    monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
+    _write(root, **{
+        "pyproject.toml": '[project]\nname = "it"\nversion = "1"\ndependencies = ["amaranth>=0.5"]\n',
+        "src/blink.py": BLINK, "src/board.py": BOARD, "test/blink_sim.py": SIM.replace("LIT", "True"),
+    })
+    make_environment(root, amaranth=AMARANTH, migen=MIGEN)
+    Trust().trust(root)
+    return root
+
+
+@pytest.fixture
+def core(project):
+    core = new_core(project)
+    stop = fpga.activate(core)
+    yield core
+    stop()
+
+
+def _changed(core, *paths):
+    for told in list(core.workspace._observers):
+        told(set(paths))
+
+
+def _of(core, bench="blink_sim"):
+    return core.commands.run("fpga.simulate", bench=bench), core.commands.run("fpga.simulated", bench=bench)
+
+
+def test_a_python_project_that_asks_for_amaranth_needs_no_file_of_candides(project, core):
+    model = core.commands.run("fpga.model")
+    assert [(test.name, test.path, test.line) for test in model.tests] == [("blink_sim", "test/blink_sim.py", 11)]
+    result, run = _of(core)
+    assert result.exit_code == 0 and run.ok
+    assert read_vcd(run.waves).end == 15_000
+
+
+def test_a_python_project_without_it_is_left_alone(tmp_path):
+    _write(tmp_path, **{"pyproject.toml": '[project]\nname = "it"\nversion = "1"\ndependencies = ["numpy"]\n', "a.py": SIM})
+    assert fpga.activate(new_core(tmp_path)) is None
+
+
+def test_a_failed_assertion_has_its_line_and_its_time(project, core):
+    _write(project, **{"test/blink_sim.py": SIM.replace("LIT", "False")})
+    result, run = _of(core)
+    assert (result.errors, result.failed_tests) == (1, ("blink_sim",))
+    (fact,) = core.facts.all("diagnostic")
+    assert (fact.location.path, fact.location.range.start.line, fact.message) == ("test/blink_sim.py", 7, "the LED is dark")
+    assert run.failed_at.in_units_of(-15) == 10_000
+    assert read_vcd(run.waves).end == 10_000
+
+
+def test_migen_is_simulated_too(project, core):
+    _write(project, **{"test/migen_sim.py": MIGEN_SIM.replace("LIT", "False")})
+    _changed(core, "test/migen_sim.py")
+    result, run = _of(core, "migen_sim")
+    assert result.failed_tests == ("migen_sim",)
+    assert run.failed_at.in_units_of(-9) == 5
+    assert (read_vcd(run.waves).end, read_vcd(run.waves).exponent) == (5, -9)
+
+
+def test_a_simulation_that_never_ends_is_stopped_when_the_project_says_so(project, core):
+    _write(project, **{"fpga.toml": TOML + 'stop = "1 ns"\n', "test/blink_sim.py": SIM.replace("yield 5_000", "while True: yield 5_000").replace("LIT", "1")})
+    _changed(core, "fpga.toml")
+    result, run = _of(core)
+    assert result.exit_code == 0 and "Stopped after 1 ns" in run.note
+    assert read_vcd(run.waves).end == 1_000_000
+
+
+def test_a_file_that_does_not_run_says_where(project, core):
+    _write(project, **{"test/blink_sim.py": SIM.replace("import Blink", "import Blinck")})
+    core.commands.run("fpga.simulate")
+    (fact,) = core.facts.all("diagnostic")
+    assert (fact.location.path, fact.location.range.start.line) == ("test/blink_sim.py", 2) and "Blinck" in fact.message
+
+
+def test_a_file_that_simulates_nothing_is_no_success(project, core):
+    _write(project, **{"test/blink_sim.py": SIM.replace("sim.run()", "")})
+    assert _of(core)[0].errors == 1
+    assert "simulated nothing" in core.facts.all("diagnostic")[0].message
+
+
+def test_the_bitstream_is_made_from_what_amaranth_writes(project, core):
+    _write(project, **{"fpga.toml": TOML + 'board = "ulx3s"\nplatform = "amaranth.vendor:Platform"\n'})
+    _changed(core, "fpga.toml")
+    result = core.commands.run("fpga.build")
+    assert result.exit_code == 0 and "7.0 % of the chip's logic used" in str(result)
+    out = "build/board/ulx3s/Top"
+    yosys, placed, _packed = (project / "asked").read_text().splitlines()
+    assert yosys == f"yosys -q -f verilog -sv -p script {out}.ys; synth_ecp5 -top Top -json {out}.json"
+    assert f"--lpf {out}.pins" in placed and (project / f"{out}.pins").read_text() == "IO_LOC"
+    assert (project / f"{out}.ys").read_text().splitlines() == ['read_verilog -sv "build/board/ulx3s/pll.v"', f'read_rtlil "{out}.il"']
+
+
+def test_a_description_of_the_board_that_is_wrong_says_where(project, core):
+    _write(project, **{"fpga.toml": TOML + 'board = "ulx3s"\nplatform = "board:Broken"\n'})
+    _changed(core, "fpga.toml")
+    assert core.commands.run("fpga.build").errors == 1
+    (fact,) = core.facts.all("diagnostic")
+    assert (fact.location.path, fact.location.range.start.line, fact.message) == ("src/board.py", 5, "ValueError: no pin 99")
+    assert not (project / "asked").exists()
+
+
+def test_without_a_board_a_build_makes_the_design(project, core):
+    assert core.commands.run("fpga.build").exit_code == 0
+    assert "Top Top" in (project / "build/design/Top.il").read_text()
+    assert '\\src "src/blink.py:7"' in (project / "build/design/Top.il").read_text()
+
+
+def test_two_modules_that_may_be_the_top_are_said_not_chosen(project, core):
+    _write(project, **{"src/other.py": BLINK.replace("Blink()", "").replace("Blink", "Led").replace("Top", "Other")})
+    _changed(core, "src/other.py")
+    with pytest.raises(ProjectError, match="Led or Other or Top|Top or Led or Other"):
+        core.commands.run("fpga.build")
+
+
+def test_nothing_of_the_project_runs_before_it_is_trusted_or_without_its_environment(project, core):
+    Trust().distrust(project)
+    with pytest.raises(ValueError, match="trust"):
+        core.commands.run("fpga.simulate")
+    Trust().trust(project)
+    (project / ".venv/pyvenv.cfg").rename(project / ".venv/not.cfg")
+    with pytest.raises(ValueError, match="Amaranth needs the project's Python environment: Run > Python Environment"):
+        core.commands.run("fpga.simulate")
+
+
+def test_what_it_needs_is_listed(project, core):
+    (looks,) = core.tool_checks
+    assert {check.title: bool(check.found) for check in looks()} == {"Amaranth": True, "Yosys": True}
+    _write(project, **{"src/soc.py": "from litex.soc import SoCCore\n\n\nclass Soc(SoCCore):\n    pass\n"})
+    _changed(core, "src/soc.py")
+    assert "RISC-V compiler" in {check.title for check in looks()}

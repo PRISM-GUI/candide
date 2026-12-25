@@ -1,0 +1,26 @@
+{% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
+"""Counts the clock's rising edges while enable is high, and starts again after the last value."""
+
+from amaranth.hdl import Module, unsigned
+from amaranth.lib import enum, wiring
+from amaranth.lib.wiring import In, Out
+
+
+class State(enum.Enum, shape=1):
+    IDLE = 0
+    COUNTING = 1
+
+
+class {{ name }}(wiring.Component):
+    """The clock and the reset are those of the domain `sync`: no port says so."""
+
+    def __init__(self, width=4):
+        super().__init__({"enable": In(1), "count": Out(unsigned(width)), "state": Out(State)})
+
+    def elaborate(self, platform):
+        m = Module()
+        with m.If(self.enable):
+            m.d.sync += [self.state.eq(State.COUNTING), self.count.eq(self.count + 1)]
+        with m.Else():
+            m.d.sync += self.state.eq(State.IDLE)
+        return m

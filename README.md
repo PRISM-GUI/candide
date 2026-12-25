@@ -112,12 +112,12 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   - *From an older commit.* A right click in the History tab copies it to your branch, undoes it with a new commit, tags it, or resets the
     branch to it.
   - What throws away lines (Discard, Drop, Abort, a hard reset) puts the files in the local history first, and says which ones it cannot keep.
-- **FPGA modules.** "New Project… > FPGA module" makes a small module and its test bench, in VHDL or Verilog. F5 simulates it
-  (GHDL or Icarus Verilog, which Set Up Tools can download) and opens its waves: values where they start, zoom, a cursor with each
+- **FPGA modules.** "New Project… > FPGA module" makes a small module and its test bench, in VHDL, Verilog, Amaranth or Migen. F5 simulates it
+  (with GHDL or Icarus Verilog, which Set Up Tools can download, or in Python) and opens its waves: values where they start, zoom, a cursor with each
   signal's value, the time between two places. A test bench is also a test: one that fails opens its waves at the time it failed.
   The design is also a diagram: its modules as boxes, the wires between them with their names and widths.
   "FPGA board" makes a blinking LED for a Tang Nano 20K, a ULX3S or an Olimex GateMateA1-EVB: Ctrl+B makes the bitstream with Yosys and
-  nextpnr, "Build > Load into the Board" runs it.
+  nextpnr, "Build > Load into the Board" runs it. With LiteX, it can be a small processor with a serial port.
 - **Tests.** The Tests panel lists the project's tests (Meson, CMake or pytest, and test benches) with their last results:
   run all, one, or the failed ones, go to the failing line, debug a test.
 - **Diagrams.** A `.mmd` file, or a Mermaid block of a Markdown file, opens as a drawing: flowcharts, class,
@@ -445,6 +445,16 @@ place, to read the time from there; R, or a click on a value, changes how it is 
 off. The tree on the left has every signal, with a filter; a tick shows it. Your choices stay when you simulate again.
 Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`.
 
+### Amaranth and LiteX
+
+A Python project whose `pyproject.toml` asks for `amaranth`, `litex` or `migen` is one too, without a `fpga.toml`: its test benches are the
+files that run a simulation (`Simulator(…)` or `run_simulation(…)`), and its design is the only module that no other uses. When there are several,
+Candide says so and does not choose: a `fpga.toml` does, with `top` and `sources` as above, and `tests = ["test/*_sim.py"]`.
+
+They run in the project's own Python environment ("Run > Python Environment…" makes it), in a folder you trust. A test bench needs not write
+its waves: Candide does, up to the first simulation that fails; `stop` counts there only when the file says it. Without a board, "Build" makes
+the design and says what is wrong in it.
+
 "View > Block Diagram" draws the top module, read by GHDL and Yosys: the modules in it with their ports, the logic written between them,
 the blocks of the chip, and the wires. Double-click a module to go in, "Back" to come out; double-click logic, or choose a box and
 "Code", to go to its line. Clocks and resets go everywhere, so they are written on the ports (`clk = fast`) and not drawn. The diagram
@@ -459,6 +469,11 @@ board = "ulx3s"  # or tangnano20k, gatemate_evb
 chip = "12F"  # for a board sold with several
 pins = "pins/ulx3s.lpf"  # which pin is which port of the top module: a .cst, .lpf or .ccf file, as nextpnr reads it
 ```
+
+In Python the board can be described there instead: `platform = "board:Platform"` is what makes the description, a class or a function without
+arguments, in the project's `board.py` or in a package (`"amaranth_boards.ulx3s:ULX3S_85F_Platform"`). Amaranth knows no chip of GateMate:
+there its top module has ports, and `pins` names their file. The template has all of it, for the three boards. LiteX comes from its own releases on
+GitHub, since those on PyPI are old; its processor needs a RISC-V GCC too, which Set Up Tools looks for.
 
 "Build" then also makes the bitstream, in `build/board`, and says how much of the chip is used and how fast the clock could be; what Yosys
 and nextpnr say goes to Problems. "Build > Load into the Board" builds and writes the chip's memory: the design runs until the power goes

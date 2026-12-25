@@ -46,7 +46,7 @@ def test_the_benches_are_the_modules_without_a_port(tmp_path):
 
 
 @pytest.mark.parametrize("text", [
-    "", "top = 3", 'top = "a b"', 'top = "$(rm)"', "not toml", 'top = "a"\ncommand = "ls"', 'top = "a"\nsources = "x"',
+    "", "top = 3", 'top = "a b"', 'top = "$(rm)"', 'top = "a"\nplatform = "os; rm"', "not toml", 'top = "a"\ncommand = "ls"', 'top = "a"\nsources = "x"',
     'top = "a"\nsources = ["../secret.v"]', 'top = "a"\nsources = ["/etc/x.v"]', 'top = "a"\nsources = [3]',
     'top = "a"\nstop = "soon"', 'top = "a"\nstop = "1 ms; $system"',
 ])
@@ -71,8 +71,8 @@ def test_a_file_that_looks_like_an_option_does_not_pass_for_one(tmp_path):
     assert files_of(root, ("*.v",)) == ["./-o.v"]
 
 
-def test_a_vhdl_bench_is_run_by_ghdl_with_the_vhdl_files():
-    made = simulation(Bench("tb", "test/tb.vhd", 0), ["src/a.vhd", "src/b.v", "test/tb.vhd"], "2 us", str)
+def test_a_vhdl_bench_is_run_by_ghdl_with_the_vhdl_files(tmp_path):
+    made = simulation(tmp_path, Bench("tb", "test/tb.vhd", 0), ["src/a.vhd", "src/b.v", "test/tb.vhd"], "2 us", str)
     assert programs(Bench("tb", "test/tb.vhd", 0)) == ("ghdl",)
     assert made.steps == (
         ("ghdl", "-i", "--std=08", "--workdir=build/sim/tb", "src/a.vhd", "test/tb.vhd"),
@@ -82,8 +82,8 @@ def test_a_vhdl_bench_is_run_by_ghdl_with_the_vhdl_files():
     )
 
 
-def test_a_verilog_bench_is_run_by_icarus_and_writes_its_waves():
-    made = simulation(Bench("tb", "test/tb.v", 0), ["src/a.vhd", "src/b.v", "test/tb.v"], "2 us", str)
+def test_a_verilog_bench_is_run_by_icarus_and_writes_its_waves(tmp_path):
+    made = simulation(tmp_path, Bench("tb", "test/tb.v", 0), ["src/a.vhd", "src/b.v", "test/tb.v"], "2 us", str)
     compile, run = made.steps
     assert compile[-4:] == ("build/sim/tb/tb.vvp", "build/sim/tb/candide_waves.v", "src/b.v", "test/tb.v")
     assert ("-s", "tb", "-s", "candide_waves") == compile[compile.index("-s") :][:4]

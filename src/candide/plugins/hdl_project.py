@@ -6,21 +6,28 @@ from __future__ import annotations
 import pathlib
 import re
 import tomllib
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
 
 from candide.core.workspace import names_a_project_file
 
 FILE = "fpga.toml"
-VHDL, VERILOG = frozenset({".vhd", ".vhdl"}), frozenset({".v", ".sv"})
+VHDL, VERILOG, PYTHON = "vhdl", "verilog", "python"  # Python: Amaranth and Migen, which make Verilog
+_LANGUAGES = {".vhd": VHDL, ".vhdl": VHDL, ".v": VERILOG, ".sv": VERILOG, ".py": PYTHON}
+STOP = "1 ms"  # of simulated time: a test bench in VHDL or Verilog whose clock never stops would fill the disk
 BUILD = "build"  # what Candide makes goes there: none of it is a source
 MOST_FILES = 5_000
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TIME = re.compile(r"(\d{1,12}) ?(fs|ps|ns|us|ms|s)")
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
-_KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str}
+_PLATFORM = re.compile(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*")
+_KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str, "platform": str}
 _ENTITY = re.compile(r"^[ \t]*entity\s+(\w+)\s+is\b(.*?)\bend\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _MODULE = re.compile(r"^[ \t]*module\s+(?:automatic\s+)?(\w+)\s*(#\s*\(.*?\)\s*)?(\(\s*[^\s)])?", re.MULTILINE | re.DOTALL)
+_CLASS = re.compile(r"^class\s+(\w+)\b", re.MULTILINE)
+_SIMULATES = re.compile(r"\b(?:Simulator|run_simulation)\s*\(")
+_IMPORTS_HDL = re.compile(r"^\s*(?:from|import)\s+(?:amaranth|migen|litex)\b", re.MULTILINE)
 _VHDL_COMMENT = re.compile(r"--[^\n]*")
 _VERILOG_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
 
@@ -36,10 +43,12 @@ class Project:
     top: str
     sources: tuple[str, ...]  # patterns, relative to the project
     tests: tuple[str, ...] = ()
-    stop: str = "1 ms"  # of simulated time: a test bench whose clock never stops would fill the disk
+    stop: str = ""  # a time of the simulation to end it at; STOP in VHDL and Verilog, none in Python, whose simulations end themselves
     board: str = ""  # the name of one of Candide's boards, or of the user's own
     chip: str = ""  # for a board sold with several
     pins: str = ""  # the file that says which pin is which port
+    platform: str = ""  # of a design in Python, in place of `pins`: "module:name" of what makes the board's description
+    no_top: str = ""  # why there is no top module, of a project without the file
 
 
 @dataclass(frozen=True)
@@ -51,8 +60,8 @@ class Bench:
     line: int  # from 0
 
     @property
-    def is_vhdl(self) -> bool:
-        return pathlib.PurePath(self.path).suffix.lower() in VHDL
+    def language(self) -> str:
+        return language_of(self.path)
 
 
 def read_project(root: pathlib.Path) -> Project:
@@ -67,17 +76,19 @@ def read_project(root: pathlib.Path) -> Project:
             raise ProjectError(f"{FILE}: {name} is a {'text' if kind is str else 'list of texts'}")
     if not _NAME.fullmatch(said.get("top", "")):
         raise ProjectError(f"{FILE}: top is the name of a module")
-    if not _TIME.fullmatch(said.get("stop", "1 ms")):
+    if not _TIME.fullmatch(said.get("stop", STOP)):
         raise ProjectError(f'{FILE}: stop is a time, as "1 ms"')
     for name in ("board", "chip"):
         if said.get(name) and not _WORD.fullmatch(said[name]):
             raise ProjectError(f"{FILE}: {name} is a name")
+    if said.get("platform") and not _PLATFORM.fullmatch(said["platform"]):
+        raise ProjectError(f'{FILE}: platform is a name in one of the project\'s modules, as "board:Platform"')
     pins = said.get("pins", "")
     if pins and not names_a_project_file(pins):
         raise ProjectError(f"{FILE}: pins: {pins!r} is not a file of the project")
     return Project(
-        said["top"], _patterns(said, "sources"), _patterns(said, "tests"), said.get("stop", "1 ms"),
-        said.get("board", ""), said.get("chip", ""), pins,
+        said["top"], _patterns(said, "sources"), _patterns(said, "tests"), said.get("stop", ""),
+        said.get("board", ""), said.get("chip", ""), pins, said.get("platform", ""),
     )
 
 
@@ -89,7 +100,7 @@ def _patterns(said: dict, name: str) -> tuple[str, ...]:
 
 
 def files_of(root: pathlib.Path, patterns: tuple[str, ...]) -> list[str]:
-    """The VHDL and Verilog files, in the patterns' order; none that a link takes out of the project."""
+    """The VHDL, Verilog and Python files, in the patterns' order; none that a link takes out of the project."""
     whole, found = root.resolve(), {}
     for pattern in patterns:
         for path in sorted(root.glob(pattern)):
@@ -110,35 +121,65 @@ def _argument(path: str) -> str:
     return path if path[0].isalnum() or path[0] == "_" else f"./{path}"
 
 
+def language_of(path: str) -> str:
+    return _LANGUAGES.get(pathlib.PurePath(path).suffix.lower(), "")
+
+
 def is_source(path: str) -> bool:
-    return pathlib.PurePath(path).suffix.lower() in VHDL | VERILOG and not path.startswith(f"{BUILD}/")
+    return bool(language_of(path)) and not path.startswith(f"{BUILD}/")
 
 
-def is_vhdl(path: str) -> bool:
-    return pathlib.PurePath(path).suffix.lower() in VHDL
+def in_language(paths: Iterable[str], language: str) -> list[str]:
+    return [path for path in paths if language_of(path) == language]
 
 
 def benches(root: pathlib.Path, project: Project, read_text: ReadText) -> list[Bench]:
-    return [bench for path in files_of(root, project.tests) for bench in _benches_in(path, read_text(root / path) or "")]
+    found = [bench for path in files_of(root, project.tests) for bench in _benches_in(path, read_text(root / path) or "")]
+    named = Counter(bench.name for bench in found)
+    return [replace(bench, name=_whole_name(bench.path)) if bench.language == PYTHON and named[bench.name] > 1 else bench for bench in found]
+
+
+def _whole_name(path: str) -> str:
+    return pathlib.PurePath(path).with_suffix("").as_posix().replace("/", ".")
 
 
 def declares(path: str, text: str, name: str) -> bool:
     """Whether the file has the module of that name; in VHDL its letters' case does not matter."""
-    if is_vhdl(path):
-        return any(match[1].lower() == name.lower() for match in _ENTITY.finditer(_blanked(_VHDL_COMMENT, text)))
-    return any(match[1] == name for match in _MODULE.finditer(_blanked(_VERILOG_COMMENT, text)))
+    match language_of(path):
+        case "vhdl":
+            return any(match[1].lower() == name.lower() for match in _ENTITY.finditer(_blanked(_VHDL_COMMENT, text)))
+        case "verilog":
+            return any(match[1] == name for match in _MODULE.finditer(_blanked(_VERILOG_COMMENT, text)))
+    return name in classes_of(text)
 
 
-def top_is_vhdl(root: pathlib.Path, project: Project, files: list[str], read_text: ReadText) -> bool:
-    """simplify: the modules of the other language are left out: they are then blocks without an inside."""
+def classes_of(text: str) -> list[str]:
+    return _CLASS.findall(text)
+
+
+def file_of_top(root: pathlib.Path, project: Project, files: list[str], read_text: ReadText) -> str:
+    """simplify: the modules of the other languages are left out: they are then blocks without an inside."""
+    if project.no_top:
+        raise ProjectError(project.no_top)
     for path in files:
         if declares(path, read_text(root / path) or "", project.top):
-            return is_vhdl(path)
+            return path
     raise ProjectError(f"no module named {project.top} in the sources of {FILE}")
 
 
+def simulates(text: str) -> bool:
+    """Whether a file in Python runs a simulation of Amaranth or Migen."""
+    return bool(_IMPORTS_HDL.search(text) and _SIMULATES.search(text))
+
+
+def describes_hardware(text: str) -> bool:
+    return bool(_IMPORTS_HDL.search(text))
+
+
 def _benches_in(path: str, text: str) -> list[Bench]:
-    if is_vhdl(path):
+    if language_of(path) == PYTHON:
+        found = [(pathlib.PurePath(path).stem, _SIMULATES.search(text).start())] if simulates(text) else []
+    elif language_of(path) == VHDL:
         code = _blanked(_VHDL_COMMENT, text)
         # GHDL names what it makes in lower case.
         found = [(match[1].lower(), match.start(1)) for match in _ENTITY.finditer(code) if not re.search(r"\bport\b", match[2], re.IGNORECASE)]

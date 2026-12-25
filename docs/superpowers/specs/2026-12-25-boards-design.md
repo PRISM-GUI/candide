@@ -74,7 +74,10 @@ from Verilog on, and a language is only what comes before it:
 - Amaranth: a Python project with Candide's environment; its build runs the same tools. amaranth-boards has the ULX3S, the Tang Nano 9K and
   the Primer 20K, not the Tang Nano 20K: our template carries its description. Amaranth has no GateMate among its
   vendors: there, it writes Verilog and Candide builds it.
-- LiteX: a Python project too. litex-boards has the user's three boards. The Tang Nano 20K takes Gowin's own tools unless told
+  Built 2026-12-25 for the three boards by Candide's own steps, from the RTLIL Amaranth writes: its own for Gowin run `nextpnr-gowin`, which is
+  gone from the tools. RTLIL keeps the lines of the Python files.
+- LiteX: a Python project too. Its authors' `litex_setup.py` clones their repositories in the environment; PyPI has versions of 2023 and 2024. The template
+  names the release of 2026.08 on GitHub, which pip and uv install as any package. litex-boards has the user's three boards. The Tang Nano 20K takes Gowin's own tools unless told
   `apicula`: our template says it.
 - Editing: highlighting with KDE's definitions, as for other languages; the language servers are `vhdl_ls` (rust_hdl) and Verible, in Set Up Tools.
 - Simulation: see below.
@@ -120,7 +123,8 @@ PRISM's Diagram draws it. It has no ports on the sides of a box, but boxes that 
 read well. The node board has such ports and no Python binding.
 
 - From a box or a wire to its line in the code, and back: Yosys keeps the place in Verilog, and in VHDL too: GHDL writes it in the Verilog it makes.
-  For Amaranth and LiteX that place may be in the Verilog made from them (to be seen): the way back is then by the names of modules and signals. What cannot be led back says so.
+  Amaranth keeps it too. LiteX does not: its boxes lead nowhere yet. For the diagram LiteX writes its modules apart (`hierarchical=True`), and
+  its processor gets no program, so no compiler is needed.
 - With a simulation open: a wire chosen shows in the Waves tab, and the wires carry their value at the cursor's time. Later.
 - Agents get the same view as text (`fpga.blocks`), as they do for the module map.
 
@@ -131,7 +135,7 @@ read well. The node board has such ports and no Python binding.
 2. The blocks of a design as a diagram. No board needed either. The schematic of a module and the state machines come later.
 3. Tang Nano 20K: the board file, a blinky, build, load. Done when the user's LED blinks.
 4. The same on the ULX3S and the GateMateA1-EVB: data, and what each family's build needs.
-5. Amaranth, then LiteX: simulated, then on the three boards.
+5. Amaranth, then LiteX: simulated, then on the three boards. Built; whether it blinks is for the user to say.
 6. The panel: use of the chip, serial monitor. Python has no serial port today: PRISM's `io` has one in C++ to bind, or pyserial.
 7. PRISM's three microcontroller boards, then the common ESP32 and STM32 ones.
 8. The other FPGA boards of the table: data. Without the boards here, only the build can be tested.

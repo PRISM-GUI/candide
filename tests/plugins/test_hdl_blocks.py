@@ -53,7 +53,7 @@ def _design(**modules):
 
 @pytest.fixture
 def design():
-    return read_design(json.dumps({"modules": {"counter_Brtl": COUNTER, PARAMETERS: DIVIDER, "top": TOP}}).encode(), vhdl=True)
+    return read_design(json.dumps({"modules": {"counter_Brtl": COUNTER, PARAMETERS: DIVIDER, "top": TOP}}).encode(), "vhdl")
 
 
 def _wires(module):
@@ -191,3 +191,14 @@ def test_a_module_is_found_by_its_name_in_the_code(design):
     assert blocks_text(design, "slow").startswith("divider\n")
     with pytest.raises(BlocksError, match="no module nor box named nope"):
         blocks_text(design, "nope")
+
+
+@pytest.mark.parametrize("mark", [".", "__"])
+def test_a_module_made_in_python_is_named_without_those_that_hold_it(mark):
+    inner, deeper = f"Top{mark}uart", f"Top{mark}uart{mark}tx"
+    top = _module([], [("uart", _cell(inner, {}, "src/top.py:12"))], top="1")
+    modules = {"Top": top, inner: _module([], [("tx", _cell(deeper, {}, "/usr/lib/x.py:3"))]), deeper: _module([])}
+    design = read_design(json.dumps({"modules": modules}).encode(), "python")
+    assert [module.title for module in design.modules.values()] == ["Top", "uart", "tx"]
+    (uart,), (tx,) = design.modules["Top"].boxes, design.modules[inner].boxes
+    assert (uart.title, uart.path, uart.line, tx.path) == ("uart", "src/top.py", 11, "")
