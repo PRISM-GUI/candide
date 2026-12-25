@@ -8,6 +8,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 from candide.plugins.meson import meson_program
 from candide.ui.tests_panel import NO_TESTS
 
@@ -179,3 +180,24 @@ def test_a_meson_project_whose_build_declares_no_test_uses_pytest(meson_window, 
         window._post(window._meson.refresh)
         app.wait_until(lambda: window.tests_by_pytest.value, 10)
         assert window.tests_summary.value.startswith("Find")
+
+
+def test_the_first_look_at_the_panel_finds_the_tests_of_a_trusted_folder(tmp_path):
+    (tmp_path / "test_a.py").write_text(SUITE, encoding="utf-8")
+    (tmp_path / "helper.py").write_text(HELPER, encoding="utf-8")
+    for trusted in (False, True):
+        if trusted:
+            Trust().trust(tmp_path)
+        window = build_window(open_workspace(tmp_path))
+        try:
+            with prism.headless(window, timeout=60) as app:
+                assert not window.core.tests.known()
+                window._post(lambda: window._reveal_panel("tests"))
+                app.wait_until(lambda: "tests" in window.layout.shown, 10)
+                if trusted:
+                    app.wait_until(lambda: window.tests_summary.value == "2 not run" and _done(window), 30)
+                else:
+                    app.wait_until(lambda: window._tests._looked, 10)
+                    assert not window.tests_busy.value
+        finally:
+            window.close()

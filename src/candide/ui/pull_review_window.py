@@ -49,6 +49,7 @@ from candide.ui.review_view import change_block
 
 _PREFIX = "pull:"
 _FAR = "GitHub takes comments on one change and the three lines around it."
+_NARROW = 900  # points: the files, the changes and the conversation side by side need more
 
 
 def is_pull_key(key: str) -> bool:
@@ -99,8 +100,9 @@ class PullReviewSide:
         self._submitting: tuple[Pull, list[Draft]] | None = None  # what the form is open for
         self._sizes, self._heights = [20.0, 56.0, 24.0], [65.0, 35.0]
         self._forgot = False  # the reviews of branches that are gone
-        self._unobserve = window.core.settings.observe(lambda now: window._post(lambda: self._place_talk(now.review_talk_below)))
-        self._place_talk(window.core.settings.current.review_talk_below)
+        self._is_narrow = False
+        self._unobserve = window.core.settings.observe(lambda _now: window._post(self._place_talk))
+        self._place_talk()
         files = window.pv_files_source
         files.open, files.see = self._show_file, self._see
         window.pv_files.observe_activate(files.activate)
@@ -127,7 +129,8 @@ class PullReviewSide:
 
     def build_tab(self, vb, _key: str) -> None:
         w = self.w
-        vb.vstack(
+        vb.measured(
+            self._measured,
             lambda: (
                 vb.hstack(
                     lambda: (
@@ -164,8 +167,16 @@ class PullReviewSide:
             settings.set("review_talk_below", not settings.current.review_talk_below)
         except (SettingsError, OSError) as error:
             self.w.status.value = str(error)
+        else:
+            if self._is_narrow:
+                self.w.status.value = "The conversation stays below while the tab is this narrow"
 
-    def _place_talk(self, below: bool) -> None:
+    def _measured(self, width: int) -> None:
+        self._is_narrow = width < _NARROW
+        self._place_talk()
+
+    def _place_talk(self) -> None:
+        below = self._is_narrow or self.w.core.settings.current.review_talk_below
         self.w.pv_talk_below.value, self.w.pv_talk_beside.value = below, not below
 
     def _build_diff(self, vb) -> None:

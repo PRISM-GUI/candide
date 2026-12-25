@@ -126,7 +126,7 @@ class AssemblySide:
         for column in self._columns:
             column.stop()
         if (document := self._source()) is not None:
-            document.set_changed_words([])
+            document.set_lit_lines([])
         self._path = ""
 
     # What is shown
@@ -315,7 +315,7 @@ class AssemblySide:
         document = self._source()
         if document is not None:
             first, last = selected_lines(document.selection)
-            document.set_changed_words([])
+            document.set_lit_lines([])
             self._light_rows({(self._file(), line) for line in range(first, last + 1)})
 
     def _row_chosen(self, column: _Column, row: int) -> None:
@@ -346,10 +346,8 @@ def _place_at(listing: Listing, row: int) -> Place | None:
 
 
 def _light(document, rows: list[int], scroll: bool = True) -> None:
-    """simplify: with the colour of changed words, the only one there is for a stretch of text that nothing else uses."""
-    lines = document.text.split("\n")
-    document.set_changed_words([(row, 0, len(lines[row].encode())) for row in rows if row < len(lines) and lines[row]])
-    if scroll and rows and hasattr(document, "scroll_to_line"):
+    document.set_lit_lines(rows)
+    if scroll and rows:
         first, count = document.visible_lines
         if not any(first <= row < first + count for row in rows):
             document.scroll_to_line(rows[0])

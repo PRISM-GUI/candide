@@ -123,15 +123,15 @@ def test_a_key_typed_in_the_table_is_saved_and_takes_the_key_from_the_other(make
 def test_the_choices_are_saved_and_the_theme_changes_at_once(make):
     window = make()
     with prism.headless(window, timeout=20) as app:
-        assert prism._theme() == "dark"
+        assert prism.theme() == "dark"
         window._menu_chosen("Settings…")
         app.wait_until(lambda: window.st_popup.open, 5)
         assert (window.st_theme.value, window.st_keymap.value) == ("Dark", "Candide")
         window.st_theme.value = "Light"
-        app.wait_until(lambda: prism._theme() == "light", 5)
+        app.wait_until(lambda: prism.theme() == "light", 5)
         window.st_keymap.value = "JetBrains"
         app.wait_until(lambda: _saved().get("keymap") == "jetbrains", 5)
-        assert window.st_keys_source.cell_text(_row(window, "meson.build"), 1) == "Ctrl+F9"
+        app.wait_until(lambda: window.st_keys_source.cell_text(_row(window, "meson.build"), 1) == "Ctrl+F9", 5)
     assert _saved() == {"theme": "light", "keymap": "jetbrains"}
 
 
@@ -139,7 +139,7 @@ def test_the_saved_theme_is_applied_when_candide_opens(make):
     _settings('theme = "light"\n')
     window = make()
     with prism.headless(window, timeout=20) as app:
-        app.wait_until(lambda: prism._theme() == "light", 5)
+        app.wait_until(lambda: prism.theme() == "light", 5)
 
 
 def test_a_settings_file_that_does_not_parse_is_reported_not_lost(make):

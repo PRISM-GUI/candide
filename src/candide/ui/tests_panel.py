@@ -8,6 +8,7 @@ import shlex
 
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import COMPILED
+from candide.core.trust import Trust
 from candide.plugins.build_model import BuildModel
 from candide.plugins.cargo_tests import command_of, doc_place
 from candide.plugins.compiler_output import shown
@@ -48,6 +49,7 @@ class TestsSide:
         self._copy = copy
         self._running = 0
         self._looking = False  # pytest is asked for the tests, none runs
+        self._looked = False  # by itself, when the panel was first shown
         self._unfolded: set[int] = set()  # groups opened for a failure: the user may fold them again
         source = window.tests_source
         source.run, source.open = lambda key: self.run([key]), self._open
@@ -66,6 +68,8 @@ class TestsSide:
         self._unsubscribers = [window.core.output.observe(self._output_arrived)]
         if by_pytest:
             self._unsubscribers.append(window.core.tests.observe(lambda: window._post(self.refresh)))
+            window.layout.observe_shown(self._panels_shown)
+            window.core.builder.submit(window.core.settled.wait).add_done_callback(lambda _done: window._post(lambda: self._panels_shown(window.layout.shown)))
         self._show_running()
 
     def close(self) -> None:
@@ -75,6 +79,14 @@ class TestsSide:
     def _output_arrived(self, event) -> None:
         if event.channel == CHANNEL and event.kind != "lines":  # also a run of an agent or another window
             self.w._post(self._show_running)
+
+    def _panels_shown(self, names: list[str]) -> None:
+        """The first look at the panel finds pytest's tests: that runs the project's code, so in a trusted folder only."""
+        if self._looked or PANEL not in names or _PYTEST not in self._runners() or self._is_running() or self.w.core.tests.known():
+            return
+        self._looked = True
+        if Trust().trusts(self.w.core.workspace.root):
+            self._start("tests.find")
 
     def _is_running(self) -> bool:
         return self._running > 0 or bool(self.w.core.output.running_on(CHANNEL))

@@ -233,7 +233,8 @@ def test_a_project_cannot_bring_comments_to_send(folder, window, remote):  # noq
         assert _review(window, app).drafts == []
 
 
-def test_the_conversation_goes_under_the_changes_and_back(window, remote):  # noqa: F811
+def test_the_conversation_goes_under_the_changes_and_back(window, remote, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("candide.ui.pull_review_window._NARROW", 100)
     with prism.headless(window, timeout=30) as app:
         _review(window, app)
         assert window.pv_talk_beside.value and not window.pv_talk_below.value
@@ -242,6 +243,17 @@ def test_the_conversation_goes_under_the_changes_and_back(window, remote):  # no
         assert window.core.settings.current.review_talk_below
         _on_logic_thread(window, app, lambda: window.core.commands.run("review.move_talk"))
         app.wait_until(lambda: window.pv_talk_beside.value, 5)
+
+
+def test_the_conversation_is_under_the_changes_while_the_tab_is_narrow(window, remote, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("candide.ui.pull_review_window._NARROW", 5000)
+    with prism.headless(window, timeout=30) as app:
+        _review(window, app)
+        app.wait_until(lambda: window.pv_talk_below.value and not window.pv_talk_beside.value, 5)
+        assert not window.core.settings.current.review_talk_below  # beside again in a wider one
+        _on_logic_thread(window, app, lambda: window.core.commands.run("review.move_talk"))
+        _on_logic_thread(window, app, lambda: window.core.commands.run("review.move_talk"))
+        assert window.pv_talk_below.value and "narrow" in window.status.value
 
 
 def test_a_review_closed_while_it_is_read_stays_closed(window, remote):  # noqa: F811

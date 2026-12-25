@@ -79,26 +79,17 @@ def test_selected_lines_show_the_function_that_holds_them(window):
         app.wait_until(lambda: first.listing.text.startswith("twice(int):"), 20)
 
 
-def _lit(monkeypatch, document):
-    """What was lit last in it: a document does not tell."""
-    said = []
-    monkeypatch.setattr(type(document), "set_changed_words", lambda one, words: one is document and said.append(words))
-    return said
-
-
-def test_a_line_chosen_on_one_side_lights_the_other(window, monkeypatch):
+def test_a_line_chosen_on_one_side_lights_the_other(window):
     with prism.headless(window, timeout=40) as app:
         document, first = _show(app, window, 3)
         file = str(window.core.workspace.root / "a.cpp")
         rows = first.listing.rows_of((file, 4))
-        lit = _lit(monkeypatch, first.document)
         document.set_caret(2, 0)
         document.set_caret(3, 4)
-        app.wait_until(lambda: lit and [row for row, _begin, _end in lit[-1]] == rows, 5)
-        lit = _lit(monkeypatch, document)
+        app.wait_until(lambda: list(first.document.lit_lines) == rows, 5)
         window._post(lambda: setattr(window.current_file, "value", ASSEMBLY_KEY))
         first.document.set_caret(first.listing.rows_of((file, 6))[-1], 0)
-        app.wait_until(lambda: lit and [row for row, _begin, _end in lit[-1]] == [5], 5)
+        app.wait_until(lambda: list(document.lit_lines) == [5], 5)
         assert document.caret == (3, 4)
 
 
@@ -106,8 +97,8 @@ def test_what_is_lit_out_of_sight_is_scrolled_to():
     scrolled = []
 
     class Document:
-        text, visible_lines = "a\nb\nc\nd", (0, 2)
-        set_changed_words = staticmethod(lambda _words: None)
+        visible_lines = (0, 2)
+        set_lit_lines = staticmethod(lambda _rows: None)
         scroll_to_line = staticmethod(scrolled.append)
 
     _light(Document, [1, 3])

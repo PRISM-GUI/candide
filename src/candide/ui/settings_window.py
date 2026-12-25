@@ -351,8 +351,8 @@ def apply_look(settings: Settings, compact: bool = True) -> None:
 
 
 def is_light(settings: Settings) -> bool:
-    """Whether pictures are for a light window. "As the system" counts as dark: PRISM does not say which one it took."""
-    return settings.theme in ("light", "classic_light")
+    """Whether pictures are for a light window. UI thread."""
+    return prism.theme() == "light" if settings.theme == "system" else settings.theme in ("light", "classic_light")
 
 
 def zoomed(now: int, steps: int) -> int:
