@@ -15,6 +15,7 @@ import prism
 from candide.core.python_choice import candidates, chosen, python_in
 from candide.core.python_env import installation, uv_program, version_of
 from candide.core.trust import Trust
+from candide.plugins.maturin import building, rust_modules
 from candide.ui.offers import Offer
 from candide.ui.packages_window import PANEL, PackagesSide
 
@@ -23,6 +24,7 @@ _NAMED = 4  # packages in one line
 _CREATE = "python.create_environment"
 _OUTDATED = "python.dependencies"
 _ITSELF = "python.itself"
+_RUST = "python.rust_module"
 _ANOTHER = "Another folder\u2026"
 _AUTOMATIC = "The one in the project's folder"
 
@@ -136,6 +138,10 @@ class PythonSide:
         if now.python is None:
             text = f"The tests need {named}, and the project has no Python environment: Candide can make one and install what it needs."
             self.w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show))
+        elif rust := rust_modules(self._envs.root).intersection(modules):
+            how = "maturin develop" if building(now.python)[-1] == "develop" else "pip install -e ."
+            text = f"The tests need {', '.join(rust)}, which this project writes in Rust and has not built: {how}"
+            self.w._offers.make(Offer(_RUST, text, "Build it", lambda: self._build_module(again)))
         elif project.package and any(_holds(self._envs.root, module) for module in modules):
             text = f"The tests do not find {named}: the project itself is not installed in its Python environment ({now.folder})."
             self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(again)))
@@ -144,6 +150,11 @@ class PythonSide:
         self.w.status.value = "Installing the project\u2026"
         future = self._worker.submit(self._envs.install_itself)
         future.add_done_callback(lambda done: self.w._post(lambda: self._installed("The project", done, then)))
+
+    def _build_module(self, then: Callable[[], None]) -> None:
+        self.w.status.value = "Building the project's Rust module\u2026"
+        future = self._worker.submit(self._envs.build_module)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._installed("The Rust module", done, then)))
 
     def _command(self, package: str) -> str:
         program, *rest = installation(self._envs.current.python, package, uv=uv_program())

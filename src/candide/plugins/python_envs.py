@@ -24,6 +24,7 @@ from candide.core.python_packages import lacking
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 from candide.plugins.lsp_language import LspLanguage
+from candide.plugins import maturin
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.python_packages import PythonPackages
 
@@ -200,6 +201,10 @@ class PythonEnvs:
         """The project itself in its environment, editable. ValueError says why not."""
         self.change(lambda python: [installation(python, "-e", ".", uv=uv_program())], "The project is not installed")
 
+    def build_module(self) -> None:
+        """The module the project writes in Rust, built into its environment. ValueError says why not."""
+        self.change(lambda python: [maturin.building(python)], "The Rust module is not built")
+
     def change(self, commands_for: Callable[[pathlib.Path], list[list[str]]], failed: str, then: Callable[[], None] | None = None) -> None:
         """Runs what changes the packages of the project's environment. `then`: once it worked, before the project's
         files are looked at again. ValueError says why it did not."""
@@ -210,7 +215,7 @@ class PythonEnvs:
             raise ValueError("this project has no Python environment")
         folder = folder_of(python)
         with self._alone():
-            finished = self._run(commands_for(python), {"UV_PROJECT_ENVIRONMENT": str(folder)})
+            finished = self._run(commands_for(python), {"UV_PROJECT_ENVIRONMENT": str(folder), "VIRTUAL_ENV": str(folder)})
             if finished.exit_code == 0:
                 if then is not None:
                     then()

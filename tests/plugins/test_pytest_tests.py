@@ -9,7 +9,7 @@ import pytest
 
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
-from candide.plugins import pytest_tests
+from candide.plugins import pytest_model, pytest_tests
 
 SUITE = """\
 import pytest
@@ -277,3 +277,8 @@ def test_coverage_without_pytest_cov_says_so(make, monkeypatch, tmp_path):
     python = write_program(tmp_path, "python-without", refused)
     monkeypatch.setattr(pytest_tests, "project_python", lambda _root: python)
     assert str(core.commands.run("tests.run", coverage=True)).startswith("Coverage needs pytest-cov")
+
+
+def test_a_part_of_a_package_counts_when_the_project_builds_it():
+    failed = [pytest_model.Test("a::b", "a", result="ERROR", message="No module named 'demo._core'\nNo module named 'os.x'")]
+    assert pytest_model.modules_not_found(failed) == () and pytest_model.modules_not_found(failed, {"demo._core"}) == ("demo._core",)

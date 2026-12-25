@@ -297,3 +297,30 @@ def test_another_folder_is_asked_for_in_the_systems_window(window, monkeypatch):
     monkeypatch.setattr(prism, "choose_files", lambda _done, **how: asked.append(how["kind"]))
     window._python._browse()
     assert asked == ["folder"]
+
+
+_MATURIN = '[build-system]\nbuild-backend = "maturin"\n[project]\nname = "demo-py"\nversion = "1"\n'
+
+
+@pytest.mark.parametrize("module, more, there", [("demo_py", "", True), ("demo", "", False), ("demo._core", '[tool.maturin]\nmodule-name = "demo._core"\n', True)])
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
+def test_the_module_written_in_rust_is_built_when_the_tests_need_it(tmp_path, monkeypatch, module, more, there):
+    monkeypatch.setattr("candide.plugins.maturin.uv_program", lambda: None)
+    (tmp_path / "pyproject.toml").write_text(_MATURIN + more)
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n')
+    _fake_environment(tmp_path, _NO_PYTEST)
+    bin = tmp_path / ".venv" / "bin"
+    if there:
+        (bin / "maturin").write_text(f'#!/bin/sh\necho "$@ in $VIRTUAL_ENV" > "{tmp_path}/built"\n')
+        (bin / "maturin").chmod(0o755)
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            assert _offers_for(window, app, (module,)) == "Build it"
+            assert ("maturin develop" if there else "pip install -e .") in window.of_text.value
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.status.value == "The Rust module is installed", 10)
+            assert (tmp_path / "built").read_text().startswith(f"develop in {tmp_path}/.venv") if there else "-e ." in (bin / "asked").read_text()
+    finally:
+        window.close()

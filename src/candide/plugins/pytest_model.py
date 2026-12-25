@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, replace
 
 from candide.core.facts import Fact
@@ -18,7 +18,7 @@ SOURCE = "pytest"
 FAILURES = "pytest.failures"  # the failing lines, as problems
 BAD = ("FAIL", "ERROR")
 _PASSED = ("OK", "EXPECTEDFAIL")
-_NOT_FOUND = re.compile(r"No module named '([^'.]+)'")  # with a dot, a part of a module that is there
+_NOT_FOUND = re.compile(r"No module named '([^']+)'")
 
 
 @dataclass(frozen=True)
@@ -156,9 +156,11 @@ def counts(tests: Iterable[Test]) -> str:
     )
 
 
-def modules_not_found(tests: Iterable[Test]) -> tuple[str, ...]:
-    """The modules whose absence made some of `tests` fail."""
-    return tuple(dict.fromkeys(name for test in tests if test.bad for name in _NOT_FOUND.findall(test.message)))
+def modules_not_found(tests: Iterable[Test], built: Container[str] = ()) -> tuple[str, ...]:
+    """The modules whose absence made some of `tests` fail. A part of a module that is there counts only when it is one
+    the project has to build, one of `built`."""
+    names = (name for test in tests if test.bad for name in _NOT_FOUND.findall(test.message))
+    return tuple(dict.fromkeys(name for name in names if "." not in name or name in built))
 
 
 def _at(line: int) -> Range:

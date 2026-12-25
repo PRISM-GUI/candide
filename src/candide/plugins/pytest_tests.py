@@ -19,6 +19,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import project_python, worktree_owner
 from candide.plugins import coverage_model
 from candide.plugins.meson_jobs import Finished, Jobs
+from candide.plugins.maturin import rust_modules
 from candide.plugins.pytest_model import (
     FAILURES, SOURCE, Test, counts, fact_of, file_of, from_facts, modules_not_found, problems, records, reported, without_gone,
 )
@@ -241,7 +242,7 @@ class PytestPlugin:
         summary = counts(shown) if ran else f"{len(shown)} test{'s' if len(shown) != 1 else ''} found"
         return TestRun(
             finished.exit_code, finished.cancelled, finished.seconds, summary, tuple(map(_told, failed[:_TOLD])),
-            coverage=coverage_model.total(lines), not_found=modules_not_found(failed),
+            coverage=coverage_model.total(lines), not_found=modules_not_found(failed, rust_modules(self._core.workspace.root)),
         )
 
     def _keep(self, files: set[str], known: dict[str, Test]) -> None:
