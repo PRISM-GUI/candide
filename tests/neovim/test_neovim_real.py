@@ -268,6 +268,82 @@ def test_the_command_line_and_messages(window):
     assert w.mode_name == "NORMAL"
 
 
+def test_what_a_search_found_is_lit_until_it_is_told_not_to(window):
+    w = window(a_py="one é one\nOne\ntwo\n")
+    w.type("/on")
+    assert w.lit["a.py"] == [(0, 0, 2), (0, 7, 9)]
+    w.type("e", "[Enter]")
+    assert w.lit["a.py"] == [(0, 0, 3), (0, 7, 10)] and w.places["a.py"][1] == (0, 7)
+    w.type("O", "one", "[Esc]")
+    assert w.lit["a.py"] == [(0, 0, 3), (1, 0, 3), (1, 7, 10)]
+    w.type(":noh", "[Enter]")
+    assert w.lit["a.py"] == []
+    w.type("n")
+    assert w.lit["a.py"]
+    w.type(":set ignorecase", "[Enter]")
+    w.type("x")
+    assert (2, 0, 3) in w.lit["a.py"]
+    w.type("/[", "[Esc]")
+    assert w.why_lost is None
+
+
+def test_what_a_substitution_would_do_shows_while_it_is_typed(window):
+    w = window(a_py="one one\ntwo\none/1\n")
+    w.type(":%s/one")
+    assert w.lit["a.py"] == [(0, 0, 3), (0, 4, 7), (2, 0, 3)] and w.would_be["a.py"] == []
+    w.type("/1&/")
+    assert w.would_be["a.py"] == [(0, "1one one"), (2, "1one/1")]
+    w.type("g")
+    assert w.would_be["a.py"] == [(0, "1one 1one"), (2, "1one/1")] and w.texts["a.py"] == "one one\ntwo\none/1\n"
+    w.type("[Esc]")
+    assert w.lit["a.py"] == [] and w.would_be["a.py"] == []
+    w.type(":s#one/1#x#")
+    assert w.lit["a.py"] == []
+    w.type("[Esc]", ":%s/one/\\=nosuch()/")
+    assert w.would_be["a.py"] == [] and w.said == []
+    w.type("[Esc]", ":%s/one/1/g", "[Enter]")
+    assert w.texts["a.py"] == "1 1\ntwo\n1/1\n" and w.would_be["a.py"] == []
+
+
+def test_neovims_own_completions_are_offered(window):
+    w = window(a_py="alpha alps\nbeta\n")
+    w.type("o", "al", "[Ctrl+N]")
+    assert w.offered[0] == ["alpha", "alps"] and w.texts["a.py"].split("\n")[1] == w.offered[0][w.offered[1]]
+    chosen = w.offered[1]
+    w.type("[Ctrl+N]")
+    assert w.offered[1] != chosen
+    w.type(" ")
+    assert w.offered == ([], -1)
+    w.type("[Esc]", ":set wildmode=full", "[Enter]", ":co", "[Tab]")
+    assert "[" in w.command and w.command.startswith(":co")
+    w.type("[Esc]")
+    assert w.command is None
+
+
+def test_another_name_is_written_by_candide_and_the_file_shown_stays(window, tmp_path):
+    w = window(a_py="one\ntwo\nthree\n")
+    w.type(":w other.py", "[Enter]", ":1,2w! part.py", "[Enter]", ":saveas new.py", "[Enter]", "x")
+    assert w.written[:2] == [(str(tmp_path / "other.py"), "one\ntwo\nthree\n", False), (str(tmp_path / "part.py"), "one\ntwo\n", True)]
+    assert list(tmp_path.iterdir()) == [] and w.texts["a.py"] == "ne\ntwo\nthree\n" and w.same("a.py")
+    w.type(":w", "[Enter]")
+    assert w.saved[-1][0] == "a.py"
+
+
+def test_there_is_one_history(window):
+    w = window(a_py="one\ntwo\n")
+    w.type("x")
+    w.change("a.py", (1, 0), (1, 3), "agent")
+    w.settle()
+    w.type("A", "!", "[Esc]")
+    texts = [w.texts["a.py"]]
+    for step in ("undo", "undo", "undo", "undo", "redo"):
+        w.session.step_history(step)
+        w.settle()
+        texts.append(w.texts["a.py"])
+    assert texts == ["ne!\nagent\n", "ne\nagent\n", "ne\ntwo\n", "one\ntwo\n", "one\ntwo\n", "ne\ntwo\n"]
+    assert w.said == ["Nothing to undo"]
+
+
 def test_a_file_only_read_is_not_changed(window):
     w = window(library_py="one two\n")
     w.type("wdw")

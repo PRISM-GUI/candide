@@ -83,6 +83,100 @@ local function state()
   tell('state', placed, shown, mode, { aline, abyte }, { cline, cbyte }, kind == '\22' and block() or {}, top)
 end
 
+-- The pattern as it is told to look, whatever 'ignorecase' says by itself.
+local function cased(pattern)
+  local small = vim.o.ignorecase and not (vim.o.smartcase and pattern:gsub('\\%a', ''):find('%u'))
+  return (small and '\\c' or '\\C') .. pattern
+end
+
+-- "/pattern/replacement/flags", as `:s` takes it; the parts not typed yet are nil.
+local function parts_of(argument)
+  local sign, parts, at = argument:sub(1, 1), { '' }, 2
+  if sign == '' or sign:find('[%w%s"|\\]') then
+    return nil
+  end
+  while at <= #argument do
+    local letter = argument:sub(at, at)
+    if letter == '\\' and at < #argument then
+      local next_one = argument:sub(at + 1, at + 1)
+      parts[#parts] = parts[#parts] .. (next_one == sign and sign or letter .. next_one)
+      at = at + 1
+    elseif letter == sign and #parts < 3 then
+      parts[#parts + 1] = ''
+    else
+      parts[#parts] = parts[#parts] .. letter
+    end
+    at = at + 1
+  end
+  return parts
+end
+
+-- What is looked for now, and where: typed after `/`, `?` or `:s`, or the last search while 'hlsearch' shows it.
+local function looked_for()
+  local all = { 1, api.nvim_buf_line_count(buffers[shown].number) }
+  if api.nvim_get_mode().mode:sub(1, 1) ~= 'c' then
+    return vim.o.hlsearch and vim.v.hlsearch == 1 and fn.getreg('/') or '', all
+  end
+  local kind, typed = fn.getcmdtype(), fn.getcmdline()
+  if kind == '/' or kind == '?' then
+    return vim.o.incsearch and (parts_of(kind .. typed) or { '' })[1] or '', all
+  end
+  local ok, command = pcall(api.nvim_parse_cmd, kind == ':' and vim.o.inccommand ~= '' and typed or '', {})
+  if not ok or command.cmd ~= 'substitute' or not command.args[1] then
+    return '', all
+  end
+  local parts = parts_of(command.args[1]) or { '' }
+  local range, here = command.range or {}, api.nvim_win_get_cursor(main)[1]
+  local first = range[1] or here
+  return parts[1], { first, range[2] or first }, parts[2], parts[3]
+end
+
+local MOST_FOUND, MOST_LINES, MOST_CHANGED = 2000, 3000, 200
+
+-- What each line found would be; not `\=`, which would run its expression at each letter typed.
+local function changed_lines(number, found, pattern, replacement, flags)
+  local changed, before = {}, nil
+  if not replacement or replacement:sub(1, 2) == '\\=' then
+    return changed
+  end
+  for _, place in ipairs(found) do
+    if place[1] ~= before and #changed < MOST_CHANGED then
+      before = place[1]
+      local text = api.nvim_buf_get_lines(number, before, before + 1, false)[1]
+      local ok, new = pcall(fn.substitute, text, pattern, replacement, flags and flags:find('g') and 'g' or '')
+      changed[#changed + 1] = ok and { before, fn.strcharpart(new, 0, 200) } or nil
+    end
+  end
+  return changed
+end
+
+local told_found = ''
+local function find()
+  local number = buffers[shown].number
+  local ok, pattern, range, replacement, flags = pcall(looked_for)
+  if not ok or pattern == '' then
+    pattern, range = '', { 1, 1 }
+  end
+  local middle = math.floor(api.nvim_win_get_cursor(main)[1] / MOST_LINES) * MOST_LINES
+  local first, last = math.max(range[1], middle - MOST_LINES, 1), math.min(range[2], middle + 2 * MOST_LINES)
+  local about = { shown, pattern, first, last, replacement or '\1', flags or '', pattern ~= '' and api.nvim_buf_get_changedtick(number) or 0 }
+  local key = table.concat(about, '\0')
+  if key == told_found then
+    return
+  end
+  told_found = key
+  local found = {}
+  if pattern ~= '' and first <= last then
+    local looked, matches = pcall(fn.matchbufline, number, cased(pattern), first, last)
+    for _, match in ipairs(looked and matches or {}) do
+      if match.text ~= '' and #found < MOST_FOUND then
+        found[#found + 1] = { match.lnum - 1, match.byteidx, match.byteidx + #match.text }
+      end
+    end
+  end
+  tell('found', shown, buffers[shown].generation, found, changed_lines(number, found, cased(pattern), replacement, flags))
+end
+
 local waiting = false
 local function state_soon()
   if not waiting then
@@ -90,6 +184,9 @@ local function state_soon()
     vim.schedule(function()
       waiting = false
       state()
+      if shows_file() then
+        find()
+      end
     end)
   end
 end
@@ -113,10 +210,15 @@ local function text_of(number)
   return table.concat(api.nvim_buf_get_lines(number, 0, -1, false), '\n')
 end
 
+-- `:w other`, `:1,3w other`: Candide writes it, and the file shown stays.
+local function write_other(name, first, last)
+  tell('write', name, api.nvim_buf_get_lines(0, first - 1, last, false), vim.v.cmdbang == 1)
+end
+
 local function save(event)
   local path = paths[event.buf]
   if event.match ~= api.nvim_buf_get_name(event.buf) then
-    tell('say', 'Candide saves a file under its own name only')
+    write_other(event.match, 1, -1)
     return
   end
   tell('save', path, fn.sha256(text_of(event.buf)))
@@ -201,7 +303,17 @@ local function on(events, callback, more)
   api.nvim_create_autocmd(events, vim.tbl_extend('force', { group = group, callback = callback }, more or {}))
 end
 
-on({ 'CursorMoved', 'CursorMovedI', 'ModeChanged', 'TextChanged', 'TextChangedI', 'WinScrolled' }, state_soon)
+on({ 'CursorMoved', 'CursorMovedI', 'ModeChanged', 'TextChanged', 'TextChangedI', 'WinScrolled', 'CmdlineChanged', 'CmdlineLeave' }, state_soon)
+on('OptionSet', state_soon, { pattern = 'hlsearch' })
+on('BufFilePost', function(event) -- `:saveas`, `:file`: the buffer stays the file it is
+  local path = paths[event.buf]
+  if not busy and path and buffers[path].name then
+    quietly(function()
+      api.nvim_buf_set_name(event.buf, buffers[path].name)
+    end)
+    tell('say', 'Rename the file in Candide')
+  end
+end)
 -- The keys typed after the one that left the file: they are for the next one.
 local function typed_ahead()
   local keys = {}
@@ -269,7 +381,11 @@ function _candide.open(path, lines, options)
   api.nvim_buf_set_lines(number, 0, -1, false, lines)
   vim.bo[number].undolevels = api.nvim_get_option_value('undolevels', { scope = 'global' })
   vim.bo[number].buftype, vim.bo[number].swapfile, vim.bo[number].modified = 'acwrite', false, false
+  buffers[path].name = api.nvim_buf_get_name(number)
   on('BufWriteCmd', save, { buffer = number })
+  on('FileWriteCmd', function(event)
+    write_other(event.match, fn.line("'["), fn.line("']"))
+  end, { buffer = number })
   on('BufReadCmd', function()
     buffers[path].generation = -1
     tell('reread', path)
@@ -333,6 +449,16 @@ function _candide.reset(path, generation, lines)
   api.nvim_buf_set_lines(buffer.number, 0, -1, false, lines)
   vim.bo[buffer.number].modifiable = modifiable
   watch(path)
+  state_soon()
+end
+
+-- The one history of the text while Neovim has it: what Candide and its agents changed is in it too.
+function _candide.history(step)
+  local before = fn.undotree().seq_cur
+  local ok, message = pcall(vim.cmd, 'silent ' .. step)
+  if not ok or fn.undotree().seq_cur == before then
+    tell('say', ok and 'Nothing to ' .. step or tostring(message))
+  end
   state_soon()
 end
 

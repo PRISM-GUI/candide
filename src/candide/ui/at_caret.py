@@ -25,19 +25,25 @@ class AtCaret:
         self._waits = False  # for what the call takes
         self._resting: threading.Timer | None = None
 
-    def moved(self, path: str, document) -> None:
-        """The caret of the document shown moved, by an edit or not."""
+    def moved(self, path: str, document, names: bool = True) -> None:
+        """The caret of the document shown moved, by an edit or not. Without `names`, the uses of one are not lit."""
         text, (block, byte) = document.text, document.caret
         typed, self._text = text != self._text, text
         self._look_at_call(path, document, text, block, byte, typed)
-        self._look_at_name(path, document, text, block, byte, typed)
+        if names:
+            self._look_at_name(path, document, text, block, byte, typed)
+        else:
+            self._forget_name()
 
     def left(self) -> None:
         """Another document is shown, or none."""
         self._text = ""
         self._asked_call += 1
-        self._asked_uses += 1
         self._waits = False
+        self._forget_name()
+
+    def _forget_name(self) -> None:
+        self._asked_uses += 1
         if self._resting is not None:
             self._resting.cancel()
 
@@ -82,10 +88,8 @@ class AtCaret:
     def _look_at_name(self, path, document, text: str, block: int, byte: int, typed: bool) -> None:
         if not typed and any(line == block and begin <= byte <= end for line, begin, end in document.uses):
             return
-        self._asked_uses += 1
+        self._forget_name()
         asked = self._asked_uses
-        if self._resting is not None:
-            self._resting.cancel()
         document.set_uses([])
         line = line_of(text, block)
         if not name_at(line, len(line.encode()[:byte].decode("utf-8", "ignore"))):

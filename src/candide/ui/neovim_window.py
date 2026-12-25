@@ -8,18 +8,22 @@ import logging
 import pathlib
 import threading
 
-from candide.core.files import read_regular
+from candide.core.files import read_regular, save_text
 from candide.core.programs import find
+from candide.core.project_changes import is_ours
 from candide.core.trust import Trust, user_settings
 from candide.neovim.client import NeovimClient
 from candide.neovim.keys import kept
 from candide.neovim.mirror import Edit, Place
-from candide.neovim.session import SCREEN_EVENTS, Options, Session, Shown
+from candide.neovim.session import SCREEN_EVENTS, Options, Session, Shown, around
 from candide.ui import editor_keys
 
 _LOGGER = logging.getLogger(__name__)
 _SLOW_SECONDS = 10.0
 _MAX_BYTES = 20_000_000
+_CHOICES = 90  # letters of the line of completions
+_LONGEST_CHOICE = 40
+_HISTORY = {"Ctrl+Z": "undo", "Cmd+Z": "undo", "Ctrl+Shift+Z": "redo", "Cmd+Shift+Z": "redo"}
 _SHAPES = {"i": "bar", "v": "bar", "V": "bar", "\x16": "bar", "s": "bar", "S": "bar", "\x13": "bar", "R": "underline"}
 MISSING = "Neovim keys: nvim is not installed (File > Set Up Tools\u2026)"
 AGAIN = "Neovim Keys in the palette starts it again"
@@ -40,6 +44,11 @@ class NeovimSide:
         self._run = 0  # the start that counts: what an earlier one says is ignored
         self._client: NeovimClient | None = None
         self._session: Session | None = None
+        self._lit: set[str] = set()  # the files where what is searched shows
+        self._noted: set[str] = set()  # those where what `:s` would do shows
+        self._block = False  # the several selections are Neovim's visual block, not the user's carets
+        self._line = ""  # the command line as last shown
+        self._offered: str | None = None  # the file where Neovim's completions show
 
     # The setting
 
@@ -129,8 +138,12 @@ class NeovimSide:
         self._run += 1
         client, self._client = self._client, None
         if self._session is not None:
-            for document in self.w._documents.values():
+            for path, document in self.w._documents.items():
+                self.choices(path, [], -1)
+                self.found(path, [], [])
                 editor_keys.give_back(document)
+            self._lit.clear()
+            self._noted.clear()
             self._session = None
         self.w.nv_there.value = False
         if client is not None:
@@ -159,12 +172,35 @@ class NeovimSide:
         session = self._session
         if session is None or path not in self.w._documents:
             return False
+        if self._types_at_several_places(path):
+            return False
+        if kind == "key" and value in _HISTORY and value not in self._own_keys:
+            return self.step_history(_HISTORY[value])
         path = self.w._path or path  # the keyboard may still be in the editor of the file that was in front before
         if session.shown != path:
             session.show(path)
         if (kind, value) == ("key", "Esc") and session.mode == "n":
             self.w._documents[path].close_find()
         return session.key(kind, value)
+
+    def _types_at_several_places(self, path: str) -> bool:
+        """The user put several carets, which Neovim does not have: the editor types, until Esc leaves one."""
+        document = self.w._documents.get(path)
+        return not self._block and document is not None and len(document.selections) > 1
+
+    def step_history(self, step: str) -> bool:
+        """Whether Neovim has the history of the file shown."""
+        if self._session is None or self.w._path is None or self._session.shown != self.w._path:
+            return False
+        self._session.step_history(step)
+        return True
+
+    def lights_names(self, path: str) -> bool:
+        """What is searched has the colour that the uses of a name have."""
+        return path in self._lit
+
+    def offers_words(self, path: str) -> bool:
+        return path == self._offered
 
     def show(self, path: str | None) -> None:
         if self._session is not None:
@@ -218,10 +254,14 @@ class NeovimSide:
 
     def placed(self, path: str) -> tuple[Place, Place]:
         selections = self.w._documents[path].selections
-        return tuple(map(tuple, selections[-1])) if selections else ((0, 0), (0, 0))
+        anchor, caret = map(tuple, selections[-1]) if selections else ((0, 0), (0, 0))
+        return (caret, caret) if self._types_at_several_places(path) else (anchor, caret)
 
     def place(self, path: str, shown: Shown) -> None:
         document = self.w._documents[path]
+        if self._types_at_several_places(path):
+            return
+        self._block = bool(shown.block)
         if shown.block:
             downwards = shown.block[-1][0][0] == shown.caret[0]
             editor_keys.select(document, list(shown.block if downwards else shown.block[::-1]))
@@ -240,16 +280,64 @@ class NeovimSide:
         editor_keys.complete(self.w._documents[path])
 
     def mode(self, letter: str, name: str) -> None:
-        self.w.nv_mode.value = name
+        several = self._session is not None and self._session.shown is not None and self._types_at_several_places(self._session.shown)
+        self.w.nv_mode.value = "SEVERAL CARETS" if several else name
         document = self.w._documents.get(self._session.shown) if self._session is not None else None
         if document is not None and letter != "c":
-            editor_keys.shape(document, _SHAPES.get(letter, "block"))
+            editor_keys.shape(document, "bar" if several else _SHAPES.get(letter, "block"))
 
     def command_line(self, text: str | None) -> None:
-        if text is None:
-            self.w._refresh_status()
-        else:
+        if text is not None:
+            self._line = text
             self._say(text)
+        elif self.w.status.value == self._line:  # else it says already what the command did
+            self.w._refresh_status()
+
+    def found(self, path: str, places: list[tuple[int, int, int]], changed: list[tuple[int, str]]) -> None:
+        document = self.w._documents.get(path)
+        if document is None:
+            return
+        if places or path in self._lit:
+            document.set_uses(places)
+        if changed or path in self._noted:
+            document.set_line_notes([(line, f"\u2192 {text.strip()}", "info") for line, text in changed])
+        for shown, files in ((places, self._lit), (changed, self._noted)):
+            files.add(path) if shown else files.discard(path)
+
+    def choices(self, path: str, words: list[str], chosen: int) -> None:
+        """One line above the caret, the chosen word in bold."""
+        document = self.w._documents.get(path)
+        if document is None or (not words and self._offered != path):
+            return
+        self._offered = path if words else None
+        if not words:
+            document.end_call_hint()
+            return
+        shown, at = around([word[:_LONGEST_CHOICE] for word in words], chosen, _CHOICES)
+        before = len("  ".join([*shown[:at], ""]).encode()) if at >= 0 else 0
+        lit = (before, before + len(shown[at].encode())) if at >= 0 else (0, 0)
+        note = f"{chosen + 1} of {len(words)}" if chosen >= 0 else f"{len(words)} words"
+        document.set_call_hint(self.placed(path)[1], "  ".join(shown), lit, note)
+
+    def write(self, path: str, text: str, over: bool) -> None:
+        name = self._name_of(path)
+        if not is_ours(self.w.core.workspace.root, name):
+            self._say(f"{name} is not a place in the project")
+        elif (file := self.w.core.workspace.root / name).exists() and not over:
+            self._say(f"{name} exists already: :w! writes over it")
+        elif name in self.w._modified:
+            self._say(f"{name} is open and not saved")
+        else:
+            self._write(file, name, text)
+
+    def _write(self, file: pathlib.Path, name: str, text: str) -> None:
+        try:
+            save_text(file, text)
+            self.w._kept.saved(name)
+        except OSError as error:
+            self._say(f"cannot write {name}: {error.strerror or error}")
+        else:
+            self._say(f"{name} is written")
 
     def save(self, path: str) -> None:
         if path in self.w._library:
@@ -274,14 +362,34 @@ class NeovimSide:
         if path in names:
             self.w.open_files.erase(names.index(path))
 
-    def open(self, path: str, at: Place) -> None:
+    def _name_of(self, path: str) -> str:
         root, file = self.w.core.workspace.root, pathlib.Path(path)
-        name = file.relative_to(root).as_posix() if file.is_relative_to(root) else str(file)
+        return file.relative_to(root).as_posix() if file.is_relative_to(root) else str(file)
+
+    def _make(self, name: str) -> str:
+        """`:e` of a file that is not there: an empty one, as New File makes. Why there is none, or empty."""
+        file = self.w.core.workspace.root / name
+        if not is_ours(self.w.core.workspace.root, name):
+            return f"{name} is not a place in the project"
+        try:
+            file.touch(exist_ok=False)
+        except OSError as error:
+            return f"Could not create {name}: {error.strerror or error}"
+        return ""
+
+    def open(self, path: str, at: Place) -> None:
+        name = self._name_of(path)
+        is_new = not (self.w.core.workspace.root / name).exists()
+        if is_new and (why := self._make(name)):
+            self._say(why)
+            return
         self.w._open(name)
         self.show(self.w._path)  # the tab comes to the front a moment later, the next key may come before
         document = self.w._documents.get(name)
         if document is not None and at != (0, 0):
             document.jump_to(*at)
+        if is_new:
+            self._say(f"{name} is a new file")
 
     def lost(self, why: str) -> None:
         _LOGGER.warning(why)

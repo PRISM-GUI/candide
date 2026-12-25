@@ -1406,6 +1406,8 @@ class _Window(prism.Model):
             getattr(document, method)(*args, **keywords)
 
     def _step_history(self, step: str) -> None:
+        if self._neovim.step_history(step):
+            return
         document = self._documents.get(self._path) if self._path else None
         if document is not None and not getattr(document, step)():
             self.status.value = f"Nothing to {step}"
@@ -2409,8 +2411,8 @@ class _Window(prism.Model):
             self._post(lambda: self._look_at_caret(path))  # once the edit that moved it is told
 
     def _look_at_caret(self, path: str) -> None:
-        if path == self._path and path in self._documents:
-            self._place.moved(path, self._documents[path])
+        if path == self._path and path in self._documents and not self._neovim.offers_words(path):
+            self._place.moved(path, self._documents[path], names=not self._neovim.lights_names(path))
 
     def _say_call(self) -> None:
         document = self._documents.get(self._path)

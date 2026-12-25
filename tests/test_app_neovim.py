@@ -115,6 +115,73 @@ def test_keys_typed_while_another_file_opens_are_for_that_file(window, folder, k
 
 
 @needs_nvim
+def test_a_search_and_neovims_completions_show_in_the_editor(window, folder, keys):
+    with prism.headless(window, timeout=40) as app:
+        _open(window, app, "a.txt")
+        _turn_on(window, app)
+        document = window._documents["a.txt"]
+        keys.press(window, app, "a.txt", "/t")
+        app.wait_until(lambda: document.uses == [(0, 4, 5), (1, 0, 1)], 5)
+        keys.press(window, app, "a.txt", "[Enter]", "0")
+        app.wait_until(lambda: tuple(document.caret) == (0, 0) and window._neovim._session.mode == "n", 5)
+        assert document.uses == [(0, 4, 5), (1, 0, 1)]
+        keys.press(window, app, "a.txt", ":noh", "[Enter]")
+        app.wait_until(lambda: not document.uses, 5)
+        keys.press(window, app, "a.txt", "ot", "[Ctrl+N]")
+        app.wait_until(lambda: document.call_hint == "three  two" and document.text.split("\n")[1] in ("two", "three"), 5)
+        keys.press(window, app, "a.txt", "[Esc]")
+        app.wait_until(lambda: document.call_hint is None, 5)
+        keys.press(window, app, "a.txt", ":%s/e/E/")
+        app.wait_until(lambda: window.status.value.startswith(":%s/e/E/") and window._neovim._noted, 5)
+        keys.press(window, app, "a.txt", "[Esc]")
+        app.wait_until(lambda: not window._neovim._noted, 5)
+
+
+@needs_nvim
+def test_new_files_and_other_names(window, folder, keys):
+    with prism.headless(window, timeout=40) as app:
+        _open(window, app, "a.txt")
+        _turn_on(window, app)
+        keys.press(window, app, "a.txt", ":w copy.txt", "[Enter]")
+        app.wait_until(lambda: (folder / "copy.txt").exists() and window.status.value == "copy.txt is written", 5)
+        assert (folder / "copy.txt").read_text() == "one two\nthree\n" and window.current_path == "a.txt"
+        keys.press(window, app, "a.txt", ":w ../out.txt", "[Enter]")
+        app.wait_until(lambda: "not a place in the project" in window.status.value, 5)
+        keys.press(window, app, "a.txt", ":w b.txt", "[Enter]")
+        app.wait_until(lambda: "exists" in window.status.value, 5)
+        keys.press(window, app, "a.txt", ":e ../out.txt", "[Enter]")
+        app.wait_until(lambda: "out.txt is not a place in the project" in window.status.value, 5)
+        assert not (folder.parent / "out.txt").exists() and (folder / "b.txt").read_text() == "bee\n"
+        keys.press(window, app, "a.txt", ":e new.txt", "[Enter]", "inew", "[Esc]", ":w", "[Enter]")
+        app.wait_until(lambda: (folder / "new.txt").exists() and (folder / "new.txt").read_text().strip() == "new", 5)
+        assert window.current_path == "new.txt" and window._documents["a.txt"].text == "one two\nthree\n"
+
+
+@needs_nvim
+def test_several_carets_type_together_until_esc(window, folder, keys):
+    with prism.headless(window, timeout=40) as app:
+        _open(window, app, "a.txt")
+        _turn_on(window, app)
+        document = window._documents["a.txt"]
+        _on_logic_thread(window, app, lambda: document.focus())
+        _on_logic_thread(window, app, lambda: document.add_carets("below"))
+        app.wait_until(lambda: len(document.selections) == 2, 5)
+        taken = []
+        _on_logic_thread(window, app, lambda: taken.append(keys.handlers[id(document)]("text", "x")))
+        app.type_text("x")
+        app.type_text("y")
+        app.wait_until(lambda: document.text == "xyone two\nxythree\n" and window.nv_mode.value == "SEVERAL CARETS", 5)
+        assert len(document.selections) == 2
+        app.press_keys(["Esc"])
+        app.wait_until(lambda: len(document.selections) == 1 and window.nv_mode.value == "NORMAL", 5)
+        keys.press(window, app, "a.txt", "gg0x")
+        app.wait_until(lambda: document.text == "yone two\nxythree\n", 5)
+        _on_logic_thread(window, app, lambda: taken.append(keys.handlers[id(document)]("key", "Ctrl+Z")))
+        assert taken == [False, True]
+        app.wait_until(lambda: document.text == "xyone two\nxythree\n", 5)
+
+
+@needs_nvim
 def test_what_candide_changes_reaches_neovim(window, folder, keys):
     with prism.headless(window, timeout=40) as app:
         _turn_on(window, app)

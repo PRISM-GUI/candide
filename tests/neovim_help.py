@@ -39,6 +39,7 @@ class PlainWindow:
         self.mode_name, self.command = "", None
         self.sight = None
         self.why_lost = None
+        self.lit, self.would_be, self.offered, self.written = {}, {}, ([], -1), []
         self.session = None
         self.client = None
 
@@ -123,6 +124,15 @@ class PlainWindow:
 
     def command_line(self, text):
         self.command = text
+
+    def found(self, path, places, changed):
+        self.lit[path], self.would_be[path] = places, changed
+
+    def choices(self, _path, words, chosen):
+        self.offered = words, chosen
+
+    def write(self, path, text, over):
+        self.written.append((path, text, over))
 
     def say(self, text):
         self.said.append(text)
