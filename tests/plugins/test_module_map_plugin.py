@@ -35,14 +35,11 @@ def _write(root: pathlib.Path, path: str, text: str) -> None:
     full.write_text(text, encoding="utf-8")
 
 
-def _wait(plugin, count: int) -> None:
-    """Bounded wait until `count` scans have been announced (10 s, then fail)."""
-    hits: list = []
-    plugin.observe(lambda: hits.append(None))
-    deadline = time.monotonic() + 10
-    while len(hits) < count:
-        assert time.monotonic() < deadline, f"expected {count} scans, got {len(hits)}"
-        time.sleep(0.01)
+def _wait(plugin) -> None:
+    """Until the first scan, begun by `activate`, is over and told: the worker takes its jobs in order."""
+    done = threading.Event()
+    plugin._jobs.put(done.set)
+    assert done.wait(10), "the first scan is not over"
 
 
 def _told(told: list, count: int) -> None:
@@ -59,7 +56,7 @@ def test_a_scan_records_python_uses(tmp_path):
     _write(tmp_path, "src/p/b.py", "y = 2\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert not core.module_map.partial
     assert ("src/p/a.py", "src/p/b.py") in core.module_map.uses()
     (fact,) = core.facts.of("src/p/a.py", "uses")
@@ -86,7 +83,7 @@ def test_the_scan_runs_off_the_calling_thread(tmp_path, monkeypatch):
     assert entered.wait(10)  # the worker, not this thread, is reading
     assert core.module_map.partial  # still True while the gate holds the read
     gate.set()
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert not core.module_map.partial
 
 
@@ -100,7 +97,7 @@ def test_venv_and_build_folders_yield_no_uses(tmp_path):
     _write(tmp_path, "build-debug/b2.py", "z = 1\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert core.module_map.uses() == []
 
 
@@ -110,7 +107,7 @@ def test_edits_and_deletes_keep_the_uses_current(tmp_path):
     _write(tmp_path, "src/p/b.py", "y = 2\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     told = []
     core.module_map.observe(lambda: told.append(None))
 
@@ -141,7 +138,7 @@ def test_include_dirs_come_from_the_active_build(tmp_path):
     )
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)  # first scan knows no build: no include dirs
+    _wait(core.module_map)  # first scan knows no build: no include dirs
     assert core.module_map.uses() == []
     told = []
     core.module_map.observe(lambda: told.append(None))
@@ -177,7 +174,7 @@ def test_include_dirs_keep_the_per_entry_order(tmp_path):
     )
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     told = []
     core.module_map.observe(lambda: told.append(None))
     core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", commands, []))
@@ -193,7 +190,7 @@ def test_a_new_module_rescans_only_the_file_that_named_it(tmp_path, monkeypatch)
     _write(tmp_path, "c.py", "import os\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     reads: list[str] = []
     real_read = pathlib.Path.read_text
 
@@ -220,7 +217,7 @@ def test_a_tcc_file_is_scanned_and_linked(tmp_path):
     _write(tmp_path, "impl.tcc", "template void f() {}\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert ("main.cpp", "impl.tcc") in core.module_map.uses()
     view = core.module_map.view("")
     assert [node.path for node in view.nodes if node.kind == "file"] == ["impl.tcc", "main.cpp"]
@@ -231,7 +228,7 @@ def test_a_new_header_rescans_the_file_that_includes_it(tmp_path):
     _write(tmp_path, "main.cpp", '#include "util.hpp"\nint main() {}\n')
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert core.module_map.uses() == []
     _write(tmp_path, "util.hpp", "#pragma once\n")
     for observer in list(core.workspace._observers):
@@ -248,7 +245,7 @@ def test_graph_modules_reports_the_view(tmp_path):
     _write(tmp_path, "src/p/b.py", "y = 2\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     result = core.commands.run("graph.modules", folder="src/p")
     assert result == {
         "folder": "src/p",
@@ -267,7 +264,7 @@ def test_graph_modules_normalises_the_folder(tmp_path):
     _write(tmp_path, "src/p/b.py", "y = 2\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     result = core.commands.run("graph.modules", folder="src/p/")
     assert result["folder"] == "src/p"
 
@@ -280,7 +277,7 @@ def test_the_view_lists_only_code_files(tmp_path):
     _write(tmp_path, "LICENSE", "MIT\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     view = core.module_map.view("")
     assert [node.path for node in view.nodes] == ["src"]
     assert view.nodes[0].files == 2
@@ -293,7 +290,7 @@ def test_scanning_a_file_without_uses_changes_nothing(tmp_path):
     fired: list[str] = []
     core.facts.observe(fired.append)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert fired == []
 
 
@@ -325,7 +322,7 @@ def test_stop_waits_for_an_in_flight_write_to_end(tmp_path, monkeypatch):
     core = _core(tmp_path)
     module_map.activate(core)
     plugin = core.module_map
-    _wait(plugin, 1)
+    _wait(plugin)
     gate = threading.Event()
     entered = threading.Event()
     real_read = pathlib.Path.read_text
@@ -361,7 +358,7 @@ def test_a_job_queued_after_stop_is_ignored(tmp_path, monkeypatch):
     core = _core(tmp_path)
     module_map.activate(core)
     plugin = core.module_map
-    _wait(plugin, 1)
+    _wait(plugin)
     plugin.stop()
     reads: list[str] = []
     real_read = pathlib.Path.read_text
@@ -398,7 +395,7 @@ def test_a_broken_compile_commands_entry_is_skipped(tmp_path):
     core = _core(tmp_path)
     module_map.activate(core)
     plugin = core.module_map
-    _wait(plugin, 1)
+    _wait(plugin)
     told = []
     plugin.observe(lambda: told.append(None))
     core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", commands, []))
@@ -421,7 +418,7 @@ def test_a_bad_file_does_not_kill_the_scan(tmp_path, monkeypatch):
     monkeypatch.setattr(module_map, "python_uses", broken)
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert not core.module_map.partial
     assert ("src/p/a.py", "src/p/b.py") in core.module_map.uses()
 
@@ -438,7 +435,7 @@ def test_include_dirs_are_read_once_per_build_change(tmp_path, monkeypatch):
     )
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     reads: list[str] = []
     real_read = pathlib.Path.read_text
 
@@ -467,7 +464,7 @@ def test_compile_commands_arguments_are_supported(tmp_path):
     )
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert ("x.c", "inc/y/z.hpp") not in core.module_map.uses()
     told = []
     core.module_map.observe(lambda: told.append(None))
@@ -483,7 +480,7 @@ def test_saving_a_non_code_file_fires_no_observer(tmp_path):
     _write(tmp_path, "README.md", "# a\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     told = []
     core.module_map.observe(lambda: told.append(None))
     (tmp_path / "README.md").write_text("# b\n", encoding="utf-8")
@@ -501,7 +498,7 @@ def test_renaming_a_folder_keeps_the_uses_current(tmp_path):
     core = _core(tmp_path)
     module_map.activate(core)
     plugin = core.module_map
-    _wait(plugin, 1)
+    _wait(plugin)
     assert ("core/a.py", "core/b.py") in plugin.uses()
     (tmp_path / "core").rename(tmp_path / "engine")
     told = []
@@ -526,7 +523,7 @@ def test_set_active_build_returns_at_once_and_rescans_on_the_worker(tmp_path, mo
     core = _core(tmp_path)
     module_map.activate(core)
     plugin = core.module_map
-    _wait(plugin, 1)
+    _wait(plugin)
     gate = threading.Event()
     real_read = pathlib.Path.read_text
 
@@ -561,7 +558,7 @@ def test_a_build_switch_during_a_scan_does_not_wait_for_the_scan(tmp_path, monke
     core = _core(tmp_path)
     module_map.activate(core)
     plugin = core.module_map
-    _wait(plugin, 1)
+    _wait(plugin)
     gate = threading.Event()
     entered = threading.Event()
     real_read = pathlib.Path.read_text
@@ -599,7 +596,7 @@ def test_unresolved_includes_do_not_stat_per_include_folder(tmp_path, monkeypatc
     core = _core(tmp_path)
     module_map.activate(core)
     plugin = core.module_map
-    _wait(plugin, 1)
+    _wait(plugin)
     stats: list[str] = []
     real_is_file = pathlib.Path.is_file
 
@@ -623,7 +620,7 @@ def test_a_new_package_rescans_the_file_that_imports_it(tmp_path):
     _write(tmp_path, "a.py", "import pkg\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     told = []
     core.module_map.observe(lambda: told.append(None))
     _write(tmp_path, "pkg/__init__.py", "x = 1\n")
@@ -639,7 +636,7 @@ def test_a_file_deleted_before_a_build_change_loses_its_uses(tmp_path):
     _write(tmp_path, "b.hpp", "#pragma once\n")
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert ("a.cpp", "b.hpp") in core.module_map.uses()
     told = []
     core.module_map.observe(lambda: told.append(None))
@@ -669,7 +666,7 @@ def test_a_build_told_again_reads_only_the_files_it_changes_something_for(tmp_pa
     core = _core(tmp_path)
     core.workspace.active_build = _with_build(tmp_path, {"a.cpp": "one", "b.cpp": "one"})
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     read = []
     real = pathlib.Path.read_text
     monkeypatch.setattr(pathlib.Path, "read_text", lambda self, *a, **k: read.append(self.name) or real(self, *a, **k))
@@ -693,7 +690,7 @@ def test_a_scan_stores_many_files_at_once(tmp_path, monkeypatch):
     real = core.facts.replace_files
     monkeypatch.setattr(core.facts, "replace_files", lambda source, files: stored.append(len(files)) or real(source, files))
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert len(core.module_map.uses()) == 299 and len(stored) <= 3
     core.module_map.stop()
 
@@ -707,7 +704,7 @@ def test_a_file_whose_name_is_no_text_is_left_out(tmp_path):
         pass
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     assert core.module_map.uses() == [("a.cpp", "c.h")]
     core.module_map.stop()
 
@@ -717,7 +714,7 @@ def test_a_header_found_by_a_build_change_is_linked(tmp_path):
     _write(tmp_path, "a.cpp", '#include "new.h"\n')
     core = _core(tmp_path)
     module_map.activate(core)
-    _wait(core.module_map, 1)
+    _wait(core.module_map)
     told: list = []
     core.module_map.observe(lambda: told.append(None))
     _write(tmp_path, "new.h", "")
