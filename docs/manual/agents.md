@@ -120,7 +120,7 @@ A folder is open in one Candide at a time: a second one says so.
 
 ## Several projects at once
 
-`candide --manager`, or **Several projects…** in the start window, is one window for the agents of several projects.
+`candide --manager`, or **Several Projects…** in the start window, is one window for the agents of several projects.
 
 - **+** adds a project and says which agent works there. It must be a folder you already trust.
 - Write what you want: it goes to the **manager**, an agent of its own that gives the work to the projects' agents,

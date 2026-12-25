@@ -44,8 +44,9 @@ needs `pycdfpp` (CDF), `h5py` (HDF5, NetCDF 4) or `numpy` (NetCDF 3, FITS; `astr
 
 ## A project just opened?
 
-The Start tab says what Candide found (build system, Python, tests, GitHub) and what is left
-to do, a build folder say; a click does it.
+The Start page says what Candide found (build system, Python, tests, GitHub) and what is left
+to do, a build folder say; a click on a line does it. It shows while no file is open, and beside them with
+the first button of the status bar or View > Start Page.
 
 ## Something failed?
 
@@ -105,7 +106,7 @@ or more flags there; Compare puts a second result beside the first and marks wha
 Meson, CMake, Cargo, Go and Node projects build and test from the Build menu,
 with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
 panel. The first build asks how to set the build folder up, then goes on by itself; CMake's presets are in the Build menu.
-On a small machine, Settings > "Files compiled at once" limits how much of it a build takes; `build_jobs` in the settings' file.
+The status bar says how far a build is, "Build… 37 of 120". On a small machine, Settings > "Files compiled at once" limits how much of it a build takes; `build_jobs` in the settings' file.
 
 The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran; for Rust, Go and
 JavaScript, "Coverage" in the Tests panel does.

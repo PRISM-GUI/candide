@@ -1,4 +1,5 @@
-"""The Start tab: what the project has, what to do first in it, with the keys, and the files opened last."""
+"""The Start page: what the project has, what to do first in it, with the keys, and the files opened last. It shows where no
+file is open, and as a tab when it is asked for."""
 
 from __future__ import annotations
 
@@ -8,10 +9,12 @@ from typing import NamedTuple
 import prism
 
 from candide.ui import panel_icons
+from candide.ui.action_lines import Line, Section
 from candide.ui.file_icons import icon_for
 from candide.ui.project_summary import ProjectSummary
 from candide.ui.quick_open import displayable
 
+START_KEY = "start:"  # its tab among the files; no file in the workspace is named so
 _MOST_FILES = 10
 
 
@@ -35,7 +38,7 @@ _DO = (
 
 
 class StartTab:
-    """Held by the window, `w`: its start_* fields. UI thread only."""
+    """Held by the window, `w`. UI thread only."""
 
     def __init__(self, window, keys: Mapping[str, str]):
         self.w = window
@@ -50,41 +53,31 @@ class StartTab:
             "window.settings": lambda: window._menu_chosen("Settings\u2026"),
             "window.set_up": lambda: window._setup.show(),
         }
-        self.project = ProjectSummary(window, self._changed)
-        self._opened: set[int] = set()
-        window.start_tree.observe_selection(self._chosen)
+        self.found = Section(window, "found", "This project")
+        self.do = Section(window, "do", "Start here")
+        self.files = Section(window, "files", "Recent files")
+        self.project = ProjectSummary(window, self.found.show)
         self.set_keys(keys)
         self.project.refresh()
+        window.start_button.observe(lambda _clicks: self.show())
 
-    def _chosen(self, nodes: list[int]) -> None:
-        """One click is enough; the row does not stay selected, to be clicked again."""
-        if nodes:
-            self.w.start_tree.selected = None
-            self.w.start_rows.activate(nodes[0])
-
-    def _changed(self) -> None:
-        """A section opens the first time it shows, and stays as the user leaves it."""
-        self.w.start_tree.refresh()
-        new = set(self.w.start_rows.shown()) - self._opened
-        self._opened |= new
-        self.w.start_tree.expand_all(sorted(new))
+    def show(self) -> None:
+        """Among the open files; without one it is already there."""
+        if self.w.open_files.to_list():
+            self.w._open_tool_tab(START_KEY)
 
     def set_keys(self, keys: Mapping[str, str]) -> None:
         panels = {name for name, _title, _build in self.w.core.panels.entries()}
         there = [do for do in _DO if do.action != "view.agents" or "agents" in panels]
-        self.w.start_do_rows.show_noted(
-            [(do.text, prism.shortcut_text(keys.get(do.action, "")), do.icon) for do in there], [self._acts[do.action] for do in there]
-        )
-        self._changed()
+        self.do.show([Line(do.text, "", do.icon, self._acts[do.action], prism.shortcut_text(keys.get(do.action, ""))) for do in there])
 
     def show_files(self, paths: list[str]) -> None:
-        def row(path: str) -> tuple[str, str, str]:
+        def line(path: str) -> Line:
             folder, _, name = displayable(path).rpartition("/")
-            return name, folder, icon_for(name)
+            return Line(name, folder, icon_for(name), lambda: self.w._see(path))
 
-        paths = paths[:_MOST_FILES]
-        self.w.start_files_rows.show_noted([row(path) for path in paths], [lambda path=path: self.w._see(path) for path in paths])
-        self._changed()
+        self.files.show([line(path) for path in paths[:_MOST_FILES]])
 
     def build(self, vb) -> None:
-        vb.vstack(lambda: (vb.widget(self.w.start_title), vb.tree(self.w.start_tree, detail=False)))
+        columns = lambda: (vb.vstack(lambda: (self.found.build(vb), self.files.build(vb))), vb.vstack(lambda: self.do.build(vb)))  # noqa: E731
+        vb.scroll(lambda: vb.vstack(lambda: (vb.widget(self.w.start_title), vb.hstack(columns))))

@@ -68,7 +68,7 @@ def test_recent_files_come_back_and_name_only_the_projects(folder, tmp_path_fact
     outside.write_text("x")
     kept.write_text(json.dumps([str(outside), "../secret", "gone.txt", "a.txt"]))
     window = build_window(open_workspace(folder))
-    assert window._recent == ["a.txt"] and window.start_files_rows.label(0) == "a.txt" and window.start_files_rows.root_count() == 1
+    assert window._recent == ["a.txt"] and [line.text for line in window._start.files.lines] == ["a.txt"]
     window.close()
 
 

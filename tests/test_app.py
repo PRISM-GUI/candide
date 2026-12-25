@@ -2117,6 +2117,27 @@ def test_a_second_build_does_not_wait_behind_the_first(tmp_path):
         window.close()
 
 
+def test_the_status_says_how_far_a_build_is(tmp_path):
+    window = _window_with_files(tmp_path, ["hello.c"])
+    state = _blocking_build(window)
+    try:
+        with prism.headless(window, timeout=15) as app:
+            output = window.core.output
+            window._build_chosen("Build")
+            app.wait_until(lambda: state["running"] == 1, 5)
+            run = output.start("ninja")
+            output.write(run, ["[3/40] Compiling C object hello.o"])
+            app.wait_until(lambda: window.status.value == "Build\u2026 3 of 40", 5)
+            window._post(lambda: setattr(window.status, "value", "Saved"))
+            output.write(run, ["[4/40] Compiling C object other.o"])
+            app.wait_until(lambda: "[4/40]" in window.build_lines.text, 5)
+            assert window.status.value == "Saved"
+            window._build_chosen("Cancel")
+            app.wait_until(lambda: state["running"] == 0, 5)
+    finally:
+        window.close()
+
+
 def test_closing_the_window_cancels_a_running_build(tmp_path):
     import time
 

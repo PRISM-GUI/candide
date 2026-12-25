@@ -14,6 +14,7 @@ from candide.core.recent import RecentFolders
 from candide.core.registry import Entry, entries
 from candide.core.settings import SettingsStore, user_only
 from candide.plugins.github import GitHub
+from candide.ui import panel_icons
 from candide.ui.at_work import AtWorkList, AtWorkRows
 from candide.ui.clone_form import CloneForm
 from candide.ui.file_icons import FOLDER
@@ -47,8 +48,8 @@ class StartWindow(prism.Model):
     """Made by `start_window`, which adds `recent`, `recent_rows`, `at_work` and `at_work_rows`."""
 
     heading = prism.label("Candide", heading=True)
-    open_button = prism.button("Open Folder…")
-    several = prism.button("Several projects…", primary=False, tooltip="One window to talk to the agents of several projects")
+    open_button = prism.command_link("Open Folder…", "a project on this computer", icon=FOLDER)
+    several = prism.command_link("Several Projects…", "one window to talk to the agents of all of them", icon=panel_icons.AGENTS)
     recent_title = prism.label("Recent folders")
     has_recent = prism.field(False)
     message = prism.label("")
@@ -58,7 +59,7 @@ class StartWindow(prism.Model):
     stop_text = prism.label("")
     stop_go = prism.button("Stop")
     stop_cancel = prism.button("Cancel", primary=False)
-    cl_open = prism.button("Clone from GitHub…", primary=False)
+    cl_open = prism.command_link("Clone from GitHub…", "one of your repositories, or any address", icon=panel_icons.GITHUB)
     cl_popup = prism.popup(modal=True, width=560)
     cl_query = prism.text_field("", placeholder="Search your repositories, or type an address")
     cl_list = prism.list_field([])
@@ -125,7 +126,8 @@ class StartWindow(prism.Model):
 
     def _column(self, vb) -> None:
         vb.widget(self.heading)
-        vb.hstack(lambda: (vb.widget(self.open_button), vb.widget(self.cl_open), vb.widget(self.several), vb.spacer()))
+        for line in (self.open_button, self.cl_open, self.several):
+            vb.widget(line)
         self._first.build(vb)
         vb.visible_if(
             self.has_at_work,

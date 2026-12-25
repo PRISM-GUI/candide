@@ -58,11 +58,8 @@ def test_the_file_menu_offers_new_project_and_opens_the_list(window):
 
 def test_the_start_tab_opens_the_list(window):
     with prism.headless(window, timeout=10) as app:
-        rows = window.start_rows
-        actions = rows.root_at(0)
-        window.start_tree.selected = next(
-            node for node in (rows.child_at(actions, index) for index in range(rows.child_count(actions))) if rows.label(node) == "New Project"
-        )
+        lines = window._start.do.lines
+        window._post(next(line for line in lines if line.text == "New Project").act)
         app.wait_until(lambda: window.np_list_popup.open, 5)
 
 

@@ -169,6 +169,7 @@ VIEW_MENU = (
     Item("Terminal", "window.terminal", "Ctrl+`"),
     Item("New Terminal", "window.new_terminal", "Ctrl+Shift+`"),
     SEPARATOR,
+    Item("Start Page", "window.start"),
     Item("Module Map", "window.module_map"),
     Item("Trends", "window.trends"),
     Item("Profile", "window.profile"),

@@ -10,6 +10,9 @@ from candide.core import setup
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
+from candide.ui import panel_icons
+from candide.ui.action_lines import Line
+from candide.ui.start_tab import START_KEY
 
 
 @pytest.fixture
@@ -20,19 +23,13 @@ def missing(monkeypatch):
 
 
 def _rows(window) -> dict[str, str]:
-    rows = window.start_project_rows
-    return {rows.label(row): rows.note(row) for row in range(rows.root_count())}
-
-
-def _click_in(window, section: str, text: str) -> None:
-    tree = window.start_rows
-    root = next(node for node in map(tree.root_at, range(tree.root_count())) if tree.label(node) == section)
-    rows = [tree.child_at(root, index) for index in range(tree.child_count(root))]
-    window.start_tree.selected = next(node for node in rows if tree.label(node) == text)
+    return {line.text: line.note for line in window._start.found.lines}
 
 
 def _click(window, text: str) -> None:
-    _click_in(window, "This project", text)
+    """On the widget of that line."""
+    found = window._start.found
+    found._links[[line.text for line in found.lines].index(text)].value += 1
 
 
 def _open(folder):
@@ -44,7 +41,7 @@ def test_a_plain_folder_has_no_summary(tmp_path, missing):
     window = _open(tmp_path)
     try:
         assert _rows(window) == {}
-        assert window.start_rows.shown() == [1]
+        assert [section.lines != [] for section in (window._start.found, window._start.do, window._start.files)] == [False, True, False]
     finally:
         window.close()
 
@@ -104,6 +101,45 @@ def test_what_is_not_installed_is_named_until_it_is_there(tmp_path, missing):
             app.wait_until(lambda: window.su_popup.open, 10)
             missing.clear()
             window.su_again.value += 1
-            app.wait_until(lambda: 0 not in window.start_rows.shown(), 10)
+            app.wait_until(lambda: not window._start.found.lines, 10)
+    finally:
+        window.close()
+
+
+def test_the_start_page_opens_beside_the_files_and_its_lines_say_what_they_do(tmp_path, missing):
+    Trust().trust(tmp_path)
+    (tmp_path / "a.txt").write_text("a")
+    window = _open(tmp_path)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._post(lambda: window._open("a.txt"))
+            app.wait_until(lambda: window.current_file.value == "a.txt", 10)
+            window.start_button.value += 1
+            app.wait_until(lambda: window.current_file.value == START_KEY, 10)
+            app.wait_until(lambda: [line.text for line in window._start.files.lines] == ["a.txt"], 10)
+            window._start.files._links[0].value += 1
+            app.wait_until(lambda: window.current_file.value == "a.txt", 10)
+            assert window.open_files.to_list() == ["a.txt", START_KEY]
+            window._menu_bar._view_chosen("Start Page")
+            app.wait_until(lambda: window.current_file.value == START_KEY, 10)
+        assert {"Start", "Start here", "Go to File", "Recent files"} <= set(prism._texts(window))
+    finally:
+        window.close()
+
+
+def test_the_lines_follow_what_there_is(tmp_path, missing):
+    opened = []
+    window = _open(tmp_path)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            files = window._start.files
+            window._post(lambda: files.show([Line(name, "", panel_icons.FILES, opened.append) for name in ("one.py", "two.c", "three.md")]))
+            app.wait_until(lambda: len(files._places.to_list()) == 3, 10)
+            window._post(lambda: files.show([Line("two.c", "src", panel_icons.FILES, lambda: opened.append("two.c"))]))
+            app.wait_until(lambda: len(files._places.to_list()) == 1, 10)
+            files._links[0].value += 1
+            app.wait_until(lambda: opened == ["two.c"], 10)
+        shown = prism._texts(window)
+        assert {"two.c", "src"} <= set(shown) and "three.md" not in shown
     finally:
         window.close()

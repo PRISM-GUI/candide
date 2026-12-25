@@ -141,6 +141,7 @@ class MenuBar:
         actions = {
             "Terminal": self.w._terminals.toggle,
             "New Terminal": self.w._terminals.new,
+            "Start Page": self.w._start.show,
             "Module Map": self.w._show_module_map,
             "Trends": self.w._show_trends,
             "Waves": self.w._waves.show,

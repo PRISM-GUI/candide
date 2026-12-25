@@ -151,7 +151,7 @@ Asked by the user, 2026-12-25.
 Asked by the user, 2026-12-25: better integration, for example an easy limit on how many files compile at the same time, for small machines.
 
 - The limit is done, 2026-12-25: Settings > "Files compiled at once", for Meson, CMake, Cargo, Go and Arduino. Left: a limit that
-  follows the free memory, one for a single project, how far a build is (37 of 120) in the status bar, the slowest files at its end.
+  follows the free memory, one for a single project, the slowest files at its end. How far a build is (37 of 120) is in the status bar since 2026-12-25.
 
 ## FPGA and microcontrollers
 
@@ -192,6 +192,8 @@ Asked by the user, 2026-12-25, in the evening of the first version:
 - **The chip after place and route**, linked to the code and to the diagrams, as the Assembly tab links a function to its instructions:
   the die with what each cell and wire comes from, a click on a line of code lights its cells, a click on a cell opens its line; use and
   timing by module, the critical path drawn on the chip.
+  Built the same day: View > Chip (docs/manual/boards.md). Left: the wires of a net or of the slowest path as they are routed, from a box of the
+  block diagram to its cells and back, the whole chip's outline with what is free, two builds compared, more than one path.
 
 Looked into the same day. nextpnr writes all of it without its window, for every family: `--write` a JSON with the place of each cell
 (`NEXTPNR_BEL`: `X3Y43/LUT0`, a tile and a slot in it) and the route of each net (`ROUTING`), `--report` the use and the critical paths,

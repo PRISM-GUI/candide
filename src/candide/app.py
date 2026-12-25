@@ -114,7 +114,7 @@ from candide.plugins.compiler_column import column_said
 from candide.plugins import coverage_model
 from candide.plugins.pytest_tests import has_tests
 from candide.ui.menu_bar import MenuBar
-from candide.ui.meson_panel import Items, OptionsTable, Rows, Sections
+from candide.ui.meson_panel import Items, OptionsTable, Rows
 from candide.ui.meson_window import BUILDTYPES, MesonSide
 from candide.ui.diagram_export import ExportMenu
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
@@ -141,7 +141,7 @@ from candide.ui.symbol_graph_panel import (
     SymbolGraphPanel,
 )
 from candide.ui.setup_window import SetupSide
-from candide.ui.start_tab import StartTab
+from candide.ui.start_tab import START_KEY, StartTab
 from candide.ui.start_window import shown as shown_folder
 from candide.ui.unsaved import Unsaved
 from candide.ui.symbols import (
@@ -220,21 +220,16 @@ def highlight_of(core: Core, path: str) -> str:
     return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
 
 
+# The tools that open as a tab among the files.
+_TOOL_TITLES = {
+    START_KEY: "Start", TRENDS_KEY: "Trends", MODULES_KEY: "Module map", ASSEMBLY_KEY: "Assembly", WAVES_KEY: "Waves",
+    BLOCKS_KEY: "Block Diagram", CHIP_KEY: "Chip", PROFILE_KEY: "Profile",
+}
+
+
 def _tab_title(key: str, library: set[str]) -> str:
-    if key == TRENDS_KEY:
-        return "Trends"
-    if key == MODULES_KEY:
-        return "Module map"
-    if key == ASSEMBLY_KEY:
-        return "Assembly"
-    if key == WAVES_KEY:
-        return "Waves"
-    if key == BLOCKS_KEY:
-        return "Block Diagram"
-    if key == CHIP_KEY:
-        return "Chip"
-    if key == PROFILE_KEY:
-        return "Profile"
+    if key in _TOOL_TITLES:
+        return _TOOL_TITLES[key]
     if is_page_key(key):
         return pathlib.PurePath(page_path(key)).name
     if is_diagram_key(key):
@@ -406,6 +401,7 @@ class _Window(prism.Model):
         self._installing: set[str] = set()
         self._reloading: str | None = None
         self._closed = False
+        self._busy = ""  # what the status says of the command that runs
         self._calls: queue.SimpleQueue = queue.SimpleQueue()
         self._logic_thread: int | None = None  # known once a posted call has run on it
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
@@ -626,6 +622,7 @@ class _Window(prism.Model):
                 ),
                 vb.status_bar(
                     lambda: (
+                        vb.widget(self.start_button),
                         vb.widget(self.status),
                         vb.widget(self.git_branch),
                         vb.widget(self.server),
@@ -822,7 +819,7 @@ class _Window(prism.Model):
             document.jump_to(hit.line, hit.byte)
 
     def _run_command(self, name: str, /, *, worker=None, **args):
-        self.status.value = f"{menus.said(name)}\u2026"
+        self._busy = self.status.value = f"{menus.said(name)}\u2026"
         future = self._submitted(name, worker or self._runner, args)
         future.add_done_callback(
             lambda future: self._post(lambda: self._command_done(name, future))
@@ -840,7 +837,13 @@ class _Window(prism.Model):
                 return refused
         return worker.submit(self.core.commands.run, name, **args)
 
+    def _say_how_far(self, said: str) -> None:
+        """Of the command that runs; not over what was said since."""
+        if self._busy and self.status.value.startswith(self._busy):
+            self.status.value = f"{self._busy} {said}"
+
     def _command_done(self, name: str, future) -> None:
+        self._busy = ""
         try:
             result = future.result()
         except tools.InstallError as error:  # the message names the server and pip's last line
@@ -2009,6 +2012,9 @@ class _Window(prism.Model):
         return {key: lambda: None for item in menus.items() if item.needs == "notebook" and (key := self._keys.get(item.id))}
 
     def _build_document(self, vb, path: str) -> None:
+        if path == START_KEY:
+            self._start.build(vb)
+            return
         if path == TRENDS_KEY:
             self._trends.build(vb)
             return
@@ -2175,7 +2181,9 @@ class _Window(prism.Model):
             self.open_files.set(names.index(key), key)
 
     def _tab_tooltip(self, key: str) -> str:
-        if key in (TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, CHIP_KEY, PROFILE_KEY) or any(
+        if key in _TOOL_TITLES:
+            return _TOOL_TITLES[key]
+        if any(
             is_one(key) for is_one in (is_page_key, is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
         ):
             return key
@@ -2401,7 +2409,7 @@ class _Window(prism.Model):
         names = self._file_pages.tabs_closed(names)
         if ASSEMBLY_KEY not in names:
             self._assembly.leave()
-        names = self._without_diagram_tabs(names) - {TRENDS_KEY, MODULES_KEY, ASSEMBLY_KEY, WAVES_KEY, BLOCKS_KEY, CHIP_KEY, PROFILE_KEY}
+        names = self._without_diagram_tabs(names) - _TOOL_TITLES.keys()
         for key in self._library - names:
             self._library.discard(key)
             del self._documents[key], self._names[key]
@@ -2798,9 +2806,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         open_files = prism.list_field([])
         current_file = prism.field("")
         start_title = prism.label(core.workspace.root.name, heading=True)
-        start_project_rows, start_do_rows, start_files_rows = Rows(), Rows(), Rows()
-        start_rows = Sections(("This project", start_project_rows), ("Start here", start_do_rows), ("Recent files", start_files_rows))
-        start_tree = prism.tree_field(start_rows)
+        start_button = prism.button(panel_icons.START, primary=False, tooltip="Start page: what the project has, what to do in it, the last files")
         np_list_popup = prism.popup(modal=True, width=520)
         np_list_title = prism.label("New Project", heading=True)
         np_list = prism.list_field([])
