@@ -180,5 +180,11 @@ Asked by the user, 2026-12-25, in the evening of the first version:
   each box a link to its Python class.
 - **The chip after place and route**, linked to the code and to the diagrams, as the Assembly tab links a function to its instructions:
   the die with what each cell and wire comes from, a click on a line of code lights its cells, a click on a cell opens its line; use and
-  timing by module, the critical path drawn on the chip. To look at first: how nextpnr's own window gets the layout of the chip, and what
-  nextpnr writes to files (placed and routed JSON, its report, SVG) for each family the user has (Gowin, ECP5, GateMate).
+  timing by module, the critical path drawn on the chip.
+
+Looked into the same day. nextpnr writes all of it without its window, for every family: `--write` a JSON with the place of each cell
+(`NEXTPNR_BEL`: `X3Y43/LUT0`, a tile and a slot in it) and the route of each net (`ROUTING`), `--report` the use and the critical paths,
+`--placed-svg` and `--routed-svg` its own drawing. Most cells keep `src`, the lines they come from, the user's after those of Yosys's
+library (`...cells_map.v:31.7|src/my_tool.vhd:22.5`), as the Assembly tab's debug information. So: the chip as a grid of tiles from the
+places themselves, coloured by module, first; the exact shapes of its window (`gui/fpgaviewwidget.cc`) are in the program only. LiteX has
+no diagram tool: its `csr.json` names the memory map, the registers and each peripheral with its class, which a diagram can be made from.
