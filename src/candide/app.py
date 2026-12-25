@@ -95,6 +95,7 @@ from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapS
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
 from candide.ui.profile_tab import HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
+from candide.ui.run_window import RunSide
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
 from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tools import WindowTools
@@ -412,6 +413,7 @@ class _Window(prism.Model):
         self._waves = WavesSide(self)
         self._blocks = BlocksSide(self)
         self._profile = ProfileSide(self)
+        self._runs = RunSide(self)
         by_pytest = core.tests is not None and has_tests(core.workspace.files())
         if system or by_pytest:
             self._tests = TestsSide(self, copy_text, system, by_pytest)
@@ -571,6 +573,7 @@ class _Window(prism.Model):
                 vb.popup(self.st_popup, self._settings.build),
                 vb.popup(self.su_popup, self._setup.build),
                 self._python and vb.popup(self.py_popup, self._python.build),
+                vb.popup(self.ro_popup, self._runs.build),
                 self._offers.build(vb),
                 vb.dock(
                     self.layout,
@@ -1294,9 +1297,11 @@ class _Window(prism.Model):
 
     def _run_chosen(self, label: str) -> None:
         if label == "Run File":
-            self._run_file()
+            self._runs.file()
         elif label == "Run Target\u2026":
-            self._show_run_targets()
+            self._runs.choose_target()
+        elif label == "Run Options\u2026":
+            self._runs.show()
         elif label == "Profile File":
             self._profile.profile_file()
         elif label == "Profile Target\u2026":
@@ -1304,7 +1309,7 @@ class _Window(prism.Model):
         elif label == "Simulate":
             self._waves.simulate()
         elif label == "Run Again":
-            self._profile.run_again()
+            self._runs.again()
         elif label in _TEST_ITEMS:
             self._on_tests(_TEST_ITEMS[label])
         elif label == "Python Environment\u2026":
@@ -1318,23 +1323,9 @@ class _Window(prism.Model):
         else:
             act(self._tests)
 
-    def _run_file(self) -> None:
-        if self._path is None:
-            self.status.value = "Open a file first"
-            return
-        if self._refuse_library("run"):
-            return
-        self._run_command("run.file", worker=self.core.builder, path=self._path)
-
     def _executables(self) -> list[str]:
         model = self._meson.model()
         return [target.name for target in model.targets if target.type == "executable"] if model else []
-
-    def _show_run_targets(self) -> None:
-        self._choose(
-            self._executables(),
-            lambda name: self._run_command("run.target", worker=self.core.builder, target=name),
-        )
 
     def _refuse_library(self, verb: str) -> bool:
         """True, saying so, when the shown tab is a library file."""
@@ -2725,6 +2716,17 @@ def build_window(core: Core, initial=None) -> prism.Model:
         nv_mode = prism.label("", tooltip="The mode of Neovim, which has the editors' keys")
         py_there = prism.field(False)
         py_state = prism.button("", primary=False, tooltip="The project's Python environment: make it, or make it again")
+        ro_popup = prism.popup(modal=True, width=640)
+        ro_program = prism.choice([])
+        ro_arguments = prism.text_field("", placeholder="As in a shell: --fast \"two words\"")
+        ro_variables = prism.text_field("", placeholder="LOG=debug DATA=/tmp/data")
+        ro_folder = prism.text_field("", placeholder="Its own: the project's for a file, the build's for a target")
+        ro_terminal = prism.checkbox(False, "Run it in the Terminal panel, for a program that asks for something")
+        ro_note = prism.label("", wrap=True)
+        ro_ready = prism.field(True)
+        ro_cancel = prism.button("Cancel", primary=False)
+        ro_save = prism.button("Save", primary=False)
+        ro_run = prism.button("Save and Run")
         py_popup = prism.popup(modal=True, width=640)
         py_title = prism.label("", wrap=True)
         py_version = prism.text_field("", placeholder="The one the project asks for, or a version: 3.13")

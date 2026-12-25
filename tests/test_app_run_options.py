@@ -1,0 +1,83 @@
+import sys
+
+import prism
+import pytest
+
+from candide.app import build_window
+from candide.core.core import open_workspace
+from candide.core.run_options import RunOptions
+from candide.core.trust import Trust
+
+SAYS = "import os, sys\nprint('got', sys.argv[1:], os.environ.get('MODE'))\n"
+
+
+@pytest.fixture
+def window(tmp_path):
+    (tmp_path / "a.py").write_text(SAYS)
+    (tmp_path / "asks.py").write_text("print('hello', input('Who? '))\n")
+    (tmp_path / "notes.txt").write_text("")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window.app = app
+            yield window
+    finally:
+        window.close()
+
+
+def _choose(window, path, label):
+    window._post(lambda: window._open(path))
+    window.app.wait_until(lambda: window.current_path == path, 20)
+    window._post(lambda: window._run_chosen(label))
+
+
+def _said(window):
+    last = window.core.output.last("run")
+    return list(last[1]) if last is not None else []
+
+
+def test_the_form_keeps_how_a_file_runs_and_runs_it(window):
+    _choose(window, "a.py", "Run Options\u2026")
+    window.app.wait_until(lambda: window.ro_popup.open, 20)
+    assert window.ro_program.value == "a.py" and window.ro_ready.value
+    window.ro_arguments.value = '--name "ada'
+    window.app.wait_until(lambda: not window.ro_ready.value, 20)
+    assert window.ro_note.value == "A quote is not closed."
+    window.ro_arguments.value = '--name "ada l"'
+    window.ro_variables.value = "MODE=fast"
+    window.app.wait_until(lambda: window.ro_note.value == "It is given: \u201c--name\u201d  \u201cada l\u201d", 20)
+    window._post(window.ro_arguments.focus)
+    window.app.press_keys(["Enter"])
+    window.app.wait_until(lambda: "got ['--name', 'ada l'] fast" in _said(window), 30)
+    assert not window.ro_popup.open
+    _choose(window, "a.py", "Run Options\u2026")
+    window.app.wait_until(lambda: window.ro_popup.open, 20)
+    assert (window.ro_arguments.value, window.ro_variables.value) == ('--name "ada l"', "MODE=fast")
+
+
+def test_a_file_that_does_not_run_has_no_form(window):
+    _choose(window, "notes.txt", "Run Options\u2026")
+    window.app.wait_until(lambda: window.status.value.startswith("Nothing here runs"), 20)
+    assert not window.ro_popup.open
+
+
+def test_the_options_follow_a_file_that_is_renamed(window):
+    window.core.run_options.keep("a.py", RunOptions("x"))
+    window._post(lambda: window._moves.follow("a.py", "b.py"))
+    window.app.wait_until(lambda: window.core.run_options.programs() == ["b.py"], 20)
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not prism.has_terminal, reason="no terminal in this build of PRISM")
+def test_a_program_that_asks_runs_in_the_terminal_and_again_in_the_same_tab(window):
+    window.core.run_options.keep("asks.py", RunOptions(terminal=True))
+    _choose(window, "asks.py", "Run File")
+    side = window._terminals
+    window.app.wait_until(lambda: window.tm_tabs.to_list() == ["asks.py"] and "Who?" in side.terminal("asks.py").text, 30)
+    assert side.busy_names() == ["asks.py"]
+    window._post(lambda: side.terminal("asks.py").send(b"ada\r"))
+    window.app.wait_until(lambda: "hello ada" in side.terminal("asks.py").text and "[ended with code 0]" in side.terminal("asks.py").text, 20)
+    window._post(lambda: window._run_chosen("Run Again"))
+    window.app.wait_until(lambda: side.busy_names() == ["asks.py"] and "hello" not in side.terminal("asks.py").text, 20)
+    assert window.tm_tabs.to_list() == ["asks.py"]
+    window._post(lambda: side.terminal("asks.py").stop())

@@ -515,7 +515,7 @@ def test_running_or_debugging_a_library_tab_is_refused(long_project, library):
             _in_library(window, app, library)
             stop = window.core.debugger.state
 
-            window._run_file()
+            window._runs.file()
             assert window.status.value == "lib.py is a library file: it is not run"
             window._debug.debug_file()
             assert window.status.value == "lib.py is a library file: it is not debugged"

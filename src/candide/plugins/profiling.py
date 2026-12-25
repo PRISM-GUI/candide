@@ -17,10 +17,11 @@ from candide.core.files import read_regular
 from candide.core.profiles import Profile
 from candide.core.programs import find
 from candide.core.python_env import names_its_needs
+from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.workspace import project_python
 from candide.plugins.meson_jobs import Finished
-from candide.plugins.run import Built, RunPlugin, exit_line, kind_of, python_env
+from candide.plugins.run import Built, Program, RunPlugin, exit_line, kind_of, python_env
 
 SAMPLER = pathlib.Path(__file__).parent.parent / "sampler.py"
 NOTHING = "Nothing was profiled yet: run.profile_file and run.profile_target do it"
@@ -111,7 +112,7 @@ class Profiler:
         out = self._new_file()
         sampled = [str(SAMPLER), str(out), path]
         argv = [each for part in command for each in (sampled if part == "{path}" else [part.format(python=python)])]
-        finished = self._run.run(argv, self._root, python_env(self._core))
+        finished = self._run.run(self._run.as_wanted(path, Program(argv, self._root, python_env(self._core))))
         return self._read(out, path, finished, _CLOCK)
 
     # C and C++
@@ -123,7 +124,8 @@ class Profiler:
         out = self._new_file()
         data = out.with_suffix(".perf")
         try:
-            finished = self._run.run(perf.record_command(program, data, [str(built.executable)]), built.folder)
+            command = perf.record_command(program, data, [str(built.executable)])
+            finished = self._run.run(self._run.as_wanted(of_target(target), Program(command, built.folder, {})))
             reader = perf.Reader()
             if data.is_file():
                 self._run.aside(perf.script_command(program, data), built.folder, reader.line)

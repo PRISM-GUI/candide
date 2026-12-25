@@ -66,11 +66,12 @@ class _Shell:
         self.name = ""
         self.started = 0.0
         self.program: list[str] = []  # what it runs; none for the user's shell
+        self.place: tuple[str, dict[str, str]] | None = None  # the folder and the variables of a program of the project
 
     @property
     def busy(self) -> bool:
         """Closing it would end something: not so for a program that only shows what runs elsewhere."""
-        return self.term.busy and not self.program
+        return self.term.running if self.place is not None else self.term.busy and not self.program
 
 
 class TerminalSide:
@@ -166,13 +167,25 @@ class TerminalSide:
                 return
         self._open(name, argv)
 
-    def _open(self, name: str, argv: list[str]) -> None:
+    def run(self, name: str, argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> None:
+        """A program of the project, in the tab where it ran before: started again there. The tab stays when it ends."""
+        place = (str(cwd), env)
+        for shell in self._shells.values():
+            if shell.place is not None and shell.name == name:
+                shell.program, shell.place = argv, place
+                self._select(name)
+                self._show()
+                self.restart()
+                return
+        self._open(name, argv, place)
+
+    def _open(self, name: str, argv: list[str], place: tuple[str, dict[str, str]] | None = None) -> None:
         w = self.w
         if not prism.has_terminal:
             w.status.value = NOT_HERE
             return
         shell = self._ready()
-        shell.name, shell.program = free_name(name, self._shells), argv
+        shell.name, shell.program, shell.place = free_name(name, self._shells), argv, place
         self._connect(shell)
         self._shells[shell.name] = shell
         self._start(shell)
@@ -273,12 +286,13 @@ class TerminalSide:
         # A folder from elsewhere may ship an environment whose `ls` is not ls.
         trusted = Trust().trusts(root)
         environment = {**python_env(core), **project_environment(project_python(root), os.environ)} if trusted else {}
+        folder, variables = shell.place or (str(root), {})
         command = shell.program or shell_command()
         shell.term.stop()
         shell.term.feed(_RESET)
         shell.started = time.monotonic()
         try:
-            shell.term.run(command, cwd=str(root), env=environment)
+            shell.term.run(command, cwd=folder, env={**environment, **variables})
         except (OSError, RuntimeError) as error:
             shell.term.feed(f"cannot start {command[0]}: {error}\r\n".encode())
         self._focus()
@@ -286,7 +300,7 @@ class TerminalSide:
     def _ended(self, shell: _Shell, code: int) -> None:
         if self._shells.get(shell.name) is not shell:
             return
-        if code and time.monotonic() - shell.started < _STARTED_SECONDS:
+        if shell.place is not None or (code and time.monotonic() - shell.started < _STARTED_SECONDS):
             shell.term.feed(f"\r\n[ended with code {code}]\r\n".encode())
             return
         self.w.tm_tabs.erase(self.w.tm_tabs.to_list().index(shell.name))

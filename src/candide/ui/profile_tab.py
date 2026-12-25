@@ -136,6 +136,7 @@ class ProfileSide:
     def _run(self, command: str, **arguments) -> None:
         """What the user asked for is shown once it is there; an agent's only changes the tab."""
         before = self._latest()
+        self.w._runs.not_in_terminal()
         done = self.w._run_command(command, worker=self.w.core.builder, **arguments)
         done.add_done_callback(lambda _done: self.w._post(lambda: self._show_new(before)))
 

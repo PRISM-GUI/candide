@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (Meson, CMake or an FPGA project) or "no_build", "build_folders" (Meson's or CMake's), "perf" (such a project on Linux), "simulates" (an FPGA project), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either), "notebook" (one is in front), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -23,7 +23,7 @@ class Item(NamedTuple):
 
 SEPARATOR = "-"
 _ACROSS = "Ctrl+Alt+" if sys.platform == "darwin" else "Alt+"  # Option+Left moves by word in a Mac's text
-GREYED = frozenset({"file", "tests", "debugging"})
+GREYED = frozenset({"file", "runs", "tests", "debugging"})
 
 FILE_MENU = (
     Item("New File\u2026", "window.new_file", "Ctrl+N"),
@@ -104,6 +104,7 @@ BUILD_MENU = (
 RUN_MENU = (
     Item("Run File", "window.run_file", "Ctrl+Shift+F10", needs="file"),
     Item("Run Target\u2026", "window.run_target", needs="build_folders"),
+    Item("Run Options\u2026", "window.run_options", needs="runs"),
     Item("Profile File", "window.profile_file", needs="file"),
     Item("Profile Target\u2026", "window.profile_target", needs="perf"),
     Item("Simulate", "window.simulate", "F5", needs="simulates"),
@@ -247,6 +248,7 @@ _NOT_IN_MENUS = {
     "python.update_package": "Updating a package",
     "notebook.edit": "Changing a cell of a notebook",
     "notebook.run": "Running cells of a notebook",
+    "run.set_options": "Keeping how it runs",
     "run.profile_file": "Profiling a file",
     "run.profile_target": "Profiling a target",
     "run.open_profile": "Reading the profile",

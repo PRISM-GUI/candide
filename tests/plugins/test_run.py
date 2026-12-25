@@ -306,3 +306,55 @@ def test_run_file_uses_the_virtualenv_python_of_the_workspace(tmp_path):
     core.commands.run("run.file", path="hello.py")
 
     assert _shown(events)[0] == f"$ {core.workspace.root / 'env' / 'bin' / 'python'} -u hello.py"
+
+
+SAYS = "import os, sys\nprint(sys.argv[1:], os.environ.get('MODE'), os.path.basename(os.getcwd()))\n"
+
+
+def test_a_file_runs_with_the_options_kept_for_it_and_run_again_with_those_of_then(tmp_path):
+    _script(tmp_path, "a.py", SAYS)
+    (tmp_path / "data").mkdir()
+    core = _core(tmp_path)
+    events = _capture(core)
+    run = core.commands.run
+    assert run("run.set_options", program="a.py", arguments='--n "two words"', variables="MODE=fast", folder="data") == "kept"
+    assert run("run.options", program="a.py") == {
+        "arguments": '--n "two words"', "variables": "MODE=fast", "folder": "data", "terminal": False
+    }
+    run("run.file", path="a.py")
+    assert "['--n', 'two words'] fast data" in _shown(events)
+    run("run.set_options", program="a.py", arguments="later")
+    run("run.again")
+    assert f"['later'] None {tmp_path.name}" in _shown(events)
+
+
+def test_arguments_given_to_a_run_are_for_it_and_its_repeats_only(tmp_path):
+    _script(tmp_path, "a.py", SAYS)
+    core = _core(tmp_path)
+    events = _capture(core)
+    core.commands.run("run.set_options", program="a.py", arguments="kept", variables="MODE=x")
+    core.commands.run("run.file", path="a.py", arguments="once")
+    core.commands.run("run.again")
+    core.commands.run("run.file", path="a.py")
+    said = [line for line in _shown(events) if line.startswith("[")]
+    assert said == [f"['once'] x {tmp_path.name}"] * 2 + [f"['kept'] x {tmp_path.name}"]
+
+
+def test_options_that_cannot_be_are_refused_and_not_kept(tmp_path):
+    core = _core(tmp_path)
+    for wrong in ({"arguments": '"'}, {"variables": "MODE"}, {"folder": "missing"}):
+        with pytest.raises(ValueError):
+            core.commands.run("run.set_options", program="a.py", **wrong)
+    assert core.run_options.programs() == []
+
+
+def test_a_target_runs_with_the_options_kept_for_it(tmp_path):
+    build = tmp_path / "build"
+    build.mkdir()
+    write_program(build, "hello", SAYS)
+    core = _core(tmp_path)
+    _meson(core, build, calls=[])
+    events = _capture(core)
+    core.commands.run("run.set_options", program="target:hello", arguments="a b", folder=".")
+    core.commands.run("run.target", target="hello")
+    assert f"['a', 'b'] None {tmp_path.name}" in _shown(events)

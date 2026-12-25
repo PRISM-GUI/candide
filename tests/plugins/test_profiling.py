@@ -180,3 +180,17 @@ def test_perf_is_never_one_of_the_project_and_set_up_tools_lists_it(core, monkey
     [check] = core.profiler._tool_checks()
     assert (check.title, check.missing, check.needed) == ("perf", True, False)
     assert "Set Up Tools" in core.commands.run("run.profile_target", target="prog")
+
+
+def test_a_program_is_profiled_with_the_options_kept_for_it(core, tmp_path):
+    (core.workspace.root / "data").mkdir()
+    _write(core, "a.py", BUSY + "import os, sys\nprint(sys.argv[1:], os.environ['MODE'], os.path.basename(os.getcwd()))\nbusy(0.1)\n")
+    core.commands.run("run.set_options", program="a.py", arguments="one two", variables="MODE=x", folder="data")
+    assert "Profiled" in core.commands.run("run.profile_file", path="a.py")
+    assert list(core.output.last("run")[1]) == ["['one', 'two'] x data"]
+
+
+def test_a_target_is_profiled_with_the_options_kept_for_it(core, target):
+    core.commands.run("run.set_options", program="target:prog", arguments="one 'two three'")
+    core.commands.run("run.profile_target", target="prog")
+    assert core.output.last("run")[0].title.endswith("prog one two three")

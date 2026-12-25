@@ -134,6 +134,9 @@ class FileMoves:
         for path in w._recent_files.paths_kept():
             if now := moved(path, old, new):
                 w._recent_files.move(path, now)
+        for path in w.core.run_options.programs():
+            if now := moved(path, old, new):
+                w.core.run_options.move(path, now)
         files = {*w._documents.keys() - w._library, *w._folded.paths()}
         w._folded.moved({path: now for path in files if (now := moved(path, old, new))})
         shown = w.current_file.value

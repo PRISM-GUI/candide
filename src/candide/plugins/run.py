@@ -4,12 +4,13 @@ or an executable target once its build succeeds. Run Again repeats the last one;
 import os
 import pathlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.core import Core
 from candide.core.languages import Language
 from candide.core.python_env import names_its_needs, uv_program
+from candide.core.run_options import RunOptions, of_target
 from candide.core.runner import RunHandle
 from candide.core.workspace import project_python
 from candide.plugins.meson_jobs import Finished, Jobs
@@ -54,6 +55,15 @@ class Built:
     folder: pathlib.Path  # where it runs
 
 
+@dataclass(frozen=True)
+class Program:
+    """All that is needed to start it."""
+
+    argv: list[str]
+    cwd: pathlib.Path
+    env: dict[str, str]
+
+
 class RunPlugin:
     def __init__(self, core: Core):
         self._core = core
@@ -72,12 +82,39 @@ class RunPlugin:
             ("run.file", self.file, True),
             ("run.target", self.target, True),
             ("run.again", self.again, True),
+            ("run.options", self.options, False),
+            ("run.set_options", self.set_options, True),
             ("run.stop", self.stop, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
 
-    def file(self, path: str) -> str:
-        """Run a file with its language's run command, from the project's root."""
+    def file(self, path: str, arguments: str | None = None) -> str:
+        """Run a file with its language's run command, from the project's root. `arguments`, as typed in a shell, go to it
+        this time only; without them, those the user keeps for it (run.options)."""
+        return self._go(lambda: self.program_of_file(path, arguments))
+
+    def target(self, target: str, arguments: str | None = None) -> str:
+        """Build an executable target of the active build folder, then run it there. `arguments`, as typed in a shell, go to
+        it this time only; without them, those the user keeps for it (run.options)."""
+        built = self.built(target)
+        return built if isinstance(built, str) else self._go(lambda: self.program_of(target, built, arguments))
+
+    def options(self, program: str) -> dict[str, str | bool]:
+        """How a program runs, is debugged and is profiled: its arguments, variables and folder. `program`: a file's path, or
+        `target:NAME`."""
+        return asdict(self._core.run_options.of(program))
+
+    def set_options(self, program: str, arguments: str = "", variables: str = "", folder: str = "", terminal: bool = False) -> str:
+        """Keep how a program runs from now on, whoever starts it: a file's path, or `target:NAME`. `arguments` as typed in a
+        shell, `variables` as `NAME=value OTHER=value`, `folder` from the project's ("": the program's own), `terminal`: in
+        the Terminal panel when the user runs it, for one that asks for something."""
+        options = RunOptions(arguments, variables, folder, terminal)
+        options.words(), options.environment(), options.cwd(self._core.workspace.root, self._core.workspace.root)
+        self._core.run_options.keep(program, options)
+        return "kept"
+
+    def program_of_file(self, path: str, arguments: str | None = None) -> Program | str:
+        """What runs a file; or why nothing does."""
         language = self._core.languages.for_path(path)
         if language is None or not language.run:
             return f"No way to run {kind_of(path, language)} files"
@@ -85,14 +122,22 @@ class RunPlugin:
         if language.name == "python" and names_its_needs(root / path):
             if (uv := uv_program()) is None:
                 return f"{path} names the packages it needs, and uv is what installs them: see File > Set Up Tools"
-            return self._start([uv, "run", "--script", path], root)
+            return self.as_wanted(path, Program([uv, "run", "--script", path], root, {}), arguments)
         argv = [part.format(python=project_python(root), path=path) for part in language.run]
-        return self._start(argv, root, python_env(self._core))
+        return self.as_wanted(path, Program(argv, root, python_env(self._core)), arguments)
 
-    def target(self, target: str) -> str:
-        """Build an executable target of the active build folder, then run it there."""
-        built = self.built(target)
-        return built if isinstance(built, str) else self._start([str(built.executable)], built.folder)
+    def program_of(self, target: str, built: Built, arguments: str | None = None) -> Program:
+        return self.as_wanted(of_target(target), Program([str(built.executable)], built.folder, {}), arguments)
+
+    def as_wanted(self, name: str, program: Program, arguments: str | None = None) -> Program:
+        """`program` with the options kept for `name`; a file is named from the project's folder, so in full from another."""
+        options = self._core.run_options.of(name)
+        if arguments is not None:
+            options = replace(options, arguments=arguments)
+        root = self._core.workspace.root
+        folder = options.cwd(root, program.cwd)
+        argv = [str(root / name) if word == name and folder != root else word for word in program.argv]
+        return Program([*argv, *options.words()], folder, {**program.env, **options.environment()})
 
     def built(self, target: str) -> Built | str:
         """The program of `target`, once its build is done; or why there is none."""
@@ -138,16 +183,21 @@ class RunPlugin:
             aside.cancel()
         return self._jobs.cancel_all() or building or aside is not None
 
-    def _start(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> str:
-        return self.repeatable(lambda: exit_line(self.run(argv, cwd, env)))
+    def _go(self, make: Callable[[], Program | str]) -> str:
+        """Run Again makes it again: with the options of then."""
+        program = make()
+        if isinstance(program, str):
+            return program
+        self._last = lambda: self._go(make)
+        return exit_line(self.run(program))
 
     def repeatable(self, act: Callable[[], str]) -> str:
         """What Run Again does from now on."""
         self._last = act
         return act()
 
-    def run(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None = None) -> Finished:
-        return self._jobs.run(_KEY, argv, cwd, cancellable=True, env=env)
+    def run(self, program: Program) -> Finished:
+        return self._jobs.run(_KEY, program.argv, program.cwd, cancellable=True, env=program.env)
 
     def aside(self, argv: list[str], cwd: pathlib.Path, on_line: Callable[[str], None]) -> bool:
         """A tool that reads what a run left, and shows nothing itself; Stop ends it. True when it went to its end."""
@@ -162,6 +212,6 @@ class RunPlugin:
 def activate(core: Core):
     from candide.plugins.profiling import Profiler  # it is made of this one
 
-    run = RunPlugin(core)
+    run = core.programs = RunPlugin(core)
     core.profiler = Profiler(core, run)
     return run.cancel_running

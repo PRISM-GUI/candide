@@ -1,0 +1,178 @@
+"""Running the shown file or a target, and the form that says how: its arguments, variables and folder, and whether it runs
+in the Terminal panel, where it can be answered. Held by the window, `w`: its ro_* fields. UI thread, but where it is said."""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Callable
+from concurrent.futures import Future
+
+import prism
+
+from candide.core.run_options import OptionsError, RunOptions, of_target
+from candide.plugins.run import Program
+
+_NOTHING = "Nothing here runs: open a file that does, or configure a build that makes a program"
+
+
+class RunSide:
+    def __init__(self, window):
+        self.w = window
+        self._programs: dict[str, str] = {}  # the program's name for the options, by what the form shows
+        self._in_terminal: Callable[[], None] | None = None  # what Run Again repeats, when it was not in the Run panel
+        window.ro_program.observe(lambda _label: self._fill())
+        for field in (window.ro_arguments, window.ro_variables, window.ro_folder):
+            field.observe(lambda _text: self._check())
+            field.on_submit(lambda _text: self._save_and_run())
+        window.ro_cancel.observe(lambda _clicks: setattr(window.ro_popup, "open", False))
+        window.ro_save.observe(lambda _clicks: self.save())
+        window.ro_run.observe(lambda _clicks: self._save_and_run())
+
+    def build(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.form(
+                    lambda: (
+                        vb.form_row("Program", w.ro_program),
+                        vb.form_row("Arguments", w.ro_arguments),
+                        vb.form_row("Variables", w.ro_variables),
+                        vb.form_row("Folder", w.ro_folder),
+                        prism.has_terminal and vb.form_row("", w.ro_terminal),
+                    )
+                ),
+                vb.widget(w.ro_note),
+                vb.hstack(
+                    lambda: (
+                        vb.spacer(),
+                        vb.widget(w.ro_cancel),
+                        vb.enabled_if(w.ro_ready, lambda: vb.hstack(lambda: (vb.widget(w.ro_save), vb.widget(w.ro_run)))),
+                    )
+                ),
+            )
+        )
+
+    # Running
+
+    def file(self) -> None:
+        w = self.w
+        if w._path is None:
+            w.status.value = "Open a file first"
+        elif not w._refuse_library("run"):
+            self._run(w._path)
+
+    def choose_target(self) -> None:
+        self.w._choose(self.w._executables(), lambda name: self._run(of_target(name)))
+
+    def again(self) -> None:
+        if self._in_terminal is not None:
+            self._in_terminal()
+        else:
+            self.w._profile.run_again()
+
+    def not_in_terminal(self) -> None:
+        """Something else was run since."""
+        self._in_terminal = None
+
+    def _run(self, program: str) -> None:
+        w, target = self.w, _target(program)
+        if self._options(program).terminal and prism.has_terminal and w.core.programs is not None:
+            self._start_in_terminal(program)
+            return
+        self.not_in_terminal()
+        command, about = ("run.file", {"path": program}) if target is None else ("run.target", {"target": target})
+        w._run_command(command, worker=w.core.builder, **about)
+
+    def _start_in_terminal(self, program: str) -> None:
+        self._in_terminal = lambda: self._start_in_terminal(program)
+        self.w.status.value = f"Starting {_label(program)}\u2026"
+        future = self.w.core.builder.submit(self._program, program)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._made(program, done)))
+
+    def _program(self, program: str) -> Program | str:  # worker thread: a target is built
+        programs, target = self.w.core.programs, _target(program)
+        if target is None:
+            return programs.program_of_file(program)
+        built = programs.built(target)
+        return built if isinstance(built, str) else programs.program_of(target, built)
+
+    def _made(self, program: str, done: Future) -> None:
+        made = done.exception() or done.result()
+        if not isinstance(made, Program):
+            self.w.status.value = str(made)
+            return
+        self.w.status.value = f"{_label(program)} runs in the Terminal panel"
+        self.w._terminals.run(pathlib.PurePath(_label(program)).name, made.argv, made.cwd, made.env)
+
+    # The form
+
+    def show(self) -> None:
+        """For the shown file, else for the first program there is."""
+        w, path = self.w, self.w._path
+        language = w.core.languages.for_path(path) if path is not None and path not in w._library else None
+        files = [path] if language is not None and language.run else []
+        targets = w._executables() if w._meson.system in ("meson", "cmake") else []
+        self._programs = {_label(program): program for program in [*files, *map(of_target, targets)]}
+        if not self._programs:
+            w.status.value = _NOTHING
+            return
+        w.ro_program.options = list(self._programs)
+        w.ro_program.value = next(iter(self._programs))
+        self._fill()
+        w.ro_popup.open = True
+        w.ro_arguments.focus()
+
+    def _shown(self) -> str:
+        return self._programs[self.w.ro_program.value]
+
+    def _options(self, program: str) -> RunOptions:
+        return self.w.core.run_options.of(program)
+
+    def _fill(self) -> None:
+        w = self.w
+        if w.ro_program.value not in self._programs:
+            return
+        options = self._options(self._shown())
+        w.ro_arguments.value, w.ro_variables.value = options.arguments, options.variables
+        w.ro_folder.value, w.ro_terminal.value = options.folder, options.terminal
+        self._check()
+
+    def _typed(self) -> RunOptions:
+        w = self.w
+        return RunOptions(w.ro_arguments.value.strip(), w.ro_variables.value.strip(), w.ro_folder.value.strip(), w.ro_terminal.value)
+
+    def _check(self) -> bool:
+        """Says what is wrong, or each argument on its own: a quote out of place is seen before the program runs."""
+        root, typed = self.w.core.workspace.root, self._typed()
+        try:
+            said = "  ".join(f"\u201c{word}\u201d" for word in typed.words())
+            typed.environment(), typed.cwd(root, root)
+        except OptionsError as error:
+            said = None
+            self.w.ro_note.value = f"{error}."
+        else:
+            self.w.ro_note.value = f"It is given: {said}" if said else "It is given no argument"
+        self.w.ro_ready.value = said is not None
+        return said is not None
+
+    def _save_and_run(self) -> None:
+        if self.save():
+            self._run(self._shown())
+
+    def save(self) -> bool:
+        if not self._check():
+            return False
+        self.w.core.run_options.keep(self._shown(), self._typed())
+        self.w.ro_popup.open = False
+        self.w.status.value = f"Kept for {self.w.ro_program.value}: Run, Debug and Profile use it"
+        return True
+
+
+def _target(program: str) -> str | None:
+    prefix = of_target("")
+    return program.removeprefix(prefix) if program.startswith(prefix) else None
+
+
+def _label(program: str) -> str:
+    target = _target(program)
+    return program if target is None else target

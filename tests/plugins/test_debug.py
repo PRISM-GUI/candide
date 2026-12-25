@@ -803,3 +803,18 @@ def test_the_state_says_where_the_program_is_and_what_its_variables_hold(tmp_pat
     [locals_] = state["variables"].values()
     assert set(locals_) == {"x", "point"}
     assert state["breakpoints"] == ["a.py:2"]
+
+
+def test_a_file_and_a_target_are_debugged_with_the_options_kept_for_them(tmp_path, log):
+    build = tmp_path / "builddir"
+    build.mkdir()
+    (build / "hello").write_text("", encoding="utf-8")
+    core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})
+    _meson(core, build, calls=[])
+    core.commands.run("run.set_options", program="target:hello", arguments="--n 'a b'", variables="MODE=x", folder=".")
+    core.commands.run("debug.target", target="hello")
+    _paused(core)
+    launch = next(each["arguments"] for each in log() if each["command"] == "launch")
+    assert launch == {
+        "program": str(build / "hello"), "cwd": str(core.workspace.root), "args": ["--n", "a b"], "env": {**COLOUR_ENV, "MODE": "x"},
+    }

@@ -18,6 +18,7 @@ from candide.core.languages import Languages
 from candide.core.output import Output
 from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
+from candide.core.run_options import KeptRunOptions
 from candide.core.runner import LocalRunner, Runner
 from candide.core.settings import SettingsStore
 from candide.core.trust import Trust
@@ -72,6 +73,7 @@ class Core:
         self.assembler = None  # what shows the assembly of C and C++ files, the same way
         self.hdl_design = None  # an FPGA project's modules and wires, the same way
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
+        self.programs = None  # what runs a file or a target, once its plugin is loaded
         self.profiler = None  # what runs a program and says where its time went, the same way
         self.diagrams: "DiagramsPlugin | None" = None
         self.tests = None  # the pytest plugin, once loaded
@@ -93,6 +95,7 @@ class Core:
         self.runner: Runner = LocalRunner()
         self.output = Output()
         self.breakpoints = Breakpoints()
+        self.run_options = KeptRunOptions()
         self.exception_filters = ExceptionFilters()
         self.debugger = Debugger()
         # The window's: (path, 0-based line) of the caret in the shown file, None without one.
@@ -221,6 +224,7 @@ def open_workspace(root: pathlib.Path, host: Core | None = None) -> Core:
     core.persist_dir = persist_dir
     core.host = host
     if persist_dir is not None:
+        core.run_options = KeptRunOptions(persist_dir / "run_options.json")
         _keep_breakpoints(core.breakpoints, persist_dir / "breakpoints.json", root)
         _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.json")
     _loaded, core.plugin_failures = load_plugins(core)

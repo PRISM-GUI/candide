@@ -354,6 +354,13 @@ The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, 
 `diagnostic_history`, `file_churn`, `hot_spots`, `notes`, `function_sizes` and `usage_history` are easier views on them. From the Python console or an agent:
 `run("trends.plot", sql="...")`.
 
+## Running with arguments
+
+"Run > Run Options…" says how the shown file, or a target of the build, runs: its arguments (as in a shell; under the form, each one as
+the program gets it), its variables (`LOG=debug`), its folder, and whether it runs in the Terminal panel, for a program that asks for
+something to be typed. It is kept for each program in `.candide/run_options.json`, follows a file that is renamed, and Run, Debug and
+Profile all use it. Agents read it with `run.options`, and change it with `run.set_options` once you agree.
+
 ## Profiles
 
 "Run > Profile File" runs the shown Python file as "Run File" does, in the project's Python, with nothing to install. Its time is the

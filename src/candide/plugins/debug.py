@@ -12,6 +12,7 @@ from candide.core.core import Core
 from candide.core.debugger import DebugState
 from candide.core.languages import Debugger, Language
 from candide.core.python_env import names_its_needs
+from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.workspace import project_python
 from candide.dap.session import DebugSession
@@ -91,9 +92,9 @@ class DebugPlugin:
             launch = debug_adapters.fill(adapter.launch, context)
         except KeyError:
             return f"{language.display_name} files are debugged through a target"
-        env = {} if of_its_own else python_env(self._core)
+        launch, cwd = self._as_wanted(path, launch, root, {} if of_its_own else python_env(self._core))
         title = f"Debugging {path}" + (f" with {launch['python']}" if "python" in launch else "")
-        return self._begin(adapter, launch if not env else {**launch, "env": env}, root, title)
+        return self._begin(adapter, launch, cwd, title)
 
     def test(self, id: str) -> str | None:
         """Debug pytest tests, given as tests.run takes them (`file::test`, a file...)."""
@@ -131,8 +132,15 @@ class DebugPlugin:
         if (failure := self._built(target)) is not None:
             return failure
         context = {"exe": str(executable), "build": str(model.folder), "root": str(self._core.workspace.root)}
-        launch = debug_adapters.fill(adapter.launch, context)
-        return self._begin(adapter, launch, model.folder, f"Debugging {target}")
+        launch, cwd = self._as_wanted(of_target(target), debug_adapters.fill(adapter.launch, context), model.folder, {})
+        return self._begin(adapter, launch, cwd, f"Debugging {target}")
+
+    def _as_wanted(self, name: str, launch: dict, cwd: pathlib.Path, env: dict[str, str]) -> tuple[dict, pathlib.Path]:
+        """The launch, and the folder, with the options the user keeps for the program."""
+        options = self._core.run_options.of(name)
+        env, folder = {**env, **options.environment()}, options.cwd(self._core.workspace.root, cwd)
+        said = {"args": options.words(), "env": env, "cwd": str(folder) if folder != cwd else launch.get("cwd")}
+        return {**launch, **{key: value for key, value in said.items() if value}}, folder
 
     def resume(self) -> str | None:
         return self._moved(lambda session, thread: session.resume(thread))

@@ -48,7 +48,7 @@ _POSTED = {
         "Goes to the definition of the symbol at the caret.",
     ),
     "window.run_file": (
-        lambda w: w._run_file(),
+        lambda w: w._runs.file(),
         "Runs the shown file with its language's run command.",
     ),
     "window.set_up": (lambda w: w._setup.show(), "Shows the tools in use and what is missing."),
@@ -81,8 +81,12 @@ _POSTED = {
     "window.blocks": (lambda w: w._blocks.show(), "Shows the FPGA design as a diagram: its modules and the wires between them."),
     "window.simulate": (lambda w: w._waves.simulate(), "Runs the shown file's test bench, else the last one, and shows its waves."),
     "window.run_target": (
-        lambda w: w._show_run_targets(),
+        lambda w: w._runs.choose_target(),
         "Builds an executable target of the build folder and runs it: picks one.",
+    ),
+    "window.run_options": (
+        lambda w: w._runs.show(),
+        "Asks how the shown file or a target runs: its arguments, variables, folder, in a terminal or not.",
     ),
     "window.profile_file": (
         lambda w: w._profile.profile_file(),

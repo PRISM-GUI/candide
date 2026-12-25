@@ -34,7 +34,7 @@ HINTS = {
         "The same name draws the same tab again: give each of yours a name of its own. "
         'Link boxes to code with click Id "path#symbol".'
     ),
-    "run": "To see why a program is slow, run.profile_file or run.profile_target, then run.hottest.",
+    "run": "run.options says the arguments and variables the user keeps for a program. To see why a program is slow, run.profile_file or run.profile_target, then run.hottest.",
     "facts": "What Candide knows of the project, for SQL: problems, test results, compile times, changes by file.",
     "change": "The change the user is reading in Candide's review: discuss it there, line by line.",
     "code": (
