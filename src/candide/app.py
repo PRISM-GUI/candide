@@ -131,7 +131,7 @@ from candide.ui.quit_window import QuitSide
 from candide.ui.quick_open import distinct
 from candide.ui.quick_open_window import QuickOpenSide
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
-from candide.ui.search import Hit, hit_label
+from candide.ui.search import Hit, use_label
 from candide.ui.search_view import HitsTree
 from candide.ui.search_window import SearchSide
 from candide.ui.symbol_graph_panel import (
@@ -1032,25 +1032,46 @@ class _Window(prism.Model):
         if target is not None:
             self._show_location(target)
 
+    def _name_at_caret(self) -> tuple:
+        """Its place and itself, in a file or a notebook's cell."""
+        return self._notebooks.name_at_caret() or (self._caret_location(), self._word_at_caret())
+
     def _find_references(self) -> None:
-        here = self._notebooks.place_in_code() or self._caret_location()
+        here, name = self._name_at_caret()
         if here is None:
             return
+        self.status.value = f"Looking for the uses of {name}\u2026"
         self.core.code_model.references_async(here).add_done_callback(
-            lambda future: self._post(lambda: self._references_found(here, future))
+            lambda future: self._post(lambda: self._references_found(here, name, future))
         )
 
-    def _references_found(self, here, future) -> None:
+    def _references_found(self, here, name: str, future) -> None:
+        """A list to pick from; in the Search panel for who went on working, since a server can take many seconds."""
         places = [
             place for place in self._notebooks.once(answer_of(future) or []) if not is_outside(place.path)
         ]
         if not places:
-            self.status.value = "No references found"
+            self.status.value = f"No use of {name} found"
             return
-        self._quick.choose([
-            (self._notebooks.said_of(place) or hit_label(self._hit_at(place)), functools.partial(self._jump_to, here, place, ""))
-            for place in places
-        ])
+        said = f"{len(places)} use{'s' if len(places) > 1 else ''} of {name}"
+        hits = [self._hit_at(place) for place in places]
+        in_cells = [self._notebooks.said_of(place) for place in places]
+        # simplify: the Search panel opens files, not cells: a list with cells is only the one to pick from
+        keep = None if any(in_cells) else functools.partial(self._search.show_places, hits, said)
+        if keep is not None and (self.quick_open.open or self._name_at_caret()[0] != here):
+            keep()
+            self.status.value = f"{said}: in the Search panel"
+            return
+        self.status.value = said
+        rows = [
+            (cell or use_label(hit), functools.partial(self._jump_to, here, place, ""))
+            for cell, hit, place in zip(in_cells, hits, places)
+        ]
+        self._quick.choose(rows + ([("Show them in the Search panel", lambda: self._show_places(keep))] if keep else []), said)
+
+    def _show_places(self, keep) -> None:
+        keep()
+        self._reveal_panel("search")
 
     def _hit_at(self, place) -> Hit:
         text = self._open_text(place.path)
@@ -1653,7 +1674,7 @@ class _Window(prism.Model):
             self._blocks.show_code(here.path, here.range.start.line)
 
     def _show_rename(self) -> None:
-        here, word = self._notebooks.name_at_caret() or (self._caret_location(), self._word_at_caret())
+        here, word = self._name_at_caret()
         if here is None:
             return
         if not word:

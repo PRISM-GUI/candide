@@ -20,6 +20,7 @@ from candide.ui.symbols import file_query, matching, symbol_label, workspace_que
 _LOGGER = logging.getLogger(__name__)
 _WAYS = "A file, or file:line.   Start with  > actions   @ symbols of this file   # symbols of the project   % text"
 _KEYS = "Enter takes the first, or the one the arrows chose"
+_PICK = "Type to narrow the list; Enter takes the first, or the one the arrows chose"
 _NOTHING = "Nothing matches"
 _STARTING = "The language server is still reading the project: what it finds comes here"
 _MAYBE_MORE = "The language server is still reading the project: there may be more"
@@ -132,9 +133,15 @@ class QuickOpenSide:
 
     def _show_rows(self, labels: list[str], actions: list, none: str = _NOTHING) -> None:
         self._actions, self._labels = actions, labels
-        self.w.quick_hint.value = (self._title or (_KEYS if self.w.quick_query.value else _WAYS)) if labels else none
+        self.w.quick_hint.value = self._said() if labels else none
         self.w.quick_results.replace_all([displayable(text) for text in labels])
         self.w.quick_results.selected = 0 if labels else None  # what Enter takes
+
+    def _said(self) -> str:
+        """Over the rows: what is asked, or how to ask."""
+        if self.choices is not None:
+            return self._title or _PICK
+        return _KEYS if self.w.quick_query.value else _WAYS
 
     def _show_commands(self, search: str) -> None:
         """The menus' items first, in their words, then what no menu has."""

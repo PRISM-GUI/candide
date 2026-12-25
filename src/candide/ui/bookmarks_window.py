@@ -41,7 +41,7 @@ class BookmarksSide:
         if not places:
             self.w.status.value = _NONE
             return
-        self.w._quick.choose([(f"{path}:{line + 1}  {each.text}", functools.partial(self._go_to, path, line)) for path, line, each in places])
+        self.w._quick.choose([(f"{path}:{line + 1}  {each.text}", functools.partial(self._go_to, path, line)) for path, line, each in places], "Go to a bookmark")
 
     def _go_to(self, path: str, line: int) -> None:
         start = Position(line, 0)

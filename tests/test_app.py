@@ -2272,13 +2272,40 @@ def test_find_references_lists_them_and_a_row_opens_its_place(tmp_path, monkeypa
         with prism.headless(window, timeout=10) as app:
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._post(lambda: window._documents["a.py"].set_caret(0, 4))
+            app.wait_until(lambda: window._documents["a.py"].caret == (0, 4), 5)
             app.press_keys(["Shift+F12"])
             app.wait_until(lambda: window.quick_open.open, 5)
-            app.wait_until(lambda: len(window.quick_results.to_list()) == 2, 5)
+            app.wait_until(lambda: len(window.quick_results.to_list()) == 3, 5)
             assert window.quick_results.to_list()[1].startswith("b.py:2")
+            assert window.quick_hint.value == window.status.value == "2 uses of f"
             window._post(lambda: window._quick.open_row(1))
             app.wait_until(lambda: window.current_path == "b.py", 5)
             app.wait_until(lambda: window._documents["b.py"].caret == (1, 3), 5)
+    finally:
+        window.close()
+
+
+def test_uses_found_after_the_user_went_on_wait_in_the_search_panel(tmp_path, monkeypatch):
+    """A server may take many seconds: a list that opens then takes the keys from what is typed."""
+    server = _FakeServer(references=[_span("a.py", 0, 4, 5), _span("b.py", 1, 2, 3)])
+    window = _window_with_server(tmp_path, monkeypatch, server, _TWO_FILES)
+    answer = concurrent.futures.Future()
+    server.references_async = lambda _place: answer
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.open_file("a.py")
+            app.wait_until(lambda: window.current_path == "a.py", 5)
+            window._post(lambda: window._documents["a.py"].set_caret(0, 4))
+            app.wait_until(lambda: window._documents["a.py"].caret == (0, 4), 5)
+            app.press_keys(["Shift+F12"])
+            app.wait_until(lambda: window.status.value.startswith("Looking for the uses of"), 5)
+            window._post(lambda: window._documents["a.py"].set_caret(1, 0))
+            app.wait_until(lambda: window._documents["a.py"].caret == (1, 0), 5)
+            answer.set_result(server._references)
+            app.wait_until(lambda: window.se_summary.value == "2 uses of f", 5)
+            assert not window.quick_open.open and window.status.value == "2 uses of f: in the Search panel"
+            assert [hit.path for hit in window.se_source.hits()] == ["a.py", "b.py"]
     finally:
         window.close()
 

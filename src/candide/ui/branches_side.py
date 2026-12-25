@@ -59,6 +59,7 @@ class BranchesSide:
         rename = [(f"Rename {current}…", functools.partial(self.names.ask_rename, current))] if current else []
         self.w._quick.choose(
             [("New branch…", self._side.log.new_branch), *((label, functools.partial(self.check_out, branch)) for label, branch in others.items()), *rename],
+            "Switch to a branch; a right click on one merges, renames or deletes it" if others else "This project has one branch",
             menus={label: self._items(branch, current) for label, branch in others.items()},
         )
 

@@ -251,5 +251,11 @@ def snippet(hit: Hit) -> str:
     return text if len(text) <= _WIDTH else text[: _WIDTH - 1] + "…"
 
 
+def use_label(hit: Hit) -> str:
+    """The code before the folder, which may be long: a popup cuts the end."""
+    folder, _, name = hit.path.rpartition("/")
+    return f"{name}:{hit.line + 1}  {snippet(hit)}" + (f"  ({folder})" if folder else "")
+
+
 def hit_label(hit: Hit) -> str:
     return f"{hit.path}:{hit.line + 1}  {snippet(hit)}"

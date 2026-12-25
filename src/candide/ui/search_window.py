@@ -47,6 +47,7 @@ class SearchSide:
         for field in (window.se_query, window.se_where, window.se_case, window.se_words, window.se_regex):
             field.observe(lambda _value: self.refresh())
         window.se_query.on_submit(lambda _text: self.refresh())
+        self._given: tuple[list[Hit], str] | None = None  # places found otherwise, shown until something is searched for
         self._found_with: Wanted | None = None  # what the rows shown were searched with
         self._forget_replacement()
         window.se_undo.observe(lambda _clicks: self._undo())
@@ -97,6 +98,12 @@ class SearchSide:
         self.w._reveal_panel(PANEL)
         self.w.se_query.focus()
 
+    def show_places(self, hits: list[Hit], said: str) -> None:
+        """Lines found otherwise, the uses of a name: they stay until the next search."""
+        self._given = hits, said
+        self.w.se_query.value = ""
+        self.refresh()
+
     def _selection(self) -> str:
         document = self.w._documents.get(self.w._path)
         if document is None:
@@ -115,8 +122,9 @@ class SearchSide:
             w.se_summary.value = str(error)
             return
         if pattern is None:
-            self._show([], "")
+            self._show(*(self._given or ([], "")))
             return
+        self._given = None
         self._stop = stop = threading.Event()
         where = w.se_where.value
         w.se_summary.value = "Searching\u2026"
