@@ -68,9 +68,24 @@ class Project:
 # What loads a chip
 
 
+def openocd_argv(program: str, scripts: Iterable[str], steps: Iterable[str], gdb: str = "disabled") -> list[str]:
+    """Without the ports it opens unless told: whoever is on this computer could then have it run commands."""
+    commands = (f"gdb_port {gdb}", "telnet_port disabled", "tcl_port disabled", *steps)
+    return [program, *(part for script in scripts for part in ("-f", script)), *(part for command in commands for part in ("-c", command))]
+
+
 def _openocd(board: Board, program: str, image: str) -> list[str]:
-    scripts = [part for script in board.scripts for part in ("-f", script)]
-    return [program, *scripts, *_same_chip(board), "-c", f"program {{{image}}} verify reset exit"]
+    return openocd_argv(program, board.scripts, [*_same_chip(board), f"program {{{image}}} verify reset exit"])
+
+
+def write_argv(board: Board, openocd: str, image: str) -> list[str]:
+    """Writes the program by what debugs the board, which may not be what loads it."""
+    _check_plain(image)
+    return openocd_argv(openocd, board.debug, [*probe_speed(board), *_same_chip(board), f"program {{{image}}} verify reset exit"])
+
+
+def probe_speed(board: Board) -> list[str]:
+    return ["adapter speed 5000"] if board.family == RP2 else []  # in kHz; the Debug Probe has none of its own
 
 
 def _same_chip(board: Board) -> list[str]:
@@ -80,16 +95,7 @@ def _same_chip(board: Board) -> list[str]:
         return []
     ask = f"set chip [expr {{[lindex [read_memory {board.chip_id.at:#x} 32 1] 0] & 0xfff}}]"
     wrong = f'if {{$chip != {board.chip_id.says:#x}}} {{echo [format "{OTHER_CHIP}0x%x" $chip]; reset run; shutdown error}}'
-    return ["-c", "init", "-c", "reset halt", "-c", ask, "-c", wrong]
-
-
-def debug_steps(board: Board, image: str) -> list[str]:
-    """What OpenOCD does before gdb comes: the program is written, unless another tool did it, and the chip is held at its start."""
-    speed = ["adapter speed 5000"] if board.family == RP2 else []  # in kHz; the probe has none of its own
-    if board.family == ESP32:
-        return ["init", "reset halt"]
-    _check_plain(image)
-    return [*speed, *(_same_chip(board)[1::2] or ["init"]), f"program {{{image}}} verify", "reset halt"]
+    return ["init", "reset halt", ask, wrong]
 
 
 def _dfu_util(board: Board, program: str, image: str) -> list[str]:

@@ -26,7 +26,8 @@ def test_every_board_reads_and_says_where_it_was_read():
 
 def test_openocd_writes_checks_and_starts_the_program():
     assert load_argv(read_board("nucleo_f446re"), "/bin/openocd", "build/blink.elf") == [
-        "/bin/openocd", "-f", "board/st_nucleo_f4.cfg", "-c", "init", "-c", "reset halt",
+        "/bin/openocd", "-f", "board/st_nucleo_f4.cfg",
+        "-c", "gdb_port disabled", "-c", "telnet_port disabled", "-c", "tcl_port disabled", "-c", "init", "-c", "reset halt",
         "-c", "set chip [expr {[lindex [read_memory 0xe0042000 32 1] 0] & 0xfff}]",
         "-c", 'if {$chip != 0x421} {echo [format "Candide: another chip answers, 0x%x" $chip]; reset run; shutdown error}',
         "-c", "program {build/blink.elf} verify reset exit",

@@ -96,6 +96,13 @@ class DapClient:
         self._send(message)
         return future
 
+    def wait_gone(self, seconds: float) -> None:
+        """Lets an adapter that was asked to end do it by itself."""
+        try:
+            self.process.wait(seconds)
+        except subprocess.TimeoutExpired:
+            pass
+
     def close(self, grace: float = 2.0) -> None:
         """Ends the adapter, and what it started: politely first, then for good."""
         signal_group(self.process, kill=False)

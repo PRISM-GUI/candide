@@ -16,7 +16,11 @@ says ValueError: boom, the stopped event's text something else), FAKE_DAP_EXCEPT
 description), FAKE_DAP_EXIT_CODE (what the program exits with), FAKE_DAP_RUN_TO_BREAKS (a continue
 stops at the next breakpoint line instead of ending the program). A `restart` stops again at the
 breakpoint. FAKE_DAP_NO_EXITED (a continue sends `terminated` without `exited`),
-FAKE_DAP_BAD_EXCEPTION_INFO (`exceptionInfo` answers with an id and a description that are no text)."""
+FAKE_DAP_BAD_EXCEPTION_INFO (`exceptionInfo` answers with an id and a description that are no text).
+
+A start that fails late: FAKE_DAP_LATE_REFUSAL (the launch is refused with this text, once configured),
+FAKE_DAP_NOTHING_THERE (it is said to work, and no program follows). FAKE_DAP_EVENTS_AFTER: seconds
+between the answer to the launch and the events of the program."""
 
 import json
 import os
@@ -188,7 +192,15 @@ class Adapter:
 
     def on_configurationDone(self, request):
         respond(request)
+        if refusal := os.environ.get("FAKE_DAP_LATE_REFUSAL"):
+            respond(self.launch, success=False, message=refusal)
+            return
         respond(self.launch)
+        if os.environ.get("FAKE_DAP_NOTHING_THERE"):
+            return
+        time.sleep(float(os.environ.get("FAKE_DAP_EVENTS_AFTER", "0")))
+        if self.launch["command"] == "attach":
+            event("process", {"name": self.program, "startMethod": "attach"})
         event("output", {"category": "stdout", "output": "hello\n"})
         if os.environ.get("FAKE_DAP_CONSOLE"):
             event("output", {"category": "console", "output": os.environ["FAKE_DAP_CONSOLE"] + "\n"})

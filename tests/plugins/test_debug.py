@@ -39,6 +39,10 @@ def log(tmp_path, monkeypatch):
 def _core(root, language="python", launch=None):
     core = open_workspace(root)
     _opened.append(core)
+    return with_fake_debugger(core, language, launch)
+
+
+def with_fake_debugger(core, language="python", launch=None):
     fake = Debugger(
         "fake",
         [sys.executable, FAKE],

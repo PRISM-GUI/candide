@@ -231,8 +231,45 @@ def test_stop_disconnects_ends_the_debuggee_and_the_adapter(rig):
     wait_for(lambda: r.session.adapter_gone)
 
 
+BOARD = {"request": "attach", "program": "a.elf", "target": "| a server"}
+
+
+@pytest.mark.parametrize("launch", [None, BOARD])
+def test_a_launch_refused_once_configured_ends_the_session(rig, launch):
+    r = rig(launch=launch, env={"FAKE_DAP_LATE_REFUSAL": "no such program"})
+    r.session.start()
+    r.wait_status("ended")
+    assert r.last().failed and r.last().text == "Debug failed: no such program"
+
+
+def test_a_server_that_had_no_program_ends_the_session(rig):
+    r = rig(launch=BOARD, env={"FAKE_DAP_NOTHING_THERE": "1"})
+    r.session.start()
+    r.wait_status("ended")
+    assert r.last().failed and "did not reach the program" in r.last().text
+
+
+def test_the_answer_may_come_before_the_program_is_told_of(rig):
+    r = rig(launch=BOARD, env={"FAKE_DAP_EVENTS_AFTER": "0.5"})
+    r.session.start()
+    wait_for(lambda: r.last().status in ("paused", "ended"))
+    assert r.last().status == "paused"
+
+
+def test_a_program_that_was_attached_to_is_paused_before_it_is_left(rig):
+    r = rig(launch=BOARD, env={"FAKE_DAP_STAY": "1"})
+    r.session.start()
+    r.wait_status("paused")
+    r.session.resume()
+    r.wait_status("running")
+
+    r.session.stop()
+
+    assert r.commands()[-2:] == ["pause", "disconnect"] and r.last().status == "ended"
+
+
 def test_a_program_that_was_attached_to_is_left_running(rig):
-    r = rig(launch={"request": "attach", "program": "a.elf", "target": "127.0.0.1:1"})
+    r = rig(launch=BOARD)
     r.session.start()
     r.wait_status("paused")
 

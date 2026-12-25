@@ -1,24 +1,24 @@
-"""Debugging a program on its board: OpenOCD writes it there and serves gdb, which the Debug panel drives as any debug adapter."""
+"""Debugging a program on its board: gdb, which the Debug panel drives as any debug adapter, starts OpenOCD, which holds the chip."""
 
 from __future__ import annotations
 
+import os
 import pathlib
+import shlex
 import shutil
-import socket
 import subprocess
-import threading
-from collections.abc import Collection, Iterable
+from collections.abc import Collection
 
 from candide.core.languages import Debugger
-from candide.core.output import Output
 from candide.core.programs import find
-from candide.core.runner import Runner
+from candide.plugins.mcu_boards import Board, openocd_argv, probe_speed
 
-READY = "Candide: the board waits"  # what OpenOCD prints once the program is written and the chip is held
 _ARM_GDBS = ("arm-none-eabi-gdb", "arm-none-eabi-gdb-py3", "gdb-multiarch", "gdb")
-_ARM_CHECK = 'python gdb.execute("set architecture armv7e-m"); import gdb.dap; print("candide: yes")'
-_START_SECONDS = 120  # a large program takes a while to write
-_LEAVE_SECONDS = 3.0
+_ARM_CHECK = 'python gdb.execute("set architecture armv7e-m"); gdb.parameter("may-call-functions"); import gdb.dap; print("candide: yes")'
+# A condition whose operators are the program's own functions would call them; OpenOCD takes a while to answer first.
+_SETTINGS = ("set may-call-functions off", "set remotetimeout 10")
+# However gdb goes, the program runs by itself and OpenOCD ends.
+_LEAVE = "foreach core [target names] {$core configure -event gdb-detach {reset run; shutdown}}"
 _ASK_SECONDS = 20
 
 
@@ -43,76 +43,18 @@ def esp_gdb(compiler: str, path: str) -> str | None:
 
 
 def adapter(gdb: str) -> Debugger:
-    return Debugger("gdb", [gdb, "--interpreter=dap"], {})
+    return Debugger("gdb", [gdb, *(part for setting in _SETTINGS for part in ("-iex", setting)), "--interpreter=dap"], {})
 
 
-def launch(program: pathlib.Path, port: int) -> dict:
-    return {"request": "attach", "program": str(program), "target": f"127.0.0.1:{port}"}
+def launch(program: pathlib.Path, serve: list[str]) -> dict:
+    return {"request": "attach", "program": str(program), "target": f"| {_command_line(serve)}"}
 
 
-def free_port() -> int:
-    # simplify: another program may take it before OpenOCD does, which then says so. Upgrade: gdb talking to OpenOCD through a pipe.
-    with socket.socket() as asked:
-        asked.bind(("127.0.0.1", 0))
-        return asked.getsockname()[1]
+def _command_line(argv: list[str]) -> str:
+    """As gdb reads it: it hands it to a shell, and on Windows cuts it up itself, where a backslash is no part of a path."""
+    return subprocess.list2cmdline([part.replace("\\", "/") for part in argv]) if os.name == "nt" else shlex.join(argv)
 
 
-def serve_argv(openocd: str, scripts: Iterable[str], port: int, steps: Iterable[str]) -> list[str]:
-    """`steps`: OpenOCD's commands that leave the chip held with its program. When gdb goes, the program runs by itself and OpenOCD ends."""
-    files = [part for script in scripts for part in ("-f", script)]
-    leave = "foreach core [target names] {$core configure -event gdb-detach {reset run; shutdown}}"
-    commands = [f"gdb_port {port}", "telnet_port disabled", "tcl_port disabled", *steps, leave, f"echo {{{READY}}}"]
-    return [openocd, *files, *(part for command in commands for part in ("-c", command))]
-
-
-class Server:
-    """OpenOCD, from the writing of the program to the end of the session."""
-
-    def __init__(self, runner: Runner, output: Output, argv: list[str], root: pathlib.Path, environment: dict[str, str]):
-        self._output, self._run = output, output.start(" ".join(argv), "build", root)
-        self.lines: list[str] = []
-        self._ready, self._gone = threading.Event(), threading.Event()
-        try:
-            self._handle = runner.run(argv, root, self._said, env=environment)
-        except OSError as error:
-            self._said(f"cannot run {argv[0]}: {error.strerror or error}")
-            self._handle = None
-            self._finish(-1)
-            return
-        threading.Thread(target=self._follow, name="candide-openocd", daemon=True).start()
-
-    def is_ready(self, seconds: float = _START_SECONDS) -> bool:
-        """Waits for the program to be written; False when it was not, and OpenOCD is gone then."""
-        self._ready.wait(seconds)
-        if READY not in self.lines:
-            self.end()
-            return False
-        return True
-
-    def holds(self) -> bool:
-        return not self._gone.is_set()
-
-    def end(self) -> None:
-        """gdb is gone: OpenOCD starts the program and ends by itself, or is stopped."""
-        if not self._gone.wait(_LEAVE_SECONDS) and self._handle is not None:
-            self._handle.cancel()
-            self._gone.wait(_LEAVE_SECONDS)
-
-    def end_later(self) -> None:
-        """Without waiting."""
-        threading.Thread(target=self.end, name="candide-openocd-end", daemon=True).start()
-
-    def _said(self, line: str) -> None:
-        self.lines.append(line)
-        self._output.write(self._run, [line])
-        if line == READY:
-            self._ready.set()
-
-    def _follow(self) -> None:
-        self._finish(self._handle.wait())
-
-    def _finish(self, code: int) -> None:
-        failed = READY not in self.lines
-        self._output.finish(self._run, f"failed (exit code {code})" if failed else "the board was left", "error" if failed else "muted")
-        self._gone.set()
-        self._ready.set()  # nothing to wait for any more
+def serve_argv(openocd: str, board: Board) -> list[str]:
+    """It speaks to the gdb that starts it, by a pipe: a port would let any program of this computer in."""
+    return openocd_argv(openocd, board.debug, [*probe_speed(board), "init", "reset halt", _LEAVE], gdb="pipe")

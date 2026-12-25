@@ -599,6 +599,8 @@ By its own USB, the Black Pill's chip only says how much flash it has.
 panel shows the variables, as for any program. Stop lets the board run on by itself. OpenOCD speaks to the chip, and gdb has to be one made with
 Python (`arm-none-eabi-gdb-py3` in some toolchains). The Discovery kits and the Nucleos have what it takes on them, and so do the ESP32-S3, C3, C6 and
 S31, by their own USB port. The Black Pill needs an ST-LINK, a Pico a Raspberry Pi Debug Probe. An agent asks each time.
+While a program is debugged on a board, the conditions of breakpoints, the log points, the watches and what an agent evaluates only read: no
+call and no change, a hit count is a plain number. What you type in the debug console is yours. OpenOCD opens no port on your computer.
 
 - **STM32**: Meson and `arm-none-eabi-gcc`, with a start-up file, a memory layout and a `board.h` short enough to read; nothing of ST's is
   downloaded. OpenOCD loads the boards that have an ST-LINK. The Black Pill has none: `dfu-util` loads it by its own USB port, once BOOT0

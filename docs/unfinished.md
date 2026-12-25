@@ -263,7 +263,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   not its RISC-V ones, and `picotool` is not told which chip to expect.
   An agent cannot name a target that loads (`flash`, `erase-flash`): it builds programs and libraries only, and `mcu.load` asks. One that may edit
   the build files could still make the ordinary build do it, and one with a shell of its own runs what that shell is allowed. ESP-IDF on Windows and on a Mac is as its documents say, not tried.
-- Debugging on a board: tried with the real gdb on an emulated STM32F4, never with a probe nor a chip; an ESP32 and a Pico only with stand-ins. An ESP32,
+- Debugging on a board: tried with the real gdb on an emulated STM32F4 and an emulated Pico, never with OpenOCD holding a chip; an ESP32 only with stand-ins. An ESP32,
   an ESP32-S2, an ESP32-C2 and an Arduino are not debugged: they need a probe Candide does not know. The chip's registers have no names (no SVD file), its tasks
   no list, and what the program prints comes by its serial port only. Stop does not cut the writing of the program short.
 - Arduino: a sketch has no language server (no completion, no errors while typing): arduino-language-server would do it, with clangd. The .cpp and .h

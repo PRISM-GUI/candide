@@ -3,12 +3,12 @@ loads a board are fake ones. Nothing is plugged in."""
 
 import json
 import os
+import shlex
 import shutil
 import sys
 
 import pytest
 
-from candide.core.commands import CALLER
 from candide.core.new_project import generate
 from candide.core.setup import Page, Typed
 from candide.core.templates import own_templates
@@ -18,9 +18,8 @@ from candide.plugins.cpp_lang import _arguments
 from candide.plugins.fpga_boards import BoardError
 from candide.plugins.mcu import _help
 from candide.plugins.mcu_boards import read_board
-from candide.plugins.mcu_debug import READY
 from conftest import write_program
-from plugins.test_debug import FAKE, _paused, _status, _wait
+from plugins.test_debug import FAKE, _paused, _status, _wait, with_fake_debugger
 from plugins.test_esp_idf import make_idf, make_python
 from plugins.test_firmware import BLINK, elf
 from plugins.test_fpga import new_core
@@ -51,13 +50,6 @@ if sys.argv[1:] == ["-l"] and listed.exists():
 if said.exists():
     sys.exit(said.read_text())
 """
-OPENOCD = LOADER + f"""
-if any(word.startswith("gdb_port ") for word in sys.argv):
-    print({READY!r}, flush=True)
-    import time
-    while not pathlib.Path("gdb_left").exists():
-        time.sleep(0.02)
-"""
 GDB = f"""
 import os, sys
 if "-batch" in sys.argv:
@@ -74,7 +66,7 @@ def tools(tmp_path, monkeypatch):
     bin.mkdir()
     for name, code in (("gcc", GCC), ("g++", GCC), ("ar", AR), ("strip", "")):
         write_program(bin, f"arm-none-eabi-{name}", code)
-    for name, code in (("openocd", OPENOCD), ("dfu-util", LOADER), ("picotool", LOADER), ("arm-none-eabi-gdb", GDB)):
+    for name, code in (("openocd", LOADER), ("dfu-util", LOADER), ("picotool", LOADER), ("arm-none-eabi-gdb", GDB)):
         write_program(bin, name, code)
     monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
     for name in ("IDF_PATH", "PICO_SDK_PATH", "PICO_TOOLCHAIN_PATH", "PICO_SDK_FETCH_FROM_GIT"):
@@ -110,8 +102,8 @@ def _asked(core):
 
 
 def _openocd(scripts, board, image):
-    asks = " ".join(mcu_boards._same_chip(read_board(board)))
-    return f"openocd -f {scripts} {asks} -c program {{{image}}} verify reset exit"
+    asks = " ".join(f"-c {step}" for step in mcu_boards._same_chip(read_board(board)))
+    return f"openocd -f {scripts} -c gdb_port disabled -c telnet_port disabled -c tcl_port disabled {asks} -c program {{{image}}} verify reset exit"
 
 
 def test_the_first_build_sets_the_folder_up_and_says_how_full_the_chip_is(core):
@@ -492,55 +484,67 @@ def debugged(core):
     """The board's project, with the Debug panel's plugin."""
     core.add_teardown(debug.activate(core))
     core.breakpoints.toggle("src/main.cpp", 1)
-    yield core
-    (core.workspace.root / "gdb_left").touch()
+    return core
 
 
-def _servers(core):
-    return [line for line in _asked(core) if "gdb_port" in line]
+def _attached(log):
+    return [said["arguments"] for said in log() if said.get("command") == "attach"]
 
 
-def test_the_program_is_written_and_debugged_on_the_board(debugged, log):
+def test_the_program_is_written_and_debugged_on_the_board(debugged, log, tools):
     assert debugged.board.now.debug == "mcu.debug"
     assert debugged.commands.run("mcu.debug") is None
     _paused(debugged)
-    (server,) = _servers(debugged)
-    port = int(server.split("gdb_port ")[1].split()[0])
-    asks = " -c ".join(mcu_boards._same_chip(read_board("nucleo_f446re"))[1::2])
-    assert server.startswith(f"openocd -f board/st_nucleo_f4.cfg -c gdb_port {port} -c telnet_port disabled -c tcl_port disabled -c {asks} -c program {{build/blink.elf}} verify -c reset halt")
-    (attached,) = [said["arguments"] for said in log() if said.get("command") == "attach"]
-    assert attached == {"program": str(debugged.workspace.root / "build" / "blink.elf"), "target": f"127.0.0.1:{port}"}
+    (written,) = _asked(debugged)
+    assert written == " ".join(["openocd", *mcu_boards.load_argv(read_board("nucleo_f446re"), "openocd", "build/blink.elf")[1:]])
+    (attached,) = _attached(log)
+    assert attached["program"] == str(debugged.workspace.root / "build" / "blink.elf")
+    assert attached["target"].startswith("| ")
+    assert shlex.split(attached["target"][2:])[:3] == [str(tools / "openocd"), "-f", "board/st_nucleo_f4.cfg"]
 
 
-def test_openocd_goes_with_the_session(debugged):
-    debugged.commands.run("mcu.debug")
-    _paused(debugged)
-    server = debugged.firmware._server
-    debugged.commands.run("debug.stop")
-    _wait(lambda: server._gone.is_set())
-    assert _status(debugged) == "ended" and server._handle.cancelled  # this one does not end by itself
+def _commands(argv):
+    return [word for before, word in zip(argv, argv[1:]) if before == "-c"]
+
+
+@pytest.mark.parametrize("name", ["nucleo_f446re", "blackpill_f411", "pico", "esp32c6_devkitc"])
+def test_openocd_never_listens(name):
+    board = read_board(name)
+    held = _commands(mcu_debug.serve_argv("openocd", board))
+    assert held[:3] == ["gdb_port pipe", "telnet_port disabled", "tcl_port disabled"] and "init" in held[3:]
+    if board.family != "esp32":
+        written = _commands(mcu_boards.write_argv(board, "openocd", "build/a.elf"))
+        assert written[:3] == ["gdb_port disabled", "telnet_port disabled", "tcl_port disabled"]
+        assert written[-1] == "program {build/a.elf} verify reset exit"
 
 
 def test_loading_again_first_leaves_the_board(debugged):
     debugged.commands.run("mcu.debug")
     _paused(debugged)
-    server = debugged.firmware._server
     assert debugged.commands.run("mcu.load").exit_code == 0
-    assert server._gone.is_set() and _status(debugged) == "ended"
+    assert _status(debugged) == "ended"
 
 
-def test_restart_writes_the_program_again_and_an_agent_must_ask_for_it(debugged, monkeypatch):
+def test_loading_leaves_another_programs_session_alone(debugged, tmp_path):
     debugged.commands.run("mcu.debug")
     _paused(debugged)
-    token = CALLER.set("an agent")
-    try:
-        assert "mcu.debug does it, and asks the user" in debugged.commands.run("debug.restart")
-    finally:
-        CALLER.reset(token)
-    assert len(_servers(debugged)) == 1
+    debugged.commands.run("debug.stop")
+    (debugged.workspace.root / "a.py").write_text("one = 1\n")
+    with_fake_debugger(debugged)
+    debugged.commands.run("debug.file", path="a.py")
+    _paused(debugged)
+    assert debugged.commands.run("mcu.load").exit_code == 0
+    assert _status(debugged) == "paused"
+
+
+def test_restart_writes_the_program_again_and_an_agent_must_ask_for_it(debugged, log, as_agent):
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    assert "mcu.debug does it, and asks the user" in as_agent(debugged, "debug.restart")
+    assert len(_attached(log)) == 1
     assert debugged.commands.run("debug.restart") is None
     _paused(debugged)
-    assert len(_servers(debugged)) == 2
+    assert len(_attached(log)) == 2 and len(_asked(debugged)) == 2
 
 
 def test_an_agent_asks_each_time_it_debugs_on_the_board(debugged):
@@ -548,14 +552,38 @@ def test_an_agent_asks_each_time_it_debugs_on_the_board(debugged):
     assert info.mutating and info.always_asks is True
 
 
-def test_an_agent_evaluates_expressions_on_a_board_never_gdbs_own_commands(debugged, log, as_agent):
+def _evaluated(log):
+    return [(said["arguments"]["expression"], said["arguments"]["context"]) for said in log() if said.get("command") == "evaluate"]
+
+
+def test_on_a_board_an_agent_only_reads(debugged, log, as_agent):
     debugged.commands.run("mcu.debug")
     _paused(debugged)
-    contexts = lambda: [said["arguments"]["context"] for said in log() if said.get("command") == "evaluate"]
-    as_agent(debugged, "debug.evaluate", expression="x")
-    assert contexts() == ["watch"]
-    debugged.commands.run("debug.evaluate", expression="x + 1")
-    assert contexts() == ["watch", "repl"]
+    assert as_agent(debugged, "debug.evaluate", expression="x + 1") == "2"
+    for expression in ("x = 10", '$_shell("true")', "monitor flash 'other.elf'"):
+        with pytest.raises(ValueError, match="only reads"):
+            as_agent(debugged, "debug.evaluate", expression=expression)
+    assert _evaluated(log) == [("x + 1", "hover")]
+    debugged.commands.run("debug.evaluate", expression="x = 10")  # the user's own
+    assert _evaluated(log)[-1] == ("x = 10", "repl")
+
+
+def test_on_a_board_what_was_kept_before_only_reads_too(debugged, log, as_agent, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsConditionalBreakpoints,supportsLogPoints")
+    as_agent(debugged, "debug.edit_breakpoint", path="src/main.cpp", line=1, condition='$_shell("true")')
+    as_agent(debugged, "debug.edit_breakpoint", path="src/main.cpp", line=2, condition="x > 3")
+    as_agent(debugged, "debug.add_watch", expression="x = 10")
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    (sent,) = [said["arguments"]["breakpoints"] for said in log() if said.get("command") == "setBreakpoints"]
+    assert sent == [{"line": 3, "condition": "x > 3"}]
+    refused = dict(debugged.breakpoints.items("src/main.cpp"))[1]
+    assert not refused.verified and "only reads" in refused.message
+    with pytest.raises(ValueError, match="only reads"):
+        debugged.debugger.evaluate("x = 10", context="watch").result(5)
+    as_agent(debugged, "debug.add_logpoint", path="src/main.cpp", line=2, message="{f(1)}")
+    _wait(lambda: not dict(debugged.breakpoints.items("src/main.cpp"))[2].verified)
+    assert [said["arguments"]["breakpoints"] for said in log() if said.get("command") == "setBreakpoints"][-1] == []
 
 
 def test_another_chip_or_none_is_not_debugged(debugged):
@@ -564,7 +592,7 @@ def test_another_chip_or_none_is_not_debugged(debugged):
     with pytest.raises(BoardError, match="nothing was written.*STM32F411"):
         debugged.commands.run("mcu.debug")
     said.write_text("Error: open failed")
-    assert debugged.commands.run("mcu.debug") == "Not started: OpenOCD could not hold the Nucleo-F446RE, its output says why"
+    assert debugged.commands.run("mcu.debug").startswith("Not started: failed")
     said.unlink()
     (debugged.workspace.root / "src" / "main.cpp").write_text("bad\nbad\nbad\n")
     assert "Not started: failed: 1 error" in debugged.commands.run("mcu.debug")
@@ -595,11 +623,10 @@ def test_an_esp32_is_loaded_by_its_own_tools_then_debugged_with_them(tmp_path, i
     core.add_teardown(debug.activate(core))
     assert core.commands.run("mcu.debug") is None
     _wait(lambda: _status(core) in ("running", "paused"))
-    first, server = _asked(core)
-    assert first == "load.py" and server.startswith("openocd -f board/esp32c3-builtin.cfg") and "-c init -c reset halt" in server and "program" not in server
-    (attached,) = [said["arguments"] for said in log() if said.get("command") == "attach"]
+    assert _asked(core) == ["load.py"]
+    (attached,) = _attached(log)
+    assert "openocd -f board/esp32c3-builtin.cfg -c 'gdb_port pipe'" in attached["target"]
     assert attached["program"] == str(core.workspace.root / "build" / "blink.elf")
-    (core.workspace.root / "gdb_left").touch()
     description = core.workspace.root / "build" / "project_description.json"
     description.write_text('{"app_elf": "../../other.elf"}')
     assert core.firmware._debugged_program(core.firmware._board()) == description.with_name("other.elf")
@@ -614,6 +641,6 @@ def test_the_boards_that_need_a_probe_say_which():
     assert "ST-LINK" in read_board("blackpill_f411").probe and "Debug Probe" in read_board("pico").probe
     assert [mcu_boards.esp_chip(chip).debug for chip in ("esp32c2", "esp32s2", "esp32c6")] == [(), (), ("board/esp32c6-builtin.cfg",)]
     assert read_board("esp32_devkitc").debug == () and read_board("nucleo_f446re").debug == ("board/st_nucleo_f4.cfg",)
-    assert mcu_boards.debug_steps(read_board("pico"), "build/a.elf") == ["adapter speed 5000", "init", "program {build/a.elf} verify", "reset halt"]
+    assert "adapter speed 5000" in mcu_debug.serve_argv("openocd", read_board("pico"))
     with pytest.raises(BoardError, match="letters, digits"):
-        mcu_boards.debug_steps(read_board("pico"), "a}; exec x.elf")
+        mcu_boards.write_argv(read_board("pico"), "openocd", "a}; exec x.elf")

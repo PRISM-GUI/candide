@@ -13,11 +13,14 @@ from candide.core.breakpoints import Breakpoint, Breakpoints
 from candide.core.debugger import DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.core.exception_filters import MAX_ID, ExceptionFilter, ExceptionFilters
 from candide.dap.client import AdapterEnded, DapClient, DapError
+from candide.dap.only_reads import WHY_NOT, breakpoint_only_reads, only_reads
 
 _LOGGER = logging.getLogger(__name__)
 
 _TIMEOUT = 30.0  # a first launch loads a lot
 _STOP_GRACE = 2.0
+_TOLD_GRACE = 3.0  # between the answer to the launch and the program's events
+_LEAVE_GRACE = 6.0  # gdb waits 5 s for what it started, as the server of a board, to end
 _FRAMES = 50
 _EXCEPTION_CHARS = 120
 _MAX_FILTERS = 50
@@ -50,8 +53,10 @@ class DebugSession:
         on_output: Callable[[list[str]], None],
         exception_filters: ExceptionFilters | None = None,
         in_terminal: Callable[[list[str], pathlib.Path, dict[str, str]], None] | None = None,
+        reads_only: bool = False,
     ):
-        """`in_terminal`: starts the program for an adapter that was asked to have it there."""
+        """`in_terminal`: starts the program for an adapter that was asked to have it there. `reads_only`: no expression but what
+        the user types changes anything, whoever wrote it and when."""
         self._argv, self._cwd, self._env = argv, cwd, env
         self._request, self._arguments = _launch_request(launch)
         self._breakpoints = breakpoints
@@ -60,14 +65,17 @@ class DebugSession:
         self._on_state = on_state
         self._on_output = on_output
         self._in_terminal = in_terminal
+        self._reads_only = reads_only
         self._work = ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-debug")
         self._initialized = threading.Event()
         self._ended = threading.Event()
+        self._halted = threading.Event()  # the last stop was said
         self._client: DapClient | None = None
         self._thread: int | None = None
         self._exit_code: int | None = None
         self._state = DebugState()
         self._stops = 0
+        self._program_seen = threading.Event()  # the adapter said which program it has
         self._program_ended = False  # the adapter said the program is over: its exit is no crash
         self._status_lock = threading.RLock()
         self._output_lock = threading.Lock()
@@ -155,12 +163,22 @@ class DebugSession:
         client = self._client
         if client is not None:
             try:
+                if self._request == "attach" and self._state.status == "running":
+                    self._hold()
                 client.request("disconnect", {"terminateDebuggee": self._request == "launch"}).result(_STOP_GRACE)
+                if self._request == "attach":
+                    client.wait_gone(_LEAVE_GRACE)
             except Exception:
                 _LOGGER.debug("disconnect did not complete", exc_info=True)
             client.close()
         self._publish("ended", "Debug stopped")
         self._work.shutdown(wait=False, cancel_futures=True)
+
+    def _hold(self) -> None:
+        """gdb 18 does not leave a board whose program runs."""
+        self._halted.clear()
+        self._pause()
+        self._halted.wait(_STOP_GRACE)
 
     def _submit(self, job, *args) -> None:
         try:
@@ -195,6 +213,11 @@ class DebugSession:
         )
 
     def evaluate(self, expression: str, frame_id: int, context: str) -> Future:
+        """"repl" is what the user types: with `reads_only`, all else only reads, and "hover" has the adapter see to it too."""
+        if self._reads_only and context != "repl":
+            if not only_reads(expression):
+                return _failed(ValueError(WHY_NOT))
+            context = "hover"
         return _mapped(
             self._ask("evaluate", {"expression": expression, "frameId": frame_id, "context": context}),
             lambda body: EvalResult(
@@ -245,6 +268,15 @@ class DebugSession:
         for text in self._held_notes:
             self._note(text)
         self._held_notes.clear()
+        launched.add_done_callback(lambda _future: self._submit(self._launch_answered, launched))
+
+    def _launch_answered(self, launched: Future) -> None:
+        error = launched.exception()
+        if isinstance(error, DapError) and not isinstance(error, AdapterEnded):
+            self._fail(str(error))
+        elif error is None and self._request == "attach" and "target" in self._arguments and not self._program_seen.wait(_TOLD_GRACE):
+            # gdb 16 says nothing else of it, and gdb 18 may answer first
+            self._fail("the debugger did not reach the program: what serves it ended, or did not answer")
 
     def _asked_for(self, command: str, arguments: dict) -> dict:
         """What the adapter wants of the editor. Reading thread."""
@@ -307,8 +339,11 @@ class DebugSession:
     def _send_breakpoints(self, path: str) -> bool:
         """False when the adapter refused the request."""
         temporary = [self._temporary[1]] if self._temporary and self._temporary[0] == path else []
+        items = self._breakpoints.items(path)
+        refused = [line for line, each in items if each.enabled and self._reads_only and not breakpoint_only_reads(each)]
+        self._breakpoints.apply_results(path, [(line, False, None, WHY_NOT) for line in refused])
         arguments, unsupported = _breakpoints_request(
-            str(self._root / path), self._breakpoints.items(path), self._capabilities, temporary
+            str(self._root / path), [item for item in items if item[0] not in refused], self._capabilities, temporary
         )
         for feature in [each for each in unsupported if each not in self._unsupported_said]:
             self._unsupported_said.add(feature)
@@ -397,7 +432,10 @@ class DebugSession:
     def _event(self, name: str, body: dict) -> None:
         if name == "initialized":
             self._initialized.set()
+        elif name == "process":
+            self._program_seen.set()
         elif name == "stopped":
+            self._halted.set()
             self._submit(self._job, "Stop", self._stopped, body)
         elif name == "continued":
             if body.get("allThreadsContinued", True):
@@ -577,6 +615,12 @@ class DebugSession:
                 return
             self._state = DebugState(status, text, frames, stop, threads, thread, exception, failed)
             self._on_state(self._state)
+
+
+def _failed(error: Exception) -> Future:
+    failed: Future = Future()
+    failed.set_exception(error)
+    return failed
 
 
 def _launch_request(launch: dict) -> tuple[str, dict]:

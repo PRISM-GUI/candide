@@ -3,6 +3,7 @@ builds them, by the plugin every project of theirs has, which asks this one what
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import pathlib
@@ -25,9 +26,10 @@ from candide.plugins.cmake import program as cmake_program
 from candide.plugins.firmware import FirmwareError, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage
 from candide.plugins.fpga_boards import BoardError, usb_rights
 from candide.plugins.mcu_boards import (
-    ESP32, FILE, LOADERS, RP2, Board, Project, debug_steps, dfu_flash, esp_chip, idf_target, is_idf, load_argv, names, other_chip, read_board, read_project,
+    ESP32, FILE, LOADERS, RP2, Board, Project, dfu_flash, esp_chip, idf_target, is_idf, load_argv, names, other_chip, read_board, read_project,
+    write_argv,
 )
-from candide.plugins.mcu_debug import Server, adapter, arm_gdb, esp_gdb, free_port, launch, serve_argv
+from candide.plugins.mcu_debug import adapter, arm_gdb, esp_gdb, launch, serve_argv
 from candide.plugins.meson_jobs import Jobs, RunResult
 from candide.plugins.build_plugin import result_of
 from candide.plugins.run import executable_path
@@ -55,7 +57,7 @@ class McuPlugin:
         self._jobs = Jobs(core.runner, core.output)
         self._idf_lock = threading.Lock()
         self._idf: tuple[esp_idf.Install, dict[str, str]] | None = None  # the last one found, and its environment
-        self._server: Server | None = None  # what holds the board while it is debugged
+        self._leave_board: Callable[[], None] = lambda: None  # ends the debugging on the board, if it is not over
         self._full: dict[pathlib.Path, str] = {}  # how full the chip is, by build folder, as last built
 
     def is_one(self) -> bool:
@@ -277,21 +279,22 @@ class McuPlugin:
         """Build the program and write it to the flash of the board, which starts it: it takes the place of the one before."""
         self._check_trusted()
         self._check_loader(self._board())
+        return self._build_and_write(self._load_argv)
+
+    def _build_and_write(self, how: Callable[[Board, pathlib.Path], list[str]], probe: str = "") -> RunResult:
+        """`how`: what writes the program of a build folder. `probe`: what goes between the computer and the board to debug it."""
         built = self._core.commands.run(build_command(self._core, "build"))
         if built.cancelled or built.exit_code != 0:
             return built
         board, folder = self._known_board(), self._core.workspace.active_build
-        self._leave_board()
-        argv = self._load_argv(board, folder.path)
-        environment = {**self.environment(), **self._port(board)}
-        if board.loader == "dfu-util":
-            self._check_flash(board, folder.name, argv[0])
+        self._leave_board()  # which holds its USB
+        argv = how(board, folder.path)
         with self._core.serial.lent():
-            loaded = self._jobs.run(folder.name, argv, self._root, cancellable=False, env=environment)
+            loaded = self._jobs.run(folder.name, argv, self._root, cancellable=False, env={**self.environment(), **self._port(board)})
         if there := other_chip(loaded.lines):
             raise BoardError(_other(board, there))
         if loaded.exit_code != 0:
-            self._show_help(board, loaded.lines)
+            self._show_help(board, loaded.lines, probe)
         return replace(result_of(loaded, command=" ".join(argv)), note=built.note if loaded.exit_code == 0 else "")
 
     def _known_board(self) -> Board:
@@ -310,18 +313,15 @@ class McuPlugin:
             raise BoardError(f"the {board.title} has no debugger of its own that Candide knows")
         environment = self.environment()
         openocd, gdb = self._debug_programs(board, environment)
-        built = self.load() if board.family == ESP32 else self._core.commands.run(build_command(self._core, "build"))
-        if built.cancelled or built.exit_code != 0:
-            return f"Not started: {built}"
-        self._leave_board()
-        program, port = self._debugged_program(board), free_port()
-        argv = serve_argv(openocd, board.debug, port, debug_steps(board, program.relative_to(self._root).as_posix()))
-        server = self._server = Server(self._core.runner, self._core.output, argv, self._root, environment)
-        if not server.is_ready():
-            return self._not_held(board, server.lines)
-        return self._core.attach_debugger(
-            adapter(gdb), launch(program, port), f"Debugging {program.name} on the {board.title}", "mcu.debug", server.end_later, env=environment or None
-        )
+        loaded = self.load() if board.family == ESP32 else self._build_and_write(functools.partial(self._write_argv, openocd), board.probe)
+        if loaded.cancelled or loaded.exit_code != 0:
+            return f"Not started: {loaded}"
+        program, title = self._debugged_program(board), f"Debugging on the {board.title}"
+        self._leave_board = self._core.attach_debugger(adapter(gdb), launch(program, serve_argv(openocd, board)), title, "mcu.debug", environment or None)
+        return None
+
+    def _write_argv(self, openocd: str, board: Board, _folder: pathlib.Path) -> list[str]:
+        return write_argv(board, openocd, self._debugged_program(board).relative_to(self._root).as_posix())
 
     def _debug_programs(self, board: Board, environment: dict[str, str]) -> tuple[str, str]:
         """OpenOCD and gdb: Espressif's own for its chips."""
@@ -346,19 +346,6 @@ class McuPlugin:
         path, found = self._program(board)
         check_goes_in(found, board.flash)
         return path
-
-    def _not_held(self, board: Board, lines: list[str]) -> str:
-        if there := other_chip(lines):
-            raise BoardError(_other(board, there))
-        self._show_help(board, lines, board.probe)
-        return f"Not started: OpenOCD could not hold the {board.title}, its output says why"
-
-    def _leave_board(self) -> None:
-        """Before anything else is done with the board: OpenOCD holds its USB."""
-        server, self._server = self._server, None
-        if server is not None and server.holds():
-            self._core.commands.run("debug.stop")
-            server.end()
 
     def _check_flash(self, board: Board, folder: str, program: str) -> None:
         """All dfu-util says of a chip is its flash. One that does not answer is dfu-util's to say, when it loads."""
@@ -393,7 +380,10 @@ class McuPlugin:
         if not LOADERS[board.loader].reads_elf:
             path = path.with_suffix(".bin")
             write_bytes_atomic(path, flash_image(found, board.flash), 0o644)  # never through a link
-        return load_argv(board, self._loader(board), path.relative_to(self._root).as_posix())
+        loader = self._loader(board)
+        if board.loader == "dfu-util":
+            self._check_flash(board, folder.name, loader)
+        return load_argv(board, loader, path.relative_to(self._root).as_posix())
 
     def _program(self, board: Board) -> tuple[pathlib.Path, list[Segment]]:
         """The one to load, of those the active build folder has for the chip."""
