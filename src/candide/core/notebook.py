@@ -121,9 +121,17 @@ def write(notebook: Notebook) -> bytes:
     """simplify: a number is written as Python writes it (1e-05 for 0.00001), as Jupyter does; another program's own way
     of writing one changes that line."""
     style = notebook.style
+    return (_dumped(notebook.data, style) + style.end).replace("\n", style.newline).encode("utf-8", "surrogatepass")
+
+
+def written_cell(cell: dict, style: Style) -> str:
+    """As it is in the file, from its first character to its last."""
+    return _dumped(cell, style).replace("\n", f"\n{(style.indent or '') * 2}").replace("\n", style.newline)
+
+
+def _dumped(value: dict, style: Style) -> str:
     separators = (",", ":") if style.tight else (",", ": ") if style.indent is not None else (", ", ": ")
-    text = json.dumps(notebook.data, ensure_ascii=style.escaped, indent=style.indent, separators=separators)
-    return (text + style.end).replace("\n", style.newline).encode("utf-8", "surrogatepass")
+    return json.dumps(value, ensure_ascii=style.escaped, indent=style.indent, separators=separators)
 
 
 def place_of(text: str, line: int) -> tuple[int, int | None] | None:

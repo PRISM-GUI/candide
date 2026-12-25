@@ -13,6 +13,7 @@ KEPT, REMOVED, ADDED = b" ", b"-", b"+"
 _HUNK = re.compile(rb"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _SAFE_NAME = re.compile(rb"[A-Za-z0-9._/@%+=:,-]+")
 _SUBMODULE = b"160000"
+_CONTEXT = 3  # lines around a change, for git to find it
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,43 @@ def partial(diff: FileDiff, path: bytes, chosen: Collection[int], undo: bool = F
         return None
     all_gone = diff.deleted is not None and not any(line.sign != REMOVED for hunk in hunks for line in hunk.lines)
     return b"".join([*_head(path, diff.created, diff.deleted if all_gone else None), *_body(hunks)])
+
+
+def after(before: bytes, diff: FileDiff) -> bytes:
+    """The file once `diff` is applied to what it was."""
+    lines = _file_lines(before)
+    for hunk in reversed(diff.hunks):
+        first = hunk.old_start - 1 if any(line.sign != ADDED for line in hunk.lines) else hunk.old_start
+        lines[first : first + sum(line.sign != ADDED for line in hunk.lines)] = [line for line in hunk.lines if line.sign != REMOVED]
+    return b"".join(line.text + (b"\n" if line.ended else b"") for line in lines)
+
+
+def between(path: bytes, before: bytes, now: bytes) -> bytes | None:
+    """The patch from one text of a file to another, in one hunk; None when they are the same."""
+    old, new = _file_lines(before), _file_lines(now)
+    ahead = _alike(old, new)
+    behind = _alike(old[ahead:][::-1], new[ahead:][::-1])
+    if ahead == len(old) == len(new):
+        return None
+    first, last = max(ahead - _CONTEXT, 0), len(old) - behind
+    lines = [
+        *old[first:ahead],
+        *(dataclasses.replace(line, sign=REMOVED) for line in old[ahead:last]),
+        *(dataclasses.replace(line, sign=ADDED) for line in new[ahead : len(new) - behind]),
+        *old[last : last + _CONTEXT],
+    ]
+    return b"".join([*_head(path, None, None), *_body([PatchHunk(0, first + 1, first + 1, tuple(lines))])])
+
+
+def _file_lines(data: bytes) -> list[PatchLine]:
+    *lines, last = data.split(b"\n")
+    return [*(PatchLine(KEPT, line) for line in lines), *([PatchLine(KEPT, last, ended=False)] if last else [])]
+
+
+def _alike(some: list[PatchLine], others: list[PatchLine]) -> int:
+    """How many are the same at the beginning."""
+    pairs = zip(some, others)
+    return next((at for at, (one, other) in enumerate(pairs) if (one.text, one.ended) != (other.text, other.ended)), min(len(some), len(others)))
 
 
 def _hunks(lines: list[bytes], at: int) -> Iterator[PatchHunk]:

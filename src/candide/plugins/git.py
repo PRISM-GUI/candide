@@ -15,8 +15,9 @@ from candide.core.trust import Trust, user_settings
 from candide.plugins.git_answers import plain
 from candide.plugins.git_guard import guarded
 from candide.plugins.git_model import Commit, GitStatus, parse_log, parse_status, within
-from candide.plugins.git_patch import parse, partial, shown
+from candide.plugins.git_patch import after, between, parse, partial, shown
 from candide.plugins.notebook_diff import notebook_diff
+from candide.plugins.notebook_parts import CellDiff, cell_diff
 
 _NETWORK_SECONDS = 60.0
 _SECONDS = 10.0
@@ -124,8 +125,30 @@ class Git:
         if diff is None or self.raw_diff(path, act == UNSTAGE) != seen:
             return False, f"{path} changed meanwhile: look again"
         patch = partial(diff, os.fsencode(self._prefix() + path), chosen, undo=act != STAGE)
-        if patch is None:
-            return False, "No changed line is chosen"
+        return self._apply(act, patch) if patch is not None else (False, "No changed line is chosen")
+
+    def changed_cells(self, path: str, staged: bool, seen: bytes) -> CellDiff | None:
+        """What `seen`, the notebook's diff, changes, cell by cell. None when it is not in both versions, or is no notebook."""
+        diff = parse(seen) if is_notebook(path) else None
+        if diff is None or diff.created is not None or diff.deleted is not None:
+            return None
+        code, before, _ = self._run_bytes(["git", "cat-file", "blob", f"{'HEAD' if staged else ''}:./{path}"])
+        if code != 0 or not before.strip() or len(before) > MOST_BYTES:
+            return None
+        try:
+            return cell_diff(before.decode(), after(before, diff).decode())
+        except (ValueError, RecursionError):
+            return None
+
+    def apply_cell(self, act: str, path: str, seen: bytes, cells: CellDiff, at: int) -> tuple[bool, str]:
+        """STAGE, UNSTAGE or DISCARD one of the changes `cells` tells, of the diff the user saw, `seen`."""
+        if self.raw_diff(path, act == UNSTAGE) != seen:
+            return False, f"{path} changed meanwhile: look again"
+        texts = cells.with_one(at) if act == STAGE else cells.without_one(at)
+        patch = between(os.fsencode(self._prefix() + path), *(text.encode() for text in texts))
+        return self._apply(act, patch) if patch is not None else (False, "Nothing changes")
+
+    def _apply(self, act: str, patch: bytes) -> tuple[bool, str]:
         where = [] if act == DISCARD else ["--cached"]
         code, _, err = self._run_bytes(["git", "apply", *where, "--whitespace=nowarn", "-"], given=patch)
         return code == 0, err.decode("utf-8", "replace")

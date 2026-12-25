@@ -49,6 +49,14 @@ def all_cells(text: str) -> list[Cell]:
     return found
 
 
+def cell_spans(text: str) -> tuple[tuple[int, int], list[tuple[int, int]]]:
+    """The inside of the list of the cells, and each cell in it. ValueError for what is no notebook."""
+    at = dict(_members(text, _start(text, 0))).get("cells")
+    if at is None:
+        raise ValueError("no cells")
+    return (at + 1, _value(text, at)[1] - 1), [(each, _value(text, each)[1]) for each in _elements(text, at)]
+
+
 def range_in_file(text: str, strings: list[tuple[int, int]], at: Range) -> Range | None:
     """None when the cell has no such place."""
     wanted = [(at.start.line, at.start.character), (at.end.line, at.end.character)]

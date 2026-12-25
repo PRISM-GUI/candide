@@ -1,18 +1,27 @@
-"""The diff tab of a changed file: one change of it, or the lines selected, is staged, unstaged or discarded, from the
-words above each change, a right click or a key."""
+"""The diff tab of a changed file: one change of it, the lines selected, or one cell of a notebook, is staged, unstaged or
+discarded, from the words above each change, a right click or a key."""
 
 from __future__ import annotations
 
+import bisect
 import functools
 from dataclasses import dataclass
 
-from candide.plugins.git import DISCARD, STAGE, UNSTAGE
+from candide.core.notebook import is_notebook
+from candide.plugins.git import DISCARD, STAGE, UNSTAGE, Git
 from candide.plugins.git_patch import FileDiff, PatchHunk, changed_lines, hunk_at, parse, shown
+from candide.plugins.notebook_parts import CellDiff
 from candide.ui.clipboard import copy_text
 from candide.ui.context_menus import selected_lines, selected_text
 
 _ACTS = {"Stage": STAGE, "Unstage": UNSTAGE, "Discard": DISCARD}
 _DONE = {STAGE: "Staged", UNSTAGE: "Unstaged", DISCARD: "Discarded"}
+
+
+@dataclass(frozen=True)
+class Choice:
+    chosen: frozenset[int] | int  # lines of the diff, from 0, that add or remove something; or a cell's change
+    said: str
 
 
 @dataclass(frozen=True)
@@ -23,20 +32,71 @@ class ShownDiff:
     diff: FileDiff | None
 
     @property
-    def words(self) -> list[str]:
-        return ["Unstage"] if self.staged else ["Stage", "Discard"]
+    def text(self) -> str:
+        return shown(self.raw)
+
+    @property
+    def places(self) -> list[int]:
+        """The line of each change, from 0."""
+        return [hunk.at for hunk in self.diff.hunks] if self.diff else []
+
+    def choice_at(self, selection) -> Choice | None:
+        return choice_at(self.diff, selection)
+
+    def whole(self, index: int) -> Choice:
+        return whole_change(self.diff.hunks[index])
+
+    def apply(self, git: Git, act: str, choice: Choice) -> tuple[bool, str]:
+        return git.apply_part(act, self.path, self.raw, choice.chosen)
 
 
 @dataclass(frozen=True)
-class Choice:
-    lines: frozenset[int]  # of the diff, from 0: those that add or remove something
-    said: str
+class ShownCells:
+    """Of a notebook, by its cells."""
+
+    path: str
+    staged: bool
+    raw: bytes
+    text: str
+    cells: CellDiff | None  # None: they go together, as in a new file
+
+    @property
+    def places(self) -> list[int]:
+        return list(self.cells.places) if self.cells else []
+
+    def choice_at(self, selection) -> Choice | None:
+        """The cell at the caret."""
+        line = selected_lines(selection)[1] - 1
+        return self.whole(max(bisect.bisect_right(self.places, line) - 1, 0)) if self.places else None
+
+    def whole(self, index: int) -> Choice:
+        return Choice(index, self.cells.said(index))
+
+    def apply(self, git: Git, act: str, choice: Choice) -> tuple[bool, str]:
+        return git.apply_cell(act, self.path, self.raw, self.cells, choice.chosen)
 
 
-def headers(shown_diff: ShownDiff) -> list[tuple[int, str, list[str], int]]:
+Shown = ShownDiff | ShownCells
+
+
+def read_shown(git: Git, path: str, staged: bool, known: Shown | None = None) -> Shown:
+    """On the worker. `known`: as it was read before."""
+    raw = git.raw_diff(path, staged)
+    if known is not None and known.raw == raw:
+        return known
+    if not is_notebook(path):
+        return ShownDiff(path, staged, raw, parse(raw))
+    cells = git.changed_cells(path, staged, raw)
+    return ShownCells(path, staged, raw, cells.text if cells else git.diff(path, staged), cells)
+
+
+def words_of(shown_diff: Shown) -> list[str]:
+    return ["Unstage"] if shown_diff.staged else ["Stage", "Discard"]
+
+
+def headers(shown_diff: Shown) -> list[tuple[int, str, list[str], int]]:
     """What is above each change, as `set_phantom_lines` takes it."""
-    hunks = shown_diff.diff.hunks if shown_diff.diff else ()
-    return [(hunk.at, "header", shown_diff.words, index) for index, hunk in enumerate(hunks)]
+    return [(line, "header", words_of(shown_diff), index) for index, line in enumerate(shown_diff.places)]
 
 
 def choice_at(diff: FileDiff | None, selection) -> Choice | None:
@@ -67,7 +127,7 @@ class DiffParts:
 
     def __init__(self, window, side):
         self.w, self._side = window, side
-        self._shown: dict[str, ShownDiff] = {}  # by the tab's key
+        self._shown: dict[str, Shown] = {}  # by the tab's key
         window.df_menu.on_open(self._items)
         window.df_menu.on_choice(self._chosen)
 
@@ -83,19 +143,19 @@ class DiffParts:
         return key in self._shown
 
     def open(self, key: str, path: str, staged: bool) -> None:
-        read = functools.partial(self._side.git.raw_diff, path, staged)
-        self._side._submit(read, then=functools.partial(self._opened, key, path, staged))
+        read = functools.partial(read_shown, self._side.git, path, staged)
+        self._side._submit(read, then=functools.partial(self._opened, key))
 
-    def tabs(self) -> dict[str, tuple[str, bool]]:
+    def tabs(self) -> dict[str, Shown]:
         """The open ones, to be read again."""
         for key in self._shown.keys() - self._side.diffs.keys():
             del self._shown[key]
-        return {key: (each.path, each.staged) for key, each in self._shown.items()}
+        return dict(self._shown)
 
-    def read_again(self, diffs: dict[str, bytes]) -> None:
-        for key, raw in diffs.items():
-            if key in self._shown and key in self._side.diffs and raw != self._shown[key].raw:
-                self._fill_again(key, raw)
+    def read_again(self, diffs: dict[str, Shown]) -> None:
+        for key, now in diffs.items():
+            if key in self._shown and key in self._side.diffs and now.raw != self._shown[key].raw:
+                self._fill_again(key, now)
 
     def forget(self, key: str) -> None:
         self._shown.pop(key, None)
@@ -103,8 +163,7 @@ class DiffParts:
     def step(self, forward: bool) -> None:
         """To the next change of the tab shown, or the one before."""
         key = self.w.current_file.value
-        document, diff = self._side.diffs[key], self._shown[key].diff
-        places = [hunk.at for hunk in diff.hunks] if diff else []
+        document, places = self._side.diffs[key], self._shown[key].places
         caret = document.caret[0]
         ahead = (at for at in places if at > caret) if forward else (at for at in reversed(places) if at < caret)
         if (place := next(ahead, None)) is not None:
@@ -115,7 +174,7 @@ class DiffParts:
     def act_here(self, *words: str) -> None:
         """The first of `words` that the tab shown offers, on what is selected in it or the change at the caret."""
         key = self.w.current_file.value
-        word = next((word for word in words if key in self._shown and word in self._shown[key].words), None)
+        word = next((word for word in words if key in self._shown and word in words_of(self._shown[key])), None)
         if word is None:
             self.w.status.value = "Open the diff of a changed file first"
             return
@@ -123,45 +182,44 @@ class DiffParts:
         if choice is not None:
             self._act(key, word, choice)
 
-    def _opened(self, key: str, path: str, staged: bool, future) -> None:
+    def _opened(self, key: str, future) -> None:
         try:
-            raw = future.result()
-        except OSError as error:
+            now = future.result()
+        except (RuntimeError, OSError) as error:
             self.w.status.value = f"git: {error}"
             return
-        self._shown[key] = ShownDiff(path, staged, raw, parse(raw))  # first: the tab is built by what it is
-        self._side._show_diff_text(key, shown(raw))
-        self._keep(key, self._shown[key])
+        self._shown[key] = now  # first: the tab is built by what it is
+        self._side._show_diff_text(key, now.text)
+        self._keep(key, now)
 
-    def _fill_again(self, key: str, raw: bytes) -> None:
-        if not raw:  # nothing is left to do in it
+    def _fill_again(self, key: str, now: Shown) -> None:
+        if not now.raw:  # nothing is left to do in it
             self._shown.pop(key)
             self.w.open_files.erase(self.w.open_files.to_list().index(key))
             return
-        document, before = self._side.diffs[key], self._shown[key]
+        document = self._side.diffs[key]
         line = document.caret[0]
-        document.set_text(shown(raw))
+        document.set_text(now.text)
         document.set_caret(min(line, document.text.count("\n")), 0)
-        self._keep(key, ShownDiff(before.path, before.staged, raw, parse(raw)))
+        self._keep(key, now)
 
-    def _keep(self, key: str, shown_diff: ShownDiff) -> None:
+    def _keep(self, key: str, shown_diff: Shown) -> None:
         self._shown[key] = shown_diff
         document = self._side.diffs[key]
         document.set_phantom_lines(headers(shown_diff))
         document.set_phantom_click(functools.partial(self._word_clicked, key))
 
     def _word_clicked(self, key: str, index: int, word: str) -> None:
-        diff = self._shown[key].diff if key in self._shown else None
-        if diff is not None and index < len(diff.hunks):
-            self._act(key, word, whole_change(diff.hunks[index]))
+        if key in self._shown and index < len(self._shown[key].places):
+            self._act(key, word, self._shown[key].whole(index))
 
     def _choice(self, key: str) -> Choice | None:
-        return choice_at(self._shown[key].diff, self._side.diffs[key].selection)
+        return self._shown[key].choice_at(self._side.diffs[key].selection)
 
     def _items(self) -> list[str]:
         key = self.w.current_file.value
         choice = self._choice(key) if key in self._shown else None
-        acts = [f"{word} {choice.said}" for word in self._shown[key].words] if choice else []
+        acts = [f"{word} {choice.said}" for word in words_of(self._shown[key])] if choice else []
         return [*acts, *(["-"] if acts else []), "Copy"]
 
     def _chosen(self, label: str) -> None:
@@ -188,11 +246,11 @@ class DiffParts:
         else:
             run()
 
-    def _run(self, shown_diff: ShownDiff, act: str, choice: Choice) -> None:
+    def _run(self, shown_diff: Shown, act: str, choice: Choice) -> None:
         path = shown_diff.path
         kept = "; what it was is in its history" if act == DISCARD and self.w._kept.there else ""
         said = f"{_DONE[act]} {choice.said} of {path}{kept}"
         self._side._act(
-            self._side.git.apply_part, act, path, shown_diff.raw, choice.lines,
+            shown_diff.apply, self._side.git, act, choice,
             then=lambda: setattr(self.w.status, "value", said),
         )

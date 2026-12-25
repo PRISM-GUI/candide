@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 from collections.abc import Iterable
 from difflib import SequenceMatcher
 from typing import NamedTuple
@@ -43,15 +44,37 @@ def pairs(before: list[dict], after: list[dict]) -> list[Pair]:
         for some, others in replaced
         for pair in _alike(before, after, [at for at in some if at not in olds], [at for at in others if at not in news])
     ]
-    return sorted([*same, *elsewhere, *changed], key=lambda pair: pair.new)
+    found = sorted([*same, *elsewhere, *changed], key=lambda pair: pair.new)
+    stayed = _longest_rise([pair.old for pair in found])
+    return [pair._replace(moved=pair.old not in stayed) for pair in found]
+
+
+def _names(cells: Iterable[dict]) -> set[str]:
+    return {name(cell) for cell in cells} - {None}
+
+
+def _longest_rise(places: list[int]) -> set[int]:
+    """The most of them, all different, that each come after a smaller one: as few cells as can be were moved."""
+    ends: list[int] = []  # of the rises of 1, 2, 3... places, the smallest last one
+    before: dict[int, int | None] = {}
+    for place in places:
+        at = bisect.bisect_left(ends, place)
+        before[place] = ends[at - 1] if at else None
+        ends[at : at + 1] = [place]
+    rise, place = set(), ends[-1] if ends else None
+    while place is not None:
+        rise.add(place)
+        place = before[place]
+    return rise
 
 
 def _in_order(before: list[dict], after: list[dict]) -> tuple[list[Pair], list[tuple[range, range]]]:
     """Those that stayed, and the cells that stand where others were."""
-    labels = {}
+    labels, names = {}, _names(after)
     for at, cell in enumerate(before):
         labels.setdefault(name(cell) or words(cell), at)
-        labels.setdefault(words(cell), at)
+        if name(cell) not in names:
+            labels.setdefault(words(cell), at)
     told = [labels.get(name(cell), labels.get(words(cell), -1)) for cell in after]
     own = [labels[words(cell)] if name(cell) is None else at for at, cell in enumerate(before)]
     same, replaced = [], []
@@ -67,8 +90,9 @@ def moved(before: list[dict], after: list[dict], olds: list[int], news: list[int
     """Of the cells `olds` and `news` that did not stay in their order. One without a word is not known by its text."""
     named = {name(before[old]): old for old in olds if name(before[old]) is not None}
     written: dict[tuple[str, str], list[int]] = {}
+    names = _names(after[new] for new in news)
     for old in reversed(olds):
-        if words(before[old])[1].strip():
+        if words(before[old])[1].strip() and name(before[old]) not in names:
             written.setdefault(words(before[old]), []).append(old)
     found, taken = [], set()
     for new in news:

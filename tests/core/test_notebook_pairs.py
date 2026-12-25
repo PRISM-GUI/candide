@@ -26,6 +26,16 @@ def test_a_moved_cell_is_not_taken_for_the_one_that_changed_where_it_was():
     assert pairs(before, _cells("x = load(3)", "a", "end", "x = load(1)")) == [Pair(1, 0), Pair(2, 1), Pair(3, 2), Pair(0, 3, moved=True)]
 
 
+def test_as_few_as_can_be_were_moved():
+    before, after = _cells(*"tacd"), _cells(*"ancxtd")
+    assert [pair for pair in pairs(before, after) if pair.moved] == [Pair(0, 4, moved=True)]
+
+
+def test_a_name_counts_more_than_a_text():
+    before, after = _cells(("1", "z"), ("2", "a")), _cells(("3", "z"), ("2", "a"), ("1", "b"))
+    assert [(pair.old, pair.new) for pair in pairs(before, after)] == [(1, 1), (0, 2)]
+
+
 def test_the_same_text_twice_is_moved_once():
     before = _cells("show()", "a", "b")
     assert [pair for pair in pairs(before, _cells("a", "b", "show()", "show()")) if pair.moved] == [Pair(0, 2, moved=True)]

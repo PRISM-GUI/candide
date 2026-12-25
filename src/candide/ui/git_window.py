@@ -16,7 +16,6 @@ from typing import NamedTuple
 
 from candide.core.build_system import TITLES, TOOLCHAINS, build_system
 from candide.core.file_moves import moved
-from candide.core.notebook import is_notebook
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_log import GitLog
@@ -35,7 +34,7 @@ from candide.ui.branches_side import BranchesSide
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_box import CommitBox
 from candide.ui.conflicts_side import ConflictsSide
-from candide.ui.diff_parts import DiffParts
+from candide.ui.diff_parts import DiffParts, Shown, read_shown
 from candide.ui.git_view import (
     DIFF,
     DIFF_LANGUAGE,
@@ -129,7 +128,7 @@ class _Seen(NamedTuple):
     incoming: list[Commit]
     heads: dict[str, str | None]  # the open files as committed
     refs: str
-    diffs: dict[str, bytes]
+    diffs: dict[str, Shown]
     ongoing: Ongoing | None
     asides: list[Aside]
 
@@ -430,14 +429,14 @@ class GitSide:
         if self.w._github is not None:
             self.w._github.refresh()
 
-    def _read(self, paths: list[str], diffs: dict[str, tuple[str, bool]]) -> _Seen:
+    def _read(self, paths: list[str], diffs: dict[str, Shown]) -> _Seen:
         status = self.git.status()
         return _Seen(
             status,
             self.git.incoming(),
             {path: self.git.head_text(path) for path in paths},
             GitLog(self.git).heads(),
-            {key: self.git.raw_diff(path, staged) for key, (path, staged) in diffs.items()},
+            {key: read_shown(self.git, each.path, each.staged, each) for key, each in diffs.items()},
             self._ongoing.now(status.branch, status.upstream),
             GitStash(self.git).list(),
         )
@@ -711,16 +710,9 @@ class GitSide:
         if target[0] == "file":
             _kind, path, staged = target
             key = f"{DIFF}staged:{path}" if staged else f"{DIFF}{path}"
-            if not is_notebook(path):  # a notebook's diff is of its cells, not of its lines
-                self.parts.open(key, path, staged)
-                return
-            read = functools.partial(self.git.diff, path, staged)
+            self.parts.open(key, path, staged)
         else:
-            key, read = (
-                f"{DIFF}{target[1]}",
-                functools.partial(self.git.show, target[1]),
-            )
-        self._submit(read, then=functools.partial(self._show_diff, key))
+            self.show_diff(target[1], functools.partial(self.git.show, target[1]))
 
     def renamed(self, old: str, new: str) -> dict[str, str]:
         """The open diffs of what was `old` go by their new name: each tab's name before, and now. A staged

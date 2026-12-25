@@ -2,7 +2,7 @@
 
 import pytest
 
-from git_help import choose, git, made, rows, shown, write
+from git_help import choose, git, made, notebook, rows, shown, write
 
 _BEFORE = "".join(f"line {n}\n" for n in range(30))
 _AFTER = _BEFORE.replace("line 2\n", "LINE 2\nmore\n").replace("line 25\n", "")
@@ -141,3 +141,36 @@ def test_discarding_a_new_folder_keeps_its_files_in_the_local_history(repo):
         app.wait_until(lambda: not (repo / "new").exists(), 10)
         gone = lambda: window.core.local_history.read(lambda history: [version.path for version in history.gone()]).result()
         app.wait_until(lambda: gone() == ["new/b.txt"], 10)
+
+
+def test_one_cell_of_a_notebook_is_staged_and_the_tab_follows(tmp_path):
+    made(tmp_path, n_ipynb=notebook("a", "b", "c"))
+    write(tmp_path, n_ipynb=notebook("a2", "b", "c2"))
+    with shown(tmp_path) as (window, app):
+        window._post(lambda: window._git._open_diff(("file", "n.ipynb", False)))
+        app.wait_until(lambda: "diff:n.ipynb" in window._git.diffs and window._git.diffs["diff:n.ipynb"].phantom_lines, 10)
+        document = window._git.diffs["diff:n.ipynb"]
+        assert document.text == "@@ Cell 1 @@\n-a\n+a2\n@@ Cell 3 @@\n-c\n+c2\n"
+        assert [(line, words) for line, _kind, words, _tag in document.phantom_lines] == [(0, ["Stage", "Discard"]), (3, ["Stage", "Discard"])]
+        document.set_caret(4, 0)
+        app.wait_until(lambda: document.caret == (4, 0), 5)
+        assert window._git.parts._items() == ["Stage cell 3", "Discard cell 3", "-", "Copy"]
+        window._post(lambda: window._git.parts._chosen("Stage cell 3"))
+        app.wait_until(lambda: len(document.phantom_lines) == 1, 10)
+        assert git(tmp_path, "show", ":n.ipynb") == notebook("a", "b", "c2") and window.status.value == "Staged cell 3 of n.ipynb"
+        window._post(lambda: window._git.parts._word_clicked("diff:n.ipynb", 0, "Discard"))
+        app.wait_until(lambda: "diff:n.ipynb" not in window.open_files.to_list(), 10)
+        assert (tmp_path / "n.ipynb").read_text() == notebook("a", "b", "c2")
+        window._post(lambda: window._git._open_diff(("file", "n.ipynb", True)))
+        app.wait_until(lambda: "diff:staged:n.ipynb" in window._git.diffs and window._git.diffs["diff:staged:n.ipynb"].phantom_lines, 10)
+        window._post(lambda: window._run_command("window.stage_lines"))
+        app.wait_until(lambda: git(tmp_path, "show", ":n.ipynb") == notebook("a", "b", "c"), 10)
+
+
+def test_a_new_notebook_shows_its_cells_and_goes_as_a_whole(tmp_path):
+    made(tmp_path, a_txt="a\n")
+    write(tmp_path, n_ipynb=notebook("x = 1"))
+    with shown(tmp_path) as (window, app):
+        window._post(lambda: window._git._open_diff(("file", "n.ipynb", False)))
+        app.wait_until(lambda: "diff:n.ipynb" in window._git.diffs and "+x = 1" in window._git.diffs["diff:n.ipynb"].text, 10)
+        assert window._git.diffs["diff:n.ipynb"].phantom_lines == [] and window._git.parts._items() == ["Copy"]
