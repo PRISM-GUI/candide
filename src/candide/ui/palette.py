@@ -8,7 +8,7 @@ import prism
 from candide.core.commands import CommandInfo
 
 PROMPT = ">"
-_WIDTH = 80
+_WIDTH = 160
 
 # Commands without a menu item that are for the user too; the others are found by their own name.
 IN_WORDS = {

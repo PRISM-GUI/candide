@@ -45,11 +45,11 @@ def test_a_name_says_nothing_of_what_a_program_was_given(command, name):
     assert processes.Running(1, command, 0.0).name == name
 
 
-@pytest.mark.parametrize("scope, said", [("0\n", ""), ("1\n", "sudo sysctl"), ("3\n", "is 3).")])
+@pytest.mark.parametrize("scope, said", [("0\n", ""), ("1\n", "sudo sysctl"), ("3\n", "runs already.")])
 def test_a_system_that_forbids_it_says_so(monkeypatch, tmp_path, scope, said):
     (tmp_path / "scope").write_text(scope)
     monkeypatch.setattr(processes, "_SCOPE", tmp_path / "scope")
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
     why = processes.refusal()
-    assert (said in why and why.endswith((".", "again."))) if said else why == ""
+    assert (said in why and why.endswith(".") and len(why) < 140) if said else why == ""

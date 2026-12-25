@@ -259,7 +259,7 @@ def test_a_program_that_runs_is_profiled_with_perf_and_goes_on(core, target, run
     assert record[-5:] == ["-p", str(program.pid), "--", "sleep", "1"] and program.poll() is None
     assert core.profiler.latest.title.endswith(f"({program.pid})")
     (target / "refused").touch()
-    assert "Linux does not let" in core.commands.run("run.profile_running", pid=program.pid)
+    assert "Linux " in core.commands.run("run.profile_running", pid=program.pid)
 
 
 @pytest.mark.skipif(not hasattr(sys, "remote_exec"), reason="Python joins one from 3.14 on")

@@ -58,7 +58,7 @@ def test_summary_says_what_a_command_returned():
     assert summary([1, 2]) == "2 results"
     assert summary("pong") == "pong"
     assert summary("line one\nline two") == "line one"
-    assert summary("x" * 200) == "x" * 79 + "…"
+    assert summary("x" * 200) == "x" * 159 + "…"
 
 
 _ITEMS = [

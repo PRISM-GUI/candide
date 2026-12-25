@@ -186,6 +186,7 @@ _DEBUG_COMMANDS = (
     "debug.file",
     "debug.target",
     "debug.test",
+    "debug.running",
     "debug.continue",
     "debug.step_over",
     "debug.step_into",

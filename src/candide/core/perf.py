@@ -104,10 +104,7 @@ def refused(said: list[str]) -> str:
     level = _level()
     if level is not None and level <= 2:
         return "Linux does not let perf look at programs here: a container needs the right to (its CAP_PERFMON capability)"
-    return (
-        "Linux does not let programs be profiled on this computer. An administrator allows it, until the next start, with: "
-        "sudo sysctl kernel.perf_event_paranoid=2"
-    )
+    return "Linux lets no program be profiled here. `sudo sysctl kernel.perf_event_paranoid=2` allows it until the next start."
 
 
 def _level() -> int | None:

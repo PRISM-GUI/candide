@@ -86,8 +86,8 @@ def refusal() -> str:
         return ""
     if scope == 0 or os.geteuid() == 0:
         return ""
-    allow = " `sudo sysctl kernel.yama.ptrace_scope=0` allows it until the computer starts again." if scope < 3 else ""
-    return f"This system lets no program look into one that runs already (kernel.yama.ptrace_scope is {scope}).{allow}"
+    allow = " `sudo sysctl kernel.yama.ptrace_scope=0` allows it until the next start." if scope < 3 else ""
+    return f"Linux lets nothing look into a program that runs already.{allow}"
 
 
 def _read(process: psutil.Process, root: pathlib.Path) -> Running | None:
