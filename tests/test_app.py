@@ -3271,6 +3271,8 @@ def test_the_tab_menu_copies_the_path_of_the_tab_it_is_on(tmp_path, monkeypatch)
             "Close all",
             "Reopen closed tab",
             "-",
+            "Move to the other side",
+            "-",
             "Copy path",
             "Copy relative path",
             "Show in Files",
