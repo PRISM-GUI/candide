@@ -13,7 +13,7 @@ from pathlib import Path
 
 from candide.agents.events import Option, OptionsChanged, WaitingChanged
 from candide.agents.history import History, Past
-from candide.agents.known_options import KnownOptions
+from candide.agents.known_options import KnownOptions, offered_anywhere
 from candide.agents.preferences import Preferences
 from candide.agents.project_agent import ProjectAgent
 from candide.agents.project_calls import project_calls
@@ -60,7 +60,7 @@ class Manager:
         commands(self._core)
         kept = project.folder / ".candide"
         self._history = History(kept / "agents.json", said_by_user)
-        self._known = KnownOptions(kept / "known-options.json")
+        self._known = KnownOptions(kept / "known-options.json", before=offered_anywhere())
         self._chosen: dict[str, str | bool] = {}  # by category, while none runs
         self._preferences = Preferences(kept / "agent-options.json", before=general_preferences())
         self._sessions = Sessions(
@@ -119,8 +119,9 @@ class Manager:
         return [past for past in self._history.entries() if past.agent == agent]
 
     def known_options(self) -> tuple[Option, ...]:
-        """What its agent offered last, for while it does not run."""
-        return self._known.of(self.project.agent)
+        """What its agent offered last, here or in any session, for while it does not run; the values are those it begins with."""
+        begins = {**self._preferences.of(self.project.agent), **self._chosen}
+        return tuple(_with_value(option, begins.get(option.category)) for option in self._known.of(self.project.agent))
 
     def set_option(self, option: str, value: str | bool) -> None:
         """What the agent says of it comes as an event, the old value when it refuses. The next one has it when none runs."""
@@ -227,6 +228,10 @@ class Manager:
             return Picture("starting" if self._starting else "not started")
         seen = picture_of(state, self._calls["questions"]())
         return replace(seen, waiting=tuple(text for each in seen.waiting if (text := said_by_user(each))))
+
+
+def _with_value(option: Option, value: str | bool | None) -> Option:
+    return replace(option, value=value) if any(value == each.value for each in option.values) else option
 
 
 def _bare_core(folder: Path) -> Core:

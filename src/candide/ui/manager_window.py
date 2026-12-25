@@ -240,6 +240,8 @@ class ManagerWindow(prism.Model):
     model_show = prism.field(False)
     effort = prism.choice([], placeholder="Effort", tooltip="How long the manager thinks")
     effort_show = prism.field(False)
+    no_model = prism.label("")  # why neither can be chosen
+    no_model_show = prism.field(False)
     status = prism.label("")
     diff_popup = prism.popup(modal=True, width=900)
     diff_title = prism.label("")
@@ -408,6 +410,7 @@ class ManagerWindow(prism.Model):
             vb.hstack(lambda: (
                 vb.visible_if(self.model_show, lambda: vb.widget(self.model)),
                 vb.visible_if(self.effort_show, lambda: vb.widget(self.effort)),
+                vb.visible_if(self.no_model_show, lambda: vb.widget(self.no_model)),
                 vb.spacer(),
             )),
         ))
@@ -581,7 +584,9 @@ class ManagerWindow(prism.Model):
         project.answered &= {_key(each) for each in project.link.picture.questions}
         if project.link.picture.how == "not started" != project.how and project.work is not None:
             self._gone(project)
-        project.how = project.link.picture.how
+        changed, project.how = project.how != project.link.picture.how, project.link.picture.how
+        if changed and project is self.manager:
+            self._show_options()
         self._show_rows()
         self._show_question()
         self._tell_news(project)
@@ -930,6 +935,16 @@ class ManagerWindow(prism.Model):
                 getattr(self, f"{name}_show").value = option is not None
         finally:
             self._showing = False
+        self.no_model.value = "" if options else self._why_no_model()
+        self.no_model_show.value = bool(self.no_model.value)
+
+    def _why_no_model(self) -> str:
+        if self.manager is None or self._selected() not in (None, self.manager) or self.manager.link.picture.how != "not started":
+            return ""
+        title = next((spec.title for spec in self._agents if spec.name == self._choice.agent), None)
+        if title is None:
+            return f"The manager's model: right click it, {ITS_AGENT}"
+        return f"Its model can be chosen once {title} has run here: only the agent knows its models"
 
     def _options(self) -> tuple[Option, ...]:
         """Those it has, else the last known ones."""

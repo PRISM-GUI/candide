@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from candide.agents import remote, worktree
 from candide.agents.conversation import Conversation, Waiting
 from candide.agents.events import (
+    OptionsChanged,
     Answered,
     ApprovalAsk,
     Notice,
@@ -26,6 +27,7 @@ from candide.agents.events import (
     permission_key,
 )
 from candide.agents.history import History, Past
+from candide.agents.known_options import offered_anywhere
 from candide.agents.preamble import preamble
 from candide.agents.preferences import Preferences
 from candide.agents.remote import Machine
@@ -118,6 +120,7 @@ class Sessions:
         self._history = history or History(None)
         self._preferences = preferences or general_preferences()
         self._chosen = chosen if chosen is not None else {}
+        self._offers = offered_anywhere()
         self._own_folder = own_folder
         self._ids = itertools.count(1)
         self._running: dict[int, Running] = {}
@@ -482,11 +485,11 @@ class Sessions:
                 remote.discard(root, wt)
             raise
         session.start()
+        if kept is None and (note := remote.note(wt)):
+            self._emit(session_id, Notice(note))
         return session_id
 
     def _superseded(self, session_id: int, placeholder: Running | None) -> bool:
-        if kept is None and (note := remote.note(wt)):
-            self._emit(session_id, Notice(note))
         """The install placeholder was stopped, closed or forgotten while the adapter installed."""
         if placeholder is None:
             return False
@@ -759,11 +762,13 @@ class Sessions:
     def _handle_event(self, session_id: int, event: object) -> None:
         if isinstance(event, SessionEnded):
             self._ended_by_agent(session_id)
-        if not isinstance(event, (TurnEnded, SessionEnded)):
-            self._emit(session_id, event)
-            return
         with self._lock:
             running = self._running.get(session_id)
+        if not isinstance(event, (TurnEnded, SessionEnded)):
+            self._emit(session_id, event)
+            if isinstance(event, OptionsChanged) and running is not None and running.machine is None:  # another machine's may differ
+                self._offers.heard(running.spec.name, event.options)
+            return
         if isinstance(event, TurnEnded) and running is not None and running.stopping:
             event = TurnEnded("cancelled")
         self._tell(session_id, event)

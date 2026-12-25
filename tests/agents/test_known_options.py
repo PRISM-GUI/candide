@@ -15,6 +15,17 @@ def test_the_model_an_agent_offered_is_known_the_next_time_but_not_its_mode(tmp_
     assert known.of("vibe") == ()
 
 
+def test_what_any_session_was_offered_holds_until_it_was_heard_here(tmp_path):
+    shared = tmp_path / "shared" / "offers.json"
+    known = KnownOptions(tmp_path / "known.json", before=KnownOptions(shared))
+    assert known.of("claude") == ()
+    KnownOptions(shared).heard("claude", (MODEL, MODE))  # another window, since
+    KnownOptions(shared).heard("vibe", (MODEL,))
+    assert known.of("claude") == (MODEL,) == known.of("vibe")
+    known.choose("claude", "m", "haiku")
+    assert known.of("claude")[0].value == "haiku" and KnownOptions(shared).of("claude") == (MODEL,)
+
+
 def test_a_file_that_makes_no_sense_is_dropped(tmp_path):
     (tmp_path / "known.json").write_text('{"claude": 3}')
     assert KnownOptions(tmp_path / "known.json").of("claude") == ()

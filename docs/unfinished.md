@@ -54,7 +54,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Manager window
 
-- The manager's model and effort can be chosen before it runs from its second run on: only the agent tells what there is.
 - Never run with a real manager agent, on macOS or on Windows.
 
 ## Agent sessions

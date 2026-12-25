@@ -600,7 +600,7 @@ A folder is open in one Candide at a time: a second one says so.
 - Write what you want: it goes to the **manager**, an agent of its own that gives the work to the projects' agents,
   waits for them and tells you. The first message asks which agent it is. You see all it writes to them; it reaches only
   the projects of the list, cannot answer their questions, and stops after 20 rounds without a word from you.
-- Its model and its effort are chosen under the prompt. A right click on it, **Its agent, its conversation…**, takes another
+- Its model and its effort are chosen under the prompt, before its first message too once that agent has run in any window of Candide. A right click on it, **Its agent, its conversation…**, takes another
   agent, or goes on with one of its past conversations.
 - Write `@project` first to speak to that project's agent yourself. It starts in the background with its first message.
 - *All projects* shows what you said and what each agent answered in the end. A click on a project shows its whole

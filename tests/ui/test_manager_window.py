@@ -604,6 +604,24 @@ def test_the_managers_model_and_effort_are_chosen_under_the_prompt(rig):
     assert not window.model_show.value
 
 
+def test_why_the_managers_model_cannot_be_chosen_yet_is_said(rig):
+    app = rig("prism")
+    window, manager = app.window, app.links["manager"]
+    window._show_options()
+    assert "right click it" in window.no_model.value and window.no_model_show.value
+    window._use("claude")
+    assert "once Claude Code has run here" in window.no_model.value
+    app.select(1)
+    assert not window.no_model_show.value
+    app.select(0)
+    manager.seen(how="starting")
+    assert not window.no_model_show.value
+    manager.seen(how="not started")
+    manager.known = _options().options
+    manager.tell("options")
+    assert not window.no_model_show.value and window.model_show.value
+
+
 def test_the_managers_last_known_model_is_offered_before_it_runs(rig):
     app = rig("prism")
     window, manager = app.window, app.links["manager"]

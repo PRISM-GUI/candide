@@ -249,3 +249,30 @@ def test_what_is_cloned_in_its_folder_is_not_trusted(make):
     assert Trust().trusts(home / "mine")  # the user's own answer holds
     rig.link.send("hello", "m1")
     _until(lambda: "hello" in rig.text())  # and it works all the same
+
+
+def test_its_model_is_known_before_its_first_run_from_any_session_of_that_agent(make, tmp_path):
+    from candide.agents.sessions import Sessions, general_preferences
+    from candide.core.core import open_workspace
+
+    rig = make()
+    assert rig.link.known_options() == ()
+    Trust().trust(tmp_path)
+    core = open_workspace(tmp_path)
+    sessions = Sessions(core, agents=[_SPEC])
+    try:
+        sessions.open("fake", "folder", False)
+        _until(lambda: rig.link.known_options())
+    finally:
+        sessions.close()
+        core.close()
+    assert {option.category for option in rig.link.known_options()} <= {"model", "thought_level"}
+    model = next(option for option in rig.link.known_options() if option.category == "model")
+    other = next(each.value for each in model.values if each.value != model.value)
+    general_preferences().picked("fake", "model", other)
+    assert next(option.value for option in rig.link.known_options() if option.id == model.id) == other
+    rig.link.set_option(model.id, model.value)
+    _until(lambda: rig.of("options"))
+    rig.link.send("hello", "m1")
+    _until(_idle(rig))
+    assert _values(rig)[model.id] == model.value and general_preferences().of("fake")["model"] == other
