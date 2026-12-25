@@ -61,6 +61,7 @@ class Period:
     first: datetime.date
     name: str
     commits: int
+    short: str = ""  # under its bar
 
     def end(self, after: Period) -> int:
         """The last second before the period `after`, the next one."""
@@ -84,7 +85,7 @@ def timeline(times: Iterable[int], now: float | None = None) -> Timeline:
     counts = collections.Counter()
     for day, commits in days.items():
         counts[_start(day, unit)] += commits
-    return Timeline(unit, tuple(Period(start, _name(start, unit), counts[start]) for start in _starts(first, last, unit)))
+    return Timeline(unit, tuple(Period(start, _name(start, unit), counts[start], start.strftime("%Y-%m" if unit == "month" else "%m-%d")) for start in _starts(first, last, unit)))
 
 
 def named_time(text: str) -> tuple[int, str] | None:

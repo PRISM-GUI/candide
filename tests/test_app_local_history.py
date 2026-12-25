@@ -115,7 +115,7 @@ def test_a_repositorys_history_has_the_kept_versions_among_the_commits(repositor
         table = repository.log_table
         app.wait_until(lambda: len(table.commits) == 3, 10)
         assert [table.cell_text(row, 0) for row in (0, 1)] == ["Saved", "As it was before"] and table.cell_text(2, 0) == "first"
-        assert table.cell_text(0, 1) == "you" and table.cell_text(0, 3) == "" and table.cell_text(2, 3)
+        assert table.cell_text(0, 2) == "you" and table.cell_text(0, 3) == "" and table.cell_text(2, 3)
         _on_logic_thread(repository, app, lambda: repository._git.log._selected([1]))
         assert repository._git.log._menu() == ["Open diff", TAKE_BACK]
         _on_logic_thread(repository, app, lambda: repository._git.log._choose("Open diff"))

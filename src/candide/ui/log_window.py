@@ -18,7 +18,7 @@ from candide.ui.branch_names import branch_of, named_refs
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_moves import CommitMoves, move_items
 from candide.ui.git_view import letter_tone
-from candide.ui.kept_rows import TAKE_BACK, KeptVersion, as_row, day, said
+from candide.ui.kept_rows import TAKE_BACK, KeptVersion, as_row, said, short_day
 from candide.ui.meson_panel import Items
 
 FIRST_PAGE, LARGEST_PAGE = 500, 20_000
@@ -43,10 +43,10 @@ class LogTable:
         return len(self.commits)
 
     def header(self, col: int) -> str:
-        return ("Commit", "Author", "Date", "Hash")[col]
+        return ("Commit", "Date", "Author", "Hash")[col]
 
     def column_width(self, col: int) -> float:
-        return (280, 120, 124, 64)[col]
+        return (210, 84, 120, 64)[col]
 
     def cell_text(self, row: int, col: int) -> str:
         if row >= len(self.commits):
@@ -55,7 +55,7 @@ class LogTable:
         commit = self.commits[row]
         if col == 0:
             return commit.subject
-        return (commit.author, day(commit.time), "" if isinstance(commit, KeptVersion) else commit.sha[:7])[col - 1]
+        return (short_day(commit.time), commit.author, "" if isinstance(commit, KeptVersion) else commit.sha[:7])[col - 1]
 
     def cell_graph(self, row: int, col: int) -> dict | None:
         if col != 0 or row >= len(self.commits):
@@ -195,7 +195,7 @@ class LogSide:
                     w.log_one_file,
                     lambda: vb.vstack(
                         lambda: (
-                            vb.hstack(lambda: (vb.widget(w.log_title), vb.widget(w.log_all), vb.spacer())),
+                            vb.hstack(lambda: (vb.widget(w.log_all), vb.widget(w.log_title))),
                             vb.widget(w.log_churn),
                         )
                     ),
@@ -215,7 +215,7 @@ class LogSide:
                         lambda: vb.text_view(w.log_text),
                         lambda: vb.tree(w.log_files, detail=False),
                     ],
-                    sizes=[150, 400, 150, 150],
+                    sizes=[120, 430, 150, 150],
                     vertical=True,
                 ),
             )
@@ -306,7 +306,7 @@ class LogSide:
             self._timeline = Timeline("day", ())
         periods, plot = self._timeline.periods, self.w.log_times
         if periods:
-            plot.set_bars([period.name for period in periods], [period.commits for period in periods], unit="commits")
+            plot.set_bars([period.short for period in periods], [period.commits for period in periods], unit="commits")
         else:
             plot.clear_graph()
         plot.reset_view()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import time
 from dataclasses import dataclass
 
 from candide.core.local_history import CHANGED, DELETED, FOUND, SAVED, Version
@@ -17,11 +18,17 @@ class KeptVersion(LoggedCommit):
     version: Version
 
 
-def day(time: int) -> str:
+def day(at: int) -> str:
     try:
-        return datetime.datetime.fromtimestamp(time).strftime("%Y-%m-%d %H:%M")
+        return datetime.datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M")
     except (OverflowError, ValueError, OSError):  # a commit may hold any number
         return ""
+
+
+def short_day(at: int) -> str:
+    """For a narrow column: the hour of today's, else the day."""
+    date, _, hour = day(at).partition(" ")
+    return hour if date == day(int(time.time())).partition(" ")[0] else date
 
 
 def as_row(version: Version) -> KeptVersion:

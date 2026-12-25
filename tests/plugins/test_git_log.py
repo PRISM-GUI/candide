@@ -8,7 +8,7 @@ import pytest
 from candide.core.core import open_workspace
 from candide.plugins.git import Git
 from candide.plugins.git_log import ChangedPath, GitLog, GitLogCommands, Ref, Scope, parse_name_status, parse_refs
-from candide.ui.log_window import day
+from candide.ui.kept_rows import day
 
 
 def git(root, *args):

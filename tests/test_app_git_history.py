@@ -1,9 +1,12 @@
 """What a right click on a commit of the History tab does to the branch."""
 
+import time
+
 import pytest
 
+from candide.plugins.git_log import LoggedCommit
 from candide.ui.commit_moves import _CHANGES
-from candide.ui.log_window import MARK
+from candide.ui.log_window import MARK, LogTable
 from git_help import commit, git, made, shown, write
 
 
@@ -203,3 +206,13 @@ def test_why_a_commit_cannot_be_moved_is_said(repo):
     with shown(repo) as (window, app):
         _change(window, app, "second", "Move it after the one after it")
         app.wait_until(lambda: window.status.value == "It is the last commit: there is none after it", 10)
+
+
+def test_the_date_comes_right_after_the_message_short_enough_for_a_side_panel():
+    now = int(time.time())
+    table = LogTable()
+    table.commits = [LoggedCommit("a" * 40, (), "Ada", at, (), "subject") for at in (now, now - 400 * 86400)]
+    assert [table.header(col) for col in range(2)] == ["Commit", "Date"]
+    assert table.cell_text(0, 1) == time.strftime("%H:%M", time.localtime(now))
+    assert table.cell_text(1, 1) == time.strftime("%Y-%m-%d", time.localtime(now - 400 * 86400))
+    assert sum(map(table.column_width, range(2))) < 300
