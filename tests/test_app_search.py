@@ -95,6 +95,26 @@ def test_the_selected_text_is_searched_for(window):
         app.wait_until(lambda: window.se_query.value == "x = 1" and window.se_summary.value == "1 in 1 file", 5)
 
 
+def test_replace_in_files_shows_the_replacement_and_starts_there_with_a_selection(window):
+    with prism.headless(window, timeout=10) as app:
+        app.press_keys(["Ctrl+Shift+H"])
+        app.wait_until(lambda: window.se_replace_row.value and window.se_replacing.checked, 5)
+        app.type_text("needle")
+        app.wait_until(lambda: window.se_query.value == "needle", 5)
+        window.open_file("src/b.py")
+        app.wait_until(lambda: window.current_path == "src/b.py", 5)
+        window._documents["src/b.py"].jump_to(1, 7, end=(1, 13))
+        app.wait_until(lambda: window._documents["src/b.py"].selection == ((1, 7), (1, 13)), 5)
+        app.press_keys(["Ctrl+Shift+H"])
+        app.wait_until(lambda: window.se_summary.value == "3 in 1 file", 5)
+        app.type_text("pin")
+        app.wait_until(lambda: window.se_replace_with.value == "pin", 5)
+        app.press_keys(["Enter"])
+        app.wait_until(lambda: window.se_replace_popup.open, 5)
+        app.press_keys(["Enter"])
+        app.wait_until(lambda: "pins = pin" in window._documents["src/b.py"].text, 5)
+
+
 @pytest.mark.parametrize("window", [{"c.py": "needle needle\nneedle\n"}], indirect=True)
 def test_replacing_edits_the_open_file_and_writes_the_others(window, tmp_path):
     with prism.headless(window, timeout=10) as app:

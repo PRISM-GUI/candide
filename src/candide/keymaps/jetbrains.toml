@@ -11,6 +11,7 @@
 "window.back" = "Ctrl+Alt+Left"
 "window.forward" = "Ctrl+Alt+Right"
 "edit.replace" = "Ctrl+R"
+"window.replace_in_files" = "Ctrl+Shift+R"
 "edit.format_document" = "Ctrl+Alt+L"
 "edit.quick_fix" = "Alt+Enter"
 "meson.build" = "Ctrl+F9"

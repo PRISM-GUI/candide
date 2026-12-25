@@ -87,16 +87,18 @@ class SearchSide:
 
     def build_question(self, vb) -> None:
         w = self.w
-        vb.vstack(lambda: (vb.widget(w.se_replace_text), vb.hstack(lambda: (vb.spacer(), vb.widget(w.se_replace_no), vb.widget(w.se_replace_yes)))))
+        vb.vstack(lambda: (vb.widget(w.se_replace_text), vb.hstack(lambda: (vb.spacer(), vb.widget(w.se_replace_no), vb.widget(w.se_replace_yes, focus_on_open=True)))))
 
-    def show(self, where: str | None = None) -> None:
+    def show(self, where: str | None = None, replacing: bool = False) -> None:
         """The panel, ready to type in. The text selected in the editor is searched for."""
         if text := self._selection():
             self.w.se_query.value = text
         if where is not None:
             self.w.se_where.value = where
+        if replacing:
+            self.w.se_replacing.checked = self.w.se_replace_row.value = True
         self.w._reveal_panel(PANEL)
-        self.w.se_query.focus()
+        (self.w.se_replace_with if replacing and text else self.w.se_query).focus()
 
     def show_places(self, hits: list[Hit], said: str) -> None:
         """Lines found otherwise, the uses of a name: they stay until the next search."""

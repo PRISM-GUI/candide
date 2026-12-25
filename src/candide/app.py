@@ -700,6 +700,8 @@ class _Window(prism.Model):
             self._quick.show(PROMPT)
         elif label == "Find in Files\u2026":
             self._search.show()
+        elif label == "Replace in Files\u2026":
+            self._search.show(replacing=True)
         elif label == "Settings\u2026":
             self._settings.show()
         elif label == "Update from Template":

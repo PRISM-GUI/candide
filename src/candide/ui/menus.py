@@ -41,6 +41,7 @@ FILE_MENU = (
     Item("Go to File\u2026", "window.go_to_file", "Ctrl+P"),
     Item("Command Palette\u2026", "window.command_palette", "Ctrl+Shift+P"),
     Item("Find in Files\u2026", "window.find_in_files", "Ctrl+Shift+F"),
+    Item("Replace in Files\u2026", "window.replace_in_files", "Ctrl+Shift+H"),
     Item("Settings\u2026", "window.settings", "Ctrl+,"),
     Item("Set Up Tools\u2026", "window.set_up"),
 )
