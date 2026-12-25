@@ -88,7 +88,9 @@ def test_the_texts_of_what_was_set_aside(repo):
     GitStash(Git(repo)).set_aside("x", new_files=True)
     (aside,) = GitStash(Git(repo)).list()
     assert GitStash(Git(repo)).texts(aside.sha) == {"a.txt": b"two\n", "new.txt": b"new\n", "sub/c.txt": b"changed\n", "sub/[n].txt": b"n\n"}
+    assert GitStash(Git(repo)).elsewhere(aside.sha) == []
     assert GitStash(Git(repo / "sub")).texts(aside.sha) == {"c.txt": b"changed\n", "[n].txt": b"n\n"}
+    assert GitStash(Git(repo / "sub")).elsewhere(aside.sha) == ["a.txt", "b.txt"]
 
 
 @pytest.fixture

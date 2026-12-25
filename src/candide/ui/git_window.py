@@ -85,11 +85,12 @@ def tab_title(key: str) -> str:
     return "Δ " + (name[:7] if is_sha else pathlib.PurePosixPath(name).name)
 
 
-def _hold(keeper, paths: list[str]) -> list[str]:  # worker thread
+def _hold(keeper, git: Git | None, paths: list[str]) -> list[str]:  # worker thread
+    others = git.elsewhere("HEAD") if git is not None else []
     try:
-        return keeper.keep(paths).result() if keeper is not None else paths
+        return (keeper.keep(paths).result() if keeper is not None else paths) + others
     except (RuntimeError, OSError, sqlite3.Error):
-        return paths
+        return paths + others
 
 
 def _nothing() -> None:
@@ -189,6 +190,7 @@ class GitSide:
         self.diffs: dict[str, object] = {}  # diff tab key -> its read-only document
         self._heads: dict[str, str | None] = {}
         self._letters: dict[str, str] = {}
+        self.branch = ""  # the one checked out
         self._rows: list[Row] = []
         self._if_yes: Callable[[], None] = _nothing  # what the question asked is about
         self._bars_timer: threading.Timer | None = None
@@ -428,6 +430,7 @@ class GitSide:
         status = seen.status
         if seen.ongoing is not None:  # a rebase works on no branch: the status has none
             status = dataclasses.replace(status, branch=seen.ongoing.branch)
+        self.branch = status.branch
         w.git_branch.value = branch_summary(status)
         w.git_branches.text = f"{w.git_branch.value} \u25be"
         self._letters = tree_letters(status)
@@ -558,11 +561,11 @@ class GitSide:
         act, self._if_yes = self._if_yes, _nothing
         act()
 
-    def hold(self, paths: list[str], then: Callable[[list[str]], None]) -> None:
+    def hold(self, paths: list[str], then: Callable[[list[str]], None], everywhere: bool = False) -> None:
         """The local history gets the files as they are, before something takes lines from them. `then` has those it
-        cannot keep."""
+        cannot keep; `everywhere`: also the changed ones that are not in this folder, but in its repository."""
         keeper = self.w.core.local_history
-        self._submit(functools.partial(_hold, keeper, paths), then=lambda done: then(done.result()))
+        self._submit(functools.partial(_hold, keeper, self.git if everywhere else None, paths), then=lambda done: then(done.result()))
 
     def _ask_discard(self, path: str) -> None:
         self.hold([path], functools.partial(self._ask_discard_held, path))

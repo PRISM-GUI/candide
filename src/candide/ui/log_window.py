@@ -8,12 +8,14 @@ import functools
 import heapq
 import time
 import webbrowser
+from collections.abc import Callable
 
 from candide.agents.issue_prompt import Task
 from candide.core.commit_lanes import CommitLanes, LaneRow
 from candide.core.commit_times import Timeline, churn_text, named_time, timeline
 from candide.plugins.git_log import ChangedPath, GitLog, LoggedCommit, Scope
 from candide.ui.clipboard import copy_text
+from candide.ui.commit_moves import CommitMoves, move_items
 from candide.ui.git_view import letter_tone
 from candide.ui.kept_rows import TAKE_BACK, KeptVersion, as_row, day, said
 from candide.ui.meson_panel import Items
@@ -87,7 +89,7 @@ class ChangedFiles(Items):
         return f"was {old}" if old else ""
 
 
-def menu_items(commit: LoggedCommit, on_github: bool, marked: LoggedCommit | None = None) -> list[str]:
+def menu_items(commit: LoggedCommit, on_github: bool, marked: LoggedCommit | None = None, branch: str = "") -> list[str]:
     branches = [ref.name for ref in commit.refs if ref.kind == "branch"][:_BRANCH_ITEMS]
     return [
         "Open diff",
@@ -102,6 +104,8 @@ def menu_items(commit: LoggedCommit, on_github: bool, marked: LoggedCommit | Non
         *(f"Check out {name}" for name in branches),
         "Check out this commit",
         "New branch here…",
+        "-",
+        *move_items(branch),
     ]
 
 
@@ -154,7 +158,8 @@ class LogSide:
         self._graph = CommitLanes()
         self._chosen: LoggedCommit | None = None
         self._link: str | None = None  # the chosen commit on GitHub
-        self._branch_at = ""
+        self._name_then: Callable[[str], None] = lambda _name: None
+        self._moves = CommitMoves(window, git)
         self._timeline = Timeline("day", ())
         self._timed: tuple[str | None, Scope] | None = None  # what the bar over time was read for: branches and scope
         # every commit read so far; the table has those the search keeps
@@ -172,7 +177,7 @@ class LogSide:
         w.log_menu.on_choice(self._choose)
         w.log_files.observe_activate(w.log_files_source.activate)
         w.log_all.observe(lambda _clicks: self.show(""))
-        w.log_branch_name.on_submit(self._new_branch)
+        w.log_branch_name.on_submit(self.name_given)
         w.log_times.observe_click(lambda bar: self._jump(bar.index))
         w.log_newest.observe(lambda _clicks: self._show_until(0, ""))
         w.git_kind.observe(lambda _tab: self._read_times())
@@ -441,7 +446,7 @@ class LogSide:
     def _menu(self) -> list[str] | None:
         if isinstance(self._chosen, KeptVersion):
             return ["Open diff", TAKE_BACK]
-        return menu_items(self._chosen, self._link is not None, self._marked) if self._chosen else None
+        return menu_items(self._chosen, self._link is not None, self._marked, self._git.branch) if self._chosen else None
 
     def _choose(self, label: str) -> None:
         commit = self._chosen
@@ -464,6 +469,8 @@ class LogSide:
         }
         if label in actions:
             actions[label]()
+        elif self._moves.choose(label, commit):
+            pass
         elif label.startswith("Compare with ") and self._marked is not None:
             older, newer = sorted((self._marked, commit), key=lambda each: each.time)
             self._compare(older.sha, newer.sha)
@@ -488,13 +495,16 @@ class LogSide:
             self._ask_branch_at("HEAD", "New branch, with your uncommitted changes kept")
 
     def _ask_branch_at(self, revision: str, title: str) -> None:
-        self._branch_at = revision
+        self.ask_name(title, lambda name: self._git.branches.go(name, "branch", name, revision))
+
+    def ask_name(self, title: str, then: Callable[[str], None]) -> None:
+        self._name_then = then
         self.w.log_branch_title.value = title
         self.w.log_branch_name.value = ""
         self.w.log_branch_popup.open = True
         self.w.log_branch_name.focus()
 
-    def _new_branch(self, name: str) -> None:
+    def name_given(self, name: str) -> None:
         self.w.log_branch_popup.open = False
         if name.strip():
-            self._git.branches.go(name.strip(), "branch", name.strip(), self._branch_at)
+            self._name_then(name.strip())

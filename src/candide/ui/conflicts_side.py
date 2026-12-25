@@ -242,7 +242,7 @@ class ConflictsSide:
             else:
                 act()
 
-        self._side.hold(paths, held)
+        self._side.hold(paths, held, everywhere=always)
 
     def _act(self, name: str, *args, then=None) -> None:
         self._side._act_named(name, *args, then=then, of=GitOngoing)

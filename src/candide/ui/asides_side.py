@@ -83,7 +83,7 @@ class AsidesSide:
         def held(future) -> None:
             self._side.ask(f"Drop “{name}”? {after_dropping(future.result())}", "Drop", lambda: self._act("drop", sha))
 
-        self._side.read(lambda git: _held(self.w.core.local_history, GitStash(git).texts(sha)), held)
+        self._side.read(lambda git: _held(self.w.core.local_history, GitStash(git).texts(sha)) + GitStash(git).elsewhere(sha), held)
 
     def _act(self, name: str, *args) -> None:
         self._side._act_named(name, *args, of=GitStash)

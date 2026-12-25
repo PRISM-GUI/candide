@@ -982,7 +982,7 @@ def test_a_branch_made_from_an_old_commit_shows_in_the_history(trusted):
             app.wait_until(lambda: window._git.log._chosen is not None)
             window._git.log._choose("New branch here…")
             assert window.log_branch_popup.open
-            window._git.log._new_branch("retry")
+            window._git.log.name_given("retry")
             app.wait_until(lambda: window.log_table.cell_graph(1, 0)["labels"] == [("retry", 0)])
     finally:
         window.close()
@@ -999,7 +999,7 @@ def test_a_branch_is_made_then_left_from_the_branch_list(trusted):
             assert window.quick_results.to_list() == ["New branch…"]  # the one checked out is not offered
             window._post(lambda: window._quick.open_row(0))
             app.wait_until(lambda: window.log_branch_popup.open)
-            window._post(lambda: window._git.log._new_branch("idea"))
+            window._post(lambda: window._git.log.name_given("idea"))
             app.wait_until(lambda: window.git_branch.value == "idea")
             window._post(window._git.branches.pick)
             app.wait_until(lambda: window.quick_open.open)

@@ -71,6 +71,10 @@ class GitStash:
         new = {path: self._git._run_bytes(["git", "show", *_NO_PROGRAMS, f"{sha}^3:./{path}"]) for path in self._new_files(sha)}
         return {path: data for path, (code, data, _) in {**found, **new}.items() if code == 0}  # not 0: it was deleted
 
+    def elsewhere(self, sha: str) -> list[str]:
+        """The files `texts` leaves out: the repository's that are not in this folder."""
+        return self._git.elsewhere(f"{sha}^1", sha)
+
     def drop(self, sha: str) -> tuple[bool, str]:
         # simplify: git drops by place, not by hash. A stash made in a terminal within these milliseconds would go in its
         # place; the local history then has the wrong one. Upgrade: compare the hash it says and `git stash store` it.
