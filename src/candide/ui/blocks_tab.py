@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from candide.core.fpga_tools import NotInstalled
 from candide.core.location import Location, Position, Range
 from candide.plugins.hdl_blocks import Design
 from candide.plugins.hdl_netlist import Box, Module, Wire, signal_name
@@ -44,6 +45,7 @@ class BlockDiagram:
         self._wanted: tuple[Callable[[Design], tuple[tuple[str, ...], str] | None], str] | None = None  # the box to show once the design is read, and what to say without one
         self._reading = self._read_again = self._asked = False
         self._unsubscribe: Callable[[], None] | None = None
+        self.needs_tool = False  # the last reading ended for want of a program
         board.on_activate(self.activated)
         board.on_link_click(self._wire_chosen)
 
@@ -194,6 +196,7 @@ class BlockDiagram:
         self._reading = False
         if self._unsubscribe is None:
             return
+        self.needs_tool = isinstance(found, NotInstalled)
         if isinstance(found, Exception):
             self._said(f"There is no diagram: {found}" if self._design is None else f"Not up to date: {found}")
         else:
@@ -275,6 +278,7 @@ class BlocksSide:
         window.bl_code.observe(lambda _clicks: self.diagram.code())
         window.bl_filter.observe(self.diagram.filter)
         window.bl_system.observe(self.diagram.show_system)
+        window.bl_setup.observe(lambda _clicks: window._setup.show())
         window.bl_waves.observe(lambda _clicks: self._show_in_waves())
 
     def show(self) -> None:
@@ -310,7 +314,8 @@ class BlocksSide:
             lambda: (
                 vb.hstack(lambda: [vb.widget(each) for each in (w.bl_back, w.bl_code, w.bl_waves, w.bl_again)]
                           + [vb.visible_if(w.bl_has_system, lambda: vb.widget(w.bl_system))]
-                          + [vb.widget(each) for each in (w.bl_path, w.bl_note, w.bl_filter)]),
+                          + [vb.widget(each) for each in (w.bl_path, w.bl_note)]
+                          + [vb.visible_if(w.bl_needs_tool, lambda: vb.widget(w.bl_setup)), vb.widget(w.bl_filter)]),
                 vb.diagram(w.bl_diagram),
                 vb.context_menu(self._menu.menu),
             )
@@ -322,6 +327,7 @@ class BlocksSide:
 
     def _say(self, path: str, note: str) -> None:
         self.w.bl_path.value, self.w.bl_note.value = path, note
+        self.w.bl_needs_tool.value = self.diagram.needs_tool
         self.w.bl_has_system.value, self.w.bl_system.value = self.diagram.has_system, self.diagram.system
         if self.w.bl_filter.value.strip() != self.diagram.words:
             self.w.bl_filter.value = self.diagram.words

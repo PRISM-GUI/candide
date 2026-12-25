@@ -79,6 +79,10 @@ class FpgaError(ValueError):
     """What was asked cannot be done; the message says why."""
 
 
+class _ToolMissing(FpgaError, fpga_tools.NotInstalled):
+    pass
+
+
 @dataclass(frozen=True)
 class Simulated:
     """A test bench's last run, the one before, or one simulation of the last."""
@@ -545,7 +549,7 @@ class FpgaPlugin(BuildPlugin):
         if name == PROGRAM:
             return self._python()
         if (found := fpga_tools.program(name, self._root)) is None:
-            raise FpgaError(f"{name} is not installed: File > Set Up Tools says how to get it")
+            raise _ToolMissing(f"{name} is not installed: File > Set Up Tools says how to get it")
         return found
 
     def _python(self) -> str:

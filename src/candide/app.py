@@ -2981,6 +2981,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         bl_system = prism.checkbox(True, "System", tooltip="The processor, its memories and peripherals with their addresses; off: the top module, box by box")
         bl_path = prism.label("", tooltip="Double-click a module to go in")
         bl_note = prism.label("")
+        bl_needs_tool = prism.field(False)
+        bl_setup = prism.button("Set Up Tools\u2026", primary=False, tooltip="What is missing, and how to get it")
         bl_diagram = prism.Diagram()
         ch_code = prism.button("Code", primary=False, tooltip="The chosen cell in the code")
         ch_all = prism.button("All Modules", primary=False, tooltip="Every cell in the colour of its module")

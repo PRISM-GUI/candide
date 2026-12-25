@@ -28,6 +28,12 @@ _SYSTEMS = {
     ("darwin", "arm64"): "darwin-arm64", ("win32", "amd64"): "windows-x64",
 }
 _MOST_JSON = 2_000_000
+
+
+class NotInstalled(Exception):
+    """A program that is needed is not there: Set Up Tools gets it."""
+
+
 _MOST_BYTES = 3_000_000_000  # of the archive; it is 0.7 GB
 
 

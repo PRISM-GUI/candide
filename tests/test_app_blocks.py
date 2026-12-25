@@ -7,6 +7,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core import fpga_tools
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.ui.blocks_tab import BLOCKS_KEY
@@ -95,3 +96,16 @@ def test_a_box_asks_for_its_cells_on_the_chip_and_a_module_is_shown_by_its_names
     window.app.wait_until(lambda: window._blocks.diagram._boxes.get(window.bl_diagram.selected_card()).name == "logic", 5)
     window._post(lambda: window._blocks._menu.chosen("Show on the Chip"))
     window.app.wait_until(lambda: asked[1:] == [("", None, False)], 5)
+
+
+def test_without_yosys_a_button_leads_to_what_gets_it(window, monkeypatch):
+    find = fpga_tools.program
+    monkeypatch.setattr(fpga_tools, "program", lambda name, root: None if name == "yosys" else find(name, root))
+    window._post(window._blocks.show)
+    window.app.wait_until(lambda: window.bl_needs_tool.value, 20)
+    assert "yosys is not installed" in window.bl_note.value
+    window.bl_setup.value += 1
+    window.app.wait_until(lambda: window.su_popup.open, 20)
+    monkeypatch.setattr(fpga_tools, "program", find)
+    window._post(window._blocks.show)
+    window.app.wait_until(lambda: not window.bl_needs_tool.value and len(window.bl_diagram.cards()) == 4, 20)
