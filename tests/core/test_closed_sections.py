@@ -1,5 +1,6 @@
 import json
 
+from candide.core import closed_sections
 from candide.core.closed_sections import ClosedSections, found_again
 
 TEXT = "def f():\n    if x:\n        y\ndef g():\n    if x:\n        z\n"
@@ -30,3 +31,9 @@ def test_a_file_a_cloned_project_shipped_is_checked(tmp_path):
     again = ClosedSections(tmp_path)
     assert again.paths() == ["a.py"] and again.heads("a.py", "x") == [0]
     ClosedSections(None).write("{}")
+
+
+def test_a_line_number_no_file_has_is_not_taken():
+    assert found_again([(-1, "b"), (0, "a"), (0, "a")], ["a", "b"]) == [0, 1]
+    assert found_again([(0, "a"), (0, "a")], ["a", "b"]) == [0]
+    assert closed_sections._checked({"a.py": [[-1, "b"], [0, "a"]]}) == {"a.py": [(0, "a")]}
