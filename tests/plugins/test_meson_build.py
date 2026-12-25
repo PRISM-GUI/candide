@@ -371,6 +371,8 @@ def test_an_agent_builds_programs_and_libraries_only(project, as_agent):
     file = project / "meson.build"
     file.write_text(file.read_text() + "\nrun_target('flash', command: ['touch', meson.project_source_root() / 'ran'])\n")
     core = _core(project)
+    with pytest.raises(ValueError, match="flash: not a program"):  # nothing says yet what it is
+        as_agent(core, "meson.build_target", target="flash")
     core.commands.run("meson.setup", name="build")
     with pytest.raises(ValueError, match="flash: not a program or a library.*mcu.load"):
         as_agent(core, "meson.build_target", target="flash")

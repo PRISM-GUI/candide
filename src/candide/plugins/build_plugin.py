@@ -133,9 +133,10 @@ class BuildPlugin:
 
     def _check_asked(self, targets: Iterable[str]) -> None:
         """An agent's build never needs more than the yes to building: what else a project's targets do is not known."""
-        if CALLER.get() is None or (model := self.model()) is None:
+        if CALLER.get() is None:
             return
-        made = {target.name for target in model.targets if target.type in PROGRAMS_AND_LIBRARIES}
+        model = self.model()  # None: not set up, or not to be read
+        made = {target.name for target in model.targets if target.type in PROGRAMS_AND_LIBRARIES} if model is not None else set()
         if others := [target for target in targets if target not in made]:
             raise ValueError(
                 f"{', '.join(others)}: not a program or a library of this build, and an agent builds only those. "

@@ -60,6 +60,14 @@ def test_a_key_stages_the_selected_lines_then_unstages_them(repo):
         assert _staged(repo) == _BEFORE
 
 
+def _now(repo) -> str:
+    """The file; nothing while git replaces it, which removes it first."""
+    try:
+        return (repo / "a.txt").read_text()
+    except FileNotFoundError:
+        return ""
+
+
 def test_the_right_click_says_what_it_would_do_and_does_it(repo):
     with shown(repo) as (window, app):
         document = _diff(window, app)
@@ -72,7 +80,7 @@ def test_the_right_click_says_what_it_would_do_and_does_it(repo):
         items = window._git.parts._items()
         assert items[:2] == ["Stage the 3 selected lines", "Discard the 3 selected lines"]
         window._post(lambda: window._git.parts._chosen(items[1]))
-        app.wait_until(lambda: (repo / "a.txt").read_text() == _BEFORE.replace("line 25\n", ""), 10)
+        app.wait_until(lambda: _now(repo) == _BEFORE.replace("line 25\n", ""), 10)
         assert not window.discard_popup.open
 
 
@@ -80,7 +88,7 @@ def test_what_is_discarded_is_in_the_local_history(repo):
     with shown(repo) as (window, app):
         _diff(window, app)
         window._post(lambda: window._git.parts._word_clicked("diff:a.txt", 0, "Discard"))
-        app.wait_until(lambda: (repo / "a.txt").read_text() != _AFTER, 10)
+        app.wait_until(lambda: _now(repo) not in ("", _AFTER), 10)
         kept = window.core.local_history.read(
             lambda history: [history.data(version.id)[1].decode() for version in history.versions("a.txt")]
         ).result()
