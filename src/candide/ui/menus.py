@@ -72,6 +72,7 @@ GO_MENU = (
     Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="file"),
     Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
     Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),
+    Item("Go to Line\u2026", "window.go_to_line", "Ctrl+G", needs="file"),
     Item("Switch Branch\u2026", "window.switch_branch", needs="panel.git"),
     Item("New Branch\u2026", "window.new_branch", needs="panel.git"),
     Item("Back", "window.back", f"{_ACROSS}Left"),

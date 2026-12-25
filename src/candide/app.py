@@ -54,6 +54,7 @@ from candide.ui.debug_panel import (
 from candide.ui.debug_window import DebugSide
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.failures import FailureSide
+from candide.ui.go_to_place import LINE_PREFIX
 from candide.ui.files import FileTree
 from candide.ui.git_view import FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, ActionRows, AgentsSide
@@ -754,6 +755,7 @@ class _Window(prism.Model):
             "Go to Symbol in Project\u2026": functools.partial(
                 self._quick.show, WORKSPACE_PREFIX
             ),
+            "Go to Line\u2026": functools.partial(self._quick.show, LINE_PREFIX),
             "Back": self._go_back,
             "Forward": self._go_forward,
             "Show in symbol graph": self._show_in_symbol_graph,
@@ -2563,7 +2565,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         rename_title = prism.label("")
         rename_name = prism.text_field("", placeholder="New name")
         quick_open = prism.popup(modal=True, width=640)
-        quick_query = prism.text_field("", placeholder="Go to file")
+        quick_query = prism.text_field("", placeholder="Go to file, or file:line")
         quick_results = prism.list_field([])
         status = prism.label("")
         server = prism.label("")

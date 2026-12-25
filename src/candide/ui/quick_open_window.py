@@ -1,4 +1,4 @@
-"""The quick-open popup: files, commands, text, symbols, or whatever a command offers to pick from."""
+"""The quick-open popup: files, places in them, commands, text, symbols, or whatever a command offers to pick from."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import concurrent.futures
 import functools
 import logging
 
+from candide.core.place import place_of
+from candide.ui import go_to_place
 from candide.ui.editor_lsp import answer_of
 from candide.ui.palette import command_query, label, runnable
 from candide.ui.quick_open import displayable, moved, rank
@@ -97,6 +99,9 @@ class QuickOpenSide:
             self._symbols_in_file(query, needle)
         elif (needle := workspace_query(query)) is not None:
             self._symbols_in_project(query, needle)
+        elif (place := place_of(query)) is not None:
+            rows = go_to_place.rows(self.w, query, place)
+            self._show_rows([label for label, _go in rows], [go for _label, go in rows])
         else:
             paths = rank(self.w.core.workspace.files(), query, self.w._recent)
             self._show_rows(paths, [functools.partial(self.w._open, path) for path in paths])

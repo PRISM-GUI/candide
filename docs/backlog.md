@@ -74,8 +74,8 @@ Left:
 
 What people reach for without thinking and Candide lacked on 2026-12-25 (looked for in the code). Being done:
 
-- Go to a line (Ctrl+G, and `name:42` in Go to File); new file and folder, delete, save all from the menus and the Files panel.
 - What a call takes, shown while it is typed, and the other uses of the name under the caret, lit: done 2026-12-25.
+- New file and folder, delete, save all from the menus and the Files panel.
 - The selection grown to what is round it, and back. Imports put in order.
 - What a file was before, by date, also between two commits and after an agent wrote it (a local history).
 - Long lines wrapped: done the same day (View menu, Alt+Z).
