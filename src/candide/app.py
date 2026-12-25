@@ -577,6 +577,7 @@ class _Window(prism.Model):
                 vb.popup(self.setup_popup, self._meson.build_setup),
                 vb.popup(self.rename_popup, self._build_rename),
                 vb.popup(self.log_branch_popup, self._git.build_branch),
+                vb.popup(self.cm_popup, self._git.build_commit_message),
                 vb.popup(self.sa_popup, self._git.build_aside),
                 vb.popup(self.breakpoint_popup, self._debug.build_breakpoint),
                 vb.popup(self.trust_popup, self._git.build_trust),
@@ -3009,6 +3010,12 @@ def build_window(core: Core, initial=None) -> prism.Model:
         log_branch_popup = prism.popup(modal=True, width=400)
         log_branch_title = prism.label("")
         log_branch_name = prism.text_field("", placeholder="Name")
+        cm_popup = prism.popup(modal=True, width=560)
+        cm_title = prism.label("")
+        cm_message = prism.text_area("", rows=5, max_rows=16, mono=False, placeholder="Commit message", tooltip="Ctrl+Enter keeps it")
+        cm_note = prism.label("")
+        cm_no = prism.button("Cancel", primary=False)
+        cm_yes = prism.button("Change")
         git_kind = prism.tabs()
         git_branch = prism.label("")
         git_branches = prism.button("", primary=False, tooltip="Switch to another branch, or make one")

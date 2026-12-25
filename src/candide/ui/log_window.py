@@ -218,6 +218,9 @@ class LogSide:
             )
         )
 
+    def build_message(self, vb) -> None:
+        self._moves.build_message(vb)
+
     def heads(self, text: str, git) -> None:
         """What git's branches and tags are now: the log is read again when one moved."""
         if self._log is None:

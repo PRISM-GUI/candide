@@ -344,6 +344,10 @@ class GitSide:
     def build_branch(self, vb) -> None:
         vb.vstack(lambda: (vb.widget(self.w.log_branch_title), vb.widget(self.w.log_branch_name)))
 
+    def build_commit_message(self, vb) -> None:
+        if self.repository:
+            self.log.build_message(vb)
+
     def build_aside(self, vb) -> None:
         if self.repository:
             self.asides.build(vb)

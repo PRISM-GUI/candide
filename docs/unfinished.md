@@ -29,7 +29,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - perf 7.3 loses most stacks of some programs (CPython, for one): their time shows as `[stack not read]`, and the tab says how many.
 - Functions the compiler put inside others count for the one that holds them (`perf script --no-inline`).
 - C and C++ on macOS and Windows; a program that already runs.
-- A program that starts others (`multiprocessing`, `subprocess`): only the first process of a Python file is measured.
+- The Python processes a file or a test starts are measured with it, but not those a cell of a notebook starts, nor one started with `-I` or `-E`; a copy made by a bare
+  `os.fork` that ends with `os._exit` loses up to its last second.
 - A cell of a notebook that asks for input, or a kernel other than the project's Python: not profiled. With IPython 7, the functions written in
   cells have the names of temporary files.
 - A test of Meson or CMake is debugged and profiled with the environment the project sets for it, not with what CMake's
@@ -73,7 +74,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Another kernel (R, Julia) needs `jupyter_client` in the project's Python, and gets no completions, hover or problems. Tried with a
   bash kernel only. One that is inside the project must be chosen again in each window.
 - Widgets and plots in JavaScript do not show. Formulas are one line of text: a matrix or a tall fraction is hard to read.
-- What a cell's threads print after the cell has ended is lost.
 - In a cell: no rename; its problems are known while the notebook is open only.
 - A review shows what changed in one as its JSON (its diff and the History show cells): a comment goes to a line of the file, which cells do not have.
 - With hundreds of cells PRISM lays out all of them at each change, also those out of sight (300 cells: about 9 ms a frame).
@@ -201,7 +201,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A binary file with a conflict: only a whole side can be taken, from its row.
 - Conflicts inside notebooks (`.ipynb`): no actions in the page; take a whole side, or solve the JSON as text elsewhere.
 - Staging one hunk is not offered for a notebook, a submodule or a binary file.
-- No rebase reorders or joins commits.
+- A commit is joined or moved one step at a time, and not across a merge; several chosen commits are not joined at once.
 - A branch or a tag renamed or deleted here is not taken back by a click: the status bar says the commit it was at.
 - In a folder that is a part of its repository, Abort, a hard reset and Drop also touch the files outside of it: the local history does not
   have those, and the question says so.
@@ -222,12 +222,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   tells none, and macOS's `nm` gives no sizes (never tried there). Only the 100 largest functions of a program are kept over time.
 - Trends: "Longest functions" opens every file in its language server, one at a time: slow for a large C++ project (it goes on while the
   chart is shown, and keeps what it has).
-- Waves: a change inside a column is not placed finer than the column; no right-click menu on the waves; what was chosen is lost when Candide
-  closes. A VCD file is read up to 200 MB or 3 million changes, and it is said.
+- Waves: a change inside a column is not placed finer than the column. A VCD file is read up to 200 MB or 3 million changes, and it is said.
 - From the waves to the code: the code is read as text, up to the first line that names the signal in the module; in Python the first file that makes
-  a signal of that name is taken, whatever the module. "Show in Waves" shows every signal of that name, not only those of the module.
+  a signal of that name is taken, whatever the module. "Show in Waves" in the code shows every signal of that name (from a wire of the block
+  diagram, those of its module only).
 - Waves of a file: "Go to the code" from one works in an FPGA project only, and the tab shows one file, or one simulation, at a time.
-- Block diagram: a click on a wire does nothing; in a design of both VHDL and Verilog the modules of the other language have no inside; past 200
+- Block diagram: in a design of both VHDL and Verilog the modules of the other language have no inside; past 200
   boxes only those nearest the module's ports are drawn, and it is said, without a filter; a clock also used as data is not drawn either.
 - FPGA boards: nothing was loaded into a real board yet, nor written to a flash. The size of a ULX3S's chip is asked in New Project, and checked
   against the board before loading, by a name openFPGALoader is expected to say; its flash is not written when the board does not say it. Yosys and nextpnr name lines of the Verilog

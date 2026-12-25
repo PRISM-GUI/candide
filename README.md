@@ -88,6 +88,8 @@ Candide is early, but it is used every day on its own code and on PRISM's.
   The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
   agent about it. Right-click a file for its own history, through its renames. A click on the bar over time above the list goes to
   that day, week or month; so does a date typed in the search (`2025-11`, `2025-11-03`), then Enter.
+  "Change this commit…", in the same menu, gives an older commit another message, joins it with the one before it, moves it by one or takes it out of the
+  branch; it says so first when the server has it already, and the status bar says where the branch was.
   For one file or for the lines you selected ("History of these lines"), it also says how many commits changed them and who made
   them (`git.churn` for agents).
 - **What a file was before.** Candide keeps a version at each save, and each time an agent, a tool or git changes a file, with who
@@ -461,7 +463,7 @@ Profile all use it. Agents read it with `run.options`, and change it with `run.s
 
 "Run > Profile File" runs the shown Python file as "Run File" does, in the project's Python, with nothing to install. Its time is the
 clock's: a function that waits (a download, a sleep, another thread) counts too. "Stop" ends the program and shows what it did until then;
-"Run Again" measures again.
+"Run Again" measures again. The Python processes it starts (`multiprocessing`, `subprocess`) are measured too, together under one name beside its threads.
 
 "Profile Cell", in the Notebook menu, runs the chosen cell in its kernel, with what the others left there, and shows the same for it. "Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
 test of Meson, CMake or Cargo it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
@@ -499,7 +501,8 @@ last one. "Build" (Ctrl+B) compiles them all without running them. A Verilog tes
 In the Waves tab: a click puts the cursor, and each signal's value at that time is beside its name; dragging moves, the wheel
 zooms where the pointer is; Left and Right go to the selected signal's change before and to the next one; M marks the cursor's
 place, to read the time from there; R, or a click on a value, changes how it is written (hex, dec, signed, bin); Delete takes a signal
-off. The tree on the left has every signal, with a filter; a tick shows it. Your choices stay when you simulate again.
+off. The tree on the left has every signal, with a filter; a tick shows it. Your choices stay when you simulate again
+and when you open the project again. The right-click menu of a signal has the same, and more: Go to Code, Show as Decimal, Move Up or Down, Remove.
 "Show in Waves", in the code's right-click menu, shows the signal under the caret; C in the waves, or a double click in the tree, goes to its code.
 A `.vcd` file made by another program opens there too, from Files, in any project, and is read again when it changes; so does an `.fst` file where
 `fst2vcd` is installed (GTKWave has it, and so have the FPGA tools of Set Up Tools).
@@ -519,7 +522,8 @@ the design and says what is wrong in it.
 
 "View > Block Diagram" draws the top module, read by GHDL and Yosys: the modules in it with their ports, the logic written between them,
 the blocks of the chip, and the wires. Double-click a module to go in, "Back" to come out; double-click logic, or choose a box and
-"Code", to go to its line. Clocks and resets go everywhere, so they are written on the ports (`clk = fast`) and not drawn. The diagram
+"Code", to go to its line. Click a wire to read what it carries; "Waves" shows it in the last simulation. "Show in Block Diagram", in the
+code's right-click menu, opens the diagram at the module under the caret. Clocks and resets go everywhere, so they are written on the ports (`clk = fast`) and not drawn. The diagram
 follows the files as you save them. Agents read the same as text with `fpga.blocks`.
 
 ### Boards

@@ -2,6 +2,7 @@
 
 import pytest
 
+from candide.ui.commit_moves import _CHANGES
 from git_help import commit, git, made, shown, write
 
 
@@ -133,3 +134,53 @@ def test_the_branches_of_a_commit_offer_what_the_list_does(repo):
         _choose(window, app, "second", "Branch main…")
         app.wait_until(lambda: window.quick_open.open and window._quick._labels[0] == "Rename main…", 10)
         assert window._quick._labels == ["Rename main…", "Copy its name"]
+
+
+def _change(window, app, subject, label):
+    _choose(window, app, subject, "Change this commit…")
+    app.wait_until(lambda: window.quick_open.open, 10)
+    window._post(lambda: window._quick.open_row(list(_CHANGES.values()).index(label)))
+
+
+def test_an_older_commit_gets_another_message(repo):
+    with shown(repo) as (window, app):
+        _change(window, app, "first", "Change its message…")
+        app.wait_until(lambda: window.cm_popup.open, 10)
+        assert (window.cm_message.value, window.cm_note.value, window.cm_yes.text) == ("first", "", "Change")
+        window.cm_message.value = " "
+        window.cm_yes.value += 1
+        app.wait_until(lambda: window.cm_note.value == "A commit needs a message", 10)
+        window.cm_message.value = "The first one\n\nwith its reasons"
+        window.cm_yes.value += 1
+        app.wait_until(lambda: _log(repo) == ["second", "The first one"], 10)
+        app.wait_until(lambda: "The first one" in [each.subject for each in window.log_table.commits], 10)
+        assert not window.cm_popup.open
+
+
+def test_commits_are_joined_and_moved(repo):
+    commit(repo, "third", b_txt="b\n")
+    with shown(repo) as (window, app):
+        _change(window, app, "third", "Move it before the one before it")
+        app.wait_until(lambda: _log(repo) == ["second", "third", "first"], 10)
+        app.wait_until(lambda: [each.subject for each in window.log_table.commits].index("second") == 0, 10)
+        _change(window, app, "third", "Join it with the one before it…")
+        app.wait_until(lambda: window.cm_popup.open, 10)
+        assert window.cm_message.value == "first\n\nthird" and window.cm_yes.text == "Join"
+        window.cm_yes.value += 1
+        app.wait_until(lambda: _log(repo) == ["second", "first"], 10)
+
+
+def test_a_commit_is_taken_out_once_the_user_agrees(repo):
+    with shown(repo) as (window, app):
+        _change(window, app, "second", "Take it out of the branch…")
+        app.wait_until(lambda: window.discard_popup.open, 10)
+        assert window.discard_text.value == "Take “second” out of main? What it changed goes from your files too."
+        window.discard_yes.value += 1
+        app.wait_until(lambda: _log(repo) == ["first"], 10)
+        assert (repo / "a.txt").read_text() == "one\n"
+
+
+def test_why_a_commit_cannot_be_moved_is_said(repo):
+    with shown(repo) as (window, app):
+        _change(window, app, "second", "Move it after the one after it")
+        app.wait_until(lambda: window.status.value == "It is the last commit: there is none after it", 10)
