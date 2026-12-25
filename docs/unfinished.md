@@ -24,7 +24,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - CDF, HDF5, NetCDF and FITS files: plots below each other start with the same time range, but are zoomed each on its own and are not lined up
   (the colour bar and the numbers beside them take what room they need): PRISM's Python has no shared x axis and no range to read or set.
 - Powers of ten are drawn as their logarithm, on both the energies and the colours: PRISM has no logarithmic axis, and its colours are in dB.
-- A spectrogram or a curve of too many rows shows one row in N, not their mean or their extremes.
 - FITS: no compressed images, no ASCII tables, no columns of varying length, no file inside a .gz; an image's axes are pixels, not its sky or
   wavelengths (WCS). A table's TIME is taken for UTC, up to 70 s off.
 - A time in an HDF5 file is known as numbers only, not when it is written as text.

@@ -245,7 +245,7 @@ class _DataPage(FilePage):
             return
         wanted, across, points = done.result()
         is_time = next((column.is_time for column in self.source.file.columns if column.name == across), False)
-        each = f", one row in {points.every:,}" if points.every > 1 else ""
+        each = f", the lowest and the highest of each {points.among:,} rows" if points.among > 1 else ""
         for plot, name, y in zip(self.plots, wanted, points.y):
             if hasattr(plot, "set_date_axis"):  # PRISM since 2026-12-25
                 plot.set_date_axis(is_time)

@@ -41,12 +41,12 @@ def test_rows_in_the_order_of_a_column(speeds):
 
 
 def test_the_points_of_a_plot(speeds, monkeypatch):
-    x, (speed, other), every = speeds.points(None, ["speed", 'a "b"'])
-    assert (x, other, every) == ([0, 1, 2], [1, 2, 3], 1)
+    x, (speed, other), among = speeds.points(None, ["speed", 'a "b"'])
+    assert (x, other, among) == ([0, 1, 2], [1, 2, 3], 1)
     assert speed[0] == 400.5 and math.isnan(speed[1])
     assert speeds.points("time", ["speed"]).x[1] - speeds.points("time", ["speed"]).x[0] == 3600
     monkeypatch.setattr(data_file, "MOST_POINTS", 2)
-    assert speeds.points(None, ['a "b"']) == Points([0, 2], [[1, 3]], 2)
+    assert speeds.points(None, ['a "b"']) == Points([0, 2], [[1, 3]], 3)
     speeds.where("speed > 9000")
     assert speeds.points(None, ["speed"]) == Points([], [[]], 1)
 
@@ -83,3 +83,19 @@ def test_a_page_of_a_long_file_comes_at_once(tmp_path):
     started = time.perf_counter()
     assert file.rows(200_000, 200)[0][2] == "row 400000"
     assert time.perf_counter() - started < 0.5
+
+
+def test_of_too_many_rows_the_lowest_and_the_highest_are_drawn(tmp_path, monkeypatch):
+    monkeypatch.setattr(data_file, "MOST_POINTS", 100)
+    path = tmp_path / "long.csv"
+    values = {37: "9", 512: "-4", 700: "nan", **{row: "" for row in range(800, 830)}}
+    path.write_text("t,a,b\n" + "".join(f"{row},{values.get(row, 0)},{row}\n" for row in range(1000)))
+    file = data_file.DataFile(path)
+    try:
+        points = file.points("t", ["a", "b"])
+        a = dict(zip(points.x, points.y[0]))
+        assert len(points.x) <= 100 and points.among == 40 and a[37] == 9 and a[512] == -4
+        assert points.x == sorted(points.x) and any(a[x] != a[x] for x in a if 800 <= x < 830)
+        assert (points.y[1][0], points.y[1][-1]) == (0, 999)
+    finally:
+        file.close()

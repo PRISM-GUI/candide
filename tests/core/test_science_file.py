@@ -326,3 +326,22 @@ print("read", len(broken))
 """
     done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=170)
     assert done.stdout.startswith("read"), done.stderr[-1500:]
+
+
+def test_of_too_many_rows_the_spikes_are_kept(tmp_path):
+    h5py, np = pytest.importorskip("h5py"), pytest.importorskip("numpy")
+    path, count = tmp_path / "a.h5", 5_000_003
+    curve = np.zeros(count, dtype="float32")
+    curve[1_234_567], curve[4_999_999], curve[2_000_000:2_000_100] = 9, -7, np.nan
+    grid = np.zeros((600_001, 9), dtype="float32")
+    grid[4], grid[-1] = 3, 5
+    with h5py.File(path, "w") as file:
+        file["curve"], file["grid"] = curve, grid
+    drawn = series(tmp_path, path, "curve")
+    (kept,) = drawn.curves
+    assert len(kept) < 4_000_000 and "the lowest and the highest of each 3 rows" in drawn.said["note"]
+    at = {x: y for x, y in zip(drawn.x, kept) if y}
+    assert at.pop(1_234_567.0) == 9 and at.pop(4_999_999.0) == -7 and at and all(y != y for y in at.values())
+    drawn = series(tmp_path, path, "grid")
+    assert "the mean of each 2 rows" in drawn.said["note"] and list(drawn.x[:3]) == [0, 2, 4]
+    assert (drawn.grid[2, 0], drawn.grid[3, 0], drawn.grid[-1, 0], len(drawn.grid)) == (1.5, 0, 5, 300_001)

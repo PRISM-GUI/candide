@@ -46,7 +46,7 @@ class Column(NamedTuple):
 class Points(NamedTuple):
     x: list[float]
     y: list[list[float]]  # of each column; nan where it has no value
-    every: int  # 1: all the rows; n: one row in n
+    among: int  # 1: all the rows; n: the lowest and the highest among n
 
 
 class DataFile:
@@ -103,15 +103,25 @@ class DataFile:
         return self._pages.execute(asked).fetchnumpy()["rowid"].tolist()
 
     def points(self, x: str | None, y: Sequence[str]) -> Points:
-        """`x`: None for the number of the row. At most MOST_POINTS rows, one in so many."""
-        every = max(1, -(-self.count // MOST_POINTS))
+        """`x`: None for the number of the row. Of more than MOST_POINTS rows, those with the lowest and the highest
+        values of each few, so that no spike is lost."""
         across = "cast(rowid as double)" if x is None else self._as_number(x)
-        columns = ", ".join([across, *map(self._as_number, y)])
-        asked = f"select {columns} from {self._shown} where rowid % {every} = 0 and {across} is not null order by rowid"
+        numbers = [self._as_number(each) for each in y]
+        among = 1 if self.count <= MOST_POINTS else -(-self.count * 2 * len(y) // MOST_POINTS)
+        kept = "" if among == 1 else f" and rowid in ({self._extremes(numbers, across, among)})"
+        asked = f"select {', '.join([across, *numbers])} from {self._shown} where {across} is not null{kept} order by rowid"
         found = self._database.execute(asked).fetchall()
         nan = float("nan")
         lines = [[nan if value is None else value for value in column] for column in zip(*found)] or [[] for _ in range(1 + len(y))]
-        return Points(lines[0], lines[1:], every)
+        return Points(lines[0], lines[1:], among)
+
+    def _extremes(self, numbers: list[str], across: str, among: int) -> str:
+        """The rows to keep of each `among`; the first one where a column has no value at all, for the hole to show."""
+        ends = [
+            f"coalesce({which}(rowid, {number}) filter (where not isnan({number})), min(rowid))"
+            for number in numbers for which in ("arg_min", "arg_max")
+        ]
+        return f"select unnest([{', '.join(ends)}]) from {self._shown} where {across} is not null group by rowid // {among}"
 
     def _as_number(self, name: str) -> str:
         column = next(column for column in self.columns if column.name == name)

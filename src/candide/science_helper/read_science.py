@@ -243,18 +243,17 @@ def _give(reader, name, asked):
         else:
             values, levels, y_log, said = _on_levels(reader, across, values, 0 if picked.along else len(x))
             notes += said
-    every = -(-len(kept) // max(1, (_MOST_CELLS if is_grid else _MOST_LINE_CELLS) // max(1, values.shape[1])))
-    if every > 1:
-        notes.append("one row in %d" % every)
-    kept = kept[::every]
     x, values = x[kept], values[kept]
+    if values.size > (_MOST_CELLS if is_grid else _MOST_LINE_CELLS):
+        x, values, said = _means(x, values) if is_grid else _extremes(x, values)
+        notes.append(said)
     if is_grid and is_time:
         x, values = _with_holes(x, values)
     if is_log := is_grid and str(reader.attribute(name, "SCALETYP") or "").lower().startswith("log"):
         values = _log10(values)
         notes.append("Colours: log10")
     _say({
-        "rows": len(x), "columns": values.shape[1], "every": every, "is_time": is_time, "is_grid": is_grid, "is_log": is_log, "y_log": y_log,
+        "rows": len(x), "columns": values.shape[1], "is_time": is_time, "is_grid": is_grid, "is_log": is_log, "y_log": y_log,
         "labels": labels, "note": ". ".join(notes), "unit": _unit(reader, name),
         "x_unit": "" if is_time or not place else _unit(reader, place), "y_unit": _unit(reader, across) if across else "",
         "x_name": place or reader.dimension(name, picked.along)[0],
@@ -263,6 +262,33 @@ def _give(reader, name, asked):
     })
     for array, kind in ((x, "<f8"), *(((levels, "<f8"), (values, "<f4")) if is_grid else ((values.T, "<f8"),))):
         sys.stdout.buffer.write(np.ascontiguousarray(array, dtype=kind).tobytes())
+
+
+def _extremes(x, values):
+    """Of each few rows, those with the lowest and the highest value of a column: no spike is lost."""
+    import numpy as np
+
+    count, columns = values.shape
+    among = -(-2 * columns * values.size // _MOST_LINE_CELLS)
+    whole = count - count % among
+    blocks = values[:whole].reshape(-1, among, columns)
+    starts = np.arange(0, whole, among)[:, None]
+    low = starts + np.argmin(np.where(np.isfinite(blocks), blocks, np.inf), axis=1)
+    high = starts + np.argmax(np.where(np.isfinite(blocks), blocks, -np.inf), axis=1)
+    kept = np.unique(np.concatenate((low.ravel(), high.ravel(), np.arange(whole, count))))
+    return x[kept], values[kept], "the lowest and the highest of each %d rows" % among
+
+
+def _means(x, values):
+    import numpy as np
+
+    count, columns = values.shape
+    among = -(-values.size // _MOST_CELLS)
+    whole = count - count % among
+    means = [_mean(values[:whole].reshape(-1, among, columns), 1)]
+    if whole < count:
+        means.append(_mean(values[whole:], 0)[None, :])
+    return x[::among], np.concatenate(means), "the mean of each %d rows" % among
 
 
 def _reduced(reader, name, picked):
