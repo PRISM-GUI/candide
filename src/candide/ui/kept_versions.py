@@ -12,6 +12,7 @@ from candide.core.files import write_bytes_atomic
 from candide.core.local_history import LocalHistory, Version
 from candide.core.notebook import is_notebook
 from candide.core.project_changes import is_ours
+from candide.plugins.notebook_diff import notebook_diff
 from candide.ui.kept_rows import day, said
 from candide.ui.quick_open import distinct
 
@@ -184,4 +185,5 @@ def _diff(root: pathlib.Path, version: Version, now: str | None, history: LocalH
             now = (root / version.path).read_text(encoding="utf-8", errors="replace") if is_ours(root, version.path) else ""
         except FileNotFoundError:
             now = ""
-    return unified(version.path, before, now)
+    by_cells = notebook_diff(version.path, before, now) if is_notebook(version.path) else None
+    return unified(version.path, before, now) if by_cells is None else by_cells

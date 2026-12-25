@@ -11,15 +11,24 @@ def notebook_diff(path: str, old: str | None, new: str | None) -> str | None:
     if new is None:
         return None
     try:
-        before, after = None if old is None else _as_words(old), _as_words(new)
+        before, after = None if old is None else nb.read(old.encode()), nb.read(new.encode())
     except ValueError:
         return None
-    changed = unified(path, before, after)
-    return changed or ("" if old == new else f"{path}: only the results, or what Jupyter keeps with them, changed\n")
+    changed = unified(path, before and _as_words(before), _as_words(after))
+    if _beside_the_words(before or nb.empty()) == _beside_the_words(after):
+        return changed or ("" if old == new else f"{path}: only how Jupyter writes it changed\n")
+    more = "results, or what Jupyter keeps with them, changed too (not shown)" if changed else "only the results, or what Jupyter keeps with them, changed"
+    return f"{path}: {more}\n{changed}"
 
 
-def _as_words(notebook: str) -> str:
-    return "\n".join(f"# %%{_kind(cell)}\n{nb.source_of(cell).rstrip()}\n" for cell in nb.read(notebook.encode()).cells)
+def _as_words(book: nb.Notebook) -> str:
+    return "\n".join(f"# %%{_kind(cell)}\n{nb.source_of(cell).rstrip()}\n" for cell in book.cells)
+
+
+def _beside_the_words(book: nb.Notebook) -> list[dict]:
+    """Of each cell that has some: results, pictures, tags."""
+    kept = [{key: value for key, value in cell.items() if value and key not in ("source", "cell_type", "id")} for cell in book.cells]
+    return [each for each in kept if each]
 
 
 def _kind(cell: dict) -> str:
