@@ -1084,10 +1084,11 @@ class _Window(prism.Model):
         if self._diagram_tabs is not None:
             self._diagram_tabs.close()
         try:
-            self._save_layout()
-            self._folded.stop()
-        except Exception:
-            _LOGGER.exception("cannot save the layout, or what is folded")
+            for last in (self._save_layout, self._folded.stop):
+                try:
+                    last()
+                except Exception:
+                    _LOGGER.exception("cannot save the layout, or what is folded")
         finally:
             self._leave_core()
             if leave:

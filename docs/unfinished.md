@@ -260,6 +260,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Accessibility: the rows of a table and the items of a tree are said by their table, and are no elements of their own.
 - WebGPU: gradients never checked in a browser.
 - Syntax: a folder of definitions cannot be unloaded.
+- Python: `on_key` of a text field or text area holds its callback where Python's garbage collector does not see it (`on_submit` and `on_caret` do
+  not): a window built and closed but never shown stays in memory, and "nanobind: leaked" shows when the test suite ends.
 
 ## Never checked on a real machine
 

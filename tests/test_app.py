@@ -957,7 +957,7 @@ def test_a_failing_layout_save_does_not_skip_close(tmp_path):
     window._save_layout = explode
     window.close()
 
-    assert closed == [True]
+    assert closed == [True] and window._folded._stopped.is_set()  # its thread holds the window
 
 
 def test_a_close_error_does_not_hide_the_run_error(tmp_path, monkeypatch):
@@ -3570,9 +3570,12 @@ def test_highlight_of_asks_prism_for_a_kde_name_when_no_plugin_has_one(tmp_path,
     monkeypatch.setattr(prism, "syntax_for", lambda name: "Toy" if name == "a.toy" else None)
     core = open_workspace(tmp_path)
 
-    assert highlight_of(core, "sub/a.toy") == "Toy"
-    assert highlight_of(core, "b.txt") == ""
-    assert highlight_of(core, "a.py") == "python"
+    try:
+        assert highlight_of(core, "sub/a.toy") == "Toy"
+        assert highlight_of(core, "b.txt") == ""
+        assert highlight_of(core, "a.py") == "python"
+    finally:
+        core.close()
 
 
 def test_hover_shows_the_diagnostic_at_the_spot(tmp_path, monkeypatch):
