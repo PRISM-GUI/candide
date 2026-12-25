@@ -53,6 +53,7 @@ class _Review:
     title: str = ""
     files: dict[str, PullFile] = field(default_factory=dict)
     talks: dict[int, Talk] = field(default_factory=dict)
+    stored: dict[int, Talk] = field(default_factory=dict)  # as they were in the file when it was last read or written
     order: tuple[str, ...] = ()
     seen: frozenset[str] = frozenset()
 
@@ -221,7 +222,8 @@ class ChangeReview:
             return review
         review.order = tuple(map(str, _list_of(stored.get("order"))))
         used = {talk_id for each in self._reviews.values() for talk_id in each.talks}
-        for talk in filter(None, map(_talk_of, _list_of(stored.get("talks")))):
+        review.stored = _talks_in(stored)
+        for talk in review.stored.values():
             if talk.id in used:  # two reviews last open in two sittings
                 talk = dataclasses.replace(talk, id=max(used) + 1)
             used.add(talk.id)
@@ -233,6 +235,7 @@ class ChangeReview:
         if self._folder is None:
             return
         review, path = self._reviews[key], self._path(key)
+        self._take_in(review, _talks_in(read_json(path, _MOST_BYTES)))
         data = json.dumps({"key": key, "order": review.order, "talks": [dataclasses.asdict(t) for t in review.talks.values()]}, indent=1)
         if len(data) > _MOST_BYTES:
             _LOGGER.warning("the conversations of %s are too long to be kept", key)
@@ -240,8 +243,33 @@ class ChangeReview:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             write_atomic(path, data)
+            review.stored = dict(review.talks)
         except OSError as error:
             _LOGGER.warning("the conversations of %s are not kept: %s", key, error)
+
+    def _take_in(self, review: _Review, there: dict[int, Talk]) -> None:
+        """What another window with the same review wrote in the file since. A number may be of another conversation there."""
+        if there == review.stored:
+            return
+        before = {_beginning(talk): talk for talk in review.stored.values()}
+        ours = {_beginning(talk): talk for talk in review.talks.values()}
+        for theirs in there.values():
+            known, mine = before.get(_beginning(theirs)), ours.get(_beginning(theirs))
+            if mine is None:
+                talk_id = self._next_id() if theirs.id in review.talks else theirs.id
+                review.talks[talk_id] = _placed(dataclasses.replace(theirs, id=talk_id), review.files.get(theirs.path))
+            elif known is None or (theirs.said, theirs.open) != (known.said, known.open):
+                new = theirs.said[len(known.said if known else mine.said):]
+                review.talks[mine.id] = dataclasses.replace(mine, said=(*mine.said, *new), open=theirs.open)
+
+
+def _beginning(talk: Talk) -> tuple:
+    return talk.path, talk.about, talk.said[0]
+
+
+def _talks_in(stored: object) -> dict[int, Talk]:
+    listed = _list_of(stored.get("talks")) if isinstance(stored, dict) else []
+    return {talk.id: talk for talk in map(_talk_of, listed) if talk is not None}
 
 
 def _list_of(value: object) -> list:

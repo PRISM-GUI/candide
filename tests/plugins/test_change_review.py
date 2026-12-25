@@ -266,3 +266,20 @@ def test_the_conversations_of_a_review_that_is_gone_are_deleted(tmp_path):
     assert again.talks() == ()
     again.open("b", "b", FILES)
     assert len(again.talks()) == 1
+
+
+def test_one_review_in_two_windows_keeps_the_conversations_of_both(tmp_path):
+    one, other = ChangeReview(tmp_path), ChangeReview(tmp_path)
+    one.open("a/b#9", "#9", FILES)
+    first = one.begin("src/a.txt", 10, None, "why?", who=USER)
+    other.open("a/b#9", "#9", FILES)
+    mine = one.begin("src/a.txt", 11, None, "mine", who=USER)
+    theirs = other.begin("src/a.txt", 30, None, "theirs", who=USER)
+    assert mine.id == theirs.id
+    one.say(first.id, AGENT, "because")
+    other.say(first.id, USER, "and this?")
+    assert one.talk(mine.id).said[0][1] == "mine" and other.talk(theirs.id).said[0][1] == "theirs"  # an agent has the number
+    again = ChangeReview(tmp_path)
+    again.open("a/b#9", "#9", FILES)
+    assert {talk.said[0][1] for talk in again.talks()} == {"why?", "mine", "theirs"}
+    assert sorted(text for _who, text in again.talk(first.id).said) == ["and this?", "because", "why?"]

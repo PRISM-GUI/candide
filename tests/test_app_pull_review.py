@@ -10,6 +10,7 @@ from candide.core.trust import user_settings
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import Draft, LineComment, PullCommits
 from candide.plugins.pull_review import Pull, PullFile, PullHunk
+from candide.plugins.review_kept import KeptReviews
 from test_app_agents import _on_logic_thread
 from test_app_github import _opened, folder, github, window  # noqa: F401  (fixtures)
 
@@ -302,3 +303,25 @@ def test_a_comments_pictures_show_and_an_agents_ask_for_nothing(window, remote, 
         time.sleep(1)  # past the pause after which a page written again is looked at
         _on_logic_thread(window, app, lambda: None)
         assert asked == [hosted]
+
+
+def _another_window(**changes):
+    """What another window with the same review writes."""
+    store = KeptReviews(user_settings())
+    kept = store.read("a/b#9")
+    for name, value in changes.items():
+        setattr(kept, name, value)
+    store.write("a/b#9", "h1", kept)
+
+
+def test_two_windows_on_one_review_lose_no_comment(window, remote):  # noqa: F811
+    theirs = Draft("a.txt", "RIGHT", 2, "Theirs")
+    with prism.headless(window, timeout=30) as app:
+        side = _review(window, app)
+        _write(window, app, side, 3, "Mine")
+        _another_window(drafts=[*side.drafts, theirs])
+        _write(window, app, side, 4, "More")
+        assert {draft.body for draft in side.drafts} == {"Mine", "Theirs", "More"}
+        _another_window(drafts=[])  # it sent them
+        _on_logic_thread(window, app, side._open_send)
+        assert side.drafts == [] and "0 comments" in window.pv_summary.value

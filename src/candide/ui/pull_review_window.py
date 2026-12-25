@@ -718,9 +718,16 @@ class PullReviewSide:
         if self._target is not None:
             self._review.resolve(self._target)
 
-    def _store(self) -> None:
+    def _store(self) -> bool:
+        """Takes in what another window changed. False when it has comments on another version: that one is shown instead."""
         self._read_one.kept.typed = dict(self._unsaved)
-        self._store_of.write(self.pull.key, self.pull.head, self._read_one.kept)
+        kept = self._read_one.kept = self._store_of.write(self.pull.key, self.pull.head, self._read_one.kept)
+        self._unsaved = dict(kept.typed)
+        return kept.head == self.pull.head or not kept.drafts
+
+    def _show_other_version(self) -> None:
+        self.start(self.pull.number)
+        self.w.status.value = "Another window has comments on another version of it: it is shown, and what you wrote is at its line"
 
     def _keep_typed(self) -> None:
         """What was typed at a place and not added comes back with the caret."""
@@ -760,8 +767,11 @@ class PullReviewSide:
         kept = self._read_one.kept
         kept.drafts = [draft for draft in kept.drafts if draft != old] + ([new] if new else [])
         self._unsaved.pop(_key_of(old), None)
-        self._store()
+        together = self._store()
         self._place = None  # what was typed is now a draft, or gone
+        if not together:
+            self._show_other_version()
+            return
         self._show_files()
         self._show_said()
 
@@ -773,6 +783,11 @@ class PullReviewSide:
         if self._sending:
             self.w.status.value = "The review is being sent"
             return
+        self._keep_typed()
+        if not self._store():  # another window may have sent it already
+            self._show_other_version()
+            return
+        self._show_files()
         self._submitting = self.pull, list(self.drafts)
         count = len(self.drafts)
         self.w.pv_summary.value = f"Review of #{self.pull.number}, {count} comment{'s' if count != 1 else ''}"
@@ -809,7 +824,7 @@ class PullReviewSide:
         self.w.status.value = "Review sent"
         kept = self._store_of.read(pull.key)
         kept.drafts = [draft for draft in kept.drafts if draft not in sent]  # one written while it was sent
-        self._store_of.write(pull.key, pull.head, kept)
+        kept = self._store_of.write(pull.key, pull.head, kept)
         if self.active and self.pull.key == pull.key:
             self._read_one.kept = kept
             self._show_files()
