@@ -151,9 +151,8 @@ Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run expe
 - First run: the plugin finds what is missing (toolchain, board support) and offers to install it, then a template
   gives a project that builds and flashes at once.
 
-To design with the user first. Questions to start from (mine, not decided):
-- Which board and flow first, to have one path that works from New Project to a blinking LED?
-- What the parts share: a target board, build, flash, a serial monitor (PRISM's `io` module has serial ports), a
-  debugger. One "board" idea in the core, with plugins filling it in, or each plugin on its own?
-- Waveforms of a simulation: PRISM's plots, or an outside viewer?
-- What New Project's Copier templates lack for it, and how third parties would ship such a plugin.
+Answered by the user, 2026-12-25: they have a Tang Nano 20K; then the most common FPGA boards that open source tools support. For
+microcontrollers, some ESP32 and STM32: those PRISM supports, and other common ones.
+
+Draft of the design, with the boards, the steps and what is still to ask: `docs/superpowers/specs/2026-12-25-boards-design.md`.
+Not approved, nothing built.
