@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pathlib
+from collections.abc import Sequence
 from functools import partial
 
 from candide.core.core import Core
@@ -12,11 +14,17 @@ from candide.plugins.lsp_language import LspLanguage, Spec
 
 
 def _arguments(core: Core, folder: BuildFolder | None) -> list[str]:
-    if folder is None or folder.compile_commands is None:  # Cargo writes none
+    if folder is None:
+        said = core.compile_commands
+        return [] if said is None else _told(said.folder, said.compilers)
+    if folder.compile_commands is None:  # Cargo writes none
         return []
-    compilers = [] if core.firmware is None else core.firmware.compilers(folder.path)
-    # clangd asks these where their headers are: it does not know those of another processor.
-    return [f"--compile-commands-dir={folder.path}", *([f"--query-driver={','.join(compilers)}"] if compilers else [])]
+    return _told(folder.path, [] if core.firmware is None else core.firmware.compilers(folder.path))
+
+
+def _told(folder: pathlib.Path, compilers: Sequence[str]) -> list[str]:
+    """clangd asks these compilers where their headers are: it does not know those of another processor."""
+    return [f"--compile-commands-dir={folder}", *([f"--query-driver={','.join(compilers)}"] if compilers else [])]
 
 
 def activate(core: Core):

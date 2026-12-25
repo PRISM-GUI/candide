@@ -27,7 +27,7 @@ from candide.core.runner import LocalRunner, Runner
 from candide.core.serial_port import SerialMonitor
 from candide.core.settings import SettingsStore
 from candide.core.trust import Trust
-from candide.core.workspace import Workspace
+from candide.core.workspace import CompileCommands, Workspace
 
 if TYPE_CHECKING:
     from candide.plugins.diagrams import DiagramsPlugin
@@ -82,6 +82,7 @@ class Core:
         self.serial = SerialMonitor()
         self.board.observe(self._board_came)
         self.firmware = None  # what a microcontroller's project asks of its build (plugins/mcu.py), once its plugin is loaded
+        self.compile_commands: CompileCommands | None = None  # said by the build plugin of a project without build folders
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
         self.server_settings: dict[str, Callable[[], dict]] = {}  # what the build tells a language's server, asked at its start
         self.programs = None  # what runs a file or a target, once its plugin is loaded

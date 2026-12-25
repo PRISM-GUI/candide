@@ -80,6 +80,14 @@ class BuildFolder:
     python_paths: list[pathlib.Path]
 
 
+@dataclass(frozen=True)
+class CompileCommands:
+    """How the C++ files are compiled, by a build system that has no folders to choose from: an Arduino sketch's."""
+
+    folder: pathlib.Path  # of its compile_commands.json
+    compilers: tuple[str, ...]  # clangd may ask these where their headers are
+
+
 class BuildSystem(Protocol):
     name: str
 

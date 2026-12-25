@@ -20,6 +20,7 @@ from candide.core.serial_port import SPEEDS, port_of, ports
 from candide.core.setup import Check, Typed, install, package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
+from candide.plugins.arduino_code import SketchCode
 from candide.plugins.arduino_sketch import (
     FILE, ArduinoError, Board, board_of, installed_boards, installed_platforms, main_file, said_board, speed_of, usage, usual_boards, with_board,
 )
@@ -61,14 +62,18 @@ class ArduinoPlugin(BuildPlugin):
     def __init__(self, core):
         self._root = core.workspace.root
         self._full = ""  # how full the chip is, as last built
+        self._built = False
         super().__init__(core, _Build())
         core.commands.command("arduino.load", always_asks=True)(self.load)
         core.tool_checks.append(self._tool_checks)
         self._unwatch = core.workspace.observe(self._files_changed)
         self._say_board()
+        self._code = SketchCode(core, self._sketch, self._may_say_commands)
+        self._code.look()
 
     def stop(self) -> None:
         self._unwatch()
+        self._code.stop()
         super().stop()
 
     def _commands(self):
@@ -212,6 +217,8 @@ class ArduinoPlugin(BuildPlugin):
             ok = finished.exit_code == 0
             self._core.facts.record(BUILD_SOURCE, found, commit=self._core.commit(), ok=ok, seconds=time.monotonic() - started)
         if finished.exit_code == 0:
+            self._built = True
+            self._code.look_again()
             self._full = usage(finished.lines)
             self._say_board()
         severities = [fact.data["severity"] for fact in found]
@@ -252,6 +259,15 @@ class ArduinoPlugin(BuildPlugin):
         except subprocess.TimeoutExpired:
             handle.cancel()
             return ""
+
+    def _may_say_commands(self) -> str:
+        """arduino-cli, to be asked how the files are compiled; "" when it is not to run. For a profile it downloads the
+        compiler first: only a build that was asked for does that."""
+        if not Trust().trusts(self._root) or ("profiles" in self._read(self._root / FILE) and not self._built):
+            return ""
+        with contextlib.suppress(ArduinoError):
+            return (find(_CLI, outside=[self._root]) or "") if self._board() is not None else ""
+        return ""
 
     def _tool_checks(self) -> list[Check]:
         found = find(_CLI, outside=[self._root]) or ""

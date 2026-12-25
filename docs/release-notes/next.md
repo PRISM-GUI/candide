@@ -15,4 +15,5 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Builds.** "As the free memory allows" for the files compiled at once. A long build ends with the two files that took the most.
 - **XML and SVG files** have an outline of their elements, and xmllint formats them.
 - A right click on a diagram acts on what is under the pointer, not on what was chosen before.
+- **Arduino.** The `.cpp` and `.h` files beside a sketch have completion and errors for its board too.
 - **Animated PNG pictures** play in Markdown pages and picture tabs, as GIFs do.
