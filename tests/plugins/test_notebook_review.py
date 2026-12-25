@@ -72,6 +72,13 @@ def test_a_cell_that_is_gone_shows_its_lines_and_not_its_results():
     assert [row for row in _shown(file) if row[0] == "-"] == ["- # %%", "- c"]
 
 
+def test_a_notebook_that_is_gone_shows_its_cells():
+    lines = tuple(OLD.split("\n")[:-1])
+    for kind in ("deleted", "modified"):
+        file = PullFile("a.ipynb", kind, "", (PullHunk(1, len(lines), 0, 0, lines),))
+        assert _shown(file) == ["- # %% (text)", "- # Title", "- # %%", "- import a", '- b = "é"', "- b", "- # %%", "- c", "  "]
+
+
 def test_a_new_cell_has_its_name():
     file = _changed(OLD, _text(("markdown", "# Title"), ("code", "import a\nb = \"é\"\nb"), ("code", "c", "1", "2"), ("raw", "x\n\ny")))
     assert _shown(file)[-5:-1] == ["[Cell 4 (raw), after 5 unchanged lines]", "  x", "  ", "  y"]

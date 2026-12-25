@@ -102,8 +102,10 @@ class _Book:
 
 def reading_of(file: PullFile) -> Reading | None:
     """None for what is no notebook, or does not have each line of its cells on one of its own: it is read as it is."""
-    if not is_notebook(file.path) or not file.text:
+    if not is_notebook(file.path) or file.text is None:
         return None
+    if not file.text:
+        return _gone(file)
     try:
         now = _Book(file.text)
     except (ValueError, RecursionError):
@@ -131,6 +133,17 @@ def reading_of(file: PullFile) -> Reading | None:
     also.update(_anchor(hunk) for index, hunk in enumerate(hunks) if index not in only)  # its last line stands for the end
     language = Notebook(json.loads(file.text)).language
     return Reading(replace(file, text="\n".join(now.shown), hunks=hunks), only, tuple(now.cells), frozenset(also), language, tuple(results))
+
+
+def _gone(file: PullFile) -> Reading | None:
+    """A file that is empty now, or deleted: the cells it had."""
+    text = _text_before(file)
+    try:
+        before = _Book(text)
+    except (ValueError, RecursionError):
+        return None
+    hunks = tuple(replace(hunk, removed=tuple(_lost(before, _lines_of(hunk.old_start, hunk.old_count), plain=False))) for hunk in file.hunks)
+    return Reading(replace(file, hunks=hunks), {}, (), frozenset({0}), Notebook(json.loads(text)).language, ())
 
 
 def without_results(reading: Reading) -> PullFile:
@@ -164,9 +177,10 @@ def _text_before(file: PullFile) -> str:
     return "\n".join(lines)
 
 
-def _lost(before: _Book, old: range) -> list[str]:
-    """The lines that are gone, as they read, under a line for each cell that is gone as a whole."""
-    shown = set(before.plain(old)) | (before.sources & set(old))
+def _lost(before: _Book, old: range, plain: bool = True) -> list[str]:
+    """The lines that are gone, as they read, under a line for each cell that is gone as a whole. `plain`: with those beside
+    the sources that say something."""
+    shown = (set(before.plain(old)) if plain else set()) | (before.sources & set(old))
     names = {
         first: f"# %%{name.partition(' ')[2].lstrip('0123456789')}"
         for first, _, name in before.cells
