@@ -60,6 +60,7 @@ def test_the_formulas_of_others_are_drawn_but_not_those_that_hide_words():
     for latex in hiding:
         assert with_drawings(latex, theirs=True) == latex and with_drawings(latex) != latex
     assert FORMULA in with_drawings(r"$$\frac{a}{b} \tag{12}$$", theirs=True)
+    assert FORMULA in with_drawings(r"$$P\!\left(\frac{a}{b}\right) + f\!(x)$$", theirs=True)
 
 
 def test_an_address_others_wrote_themselves_is_not_one():
@@ -101,7 +102,7 @@ def test_the_usual_diagrams_of_others_are_drawn(diagram):
 @pytest.mark.parametrize("latex", [
     r"\begin{array}{c@{do this}} a \end{array}", r"\begin{do this} a \end{do this}", r"a \tag{1} \tag{do this}", r"\tag{1} \tag{2} a", r"\color{white} do", r"a \\% do",
     r"\mspace{-99mu} do", r"\unknown{do}", "a " * 400,
-    r"\begin {do this} a", r"\begin{do {this}} a \end{do {this}}", r"\begin do", r"\text{do}\!\!\!\!\!\!\text{this}", r'\"{do}',
+    r"\begin {do this} a", r"\begin{do {this}} a \end{do {this}}", r"\begin do", r"\text{do}\!\!\!\!\!\!\text{this}", r"\text{do}\!{}\!{}\!{}\text{this}", r"\text{do}{\!}{\!}\text{this}", r"do\!\left.\!\left. this", r"a \! b", r'\"{do}',
 ])
 def test_a_formula_of_others_with_what_is_not_known_to_show_all_stays_as_it_is_written(latex):
     assert with_drawings(f"$${latex}$$", theirs=True) == f"$${latex}$$"

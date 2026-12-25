@@ -50,7 +50,8 @@ _SHOW_ALL = {
 _COMMAND = re.compile(r"\\([A-Za-z]+)")
 _SIGN = re.compile(r"\\([^A-Za-z])")
 _HARMLESS_SIGNS = frozenset("\\{},;: |%$#&_\n")
-_TIGHT = re.compile(r"\\!(?:\s*\\!)")  # one after the other, they put a word over another
+# `f\!\left(`: a bracket goes further on than `\!` goes back; anywhere else, several put a word over another.
+_BEFORE_A_BRACKET = re.compile(r"\\!(?=\s*(?:\\left\s*)?[(\[])")
 _BLOCK_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
 _COMMENT = re.compile(r"(?<!\\)(?:\\\\)*%")
 _BLOCK = re.compile(r"\\(?:begin|end)\s*\{([^{}]*)\}")
@@ -85,7 +86,7 @@ def hides_words(latex: str) -> bool:
     or a block, that is not known to show everything."""
     if _COMMENT.search(latex) or _COLUMNS.search(latex) or any(len(line) > _WIDEST_READ for line in latex.split(r"\\")):
         return True
-    if _TIGHT.search(latex) or not set(_SIGN.findall(latex)) <= _HARMLESS_SIGNS | {"!"}:
+    if not set(_SIGN.findall(_BEFORE_A_BRACKET.sub("", latex))) <= _HARMLESS_SIGNS:
         return True
     blocks = _BLOCK.findall(latex)
     if len(blocks) != len(_BLOCK_WORD.findall(latex)) or not all(_BLOCKS.fullmatch(name.strip()) for name in blocks):
