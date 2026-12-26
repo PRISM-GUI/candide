@@ -67,15 +67,27 @@ _ALSO = {
 }
 
 
+_PARTS = re.compile(r"dependency (\S+) \(modules: ([^)]+)\) found: NO")
+# Qt's parts that come in packages of their own; Homebrew has all in one, and Fedora's say which part they bring.
+_QT_PARTS = {
+    "Svg": "qt6-svg", "SvgWidgets": "qt6-svg", "Qml": "qt6-declarative", "Quick": "qt6-declarative", "QuickWidgets": "qt6-declarative",
+    "Multimedia": "qt6-multimedia", "MultimediaWidgets": "qt6-multimedia", "Charts": "qt6-charts",
+}
+
+
 class Missing(NamedTuple):
     name: str
     kind: str  # what tells the build of it: "pkgconfig" or "cmake"
+    parts: tuple[str, ...] = ()  # of it that the build uses, when it says so
 
 
 def missing_library(lines: Iterable[str]) -> Missing | None:
     said = " ".join(" ".join(map(strip_ansi, lines)).split())
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
-    return Missing(found[1], found[0]) if found and _PLAIN.fullmatch(found[1]) else None
+    if found is None or not _PLAIN.fullmatch(found[1]):
+        return None
+    parts = next((each[2] for each in _PARTS.finditer(said) if each[1] == found[1]), "")
+    return Missing(found[1], found[0], tuple(filter(_PLAIN.fullmatch, parts.split(", "))))
 
 
 def command_for(library: Missing, manager: str | None) -> str | None:
@@ -86,4 +98,12 @@ def command_for(library: Missing, manager: str | None) -> str | None:
     package = _PACKAGES.get(_ALSO.get(name, name), (None,) * len(_MANAGERS))[_MANAGERS.index(manager)]
     if package is None and manager == "dnf":  # Fedora's packages say which of these files they bring
         package = f"'{library.kind}({library.name})'"
-    return INSTALLS[manager].format(package) if package else None
+    return INSTALLS[manager].format(" ".join([package, *_qt_packages(library, manager)])) if package else None
+
+
+def _qt_packages(library: Missing, manager: str) -> list[str]:
+    own = [part for part in library.parts if part in _QT_PARTS] if library.name == "qt6" else []
+    if manager == "dnf":
+        return [f"'cmake(Qt6{part})'" for part in own]
+    ending = {"apt": "-dev", "pacman": ""}.get(manager)
+    return [] if ending is None else list(dict.fromkeys(_QT_PARTS[part] + ending for part in own))

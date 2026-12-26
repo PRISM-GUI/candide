@@ -31,6 +31,22 @@ def test_the_library_a_build_lacks_and_how_to_get_it(lines, library, manager, co
     assert command_for(library, manager) == command
 
 
+@pytest.mark.parametrize(
+    ("manager", "command"),
+    [
+        ("dnf", "sudo dnf install qt6-qtbase-devel 'cmake(Qt6Svg)' 'cmake(Qt6Quick)' 'cmake(Qt6Qml)'"),
+        ("apt", "sudo apt install qt6-base-dev qt6-svg-dev qt6-declarative-dev"),
+        ("brew", "brew install qt"),
+    ],
+)
+def test_the_parts_of_qt_that_have_packages_of_their_own_come_with_it(manager, command):
+    library = missing_library([
+        "Run-time dependency qt6 (modules: Core, Svg, Quick, Qml) found: NO  (tried pkg-config and config-tool)",
+        'meson.build:9:9: ERROR: Dependency "qt6" not found (tried pkg-config and config-tool)',
+    ])
+    assert command_for(library, manager) == command
+
+
 @pytest.mark.parametrize("name", ["x; rm -rf ~", "$(id)", "a b", "-y", "x'"])
 def test_a_name_that_a_shell_would_read_is_not_offered(name):
     assert missing_library([f'ERROR: Dependency "{name}" not found']) is None
