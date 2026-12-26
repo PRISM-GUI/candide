@@ -9,6 +9,7 @@ import pathlib
 import re
 import sqlite3
 import tempfile
+import time
 import zipfile
 from collections.abc import Iterable, Iterator
 from contextlib import closing
@@ -20,6 +21,10 @@ SUFFIXES = (".sqlite", ".sqlite3", ".db", ".db3", ".gpkg", ".duckdb", ".xlsx", "
 _SHEETS = (".xlsx", ".xlsm")
 _NOTHING = "\\N"  # what stands for no value in the text handed to DuckDB
 _MOST_XML = 1 << 30  # bytes of a sheet, unpacked
+_MOST_TEXT = 2 << 30  # letters copied: a small file can hold a view, or a sheet, that never ends
+_MOST_VALUE = 64 << 20  # bytes of a value in a SQLite database
+_MOST_SECONDS = 60
+_STEPS = 100_000  # of SQLite's, between two looks at the time
 _DAY_ZERO = datetime.datetime(1899, 12, 30)  # of Excel's dates, but for the first two months of 1900
 _DAY_ZERO_MAC = datetime.datetime(1904, 1, 1)
 _IN_FORMAT = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]')  # of a number's format, what is no code
@@ -68,12 +73,17 @@ def _typed_in(into: duckdb.DuckDBPyConnection, rows: Iterator[Iterable], most: i
     head = _heads(next(rows, ["empty"]))
     with tempfile.TemporaryDirectory(prefix="candide-table-") as folder:
         file = pathlib.Path(folder) / "table.csv"
+        left = _MOST_TEXT
         with file.open("w", encoding="utf-8", newline="") as out:
             write = csv.writer(out)
             write.writerow(head)
             for _, row in zip(range(most), rows):
                 cells = [_as_text(value) for value in row][: len(head)]
-                write.writerow(cells + [_NOTHING] * (len(head) - len(cells)))
+                cells += [_NOTHING] * (len(head) - len(cells))
+                left -= sum(map(len, cells)) + len(cells)
+                if left < 0:
+                    raise TablesError("the table is too large to be shown")
+                write.writerow(cells)
         read = "read_csv(?, header = true, delim = ',', quote = '\"', escape = '\"', nullstr = '\\N', sample_size = 50000)"
         try:
             into.execute(f"create table data as select * from {read}", [str(file)])
@@ -116,6 +126,9 @@ def _sqlite(path: pathlib.Path) -> sqlite3.Connection:
     database = sqlite3.connect(f"{path.as_uri()}?mode=ro{'' if is_written else '&immutable=1'}", uri=True)
     try:
         database.text_factory = lambda text: text.decode("utf-8", errors="replace")
+        database.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MOST_VALUE)
+        end = time.monotonic() + _MOST_SECONDS
+        database.set_progress_handler(lambda: time.monotonic() > end, _STEPS)
         database.execute("pragma trusted_schema = off")  # its views and tables call nothing but SQLite's own harmless functions
         database.execute("select count(*) from sqlite_master")
     except sqlite3.Error as error:

@@ -4,6 +4,7 @@ import zipfile
 import duckdb
 import pytest
 
+from candide.core import tables
 from candide.core.data_file import DataError, DataFile
 from candide.core.tables import names
 
@@ -57,6 +58,23 @@ def test_a_column_that_changes_its_kind_late(tmp_path):
     made.close()
     file = DataFile(path)
     assert file.count == 60_001 and file.rows(60_000, 1) == [("word",)]
+
+
+def test_a_table_that_never_ends_is_given_up(tmp_path, monkeypatch, book):
+    path = tmp_path / "a.sqlite"
+    with sqlite3.connect(path) as made:
+        made.execute("create view big as with recursive n(i) as (select 1 union all select i + 1 from n) select hex(zeroblob(1000)) from n")
+        made.execute("create view slow as with recursive n(i) as (select 1 union all select i + 1 from n) select count(*) from n")
+    made.close()
+    monkeypatch.setattr(tables, "_MOST_TEXT", 1 << 20)
+    with pytest.raises(DataError, match="too large"):
+        DataFile(path, "big")
+    monkeypatch.setattr(tables, "_MOST_SECONDS", 0.2)
+    with pytest.raises(DataError, match="interrupted"):
+        DataFile(path, "slow")
+    monkeypatch.setattr(tables, "_MOST_TEXT", 20)
+    with pytest.raises(DataError, match="too large"):
+        DataFile(book)
 
 
 def test_a_database_of_duckdb(tmp_path):
