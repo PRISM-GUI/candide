@@ -57,3 +57,9 @@ def test_a_notebook_becomes_a_script_that_python_reads_and_comes_back():
     compile(text, "a.py", "exec")
     assert [kind for kind, _ in _cells(as_notebook(pieces(text), {}))] == ["markdown", "code", "code"]
     assert _cells(as_notebook(pieces(text), {}))[0] == ("markdown", "# Title\n\nText")
+
+
+def test_a_text_of_others_never_becomes_code():
+    book = nb.empty()
+    book.cells[:] = [{"cell_type": "markdown", "metadata": {}, "source": "Text\rboom()\r\nboom()"}, {"cell_type": "x]\nboom()\n#", "metadata": {}, "source": "a"}]
+    assert all(line.startswith("#") or not line for line in as_script(book).splitlines())

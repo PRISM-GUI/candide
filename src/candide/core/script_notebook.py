@@ -40,8 +40,10 @@ def _page_of(text: str) -> str:
 
 
 def as_script(book: nb.Notebook) -> str:
-    """Without the results. What only IPython reads is put in comments, for Python to read the rest."""
-    return "\n\n".join(_written(cell["cell_type"], nb.source_of(cell).strip("\n")) for cell in book.cells) + "\n"
+    """Without the results. What only IPython reads is put in comments, for Python to read the rest. A notebook of others cannot
+    have a comment end sooner than it shows: every end of a line that Python knows is made one."""
+    texts = ((cell["cell_type"], nb.source_of(cell).replace("\r\n", "\n").replace("\r", "\n").strip("\n")) for cell in book.cells)
+    return "\n\n".join(_written(kind if kind in ("code", "markdown") else "raw", text) for kind, text in texts) + "\n"
 
 
 def _written(kind: str, text: str) -> str:
