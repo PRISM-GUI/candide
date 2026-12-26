@@ -1,3 +1,4 @@
+import asyncio
 import concurrent.futures
 import json
 import os
@@ -2134,6 +2135,20 @@ def test_what_names_are_and_what_the_code_leaves_out(session):
     assert {(name.line, name.characters, name.kind) for name in names} >= {(0, (6, 10), "class"), (3, (4, 8), "function"), (7, (4, 8), "class")}
     hints = _wait(lambda: server.hints_async("a.py", 9).result(20))
     assert {(hint.at, hint.text) for hint in hints} >= {(Position(7, 1), ": Road"), (Position(6, 9), "width=")}
+
+
+def test_the_colours_of_a_server_that_ends_as_it_answers_are_those_it_said(project, monkeypatch):
+    server = LspSession([sys.executable, "-c", ""], project, {}, lambda *_all: None, lambda _text: None)
+    legend = types.SemanticTokensLegend(token_types=["class"], token_modifiers=[])
+    server._capabilities = types.ServerCapabilities(semantic_tokens_provider=types.SemanticTokensOptions(legend=legend, full=True))
+
+    class Client:
+        async def text_document_semantic_tokens_full_async(self, _params):
+            server._capabilities = None
+            return types.SemanticTokens(data=[0, 6, 4, 0, 0])
+
+    monkeypatch.setattr(server, "_request_async", lambda request, convert, _default: convert(asyncio.run(request(Client()))))
+    assert server.colours_async("a.py") == [Coloured(0, (6, 10), "class")]
 
 
 def test_the_places_of_coloured_names_are_counted_from_the_one_before():

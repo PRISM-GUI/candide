@@ -382,16 +382,15 @@ class LspSession:
         return self._request_async(request, lambda found: [Range(_position(each.range.start), _position(each.range.end)) for each in found or ()], [])
 
     def colours_async(self, path: str) -> concurrent.futures.Future[list[Coloured]]:
-        async def request(client: _Client) -> types.SemanticTokens | None:
+        async def request(client: _Client) -> list[Coloured]:
             provider = getattr(self._capabilities, "semantic_tokens_provider", None)
             if provider is None or not provider.full:
-                return None
+                return []
             document = types.TextDocumentIdentifier(uri=self._uri(path))
-            return await client.text_document_semantic_tokens_full_async(types.SemanticTokensParams(document))
+            found = await client.text_document_semantic_tokens_full_async(types.SemanticTokensParams(document))
+            return _coloured(found.data, provider.legend.token_types) if found else []  # the server may have ended meanwhile
 
-        return self._request_async(
-            request, lambda found: _coloured(found.data, self._capabilities.semantic_tokens_provider.legend.token_types) if found else [], []
-        )
+        return self._request_async(request, lambda found: found, [])
 
     def hints_async(self, path: str, lines: int) -> concurrent.futures.Future[list[Hint]]:
         async def request(client: _Client) -> list[types.InlayHint] | None:
