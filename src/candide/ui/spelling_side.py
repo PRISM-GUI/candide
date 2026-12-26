@@ -159,7 +159,7 @@ class SpellingSide:
     def _has_program(self) -> bool:
         if self.w.core.spelling.is_there:
             return True
-        self.w._offers.make(Offer("spelling", _OFFER, "Install", self._install, "Not now", kept=False))
+        self.w._offers.make(Offer("spelling", _OFFER, "Install", self._install, "Not now", kept=False, first=True))
         return False
 
     def _install(self) -> None:

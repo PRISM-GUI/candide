@@ -10,6 +10,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.refused import is_refused
 from candide.core.trust import Trust
+from candide.ui.offers import Offer
 from candide.core.workspace import project_python
 from candide.plugins.python_envs import Environment
 
@@ -192,10 +193,13 @@ def test_what_the_tests_lack_is_offered_as_the_project_names_it(tmp_path, monkey
     window = build_window(open_workspace(tmp_path))
     try:
         with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._offers.make(Offer("waiting", "Something older.", "Do it", lambda: None)))
+            app.wait_until(lambda: window.of_text.value == "Something older.")
             assert _offers_for(window, app, ("ddt", "cyclopts", "unknown")) == "Install"
             assert "need ddt, cyclopts, not in" in window.of_text.value and window.of_text.value.endswith("pip install ddt 'cyclopts>=4'")
             window.of_yes.value += 1
             app.wait_until(lambda: window.status.value == "ddt, cyclopts are installed", 10)
+            app.wait_until(lambda: window.of_text.value == "Something older.")
             assert "-m pip install ddt cyclopts>=4" in (tmp_path / ".venv" / "bin" / "asked").read_text()
     finally:
         window.close()

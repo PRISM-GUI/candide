@@ -69,7 +69,7 @@ class AsidesSide:
             return
         text = f"Your changes are in the way of {where}. Set them aside, switch, and take them back there?"
         carry = functools.partial(self._side._act_named, "carry", f"on the way to {where}", go, of=GitStash)
-        self.w._offers.make(Offer(_OFFER, text, "Switch with them", carry, "No, thanks", kept=False))
+        self.w._offers.make(Offer(_OFFER, text, "Switch with them", carry, "No, thanks", kept=False, first=True))
 
     def forget_offer(self) -> None:
         self.w._offers.withdraw(_OFFER)

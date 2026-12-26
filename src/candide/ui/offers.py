@@ -1,4 +1,5 @@
-"""What Candide offers to do for the user: one line above the files, one offer at a time. Refused, it is not
+"""What Candide offers to do for the user: one line above the files, one offer at a time: the oldest, or the one that answers
+what the user just did. Refused, it is not
 made again for this project, unless asked back from Set Up Tools."""
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ class Offer(NamedTuple):
     refusal: str = "Not for this project"
     kept: bool = True  # the refusal: False for what may be offered again the next time it makes sense
     refuse: Callable[[], None] = lambda: None  # what else the refusal does
+    first: bool = False  # it answers what the user just did: shown before those that wait
 
 
 class Offers:
@@ -25,7 +27,7 @@ class Offers:
     def __init__(self, window):
         self.w = window
         self._root = window.core.workspace.root
-        self._waiting: dict[str, Offer] = {}  # the oldest is shown
+        self._waiting: dict[str, Offer] = {}  # the first is shown
         self._refused: dict[str, Offer] = {}  # what would be offered, had it not been refused
         window.of_yes.observe(lambda _clicks: self._accept())
         window.of_no.observe(lambda _clicks: self._refuse())
@@ -41,7 +43,7 @@ class Offers:
         if is_refused(self._root, offer.key):
             self._refused[offer.key] = offer
         else:
-            self._waiting[offer.key] = offer
+            self._waiting = {offer.key: offer, **self._waiting} | {offer.key: offer} if offer.first else {**self._waiting, offer.key: offer}
             self._show()
 
     def withdraw(self, key: str) -> None:
