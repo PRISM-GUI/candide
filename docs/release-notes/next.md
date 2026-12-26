@@ -9,7 +9,8 @@ Not released yet. It needs prism-gui 0.1.18.
   again where you left it. "Debug > Stop" ends the debugged program only, no longer one that runs beside it.
 - **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
   there. "View > Function Headers at the Top" turns it off.
-- **PDF files** open in a tab: chapters, words to find, links.
+- **PDF files** open in a tab: chapters, words to find, links, text to select and copy.
+- **Databases and Excel files** (`.sqlite`, `.db`, `.duckdb`, `.xlsx`) open as tables, with a filter, a sort and a plot, as CSV files do.
 - **LaTeX papers**: "Run File" makes the PDF and shows it beside the text. "Show in the PDF" goes from a line to its place, Ctrl+click in the PDF
   goes back to the line. Errors are in Problems.
 - **Misspelt words**: "View > Misspelt Words" underlines them, "Quick Fix" corrects them, "Go > Misspelt Words of the Project" lists them all.

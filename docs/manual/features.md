@@ -36,7 +36,8 @@ difference opens in a tab, what is not saved yet included.
 
 A picture opens as one, with its size. A CSV, TSV, JSON lines or Parquet file opens as a table: type
 `speed > 400 order by time` to see only those rows (it is SQL's WHERE), and choose the columns to plot. Millions of rows are read
-in the background. "Open as text" is there too. A CDF, HDF5, NetCDF or FITS file shows its variables, with what they are and their
+in the background. "Open as text" is there too. A SQLite or DuckDB database and an Excel file open the same way, with a choice of the table or of the
+sheet; nothing is written to them. A CDF, HDF5, NetCDF or FITS file shows its variables, with what they are and their
 units; the one you select is drawn against its time, as curves or as a spectrogram, and Ctrl+click draws several: together when
 they have the same unit, else one below the other over the same time. A variable with more axes (a particle distribution) has a
 choice of the two that are drawn, and of where the others are cut. "About the file" unfolds what the file says of itself. This
@@ -45,7 +46,7 @@ needs `pycdfpp` (CDF), `h5py` (HDF5, NetCDF 4) or `numpy` (NetCDF 3, FITS; `astr
 ## PDF files
 
 A PDF opens in a tab. The wheel goes through the pages, Ctrl+wheel zooms, "Chapters…" goes to one, and the field at the top finds words.
-Links are followed, those of the web in the browser. A PDF written again is read again, at the same place. An agent can read its text.
+Drag over the text to select it, Ctrl+C copies it, as the right-click menu does, for a whole page too. Links are followed, those of the web in the browser. A PDF written again is read again, at the same place. An agent can read its text.
 
 A [LaTeX paper](languages.md#latex) has its PDF beside its text.
 

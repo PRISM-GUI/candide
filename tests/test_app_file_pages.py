@@ -1,4 +1,6 @@
 import base64
+import sqlite3
+import time
 
 import prism
 import pytest
@@ -53,6 +55,33 @@ def test_a_table_is_shown_filtered_and_plotted(window):
     window._post(page._ask)
     window.app.wait_until(lambda: "sped" in page.note.value, 20)
     assert page.source.row_count() == 2
+
+
+def test_a_database_shows_its_tables_one_at_a_time(window, tmp_path):
+    with sqlite3.connect(tmp_path / "a.db") as made:
+        made.execute("create table fast (speed integer)")
+        made.execute("create table slow (speed integer, note text)")
+        made.execute("insert into slow values (3, 'calm')")
+    made.close()
+    window._post(lambda: window._file_pages.open("a.db"))
+    window.app.wait_until(lambda: "page:a.db" in window._file_pages._pages, 20)
+    page = window._file_pages._pages["page:a.db"]
+    window.app.wait_until(lambda: page.note.value == "0 rows, 1 column" and page.has_tables.value, 20)
+    page.tables.value = "slow"
+    window.app.wait_until(lambda: page.note.value == "1 row, 2 columns" and page.source.header(1) == "note", 20)
+    window._post(lambda: window._file_pages.files_changed({"a.db"}))  # read again: the same table
+    window.app.wait_until(lambda: page.source.file is not None and page.source.file.table == "slow", 20)
+    assert page.tables.value == "slow"
+    reads, read = [], page.read
+    page.read = lambda: reads.append(1) or read()
+    window._post(lambda: page._choose_table("fast"))
+    window.app.wait_until(lambda: page.note.value == "0 rows, 1 column", 20)
+    time.sleep(1)
+    assert len(reads) == 1  # looking at the file is no change of it
+    window._post(lambda: (page._choose_table("slow"), page.read(), page._choose_table("fast"), page.read()))
+    window.app.wait_until(lambda: len(reads) == 5, 20)
+    window._file_pages._worker.submit(lambda: None).result()
+    window.app.wait_until(lambda: page.source.file.table == page.tables.value == "fast", 20)
 
 
 def test_a_file_written_again_is_read_again_and_its_text_is_a_click_away(window, tmp_path):

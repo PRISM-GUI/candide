@@ -162,7 +162,9 @@ class _Rows:
 class _DataPage(FilePage):
     def __init__(self, window, path: str, number: int, worker: ThreadPoolExecutor):
         super().__init__(window, path, number, worker)
-        make, self.source = self._make, _Rows()
+        make, self.source, self._table = self._make, _Rows(), ""  # of a file that has several, the one shown
+        self.tables = make("tables", prism.choice([""], ""))
+        self.has_tables = make("has_tables", prism.field(False))
         self.where = make("where", prism.text_field("", placeholder="Rows where\u2026  speed > 400 order by time", tooltip=_HOW))
         self.first = make("first", prism.choice([_NO_PLOT], _NO_PLOT))
         self.second = make("second", prism.choice([_NO_PLOT], _NO_PLOT))
@@ -173,6 +175,7 @@ class _DataPage(FilePage):
         self.drawn = [make(f"drawn_{n}", prism.field(False)) for n in range(2)]
         self.table = make("table", prism.table_field(self.source))
         self.where.on_submit(lambda _text: self._ask())
+        self.tables.observe(lambda name: self._choose_table(name))
         for choice in (self.first, self.second, self.across):
             choice.observe(lambda _name: self._draw())
         self.read()
@@ -188,7 +191,7 @@ class _DataPage(FilePage):
         vb.vstack(
             lambda: (
                 self.head(vb),
-                vb.widget(self.where),
+                vb.hstack(lambda: (vb.visible_if(self.has_tables, lambda: vb.widget(self.tables)), vb.widget(self.where))),
                 vb.hstack(lambda: [vb.widget(each) for each in (plot, self.first, both, self.second, against, self.across)] and vb.spacer()),
                 *[vb.visible_if(drawn, lambda shown=shown: vb.canvas(shown)) for drawn, shown in zip(self.drawn, self.plots)],
                 vb.table(self.table),
@@ -197,16 +200,29 @@ class _DataPage(FilePage):
 
     def read(self) -> None:
         path = self.w.core.workspace.root / self.path
-        self.later(lambda: DataFile(path), self._opened)
+        self.later(lambda: DataFile(path, self._table), self._opened)
+
+    def _choose_table(self, name: str | None) -> None:
+        if name and name != self._table:
+            self._table = name
+            self.where.value = ""
+            self.read()
 
     def _opened(self, done: Future) -> None:
         if (error := done.exception()) is not None:
             self.note.value = f"Not shown: {error}"
             return
         old, file = self.source.file, done.result()
+        if self._table != file.table and self._table in file.tables:  # another was chosen meanwhile, and is being read
+            self._worker.submit(file.close)
+            return
+        self._table = file.table
         self.source.show(file)
         if old is not None:
             self._worker.submit(old.close)
+        self.tables.options = file.tables or [""]
+        self.tables.value = file.table
+        self.has_tables.value = len(file.tables) > 1
         numbers = [column.name for column in file.columns if column.is_number]
         times = [column.name for column in file.columns if column.is_time]
         for choice, names in ((self.first, [_NO_PLOT, *numbers]), (self.second, [_NO_PLOT, *numbers]), (self.across, [_ROW_NUMBER, *times, *numbers])):
@@ -229,7 +245,7 @@ class _DataPage(FilePage):
         self.table.sort = None
         self.table.refresh()
         start = f"the first {data_file.MOST_ROWS:,} rows of the file, " if file.cut else ""
-        self.note.value = f"{start}{file.count:,} {'row' if file.count == 1 else 'rows'}, {len(file.columns)} columns"
+        self.note.value = f"{start}{file.count:,} {'row' if file.count == 1 else 'rows'}, {len(file.columns)} {'column' if len(file.columns) == 1 else 'columns'}"
         self._draw()
 
     def _draw(self) -> None:

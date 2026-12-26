@@ -1,13 +1,18 @@
-"""A file of rows and columns (CSV, TSV, JSON lines, Parquet), read into memory by DuckDB, then asked for a part of its
+"""A file of rows and columns (CSV, TSV, JSON lines, Parquet), or a table of one that holds several (tables.py), read into memory by DuckDB, then asked for a part of its
 rows, their order, or the points of a plot. `rows` and `order` are for one thread, all else for another."""
 
 from __future__ import annotations
 
 import pathlib
+import sqlite3
+import zipfile
 from collections.abc import Sequence
 from typing import NamedTuple
+from xml.etree import ElementTree
 
 import duckdb
+
+from candide.core import tables
 
 MOST_ROWS = 2_000_000
 MOST_POINTS = 200_000
@@ -21,7 +26,7 @@ _READERS = {
     ".ndjson": "read_json(?, format = 'newline_delimited')",
     ".parquet": "read_parquet(?)",
 }
-SUFFIXES = tuple(_READERS)
+SUFFIXES = (*_READERS, *tables.SUFFIXES)
 _NUMBERS = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT", "FLOAT", "DOUBLE", "DECIMAL")
 _TIMES = ("DATE", "TIMESTAMP")
 
@@ -50,7 +55,8 @@ class Points(NamedTuple):
 
 
 class DataFile:
-    def __init__(self, path: pathlib.Path):
+    def __init__(self, path: pathlib.Path, table: str = ""):
+        """`table`: of a file that has several, the first one when it has none of that name."""
         if not path.is_file():
             raise DataError(f"{path.name} is no file")
         if (size := path.stat().st_size) > _MOST_BYTES:
@@ -58,9 +64,16 @@ class DataFile:
         self._database = duckdb.connect(":memory:", config={"memory_limit": _MEMORY})
         self._pages = self._database.cursor()
         try:
-            read = f"select * from {_READERS[path.suffix.lower()]} limit {MOST_ROWS + 1}"
-            self._database.execute(f"create table data as {read}", [str(path)])
-        except duckdb.Error as error:
+            self.tables = tables.names(path) if path.suffix.lower() in tables.SUFFIXES else []
+            self.table = table if table in self.tables else next(iter(self.tables), "")
+            if self.table:
+                tables.copy(path, self.table, self._database, MOST_ROWS + 1)
+            elif path.suffix.lower() in _READERS:
+                read = f"select * from {_READERS[path.suffix.lower()]} limit {MOST_ROWS + 1}"
+                self._database.execute(f"create table data as {read}", [str(path)])
+            else:
+                raise tables.TablesError(f"{path.name} has no table")
+        except (duckdb.Error, tables.TablesError, OSError, sqlite3.Error, zipfile.BadZipFile, ElementTree.ParseError) as error:
             self.close()
             raise DataError(_first_line(error)) from error
         # What the user types from here on is SQL: it reads this table and nothing else.
