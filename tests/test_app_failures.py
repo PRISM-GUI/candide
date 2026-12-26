@@ -54,6 +54,32 @@ def test_a_failure_offers_an_agent_until_the_next_run(window):  # noqa: F811
         assert window.fl_tests.value  # the tests still fail
 
 
+def test_a_program_that_failed_is_debugged_to_the_place(tmp_path):
+    pytest.importorskip("debugpy")
+    (tmp_path / "bad.py").write_text("def half(count):\n    return 10 / count\n\n\nhalf(0)\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))  # noqa: F811
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window._post(lambda: window._open("bad.py"))
+            app.wait_until(lambda: window._path == "bad.py", 10)
+            assert not window.fl_run_program.value
+            window._post(window._runs.file)
+            app.wait_until(lambda: window.fl_run.value and window.fl_run_program.value, 30)
+            window.fl_run_debug.value += 1
+            app.wait_until(lambda: window.core.debugger.state.status == "paused", 40)
+            state = window.core.debugger.state
+            assert "division by zero" in state.exception and state.frames[0].line == 1
+            window._debug.chosen("Stop")
+            app.wait_until(lambda: window.core.debugger.state.status == "ended", 20)
+            _run(window, "something else", "run", "error")
+            window._post(window._runs.not_in_terminal)
+            _run(window, "something else", "run", "error")
+            app.wait_until(lambda: not window.fl_run_program.value, 10)
+    finally:
+        window.close()
+
+
 def test_a_tool_that_is_not_installed_is_named_beside_the_offer(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         said = "cargo is not installed: File > Set Up Tools says how to get it"

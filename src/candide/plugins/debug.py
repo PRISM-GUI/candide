@@ -410,7 +410,7 @@ class DebugPlugin:
     def _variables(self) -> dict[str, dict[str, str]]:
         """Scope -> name -> value, of the selected frame; what the adapter is slow to say is left out."""
         debugger = self._core.debugger
-        frame = debugger.frame_id if debugger.frame_id is not None else debugger.state.frames[0].id
+        frame = debugger.frame_id if debugger.frame_id is not None else debugger.state.shown.id
         try:
             scopes = self._session.scopes(frame).result(_EVALUATE_TIMEOUT)[:_MOST_SCOPES]  # without the registers of a chip
             return {

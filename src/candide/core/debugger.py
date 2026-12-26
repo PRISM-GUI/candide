@@ -65,6 +65,11 @@ class DebugState:
     thread: int | None = None  # the thread `frames` belong to: the one that stopped
     exception: str = ""  # "ValueError: boom" while paused on an exception
     failed: bool = False  # ended with the program's non-zero exit code
+    first: int = 0  # the frame to look at first: after an abort, the ones above are the C library's
+
+    @property
+    def shown(self) -> Frame | None:
+        return self.frames[min(self.first, len(self.frames) - 1)] if self.frames else None
 
 
 class VariableSource(Protocol):
@@ -163,8 +168,7 @@ class Debugger:
     def _current_frame(self) -> int | None:
         if self.frame_id is not None:
             return self.frame_id
-        frames = self.state.frames if self.state.status == "paused" else ()
-        return frames[0].id if frames else None
+        return self.state.shown.id if self.state.status == "paused" and self.state.shown else None
 
     def variables(self, ref: int) -> Future:
         return self._ask(lambda source: source.variables(ref))

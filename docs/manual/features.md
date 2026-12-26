@@ -58,6 +58,8 @@ the first button of the status bar or View > Start Page.
 
 ## Something failed?
 
+A program that fails has "Debug It" in the Run panel: it runs again and stops where it fails, with the variables there.
+
 The panel that shows a failed build, test run or program has "Ask an agent…": you read and
 change what it is told, then a new agent takes it, or one that already runs: a conversation of the Agents panel, or an
 agent in a Herdr terminal. Lines you select in the editor go the same way, by a right click.

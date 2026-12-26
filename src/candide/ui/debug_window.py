@@ -139,8 +139,8 @@ class DebugSide:
         vb.vstack(lambda: (vb.tree(self.w.debug_vars, detail=False), vb.context_menu(self.w.debug_vars_menu)))
         vb.vstack(
             lambda: (
-                vb.tree(self.w.debug_watches, detail=False),
                 vb.widget(self.w.watch_input),
+                vb.tree(self.w.debug_watches, detail=False),
                 vb.context_menu(self.w.watches_menu),
                 vb.visible_if(self.w.has_exception_filters, lambda: vb.tree(self.w.debug_exceptions, detail=False)),
             )
@@ -217,10 +217,13 @@ class DebugSide:
             return
         if self.w._refuse_library("debugged"):
             return
-        path = self.w._path
-        self.start(
-            self.w.core.languages.for_path(path), "debug.file", {"path": path}
-        )
+        self.debug_program(self.w._path, None)
+
+    def debug_program(self, path: str, target: str | None) -> None:
+        if target is None:
+            self.start(self.w.core.languages.for_path(path), "debug.file", {"path": path})
+        else:
+            self.start(language_of_build(self.w.core), "debug.target", {"target": target})
 
     def show_targets(self) -> None:
         if not self.w._meson.has_folder(self.show_targets):
@@ -424,7 +427,7 @@ class DebugSide:
         raised_in = (
             frame is not None
             and state.frames
-            and frame.id == state.frames[0].id
+            and frame.id == state.shown.id
             and frame.path == self._paused_path
         )
         return with_exception(notes, frame.line, state.exception) if raised_in else notes

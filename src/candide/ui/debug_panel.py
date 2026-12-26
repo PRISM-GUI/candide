@@ -42,6 +42,7 @@ class CallStackSource:
         self._reading: set[int] = set()
         self._threads: tuple[ThreadInfo, ...] = ()
         self._stop = 0  # which stop's answers are still wanted
+        self._first = (0, 0)  # the thread that stopped, and which of its frames to look at first
 
     def show(self, state: DebugState, same_stop: bool = False) -> None:
         """The stack of a state; for the stop shown already, what was read of the other threads stays."""
@@ -52,6 +53,7 @@ class CallStackSource:
         if not same_stop:
             self._stop += 1
             self._known, self._reading = {}, set()
+        self._first = (state.thread or 0, state.first)
         if threads:
             self._known[state.thread or 0] = state.frames
         self._threads = threads
@@ -94,10 +96,11 @@ class CallStackSource:
         return next((node for node in self._roots if self._nodes[node].row.id == thread), None)
 
     def top_frame_node(self, thread: int) -> int | None:
-        """The first frame of a thread, once read (the one that stopped, by default)."""
+        """The first frame to look at of a thread, once read."""
         node = self.thread_node(thread)
         children = self._nodes[node].children if node is not None else None
-        first = children[0] if children else None
+        stopped, first = self._first
+        first = children[min(first if thread == stopped else 0, len(children) - 1)] if children else None
         return first if first is not None and isinstance(self._nodes[first].row, Frame) else None
 
     def _build(self) -> None:

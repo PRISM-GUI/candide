@@ -1,4 +1,4 @@
-"""A build, tests or a program of the user's failed: the panel that shows it offers to ask an agent. The line
+"""A build, tests or a program of the user's failed: the panel that shows it offers to debug the program, and to ask an agent. The line
 stays until the next run; it is in the panel, not above the files, which must not move at each failure."""
 
 from __future__ import annotations
@@ -46,16 +46,16 @@ class FailureSide:
         self._good = LastGood(window.core.persist_dir)
         for panel in self._channel:
             getattr(window, f"fl_{panel}_ask").observe(lambda _clicks, panel=panel: self._ask(panel))
-        self._unsubscribe = window.core.output.observe(self._arrived, past=self._seen_late) if give is not None else None
+        window.fl_run_debug.observe(lambda _clicks: window._runs.debug())
+        self._unsubscribe = window.core.output.observe(self._arrived, past=self._seen_late)
 
     def close(self) -> None:
-        if self._unsubscribe is not None:
-            self._unsubscribe()
+        self._unsubscribe()
 
     def line(self, vb, panel: str) -> None:
         w = self.w
         text, ask = getattr(w, f"fl_{panel}_text"), getattr(w, f"fl_{panel}_ask")
-        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), vb.widget(ask))))
+        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), panel == "run" and vb.visible_if(w.fl_run_program, lambda: vb.widget(w.fl_run_debug)), self.can_ask and vb.widget(ask))))
 
     def _arrived(self, event: OutputEvent) -> None:
         if event.kind == "start" and event.channel in _PANELS:
@@ -108,6 +108,8 @@ class FailureSide:
             self._channel[panel] = channel
             getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or self._said(what)
             getattr(self.w, f"fl_{panel}").value = failed
+        if _PANELS[channel] == "run":
+            self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.in_panel is not None
 
     def _said(self, what: str) -> str:
         """The tool's last lines hide the error above them."""

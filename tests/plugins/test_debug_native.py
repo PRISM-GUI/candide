@@ -13,6 +13,7 @@ import pytest
 from candide.core import debug_adapters
 from candide.core.breakpoints import Breakpoints
 from candide.core.debugger import MOST_LISTED
+from candide.core.exception_filters import ExceptionFilters
 from candide.core.languages import Languages
 from candide.dap.session import DebugSession
 
@@ -194,6 +195,39 @@ def test_a_program_that_runs_is_joined_and_left(tmp_path, name):
         session.stop()
         program.kill()
         program.wait()
+
+
+FAILING = """#include <stdexcept>
+int read(int* place) { return *place; }
+double half(int count) { if (count == 0) throw std::runtime_error("no count"); return 10.0 / count; }
+int main(int argc, char** argv) {
+    if (argc > 1) return read(nullptr);
+    return half(0);
+}
+"""
+
+
+@pytest.mark.parametrize("arguments, where, said", [(["x"], "main.cpp:2", "SIGSEGV"), ([], "main.cpp:3", "SIGABRT, it ended itself")])
+@pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
+def test_a_failure_is_said_with_the_line_of_the_project(tmp_path, name, arguments, where, said):
+    if not _AVAILABLE[name] or shutil.which("c++") is None:
+        pytest.skip(f"{name} (with DAP) or c++ is not installed, or ptrace is not permitted")
+    (tmp_path / "main.cpp").write_text(FAILING)
+    subprocess.run(["c++", "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / "main")], check=True)
+    states, filters = [], ExceptionFilters()
+    session = _session(
+        tmp_path, name, lambda it: {**debug_adapters.fill(it.launch, {"exe": str(tmp_path / "main"), "build": str(tmp_path)}), "args": arguments},
+        Breakpoints(), states, exception_filters=filters,
+    )
+    session.start()
+    try:
+        _wait(lambda: states and states[-1].status in ("paused", "ended"))
+        state = states[-1]
+        assert state.text.startswith(f"Paused at {where} (") and state.exception.startswith(said)
+        assert state.shown.path == "main.cpp" and (state.first > 0) == (not arguments)
+        assert filters.offered() and not [each for each in filters.offered() if each.label.startswith("Ada")]
+    finally:
+        session.stop()
 
 
 NUMBERS = """#include <stdio.h>

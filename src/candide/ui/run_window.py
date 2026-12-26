@@ -23,6 +23,7 @@ class RunSide:
         self._programs: dict[str, str] = {}  # the program's name for the options, by what the form shows
         self._before: dict[str, RunOptions] = {}  # by what the list shows
         self._in_terminal: Callable[[], None] | None = None  # what Run Again repeats, when it was not in the Run panel
+        self.in_panel: str | None = None  # the program the Run panel shows, when it was started from here
         window.ro_program.observe(lambda _label: self._fill())
         window.ro_before.observe(lambda label: label in self._before and self._show(self._before[label]))
         for field in (window.ro_arguments, window.ro_variables, window.ro_folder):
@@ -78,7 +79,12 @@ class RunSide:
 
     def not_in_terminal(self) -> None:
         """Something else was run since."""
-        self._in_terminal = None
+        self._in_terminal, self.in_panel = None, None
+
+    def debug(self) -> None:
+        """The program of the Run panel, again: it stops where it fails."""
+        if self.in_panel is not None:
+            self.w._debug.debug_program(self.in_panel, _target(self.in_panel))
 
     def _run(self, program: str) -> None:
         w, target = self.w, _target(program)
@@ -86,6 +92,7 @@ class RunSide:
             self.start_in_terminal(_label(program), lambda: self._program(program))
             return
         self.not_in_terminal()
+        self.in_panel = program
         command, about = ("run.file", {"path": program}) if target is None else ("run.target", {"target": target})
         w._run_command(command, worker=w.core.builder, **about)
 

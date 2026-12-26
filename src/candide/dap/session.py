@@ -5,6 +5,9 @@ import base64
 import dataclasses
 import logging
 import pathlib
+import re
+import signal
+import sys
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -29,6 +32,16 @@ _LEAVE_GRACE = 6.0  # gdb waits 5 s for what it started, as the server of a boar
 _FRAMES = 50
 _EXCEPTION_CHARS = 120
 _MAX_FILTERS = 50
+_NOT_OFFERED = ("Ada ",) if sys.platform == "darwin" else ("Ada ", "Objective-C ")  # exceptions of languages nobody has here
+_LLDB_SIGNAL = re.compile("^(signal: )?signal (?=SIG)")
+_SIGNALS = {
+    "SIGSEGV": "it used memory that is not its own",
+    "EXC_BAD_ACCESS": "it used memory that is not its own",  # as a Mac says it: "EXC_BAD_ACCESS (code=1, address=0x0)"
+    "SIGBUS": "it used memory in a way the processor refuses",
+    "SIGABRT": "it ended itself: see what it printed",
+    "SIGFPE": "a calculation without a result, as a division by zero",
+    "SIGILL": "the processor does not know this instruction",
+}
 _MOVES = {"continue": "Continue", "next": "Step over", "stepIn": "Step into", "stepOut": "Step out"}
 # What a breakpoint may hold, the capability that lets the adapter take it, and how to say it
 _EXTRAS = (
@@ -528,12 +541,15 @@ class DebugSession:
         except Exception as error:  # the stop still shows, and can be stepped from
             _LOGGER.debug("the stack could not be read", exc_info=True)
             frames, trouble = (), f": the stack could not be read: {error or type(error).__name__}"
-        where = f"{frames[0].path}:{frames[0].line + 1}" if frames and frames[0].path else ""
-        exception = self._exception_text(body, self._thread) if reason == "exception" else ""
+        failed = reason in ("exception", "signal")
+        first = self._first_to_look_at(frames, failed)
+        where = f"{frames[first].path}:{frames[first].line + 1}" if frames and frames[first].path else ""
+        exception = self._exception_text(body, self._thread) if failed else ""
+        exception = exception or (self._signal_text(frames[0].id) if reason == "signal" and frames else "")
         detail = f": {exception}" if exception else ""
         text = f"Paused at {where} ({reason}){detail}" if where else f"Paused ({reason}){detail}{trouble}"
         self._stops += 1
-        self._publish("paused", text, frames, self._stops, threads, self._thread, exception)
+        self._publish("paused", text, frames, self._stops, threads, self._thread, exception, first=first)
         self._drop_temporary_after_stop()
 
     def _exception_text(self, body: dict, thread: int | None) -> str:
@@ -548,7 +564,25 @@ class DebugSession:
             except Exception:
                 _LOGGER.debug("the exception could not be read", exc_info=True)
         named = ": ".join(str(each) for each in (info.get("exceptionId"), info.get("description")) if each)
-        return _one_line(named or body.get("text") or body.get("description") or "", _EXCEPTION_CHARS)
+        said = _LLDB_SIGNAL.sub("", named or body.get("text") or body.get("description") or "")
+        return _one_line(_with_meaning(said), _EXCEPTION_CHARS)
+
+    def _first_to_look_at(self, frames: tuple[Frame, ...], failed: bool) -> int:
+        """The first one whose file is there; after a failure the first one of the project, which called the library that says so."""
+        there = [at for at, each in enumerate(frames) if each.path and (self._root / each.path).is_file()]
+        own = [at for at in there if failed and not pathlib.PurePath(frames[at].path).is_absolute()]
+        return next(iter(own or there), 0)
+
+    def _signal_text(self, frame: int) -> str:
+        """gdb does not say which signal it was, but knows."""
+        try:
+            name = signal.Signals(int(self.evaluate("$_siginfo.si_signo", frame, "hover").result(_TIMEOUT).value)).name
+        except AdapterEnded:
+            raise
+        except Exception:  # the program of a board has none
+            _LOGGER.debug("the signal could not be read", exc_info=True)
+            return ""
+        return _with_meaning(name)
 
     def _threads(self, stopped: int | None, all_stopped: bool) -> tuple[ThreadInfo, ...]:
         """Every thread of the program; the stopped one alone when that is all the adapter says."""
@@ -638,22 +672,17 @@ class DebugSession:
             self._ended.set()
             return True
 
-    def _publish(
-        self,
-        status: str,
-        text: str,
-        frames: tuple[Frame, ...] = (),
-        stop: int = 0,
-        threads: tuple[ThreadInfo, ...] = (),
-        thread: int | None = None,
-        exception: str = "",
-        failed: bool = False,
-    ) -> None:
+    def _publish(self, status: str, text: str, *more, **named) -> None:
         with self._status_lock:
             if self._ended.is_set() and status != "ended":
                 return
-            self._state = DebugState(status, text, frames, stop, threads, thread, exception, failed)
+            self._state = DebugState(status, text, *more, **named)
             self._on_state(self._state)
+
+
+def _with_meaning(said: str) -> str:
+    meaning = _SIGNALS.get(said.partition(" ")[0])
+    return f"{said}, {meaning}" if meaning else said
 
 
 def _failed(error: Exception) -> Future:
@@ -689,6 +718,7 @@ def _offered_filters(capabilities: dict) -> list[ExceptionFilter]:
     return [
         ExceptionFilter(each["filter"], _one_line(each.get("label") or each["filter"], _EXCEPTION_CHARS), each.get("default") is True)
         for each in entries[:_MAX_FILTERS]
+        if not str(each.get("label")).startswith(_NOT_OFFERED)
     ]
 
 

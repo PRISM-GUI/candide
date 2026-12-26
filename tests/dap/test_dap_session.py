@@ -1232,3 +1232,17 @@ def test_only_the_adapter_itself_may_call_back(tmp_path):
             assert events.get(timeout=15) == "mine"
     finally:
         client.close()
+
+
+@pytest.mark.parametrize(
+    "said, shown",
+    [
+        ("signal: signal SIGSEGV: address not mapped to object (fault address=0x0)", "SIGSEGV: address not mapped to object (fault address=0x0)"),
+        ("signal SIGABRT", "SIGABRT, it ended itself: see what it printed"),
+        ("EXC_BAD_ACCESS (code=1, address=0x0)", "EXC_BAD_ACCESS (code=1, address=0x0), it used memory that is not its own"),
+        ("signal strength too low", "signal strength too low"),
+    ],
+)
+def test_a_signal_is_said_with_what_it_means(rig, said, shown):
+    session = rig().session
+    assert session._exception_text({"text": said}, None) == shown

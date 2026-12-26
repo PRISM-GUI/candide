@@ -3200,6 +3200,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         fl_run = prism.field(False)
         fl_run_text = prism.label("")
         fl_run_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
+        fl_run_program = prism.field(False)  # it can be debugged
+        fl_run_debug = prism.button("Debug It", primary=False, tooltip="Runs it again, stops where it fails and shows the variables there")
         fl_tests = prism.field(False)
         fl_tests_text = prism.label("")
         fl_tests_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
