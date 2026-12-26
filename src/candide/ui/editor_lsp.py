@@ -35,13 +35,13 @@ def answer_of(future):
 
 
 @functools.lru_cache(maxsize=4)
-def _lines(text: str) -> list[str]:
+def lines_of(text: str) -> list[str]:
     """Kept: each mark and place of a text asks for its line."""
     return text.split("\n")
 
 
 def line_of(text: str, line: int) -> str:
-    lines = _lines(text)
+    lines = lines_of(text)
     return lines[line] if 0 <= line < len(lines) else ""
 
 

@@ -4,9 +4,10 @@ import pathlib
 import shutil
 import subprocess
 
-from candide.plugins.git import _SAFE
+from candide.plugins.git import _SAFE, Git
 from candide.plugins.git_guard import guarded
 from candide.plugins.git import _environment as _git_environment
+from candide.plugins.github_link import link_to_lines
 from candide.plugins.github_model import (
     Draft,
     Issue,
@@ -192,6 +193,10 @@ class GitHub:
     def commit_link(self, sha: str) -> str | None:
         """The commit's GitHub URL; None without a GitHub remote."""
         return commit_link(self._remotes(), sha)
+
+    def lines_link(self, git: Git, path: str, text: str, lines: tuple[int, int] | None) -> str:
+        """ValueError says why there is none."""
+        return link_to_lines(git, self._remotes(), path, text, lines)
 
     def target(self, base: str) -> PrTarget:
         """Where a pull request opens; an empty `base` is that repository's default branch."""

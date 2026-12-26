@@ -36,3 +36,5 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Unsaved edits survive a crash**, of Candide or of the machine. They are kept every two seconds, on your computer and outside the project, and are back
   in their tabs the next time, still unsaved. When the file changed meanwhile, one line asks first. The open tabs come back too.
 - **Emoji** have their own colours; flags, families and skin tones are one picture.
+- **Copy GitHub Link**, on a right click in a file: the address of the selected lines, for a message to a colleague.
+- **Edit menu**: Sort Lines, Join Lines, Upper Case, Lower Case. The status bar counts what is selected.

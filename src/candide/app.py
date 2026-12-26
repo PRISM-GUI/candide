@@ -15,7 +15,7 @@ import threading
 import prism
 from prism import icons
 
-from candide.core import navigation, server_choice, setup, tools
+from candide.core import navigation, server_choice, setup, text_edits, tools
 from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
@@ -42,14 +42,15 @@ from candide.ui.clipboard import copy_text
 from candide.ui.code_font import CodeFont
 from candide.ui.console_window import ConsoleSide
 from candide.agents.issue_prompt import selection_task
-from candide.ui.context_menus import editor_items, notebook_items, output_items, selected_lines, selected_text, tab_items
-from candide.ui.editor_keys import undone_apart
+from candide.ui.context_menus import editor_items, notebook_items, output_items, selected_lines, selected_text, selected_words, tab_items
+from candide.ui.editor_keys import select, undone_apart
 from candide.ui.editor_lsp import (
     EditorLsp,
     answer_of,
     byte_position,
     is_outside,
     line_of,
+    lines_of,
     location_at,
     marks_of,
 )
@@ -892,6 +893,7 @@ class _Window(prism.Model):
             "Show in symbol graph": self._show_in_symbol_graph,
             "Module map": self._show_module_map_here,
             "Show Assembly": self._assembly.show,
+            "Copy GitHub Link": self._copy_github_link,
             "Show in Waves": self._show_in_waves,
             "Show in Block Diagram": self._show_in_blocks,
             "Show on the Chip": self._show_on_chip,
@@ -1528,6 +1530,7 @@ class _Window(prism.Model):
             "Find Next": lambda: self._find("find_step", 1),
             "Find Previous": lambda: self._find("find_step", -1),
             **{label: functools.partial(self._edit_lines, what) for label, what in _LINE_EDITS.items()},
+            **{act: functools.partial(self._change_text, act) for act in text_edits.ACTS},
             **{label: functools.partial(self._add_carets, where) for label, where in _MORE_CARETS.items()},
             "Expand Selection": self._grow.expand,
             "Shrink Selection": self._grow.shrink,
@@ -1550,6 +1553,38 @@ class _Window(prism.Model):
             self.status.value = "This file is not the project's: it is not edited here"
         else:
             self._at_caret(lambda document, _line: document.edit_lines(what))
+
+    def _change_text(self, act: str) -> None:
+        document = self._documents.get(self._path)
+        if document is None or self._refuse_library("edited here"):
+            return
+        edits = text_edits.edits_of(act, document.text, document.selections)
+        if not edits:
+            self.status.value = "Select the lines to sort first" if act == "Sort Lines" else "Nothing to change here"
+            return
+        with undone_apart(document):
+            for start, end, new in edits:
+                document.replace(start, end, new)
+        if len(edits) == 1:
+            (start, _end, new), = edits
+            select(document, [(start, text_edits.end_of(start, new))])
+
+    def _copy_github_link(self) -> None:
+        """To the selected lines, or the caret's."""
+        document, path = self._documents.get(self._path), self._path
+        if document is None or path in self._library or self._github is None:
+            return
+        text, lines = document.text, selected_lines(document.selection)
+        self._git.read(lambda git: self._git.github.lines_link(git, path, text, lines), self._github_link_found)
+
+    def _github_link_found(self, done) -> None:
+        try:
+            link = done.result()
+        except (ValueError, RuntimeError, OSError) as error:
+            self.status.value = str(error)
+            return
+        copy_text(link)
+        self.status.value = f"Copied {link}"
 
     def _add_carets(self, where: str) -> None:
         self._at_caret(lambda document, _line: document.add_carets(where))
@@ -1799,6 +1834,7 @@ class _Window(prism.Model):
             cpp=language is not None and language.name == "cpp", waves=self._waves.waves is not None,
             blocks=self.core.hdl_design is not None and self._path is not None and is_source(self._path),
             chip=self.core.chip is not None and self.core.board.now is not None and self._path is not None and is_source(self._path),
+            github=self._github is not None and self._path not in self._library,
             test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         )
 
@@ -2749,10 +2785,10 @@ class _Window(prism.Model):
             self.caret_place.value = ""
             return
         block, byte = document.caret
-        column = len(line_of(document.text, block).encode()[:byte].decode("utf-8", "ignore"))
-        carets = len(document.selections)
-        several = f" ({carets} carets)" if carets > 1 else ""
-        self.caret_place.value = f"Ln {block + 1}, Col {column + 1}{several}"
+        text, selections = document.text, document.selections
+        column = len(line_of(text, block).encode()[:byte].decode("utf-8", "ignore"))
+        more = f"{len(selections)} carets" if len(selections) > 1 else selected_words(lines_of(text), document.selection)
+        self.caret_place.value = f"Ln {block + 1}, Col {column + 1}" + (f" ({more})" if more else "")
 
 
 def _is_markdown(path: str) -> bool:

@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -60,6 +60,10 @@ EDIT_MENU = (
     Item("Move Line Down", "edit.move_line_down", "Alt+Down", needs="file"),
     Item("Duplicate Line", "edit.duplicate_line", "Ctrl+Shift+D", needs="file"),
     Item("Delete Line", "edit.delete_line", "Ctrl+Shift+K", needs="file"),
+    Item("Sort Lines", "edit.sort_lines", needs="file"),
+    Item("Join Lines", "edit.join_lines", needs="file"),
+    Item("Upper Case", "edit.upper_case", needs="file"),
+    Item("Lower Case", "edit.lower_case", needs="file"),
     SEPARATOR,
     Item("Expand Selection", "edit.expand_selection", "Shift+Alt+Right", needs="file"),
     Item("Shrink Selection", "edit.shrink_selection", "Shift+Alt+Left", needs="file"),
@@ -85,6 +89,7 @@ GO_MENU = (
     Item("Find References", "window.find_references", "Shift+F12", needs="code"),
     Item("Switch Header/Source", "window.switch_header_source", "Alt+O", needs="cpp"),
     Item("Show Assembly", "window.show_assembly", needs="cpp"),
+    Item("Copy GitHub Link", "window.copy_github_link", needs="github"),
     Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="code"),
     Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
     Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),

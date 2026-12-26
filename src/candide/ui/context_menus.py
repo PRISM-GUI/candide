@@ -1,5 +1,6 @@
 """The right-click items of the editor tabs, the editor and the output panels."""
 
+from candide.core.text_edits import between
 from candide.ui.git_view import DIFF
 from candide.ui.kept_rows import TAKE_BACK
 from candide.ui.menus import NOTEBOOK_MENU, SEPARATOR
@@ -37,7 +38,7 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
 
 
 def editor_items(
-    markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, chip: bool = False, test: bool = False
+    markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, chip: bool = False, test: bool = False, github: bool = False
 ) -> list[str]:
     """`test`: the line clicked is in one."""
     return [
@@ -63,6 +64,7 @@ def editor_items(
         "-",
         "Cut",
         "Copy",
+        *(["Copy GitHub Link"] if github else []),
         "Paste",
     ]
 
@@ -76,14 +78,17 @@ def selected_lines(selection) -> tuple[int, int]:
 
 def selected_text(text: str, selection) -> str:
     """The text between two (line, byte) ends; byte offsets are UTF-8, as the editor reports them."""
-    (first, start), (last, end) = selection
-    lines = [line.encode() for line in text.split("\n")][first : last + 1]
-    if len(lines) == 1:
-        lines = [lines[0][start:end]]
-    else:
-        lines[0] = lines[0][start:]
-        lines[-1] = lines[-1][:end]
-    return b"\n".join(lines).decode()
+    return between(text.split("\n"), *selection)
+
+
+def selected_words(lines: list[str], selection) -> str:
+    """What the status bar says of a selection; empty for none."""
+    start, end = sorted(selection)
+    if start == end:
+        return ""
+    count = len(between(lines, start, end))
+    first, last = selected_lines(selection)
+    return f"{last - first + 1} lines, {count:,} characters" if last > first else f"{count:,} selected"
 
 
 def notebook_items() -> list[str]:

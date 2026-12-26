@@ -101,6 +101,9 @@ Right-click in a C or C++ file > Show Assembly: what the compiler makes of the f
 the code and kept up to date while you type. A line chosen on one side lights up the other. Choose the optimisation level, another compiler
 or more flags there; Compare puts a second result beside the first and marks what differs. Nothing is written in the build folder.
 
+The Edit menu also sorts the selected lines, joins them, and makes the selection (or the word at the caret) upper or lower case.
+The status bar says how much is selected.
+
 ## Building and running
 
 Meson, CMake, Cargo, Go and Node projects build and test from the Build menu,
@@ -161,6 +164,7 @@ Memory that several processes share is split between them on Linux; elsewhere it
 
 The Git panel stages, commits, pulls, pushes, switches and makes branches, with diffs in tabs and
 change bars in the editor. With nothing staged, its button commits every change. The GitHub panel lists, checks out and opens pull requests, through `gh`.
+A right click > "Copy GitHub Link" copies the address of the selected lines, at the last commit GitHub has: it goes on showing the same lines when the file changes.
 
 - *Part of a file.* In a file's diff, "Stage" and "Discard" stand above each change; a right click, or Ctrl+Alt+A and Ctrl+Alt+Z,
   does it for the selected lines. A notebook goes cell by cell.

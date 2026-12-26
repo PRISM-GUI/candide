@@ -90,6 +90,7 @@ class MenuBar:
             "python": w._python is not None and w._python.there,
             "review": w.rv_active.value,
             "git": w._pulls is not None,
+            "github": w._github is not None and w.current_path is not None,
             "template": (w.core.workspace.root / ANSWERS).is_file(),
             "kept": w._kept.there,
             "pull": pull,

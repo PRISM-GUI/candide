@@ -1,4 +1,4 @@
-from candide.ui.context_menus import editor_items, output_items, selected_text, tab_items
+from candide.ui.context_menus import editor_items, output_items, selected_text, selected_words, tab_items
 
 CLOSE = ["Close saved", "Close all", "Reopen closed tab", "-", "Move to the other side"]
 
@@ -81,3 +81,11 @@ def test_the_editor_offers_agents_where_there_are_some():
 
 def test_what_changed_since_a_kept_version_offers_it_back():
     assert tab_items("diff:x", ["diff:x"], kept=True) == ["Take this version back", "-", *CLOSE]
+
+
+def test_what_the_status_bar_says_of_a_selection():
+    lines = ["one", "é a", "three"]
+    assert selected_words(lines, ((1, 0), (1, 0))) == ""
+    assert selected_words(lines, ((1, 3), (1, 0))) == "2 selected"  # letters, not bytes
+    assert selected_words(lines, ((0, 0), (2, 0))) == "2 lines, 8 characters"
+    assert selected_words(["x" * 1200], ((0, 0), (0, 1200))) == "1,200 selected"

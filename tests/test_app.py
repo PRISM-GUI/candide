@@ -2783,6 +2783,13 @@ def test_the_edit_menu_edits_lines_with_the_files_own_indentation(tmp_path):
             edited("Delete Line", "def f():\n    y\n  if x:\n")
             document.edit_lines("indent")
             app.wait_until(lambda: document.text == "def f():\n    y\n    if x:\n", 5)
+            window._post(lambda: document.set_selections([((0, 0), (3, 0))]))
+            app.wait_until(lambda: window.caret_place.value == "Ln 4, Col 1 (3 lines, 25 characters)", 5)
+            edited("Sort Lines", "    if x:\n    y\ndef f():\n")
+            assert document.selection == ((0, 0), (2, 8))
+            edited("Upper Case", "    IF X:\n    Y\nDEF F():\n")
+            edited("Undo", "    if x:\n    y\ndef f():\n")
+            edited("Join Lines", "    if x: y def f():\n")
             window.open_file("new.py")
             app.wait_until(lambda: window.current_path == "new.py", 5)
             assert window._indents["new.py"].width == 4

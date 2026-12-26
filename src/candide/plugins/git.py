@@ -84,7 +84,7 @@ class Git:
         )
         if code != 0:
             raise RuntimeError(err.strip() or f"git status exited with code {code}")
-        return within(parse_status(out), self._prefix())
+        return within(parse_status(out), self.prefix())
 
     def ignored(self) -> list[str]:
         """Paths git ignores, from this folder; a whole folder is one, ending in "/"."""
@@ -125,7 +125,7 @@ class Git:
         diff = parse(seen)
         if diff is None or self.raw_diff(path, act == UNSTAGE) != seen:
             return False, f"{path} changed meanwhile: look again"
-        patch = partial(diff, os.fsencode(self._prefix() + path), chosen, undo=act != STAGE)
+        patch = partial(diff, os.fsencode(self.prefix() + path), chosen, undo=act != STAGE)
         return self._apply(act, patch) if patch is not None else (False, "No changed line is chosen")
 
     def changed_cells(self, path: str, staged: bool, seen: bytes) -> CellDiff | None:
@@ -146,7 +146,7 @@ class Git:
         if self.raw_diff(path, act == UNSTAGE) != seen:
             return False, f"{path} changed meanwhile: look again"
         texts = cells.with_one(at) if act == STAGE else cells.without_one(at)
-        patch = between(os.fsencode(self._prefix() + path), *(text.encode() for text in texts))
+        patch = between(os.fsencode(self.prefix() + path), *(text.encode() for text in texts))
         return self._apply(act, patch) if patch is not None else (False, "Nothing changes")
 
     def _apply(self, act: str, patch: bytes) -> tuple[bool, str]:
@@ -210,6 +210,20 @@ class Git:
     def has_commit(self, sha: str) -> bool:
         return self._run(["git", "cat-file", "-e", f"{sha}^{{commit}}"])[0] == 0
 
+    def tracked_remote(self) -> str:
+        """The remote this branch follows; "" for none."""
+        code, out, _ = self._run(["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
+        return out.partition("/")[0] if code == 0 else ""
+
+    def last_pushed(self, remote: str) -> str | None:
+        """HEAD, or the last commit before it that `remote` had when last asked."""
+        code, out, _ = self._run(["git", "rev-list", "--first-parent", "HEAD", "--not", f"--remotes={remote}"])
+        if code != 0:
+            return None
+        ours = out.split()
+        code, out, _ = self._run(["git", "rev-parse", "--verify", "-q", f"{ours[-1]}^" if ours else "HEAD"])
+        return out.strip() if code == 0 else None
+
     def fetch(self) -> tuple[bool, str]:
         return self._action(["git", "fetch"], _NETWORK_SECONDS)
 
@@ -263,12 +277,12 @@ class Git:
     def elsewhere(self, *what: str) -> list[str]:
         """The files that `git diff what` names outside of this folder, when it is only a part of the repository: the
         local history does not have them."""
-        if not (prefix := self._prefix()):
+        if not (prefix := self.prefix()):
             return []
         _, out, _ = self._run(["git", "diff", "--no-relative", "--no-renames", "--name-only", "-z", *what])
         return [path for path in out.split("\0") if path and not path.startswith(prefix)]
 
-    def _prefix(self) -> str:
+    def prefix(self) -> str:
         """Where the workspace sits in the repository: "" at its top, else "sub/"."""
         code, out, _ = self._run(["git", "rev-parse", "--show-prefix"])
         return out.strip() if code == 0 else ""
