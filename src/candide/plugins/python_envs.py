@@ -194,9 +194,10 @@ class PythonEnvs:
                 replacing.finished()
             return finished, replacing.set_aside
 
-    def install(self, package: str) -> None:
-        """Add a package to the project's environment, never to the Python Candide runs on. ValueError says why not."""
-        self.change(lambda python: [installation(python, package, uv=uv_program())], f"{package} is not installed")
+    def install(self, *packages: str) -> None:
+        """Add packages to the project's environment, never to the Python Candide runs on. ValueError says why not."""
+        verb = "is" if len(packages) == 1 else "are"
+        self.change(lambda python: [installation(python, *packages, uv=uv_program())], f"{', '.join(packages)} {verb} not installed")
 
     def install_itself(self) -> None:
         """The project itself in its environment, editable. ValueError says why not."""

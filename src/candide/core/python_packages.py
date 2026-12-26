@@ -86,7 +86,7 @@ def packages_of(environment: pathlib.Path) -> list[pathlib.Path]:
 def asked_by(root: pathlib.Path, project: PythonProject) -> dict[str, tuple[str, ...]]:
     """Each package the project's files name, and where."""
     asked: dict[str, dict[str, None]] = {}
-    for place, need in _needs(root, project):
+    for place, need in needs_named(root, project):
         asked.setdefault(name_in(need), {})[place] = None
     return {name: tuple(where) for name, where in asked.items()}
 
@@ -99,7 +99,7 @@ def lacking(root: pathlib.Path, project: PythonProject, environment: pathlib.Pat
     there = {canonical(name): each.version for each in _distributions(environment) if (name := each.metadata.get("Name"))}
     version = version_of(python) if (python := python_in(environment)) else ""
     own = PROJECT if project.declared else "requirements.txt"
-    asked = [re.split(r"\s#", need)[0].strip() for place, need in _needs(root, project) if place == own]
+    asked = [re.split(r"\s#", need)[0].strip() for place, need in needs_named(root, project) if place == own]
     return tuple(need for need in dict.fromkeys(asked) if _is_lacking(need, there, version))
 
 
@@ -123,10 +123,11 @@ def _sees_another(environment: pathlib.Path) -> bool:
 
 def wanted_as(root: pathlib.Path, project: PythonProject, name: str) -> list[str]:
     """`name` as the project's files ask for it, with its versions."""
-    return list(dict.fromkeys(re.split(r"\s#", need)[0].strip() for _place, need in _needs(root, project) if name_in(need) == canonical(name)))
+    return list(dict.fromkeys(re.split(r"\s#", need)[0].strip() for _place, need in needs_named(root, project) if name_in(need) == canonical(name)))
 
 
-def _needs(root: pathlib.Path, project: PythonProject) -> list[tuple[str, str]]:
+def needs_named(root: pathlib.Path, project: PythonProject) -> list[tuple[str, str]]:
+    """Each line that names a package, after what asks for it: PROJECT, an extra, a group, a requirements file."""
     said = pyproject_of(root)
     table = said.get("project")
     table = table if isinstance(table, dict) else {}

@@ -474,3 +474,15 @@ def test_the_warnings_of_libraries_are_counted_apart(project):
     core.commands.run("meson.setup", name="b")
     built = core.commands.run("meson.build")
     assert built.warnings == 1 and "1 warning, 1 in its libraries" in str(built)
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_what_a_python_test_lacks_is_said(project):
+    (project / "t.py").write_text("import surely_not_there\n")
+    with (project / "meson.build").open("a", encoding="utf-8") as file:
+        file.write("\ntest('lacks', import('python').find_installation(), args: files('t.py'))\n")
+    core = _core(project)
+    core.commands.run("meson.setup", name="b")
+    ran = core.commands.run("meson.test")
+    assert ran.not_found == ("surely_not_there",) and "not installed: surely_not_there" in str(ran)

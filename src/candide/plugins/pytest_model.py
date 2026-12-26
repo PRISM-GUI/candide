@@ -10,6 +10,7 @@ import re
 from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, replace
 
+from candide.core import packages_named
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import names_a_project_file
@@ -19,7 +20,6 @@ SOURCE = "pytest"
 FAILURES = "pytest.failures"  # the failing lines, as problems
 BAD = ("FAIL", "ERROR")
 _PASSED = ("OK", "EXPECTEDFAIL")
-_NOT_FOUND = re.compile(r"No module named '([^']+)'")
 
 
 @dataclass(frozen=True)
@@ -158,10 +158,8 @@ def counts(tests: Iterable[Test]) -> str:
 
 
 def modules_not_found(tests: Iterable[Test], built: Container[str] = ()) -> tuple[str, ...]:
-    """The modules whose absence made some of `tests` fail. A part of a module that is there counts only when it is one
-    the project has to build, one of `built`."""
-    names = (name for test in tests if test.bad for name in _NOT_FOUND.findall(test.message))
-    return tuple(dict.fromkeys(name for name in names if "." not in name or name in built))
+    """The modules whose absence made some of `tests` fail."""
+    return packages_named.modules_not_found((test.message for test in tests if test.bad), built)
 
 
 def written_at(text: str, path: str, line: int) -> str | None:

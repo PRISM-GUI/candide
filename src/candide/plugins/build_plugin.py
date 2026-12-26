@@ -16,6 +16,7 @@ from candide.core.commands import CALLER
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.location import Location, Position, Range
+from candide.core.packages_named import modules_not_found
 from candide.core.trust import Trust
 from candide.core.workspace import BuildSystem, environment_python, is_vendored
 from candide.plugins import coverage_model, gcov_coverage
@@ -252,7 +253,8 @@ class BuildPlugin:
             made = self._read_model(folder)
             counted = coverage_model.counted(*self._lines_run(folder, started)) if counts_lines else coverage_model.Counted()
             failed = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, counted.facts)])
-            return result_of(finished, failed_tests=failed, coverage=counted.said)
+            lacking = modules_not_found(result.output for result in made.results if result.result in FAILED)
+            return result_of(finished, failed_tests=failed, coverage=counted.said, not_found=lacking)
 
         return self._on_active(argv_of, True, facts, env=OWN_COLOURS)
 

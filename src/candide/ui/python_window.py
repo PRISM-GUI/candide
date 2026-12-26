@@ -13,7 +13,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 import prism
 
 from candide.core.python_choice import candidates, chosen, python_in
+from candide.core.packages_named import packages_for
 from candide.core.python_env import installation, uv_program, version_of
+from candide.core.python_packages import name_in
 from candide.core.trust import Trust
 from candide.plugins.maturin import building, rust_modules
 from candide.ui.offers import Offer
@@ -25,6 +27,7 @@ _CREATE = "python.create_environment"
 _OUTDATED = "python.dependencies"
 _ITSELF = "python.itself"
 _RUST = "python.rust_module"
+_LACKING = "python.tests_lack"
 _ANOTHER = "Another folder\u2026"
 _AUTOMATIC = "The one in the project's folder"
 
@@ -126,11 +129,11 @@ class PythonSide:
                 self.w._offers.make(Offer(key, text, "Create one\u2026", self.show))
             return
         text = f"This needs {package}, which is not in the project's Python environment: {self._command(package)}"
-        self.w._offers.make(Offer(key, text, "Install it", lambda: self._install(package, then)))
+        self.w._offers.make(Offer(key, text, "Install it", lambda: self._install(package, then=then)))
 
     def tests_lack(self, modules: tuple[str, ...], again: Callable[[], None]) -> None:
         """Some tests failed without `modules`. What the project declares and lacks has its own offer; the name of a
-        module does not tell which package to install."""
+        module does not tell which package to install, unless the project says it."""
         now, project = self._envs.current, self._envs.project()
         named = ", ".join(modules[:_NAMED])
         if project is None:
@@ -145,6 +148,9 @@ class PythonSide:
         elif project.package and any(_holds(self._envs.root, module) for module in modules):
             text = f"The tests do not find {named}: the project itself is not installed in its Python environment ({now.folder})."
             self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(again)))
+        elif packages := packages_for(self._envs.root, project, modules):
+            text = f"The tests need {', '.join(packages)}, not in the project's Python environment: {self._command(*packages.values())}"
+            self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*packages.values(), then=again)))
 
     def _install_itself(self, then: Callable[[], None]) -> None:
         self.w.status.value = "Installing the project\u2026"
@@ -156,21 +162,22 @@ class PythonSide:
         future = self._worker.submit(self._envs.build_module)
         future.add_done_callback(lambda done: self.w._post(lambda: self._installed("The Rust module", done, then)))
 
-    def _command(self, package: str) -> str:
-        program, *rest = installation(self._envs.current.python, package, uv=uv_program())
+    def _command(self, *packages: str) -> str:
+        program, *rest = installation(self._envs.current.python, *packages, uv=uv_program())
         inside = f"{self._envs.root}{os.sep}"
         return shlex.join([pathlib.Path(program).name, *(part.replace(inside, "") for part in rest)])
 
-    def _install(self, package: str, then: Callable[[], None]) -> None:
-        self.w.status.value = f"Installing {package}\u2026"
-        future = self._worker.submit(self._envs.install, package)
-        future.add_done_callback(lambda done: self.w._post(lambda: self._installed(package, done, then)))
+    def _install(self, *packages: str, then: Callable[[], None]) -> None:
+        named = ", ".join(map(name_in, packages))
+        self.w.status.value = f"Installing {named}\u2026"
+        future = self._worker.submit(self._envs.install, *packages)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._installed(named, done, then, len(packages) > 1)))
 
-    def _installed(self, package: str, done: Future, then: Callable[[], None]) -> None:
+    def _installed(self, package: str, done: Future, then: Callable[[], None], many: bool = False) -> None:
         if (error := done.exception()) is not None:
             self.w.status.value = str(error)
             return
-        self.w.status.value = f"{package} is installed"
+        self.w.status.value = f"{package} {'are' if many else 'is'} installed"
         then()
 
     def build(self, vb) -> None:

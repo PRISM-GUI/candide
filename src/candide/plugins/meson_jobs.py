@@ -34,6 +34,7 @@ class RunResult:
     failed_tests: tuple[str, ...] = ()
     coverage: str = ""  # "67 % of the lines run", or why it is not known
     note: str = ""  # what else there is to know of what was made
+    not_found: tuple[str, ...] = ()  # the Python modules some of the tests failed without
 
     def __str__(self) -> str:
         """One line for the status bar."""
@@ -49,6 +50,8 @@ class RunResult:
         if self.failed_tests:
             more = len(self.failed_tests) - _NAMED
             details.append(f"tests {', '.join(self.failed_tests[:_NAMED])}{f' and {more} more' if more > 0 else ''}")
+        if self.not_found:
+            details.append(f"not installed: {', '.join(self.not_found)}")
         if self.coverage:
             details.append(self.coverage)
         if self.note:

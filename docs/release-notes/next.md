@@ -38,6 +38,8 @@ Not released yet. It needs prism-gui 0.1.18.
   its environment. One made before: "Make it again" in the Python panel.
 - The compiler's warnings about libraries kept in the project (`subprojects/`, `third_party/`…) are under one row at the end of Problems, and counted apart: your own
   are no longer lost among them.
+- When tests fail because Python packages are missing, one click installs them, if the project names them somewhere: in an extra, a group, a requirements file or the
+  `pip install` lines of its CI. This works for the Python tests of Meson and CMake projects too.
 - Builds use the project's Python environment, as the Terminal panel does: Meson and CMake find the Python that has the project's packages. An older build
   folder keeps the Python it was made with until "Reconfigure".
 - Tests that read what a program prints no longer fail in Candide only: it asked every program for colours, and now asks the tests' runner alone.

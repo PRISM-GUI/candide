@@ -182,6 +182,25 @@ def test_tests_that_do_not_find_the_project_offer_to_install_it(tmp_path, monkey
         window.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
+def test_what_the_tests_lack_is_offered_as_the_project_names_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.plugins.python_envs.uv_program", lambda: None)
+    monkeypatch.setattr("candide.ui.python_window.uv_program", lambda: None)
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\n[project.optional-dependencies]\ncli = ["cyclopts>=4"]\nx = ["ddt"]\n')
+    _fake_environment(tmp_path, _NO_PYTEST)
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            assert _offers_for(window, app, ("ddt", "cyclopts", "unknown")) == "Install"
+            assert "need ddt, cyclopts, not in" in window.of_text.value and window.of_text.value.endswith("pip install ddt 'cyclopts>=4'")
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.status.value == "ddt, cyclopts are installed", 10)
+            assert "-m pip install ddt cyclopts>=4" in (tmp_path / ".venv" / "bin" / "asked").read_text()
+    finally:
+        window.close()
+
+
 def test_a_package_is_never_installed_in_candides_own_python(window):
     with pytest.raises(ValueError, match="no Python environment"):
         window.core.python_envs.install("pytest")
@@ -220,7 +239,7 @@ def test_the_status_bar_stops_an_install(tmp_path, monkeypatch):
     window = build_window(open_workspace(tmp_path))
     try:
         with prism.headless(window, timeout=30) as app:
-            window._post(lambda: window._python._install("pytest", lambda: None))
+            window._post(lambda: window._python._install("pytest", then=lambda: None))
             app.wait_until(lambda: window.py_state.text == "Stop installing", 10)
             window.py_state.value += 1
             app.wait_until(lambda: window.py_state.text == "Python 3.14.0" and window.status.value == "Stopped", 10)
