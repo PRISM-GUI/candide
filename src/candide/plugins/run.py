@@ -35,6 +35,7 @@ RUN_CHANNEL = "run"
 # One program at a time: a new run cancels the one before it, whatever it was.
 _KEY = "run"
 # Stop terminates the program, and kills it when it has not gone after this many seconds.
+_NO_VALGRIND = "valgrind is not installed: File > Set Up Tools says how to get it"
 _GRACE_SECONDS = 2.0
 _LOOK_SECONDS = 0.5  # how often it is seen that the window was closed
 MEMORY_SOURCE = "run.memory"  # whose problems: what a program did wrong with its memory
@@ -141,6 +142,10 @@ class Program:
     env: dict[str, str]
 
 
+def _watched(valgrind: str, program: Program) -> Program:
+    return replace(program, argv=[*memory_checks.valgrind(valgrind), *program.argv])
+
+
 class RunPlugin:
     def __init__(self, core: Core):
         self._core = core
@@ -162,6 +167,7 @@ class RunPlugin:
             ("run.file", self.file, True),
             ("run.target", self.target, True),
             ("run.find_errors", self.find_errors, True),
+            ("run.find_test_errors", self.find_test_errors, True),
             ("run.again", self.again, True),
             ("run.own", self.own, True),
             ("run.own_commands", self.own_commands, False),
@@ -191,17 +197,26 @@ class RunPlugin:
     def find_errors(self, target: str) -> str:
         """Build an executable target, then run it under valgrind, which needs no other build but is slow (20 times or so): memory
         used wrongly, values never set and leaks are in Problems, at the project's line. Linux only."""
-        if (watcher := programs.find("valgrind", outside=[self._core.workspace.root])) is None:
-            return "valgrind is not installed: File > Set Up Tools says how to get it"
+        if (watcher := self._valgrind()) is None:
+            return _NO_VALGRIND
         started = self.ready(target)
         if isinstance(started, str):
             return started
+        return self._go(lambda: _watched(watcher, self.as_wanted(of_target(target), started)))
 
-        def watched() -> Program:
-            program = self.as_wanted(of_target(target), started)
-            return replace(program, argv=[*memory_checks.valgrind(watcher), *program.argv])
+    def find_test_errors(self, name: str) -> str:
+        """Build what a test of Meson, CMake or Cargo runs, then run it as they do, but under valgrind and without its time limit: what
+        run.find_errors says of a program. Linux only."""
+        if (watcher := self._valgrind()) is None:
+            return _NO_VALGRIND
+        found = self.built_test(name)
+        if isinstance(found, str):
+            return found
+        model, test = found
+        return self._go(lambda: _watched(watcher, Program(list(test.command), model.folder / test.folder, dict(test.environment))))
 
-        return self._go(watched)
+    def _valgrind(self) -> str | None:
+        return programs.find("valgrind", outside=[self._core.workspace.root])
 
     def own(self, name: str) -> str:
         """Run one of the commands the user keeps for this project (run.own_commands), in their shell."""

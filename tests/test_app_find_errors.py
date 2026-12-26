@@ -62,4 +62,5 @@ def test_a_folder_that_is_not_trusted_is_asked_about_first(window, monkeypatch, 
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, lambda: window._watched_runs.check_tests("memory"))
         _on_logic_thread(window, app, lambda: window._watched_runs.check_program("prog"))
-        assert asked == [1, 1]
+        _on_logic_thread(window, app, lambda: window._watched_runs.check_test("one"))
+        assert asked == [1, 1, 1]

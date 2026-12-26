@@ -24,7 +24,7 @@ from candide.ui.meson_tests import TIMED_OUT, as_tests, suites_of
 from candide.ui.tests_view import SUITE, summary
 
 PANEL = "tests"
-UNTIL_IT_FAILS, NO_LIMIT = "Run Until It Fails", "Run Without Its Time Limit"
+UNTIL_IT_FAILS, NO_LIMIT, WATCHED = "Run Until It Fails", "Run Without Its Time Limit", "Find Memory Errors"
 _REPEAT = 100  # times at most
 _REPEATED = ("meson", "cmake")  # whose tests can
 MENU = ["Run", UNTIL_IT_FAILS, "Debug", "Profile", "Open", "-", "Copy name", "Copy error"]
@@ -177,7 +177,7 @@ class TestsSide:
         ask = ["-", ASK] if test is not None and test.bad and self.w._failures.can_ask else []
         if not self._by_build(self.w.tests_source.key_of(self.w.tests_rows.selected)):
             return MENU + ask
-        tools = [] if test is None or doc_place(test.id) else ["Debug", "Profile"] if self._system in COMPILED else ["Debug"] if self._system == "node" else []
+        tools = [] if test is None or doc_place(test.id) else ["Debug", "Profile", *([WATCHED] if self.w._watched_runs.has_valgrind() else [])] if self._system in COMPILED else ["Debug"] if self._system == "node" else []
         place = ["Open"] if test is not None and test.path else []
         again = [UNTIL_IT_FAILS] if self._system in _REPEATED else []
         slow = [NO_LIMIT] if self._system == "meson" and test is not None and test.message.startswith(TIMED_OUT) else []
@@ -345,6 +345,8 @@ class TestsSide:
         elif label == "Profile":
             profile = self.w._profile.profile_build_test if self._by_build(source.key_of(node)) else self.w._profile.profile_test
             profile(source.key_of(node))
+        elif label == WATCHED:
+            self.w._watched_runs.check_test(source.key_of(node))
         elif label == "Open" and (test := source.test_of(node)) is not None:
             self.w._go_to_line(test.path, 0 if source.is_file(node) else test.line)
         elif label == ASK and (test := self._selected_test()) is not None:

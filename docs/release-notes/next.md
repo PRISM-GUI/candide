@@ -8,7 +8,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Projects with only a Makefile**, in C and C++, or with a `configure`: programs, commands, tests, errors in Problems, and the right flags for each
   file, without anything to set up. Tried on Lua, kilo, jq and Redis.
 - **Memory errors, leaks and data races** in C and C++: "Run > Find Memory Errors…" runs the tests with the compiler's checks in a build folder
-  of their own, or a program under valgrind. Each error is in Problems, on your line, with where the memory was freed and asked for.
+  of their own, or a program or a single test under valgrind. Each error is in Problems, on your line, with where the memory was freed and asked for.
 - **Debugging C and C++**: stop when a value changes, see the memory of a value or behind a pointer with what each step changed, and open what is left of a
   crash (a core file, or the crashes Linux kept) to see where it was, with its variables.
 - **A program that does not link** has its errors in Problems: each missing function at the line that uses it, with the project's file that defines it if there is

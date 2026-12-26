@@ -28,7 +28,7 @@ class FindErrorsSide:
         kinds = {_MEMORY: "memory"} | ({} if sys.platform == "win32" else {_THREADS: "threads"})
         kinds = kinds if self.w._meson.system in SET_UP else {}  # they build a second time, with other options
         rows = [(f"{said}  (builds in {_FOLDERS[kind]})", functools.partial(self.check_tests, kind)) for said, kind in kinds.items()]
-        if programs.find("valgrind", outside=[self.w.core.workspace.root]):
+        if self.has_valgrind():
             rows += [(f"{name}: memory errors, with valgrind", functools.partial(self.check_program, name)) for name in self.w._executables()]
         if not rows:
             self.w.status.value = "Memory errors of a Makefile's programs are found with valgrind, once it is installed and they are built"
@@ -43,11 +43,20 @@ class FindErrorsSide:
         future = self.w._run_command(self.w._meson.command("find_errors"), worker=self.w.core.builder, kind=kind)
         future.add_done_callback(lambda done: self.w._post(lambda: self._checked(done, before)))
 
+    def has_valgrind(self) -> bool:
+        return programs.find("valgrind", outside=[self.w.core.workspace.root]) is not None
+
     def check_program(self, name: str) -> None:
+        self._watch("run.find_errors", target=name)
+
+    def check_test(self, name: str) -> None:
+        self._watch("run.find_test_errors", name=name)
+
+    def _watch(self, command: str, **what: str) -> None:
         if not self._trusted():
             return
         self.w._reveal_panel("run")
-        future = self.w._run_command("run.find_errors", worker=self.w.core.builder, target=name)
+        future = self.w._run_command(command, worker=self.w.core.builder, **what)
         future.add_done_callback(lambda _done: self.w._post(self._show_problems))
 
     def _trusted(self) -> bool:

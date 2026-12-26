@@ -192,13 +192,15 @@ def test_in_a_meson_project_the_panel_lists_and_runs_mesons_tests_not_pytest(mes
         app.wait_until(lambda: asked, 5)
         assert asked[0][:2] == ("bad", "meson test -C builddir bad")
         started, bad = [], window.tests_source._id("bad")
+        window._watched_runs.has_valgrind = lambda: True
+        window._watched_runs.check_test = lambda name: started.append(name)
         window._post(lambda: setattr(window.tests_rows, "selected", bad))
-        app.wait_until(lambda: window._tests._menu()[:4] == ["Run", "Run Until It Fails", "Debug", "Profile"], 5)
+        app.wait_until(lambda: window._tests._menu()[:5] == ["Run", "Run Until It Fails", "Debug", "Profile", "Find Memory Errors"], 5)
         window._debug.start = lambda _language, command, args: started.append((command, args))
         window._profile._run = lambda command, **args: started.append((command, args))
-        for label in ("Debug", "Profile"):
+        for label in ("Debug", "Profile", "Find Memory Errors"):
             window._post(lambda label=label: window._tests._chosen(label))
-        app.wait_until(lambda: started == [("debug.build_test", {"name": "bad"}), ("run.profile_build_test", {"name": "bad"})], 5)
+        app.wait_until(lambda: started == [("debug.build_test", {"name": "bad"}), ("run.profile_build_test", {"name": "bad"}), "bad"], 5)
 
 
 def test_a_failed_build_test_that_says_its_line_opens_there(meson_window, tmp_path):

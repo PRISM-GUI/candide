@@ -454,6 +454,7 @@ _NOT_IN_MENUS = {
     "meson.find_errors": "Running the tests with the compiler's checks",
     "cmake.find_errors": "Running the tests with the compiler's checks",
     "run.find_errors": "Running under valgrind",
+    "run.find_test_errors": "Running the test under valgrind",
     "arduino.install_library": "Installing the library",
     "arduino.install_compiler": "Installing the board's compiler",
     "cargo.select": "Choosing the build profile",

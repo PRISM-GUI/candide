@@ -50,7 +50,7 @@ Once the tests are listed, a saved test file is looked at again by itself, in a 
   freed and where it was asked for.
 - **All tests, for data races** between threads (ThreadSanitizer), in `build-threads`.
 - **One program under valgrind**, when it is installed ("File > Set Up Tools" says how). Nothing is built again, but the program runs about twenty times slower.
-  It also finds values that were never set.
+  It also finds values that were never set. One test alone: right-click it in the Tests panel, "Find Memory Errors".
 
 The new folder becomes the active one: "Build", "Run" and "Debug" use it too until you go back, which one line offers. A program that you run or
 a test that fails there says its errors in Problems in the same way, and so does any build folder of yours made with `b_sanitize` or `-fsanitize`.

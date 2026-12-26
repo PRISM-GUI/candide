@@ -169,6 +169,16 @@ def test_a_program_under_valgrind(opened):
     assert _said(core, "run.memory") == []
 
 
+def test_one_test_under_valgrind(opened):
+    if sys.platform != "linux" or not all(map(shutil.which, ("valgrind", "meson", "ninja", "c++"))):
+        pytest.skip("needs meson, ninja and valgrind")
+    core = opened("meson.build", MESON)
+    assert core.commands.run("meson.setup", name="build").exit_code == 0
+    assert "99" in core.commands.run("run.find_test_errors", name="freed")
+    assert _said(core, "run.memory") == [("src/list.cpp", 2, "Invalid read of size 4")]
+    assert "no test" in core.commands.run("run.find_test_errors", name="nope").lower()
+
+
 def test_without_valgrind_it_says_what_to_do(opened, tmp_path, monkeypatch):
     core = opened("notes.txt", "")
     monkeypatch.setenv("PATH", str(tmp_path))
