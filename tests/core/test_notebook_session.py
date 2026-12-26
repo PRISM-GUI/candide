@@ -255,7 +255,7 @@ class Client:
     def get_shell_msg(self, timeout): return self.shell.get_nowait()
 class Manager:
     alive = has_kernel = True
-    def __init__(self, kernel_name, kernel_spec_manager):
+    def __init__(self, kernel_name, kernel_spec_manager, transport=None, connection_file=None):
         assert kernel_spec_manager.kernel_dirs == []
         if kernel_name != "python3": print("told", kernel_spec_manager.get_kernel_spec(kernel_name).argv, file=__import__("sys").stderr)
     def start_kernel(self, cwd): pass
@@ -433,3 +433,15 @@ def test_the_processes_a_profiled_cell_starts_are_noted_and_later_ones_are_not(r
     assert "<string>" in {stack[1] for stack in theirs} and not any("ipykernel" in str(stack) for stack in theirs)
     real.run(after)
     assert "".join(after["outputs"][0]["data"]["text/plain"]) == "True" and set(folder.iterdir()) == noted
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Windows' kernels speak through ports")
+def test_a_real_kernel_speaks_where_only_the_user_can_listen(real):
+    (cell,) = _cells("from ipykernel.connect import get_connection_info, get_connection_file\nprint(get_connection_info(unpack=True)['transport'], get_connection_file())")
+    real.run(cell)
+    kind, _, file = _text(cell).strip().partition(" ")
+    folder = pathlib.Path(file).parent
+    assert kind == "ipc" and folder.stat().st_mode & 0o777 == 0o700
+    real.session.stop()
+    real.kernels[0]._process.wait(20)
+    assert not folder.exists()

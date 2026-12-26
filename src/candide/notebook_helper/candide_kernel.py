@@ -12,10 +12,13 @@ Out: {"say": ...}: undebugged (why: the code did not run), ready, missing (packa
 import json
 import os
 import queue
+import shutil
 import sys
+import tempfile
 import threading
 
 _READY_SECONDS = 60
+_LONGEST_FOLDER = 90  # the name of a socket has at most 103 bytes on macOS, 107 on Linux
 _TURN_SECONDS = 0.2
 _IDLE_SECONDS = 0.5  # between two looks at what an ended cell's threads say
 _MOST_RUNS = 1000  # whose threads are still heard
@@ -70,7 +73,9 @@ def main():
 
     # Without folders to look in, python3 is this Python's own kernel: a kernelspec file could name any program.
     specs = KernelSpecManager(kernel_dirs=[]) if told is None else Told(kernel_dirs=[])
-    manager = KernelManager(kernel_name="python3" if told is None else "told", kernel_spec_manager=specs)
+    folder = _private_folder() if told is None else None  # not every other kernel can
+    private = {"transport": "ipc", "connection_file": os.path.join(folder, "k.json")} if folder else {}
+    manager = KernelManager(kernel_name="python3" if told is None else "told", kernel_spec_manager=specs, **private)
     try:
         manager.start_kernel(cwd=os.getcwd())
         client = manager.client()
@@ -83,6 +88,20 @@ def main():
     finally:
         if manager.has_kernel:
             manager.shutdown_kernel(now=True)
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def _private_folder():
+    """For the sockets the kernel speaks through: the computer's other users can read what goes through a port of it. None where there are no such
+    sockets, or their names would be too long."""
+    if os.name != "posix":
+        return None
+    folder = tempfile.mkdtemp(prefix="candide-")
+    if len(os.fsencode(folder)) <= _LONGEST_FOLDER:
+        return folder
+    os.rmdir(folder)
+    return None
 
 
 def _speaker():
