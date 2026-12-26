@@ -35,6 +35,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - "Run All Tests" leaves out the tests of the libraries kept in the project (`subprojects/`, `third_party/`…); one can still be run by its name.
 - The colours of the languages, fetched when Candide starts the first time, come in a few seconds, and go on at the next start when the window was closed meanwhile:
   some languages could stay without any.
+- In a Meson or CMake project whose build folder is not made yet, Candide offers to make it, and says that the errors shown until then may not be real.
 - The Trends tab opens on the first chart that has something to show, not on an empty page.
 - **Python problems worth reading**: type errors are reported only in a project that sets up a type checker (pyright, mypy, ty…). In the others, code that works
   was full of them; now one sees the names that do not exist, the imports not found, the missing arguments and the forgotten `await`. Settings > "Report the type

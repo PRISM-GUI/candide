@@ -7,6 +7,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 from test_app_agents import _on_logic_thread
 
 pytestmark = pytest.mark.timeout(60)
@@ -65,3 +66,21 @@ def test_a_folder_asked_for_itself_or_that_failed_builds_nothing(window, monkeyp
         _on_logic_thread(window, app, window._meson._submit_setup)
         _on_logic_thread(window, app, lambda: None)
         assert ran == ["meson.setup", "meson.setup"]
+
+
+def test_setting_the_build_up_is_offered_until_it_is_done(tmp_path, monkeypatch):
+    (tmp_path / "meson.build").write_text("project('p', 'cpp')\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._post(lambda: window._offers.withdraw("welcome"))
+            app.wait_until(lambda: window.of_there.value and "not set up yet" in window.of_text.value, 5)
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.setup_popup.open, 5)
+            monkeypatch.setattr(window._meson, "call", lambda _action: [tmp_path / "build"])
+            window._post(window._meson.refresh)
+            app.wait_until(lambda: not window.of_there.value, 5)
+    finally:
+        window.close()
+

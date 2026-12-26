@@ -16,6 +16,8 @@ from candide.ui.meson_panel import RUN_ITEM, dependency_rows, folder_summary, pr
 _LOGGER = logging.getLogger(__name__)
 BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
 _PACKAGES = "node.packages"  # the offer to install them
+_BUILD = "build.setup"  # the offer to set the build up
+_NOT_SET_UP = "The build is not set up yet: until it is, C and C++ files may show errors that are not real."
 _WITHOUT_OPTIONS = ("go", "node")
 _UNREAD = ": its options and targets show after a build from Candide"  # one made outside it was not asked for them
 _PRESET_KINDS = (
@@ -139,6 +141,8 @@ class MesonSide:
         )
         if self.system == "node":
             self._offer_packages()
+        if self.system in SET_UP:
+            self._offer_setup()
         for handle in (self.w.meson_options, self.w.meson_targets):
             handle.refresh()
         self.w._wraps.refresh()
@@ -146,6 +150,12 @@ class MesonSide:
             self._read_dependencies()
         if self.w._tests is not None:
             self.w._tests.build_changed(model)
+
+    def _offer_setup(self) -> None:
+        if self.call("folders"):
+            self.w._offers.withdraw(_BUILD)
+        elif Trust().trusts(self.w.core.workspace.root):
+            self.w._offers.make(Offer(_BUILD, _NOT_SET_UP, "Set up\u2026", self.show_setup))
 
     def _offer_packages(self) -> None:
         if not (command := self.w.core.commands.run("node.lacks")):
