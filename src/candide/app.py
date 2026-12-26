@@ -81,6 +81,7 @@ from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.release_window import is_release_key, release_title
 from candide.ui.file_moves import FileMoves
 from candide.ui.file_pages import FilePages, is_page_key, page_path
+from candide.ui.test_switch import TestSwitch
 from candide.ui.value_page import is_value_key, value_of
 from candide.ui.files_window import FilesSide
 from candide.ui.folded_code import FoldedCode
@@ -478,6 +479,7 @@ class _Window(prism.Model):
         self._kept = KeptVersions(self)
         self._grow = GrowSelection(self)
         self._extract = ExtractSide(self)
+        self._test_switch = TestSwitch(self)
         self._tidy_code = TidyCode(self)
         self._git = GitSide(self, core.workspace.root)
         self.light = is_light(core.settings.current)  # what pictures are drawn for
@@ -902,6 +904,7 @@ class _Window(prism.Model):
             "Go to Declaration": self._go_to_declaration,
             "Find References": self._find_references,
             "Switch Header/Source": self._switch_header_source,
+            "Switch Code/Test": self._test_switch.go,
             "Rename Symbol\u2026": self._show_rename,
             "Go to Symbol in File\u2026": functools.partial(
                 self._quick.show, FILE_PREFIX

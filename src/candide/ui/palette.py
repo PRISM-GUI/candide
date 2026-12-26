@@ -29,6 +29,7 @@ _ALSO = {
     "Who Wrote Each Line": "blame annotate author commit",
     "Choose Python Environment…": "interpreter venv conda",
     "Python Environment…": "interpreter venv conda packages pip",
+    "Switch Code/Test": "go to tests of this file implementation unit",
     "Extract Variable": "refactor introduce constant local",
     "Extract Function": "refactor extract method",
     "Run Cell": "jupyter script interactive",

@@ -15,6 +15,7 @@ Issues, pull requests and releases show the pictures GitHub hosts.
 | Go to a file, or to a place: `app.py:42`, or a line pasted from a compiler or a traceback | Ctrl+P |
 | Go to a line | Ctrl+G |
 | Next error, previous error | F4, Shift+F4 |
+| From a file to its tests, and back: `names.py` and `test_names.py`, `http.go` and `http_test.go`; without such a name, the tests that import it | Ctrl+Alt+Shift+T |
 | New file (`folder/name.py` makes the folder) | Ctrl+N |
 | Open another project (or File > Open Recent) | Ctrl+O |
 | Save all | Ctrl+Alt+S |

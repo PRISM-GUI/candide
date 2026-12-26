@@ -91,6 +91,7 @@ GO_MENU = (
     Item("Go to Declaration", "window.go_to_declaration", needs="file"),
     Item("Find References", "window.find_references", "Shift+F12", needs="code"),
     Item("Switch Header/Source", "window.switch_header_source", "Alt+O", needs="cpp"),
+    Item("Switch Code/Test", "window.switch_code_test", "Ctrl+Alt+Shift+T", needs="file"),
     Item("Show Assembly", "window.show_assembly", needs="cpp"),
     Item("Copy GitHub Link", "window.copy_github_link", needs="github"),
     Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="code"),
