@@ -11,13 +11,13 @@ import pathlib
 import re
 import tempfile
 import threading
-from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+import time
+from collections.abc import Callable, Iterable
 
 from candide.core import machine, programs
 from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import build_system
-from candide.core.compile_flags import entry_words, split_command
+from candide.core.compile_flags import entry_words, is_compiler, split_command
 from candide.core.facts import Fact
 from candide.core.imports import CPP_SUFFIXES
 from candide.core.workspace import BuildFolder, CompileCommands, is_vendored, vendored_part
@@ -28,6 +28,7 @@ from candide.plugins.compiler_output import diagnostics, shown
 from candide.plugins.make_dry_run import MOVES, Made, Planned, planned
 from candide.plugins.make_goals import Database, Goal
 from candide.plugins.meson_jobs import RunResult
+from candide.plugins.stale_build import changed_since
 from candide.plugins.toolchain import ToolchainPlugin, ToolError
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,18 +39,23 @@ _MAKERS = ("autogen.sh", "bootstrap", "bootstrap.sh", "buildconf")  # what write
 _BUILT_BY_OTHERS = (
     "meson.build", "CMakeLists.txt", "Cargo.toml", "go.mod", "go.work", "package.json", "pyproject.toml", "setup.py", "sketch.yaml", "platformio.ini", "fpga.toml",
 )
-_COMMANDS, _MADE = "compile_commands.json", "made.json"
+_COMMANDS, _KNOWN = "compile_commands.json", "known.json"
 _TALKS = frozenset({"run", "start", "serve", "demo", "monitor", "qemu", "repl", "menuconfig"})  # goals that start something one uses
 _CLEAN = "clean"
 _HOST = re.compile(r"(?:gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(?:-[\d.]+)?")
 _NOTHING_DONE = re.compile(r"^\S*make\S*: (?:Nothing to be done for|.* is up to date\.)")
 _GROUPS_OUTPUT = 4  # the first version with --output-sync
-_SAVED, _CONFIGURING = 0.5, 10.0  # seconds without a change before make is asked: a `configure` in a terminal still writes after the Makefile
 _PLAIN = {"LC_ALL": "C"}  # what is read is in English
 
 
 def makefile_of(root: pathlib.Path) -> str:
     return next((name for name in FILES if (root / name).is_file()), "")
+
+
+def _is_a_makefile(path: str) -> bool:
+    """And not one that a build writes, as the lists of headers that it includes."""
+    name = pathlib.PurePath(path).name
+    return name in (*FILES, *_CONFIGURED_BY, "Makefile.am", "Makefile.in") or name.endswith((".mk", ".mak"))
 
 
 class MakeBuild:
@@ -99,15 +105,16 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         self._made: dict[str, Made] = {}  # by path
         self._sources: dict[str, tuple[str, ...]] = {}  # of each
         self._entries: dict[tuple[str, str, str], dict] = {}  # by folder, file and what it gives
-        self._asking = threading.Lock()
-        self._running, self._put_off = 0, False
+        self._making = threading.RLock()  # one make at a time
+        self._looked = False
         self._version = 0
         self._own = None if core.persist_dir else tempfile.TemporaryDirectory(prefix="candide-make-", ignore_cleanup_errors=True)
         self._kept = (core.persist_dir or pathlib.Path(self._own.name)) / "make"
         super().__init__(core, MakeBuild(self._kept))
 
     def _commands(self):
-        return {**super()._commands(), "wipe_rebuild": (self.wipe_rebuild, True), "configure": (self.configure, True), "check": (self.check, True)}
+        return {**super()._commands(), "wipe_rebuild": (self.wipe_rebuild, True), "configure": (self.configure, True), "reconfigure": (self.reconfigure, True),
+                "outdated": (self.outdated, False), "check": (self.check, True)}
 
     @property
     def file(self) -> str:
@@ -118,40 +125,36 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         return next((found for name in ("gmake", "make", "mingw32-make") if (found := programs.find(name, outside=[self._root]))), "make")
 
     def _matters(self, path: str) -> bool:
-        name = pathlib.PurePath(path).name
-        return name in FILES or name in self._database.files or name.endswith((".mk", ".mak"))
+        return _is_a_makefile(path)
 
-    def _files_changed(self, paths: set[str]) -> None:
-        if any(map(self._matters, paths)):
-            self._look_soon(_CONFIGURING if self._has_configure else _SAVED)
-
-    # Asking make. It makes the files that its Makefile includes even to say what it would do: never beside a run, which makes them too
-
-    @contextmanager
-    def _alone(self) -> Iterator[None]:
-        with self._asking:
-            self._running += 1
-        try:
-            yield
-        finally:
-            with self._asking:
-                self._running -= 1
-                again, self._put_off = self._put_off and not self._running, self._put_off and self._running > 0
-            if again:
-                self._look_soon(0)
+    # Asking make. A Makefile runs commands as it is read, so a changed one waits for the user: only the first look is Candide's own. And
+    # make makes the files that its Makefile includes even to say what it would do: never beside a run, which makes them too
 
     def _ask(self) -> None:
-        with self._asking:
-            if self._running:
-                self._put_off = True
-                return
-            self._ask_make()
+        with self._making:
+            first, self._looked = not self._looked, True
+            if first and not self._read_kept():
+                self._ask_make()
 
-    def _ask_make(self) -> None:
-        if not self._entries:
-            self._read_kept()
+    def outdated(self) -> list[str]:
+        """The makefiles that changed since make was asked what it would run: until it is again, the targets and the flags are the old ones."""
+        there = {name for name in (*self._database.files, self.file, *_CONFIGURED_BY) if _is_a_makefile(name)}
+        kept = self._kept / _KNOWN
+        return changed_since(self._root, there, kept) if kept.is_file() else [self.file] if self._looked and makefile_of(self._root) else []
+
+    def reconfigure(self) -> RunResult:
+        """Ask make again what it would run, after its Makefile changed. It builds nothing, but runs what the Makefile runs to be read."""
+        self._check_trusted()
+        with self._making:
+            started = time.monotonic()
+            self._ask_make()
+        self._look_soon(0)
+        return RunResult(f"make -n, in {self._root.name}", 0, False, time.monotonic() - started, 0, 0, ())
+
+    def _ask_make(self) -> bool:
+        """Whether it could tell all."""
         if not makefile_of(self._root):
-            return
+            return False
         code, lines = self._answered([self._make(), "--version"], _PLAIN)
         self._version = int(match[1]) if (match := re.match(r"GNU Make (\d+)", lines[0] if lines else "")) else 0
         code, lines = self._answered([self._make(), "-pRrq", ":"], _PLAIN)
@@ -159,7 +162,7 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         read = lambda name: self._core.runner.read_text(self._root / name) or ""  # noqa: E731
         if make_goals.is_of_automake(read(self.file)):
             self._database = self._database.for_people(read("Makefile.am"))
-        self._plan()
+        return self._plan()
 
     def _plan(self) -> bool:
         """What a build would run now, added to what was known: nothing of what is up to date. When nothing else runs.
@@ -182,43 +185,45 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         return planned(lines, str(self._root))
 
     def _add(self, plan: Planned) -> None:
-        if not plan.entries and not plan.made:
-            return
         self._made |= {made.path: made for made in plan.made}
         self._entries |= {(entry["directory"], entry["file"], entry["output"]): entry for entry in plan.entries}
-        self._keep()
-
-    def _keep(self) -> None:
         self._entries = {key: entry for key, entry in self._entries.items() if os.path.isfile(os.path.join(key[0], key[1]))}
-        known = Planned(list(self._entries.values()), list(self._made.values()))
-        self._sources = {made.path: known.sources_of(made) for made in known.made}
+        self._arrange()
         self._made = {path: made for path, made in self._made.items() if self._sources[path] or os.path.isfile(path)}
         self._kept.mkdir(parents=True, exist_ok=True)
-        (self._kept / _COMMANDS).write_text(json.dumps(list(self._entries.values()), indent=1), encoding="utf-8")
-        (self._kept / _MADE).write_text(json.dumps([dataclasses.asdict(made) for made in self._made.values()]), encoding="utf-8")
+        if self._entries:
+            (self._kept / _COMMANDS).write_text(json.dumps(list(self._entries.values()), indent=1), encoding="utf-8")
+        known = {"version": self._version, **dataclasses.asdict(self._database), "made": [dataclasses.asdict(made) for made in self._made.values()]}
+        (self._kept / _KNOWN).write_text(json.dumps(known), encoding="utf-8")
+
+    def _arrange(self) -> None:
+        known = Planned(list(self._entries.values()), list(self._made.values()))
+        self._sources = {made.path: known.sources_of(made) for made in known.made}
         self._tell_compilers()
 
-    def _read_kept(self) -> None:
+    def _read_kept(self) -> bool:
         """What was known when the project was closed, and what the project has itself: bear, or its Makefile, wrote it."""
         read = self._core.runner.read_text
         for file in (self._root / _COMMANDS, self._kept / _COMMANDS):
             for entry in _list_in(read(file)):
                 if all(isinstance(entry.get(name), str) for name in ("directory", "file")):
                     self._entries[(entry["directory"], entry["file"], str(entry.get("output", "")))] = entry
-        for one in _list_in(read(self._kept / _MADE)):
-            try:
-                self._made[one["path"]] = Made(one["path"], one["type"], one["folder"], one["name"], tuple(one["parts"]))
-            except (KeyError, TypeError):
-                continue
-        if self._entries:
-            self._keep()
+        try:
+            known = json.loads(read(self._kept / _KNOWN) or "")
+            self._made = {one["path"]: Made(**{**one, "parts": tuple(one["parts"])}) for one in known["made"]}
+            self._database = Database(tuple(Goal(**goal) for goal in known["goals"]), tuple(known["files"]), known["default"])
+            self._version = known["version"]
+        except (ValueError, KeyError, TypeError):
+            return False
+        self._arrange()
+        return True
 
     def _tell_compilers(self) -> None:
         """clangd may ask those of another processor where their headers are, when they are installed."""
-        named = {split_command(entry_words(entry))[0] for entry in self._entries.values()}
-        others = {name for name in named if name and not _HOST.fullmatch(os.path.basename(name).removesuffix(".exe"))}
-        found = tuple(sorted({path for name in others if (path := programs.find(os.path.basename(name), outside=[self._root]))}))
-        now = CompileCommands(self._kept, found)
+        named = {os.path.basename(split_command(entry_words(entry))[0]) for entry in self._entries.values()}
+        others = {name for name in named if is_compiler(name) and not _HOST.fullmatch(name.removesuffix(".exe"))}  # the project says these names
+        found = {path for name in others if (path := programs.find(name, outside=[self._root])) and "," not in path}
+        now = CompileCommands(self._kept, tuple(sorted(found)))
         self._core.post(lambda: setattr(self._core, "compile_commands", now))
 
     # What the window and the agents read
@@ -286,13 +291,12 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         self._check_trusted()
         if not makefile_of(self._root) and ((set_up := self.configure()).exit_code != 0 or set_up.cancelled):
             return set_up
-        with self._asking:
-            knows_all = self._running > 0 or self._plan()  # before it is built: what is up to date says nothing
         messages = MakeMessages(self._root)
-        tells = [] if knows_all else ["V=1"]  # by custom, each command is then printed in full
-        with self._alone():
+        with self._making:
+            knows_all = self._ask_make() if self.outdated() else self._plan()  # before it is built: what is up to date says nothing
+            tells = [] if knows_all else ["V=1"]  # by custom, each command is then printed in full
             result = self._run(lambda _folder: self._argv(*words, *tells), messages, whole=whole)[0]
-        self._add(planned(messages.printed, str(self._root)))
+            self._add(planned(messages.printed, str(self._root)))
         self._core.post(self._tell)
         return result
 
@@ -304,15 +308,15 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         if not (self._root / CONFIGURE).is_file():
             own = next((name for name in _MAKERS if (self._root / name).is_file()), None)
             argv = ["sh", f"./{own}"] if own else [programs.find("autoreconf", outside=[self._root]) or "autoreconf", "-i"]
-            with self._alone():
+            with self._making:
                 made = self._plain_run(argv, {"NOCONFIGURE": "1"})[0]
             if made.exit_code != 0 or made.cancelled:
                 return made
-        with self._alone():
+        with self._making:
             result = self._plain_run(["sh", f"./{CONFIGURE}"], {})[0]  # by its whole path, it would think that it builds elsewhere than in its sources
-        if result.exit_code == 0:
-            self._ask()
-            self._core.post(self._tell)
+            if result.exit_code == 0:
+                self._ask_make()
+        self._core.post(self._tell)
         return result
 
     def wipe_rebuild(self) -> RunResult:
@@ -320,7 +324,7 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         self._check_trusted()
         if _CLEAN not in {goal.name for goal in self._database.goals}:
             raise ToolError(f"the {self.file} has no target named {_CLEAN}")
-        with self._alone():
+        with self._making:
             wiped = self._plain_run([self._make(), _CLEAN], {})[0]
         return wiped if wiped.exit_code != 0 or wiped.cancelled else self.build()
 
@@ -336,7 +340,7 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         if (goal := self._test_goal) is None:
             raise ToolError(f"the {self.file} has no target named check or test")
         messages = MakeMessages(self._root)
-        with self._alone():
+        with self._making:
             result = self._run(lambda _folder: self._argv(goal.name), messages, env=OWN_COLOURS)[0]
         if result.cancelled or result.errors and not make_goals.tests_said(messages.lines):
             return result

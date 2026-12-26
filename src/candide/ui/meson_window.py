@@ -27,6 +27,7 @@ _MEMORY = "build.memory"
 _BUILD_FILES = {
     "meson": ("meson.build", "meson_options.txt", "meson.options", "*.wrap"),
     "cmake": ("CMakeLists.txt", "*.cmake"),
+    "make": ("[Mm]akefile*", "GNUmakefile", "*.mk", "*.mak", "configure*"),
 }
 _WITHOUT_OPTIONS = ("go", "node", "make")
 _WITH_FOLDERS = (*SET_UP, "cargo", "go")  # "folders" of Cargo are its profiles, of Go its modules
@@ -53,8 +54,10 @@ def more_items(system: str | None) -> list[str]:
     return _MORE.get(system or "", ["Cancel"])
 
 
-def _outdated_text(changed: list[str]) -> str:
+def _outdated_text(changed: list[str], system: str | None) -> str:
     others = f" and {len(changed) - 1} more" if len(changed) > 1 else ""
+    if system == "make":
+        return f"{changed[0]}{others} changed: the targets, and the flags of C and C++ files, are those of before until make is asked again."
     return f"{changed[0]}{others} changed after the build was set up: until it is again, C and C++ files may show old errors."
 
 
@@ -199,6 +202,7 @@ class MesonSide:
             self._offer_packages()
         if self.system in SET_UP:
             self._offer_setup()
+        if self.system in _BUILD_FILES:
             self._offer_reconfigure()
         for handle in (self.w.meson_options, self.w.meson_targets, self.w.meson_libraries):
             handle.refresh()
@@ -228,7 +232,7 @@ class MesonSide:
             self.w._offers.withdraw(_OUTDATED)
             return
         self.w._offers.make(Offer(
-            _OUTDATED, _outdated_text(changed), "Configure again",
+            _OUTDATED, _outdated_text(changed, self.system), "Ask make" if self.system == "make" else "Configure again",
             lambda: self.w._run_command(self.command("reconfigure"), worker=self.w.core.builder),
             "Not now", kept=False, refuse=lambda: setattr(self, "_left_old", frozenset(changed)), first=True,
         ))

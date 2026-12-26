@@ -4,7 +4,6 @@ import json
 import pathlib
 import shutil
 import subprocess
-import threading
 import time
 
 import pytest
@@ -13,7 +12,7 @@ from tests_helpers_toolchain import facts, results, until, write
 from candide.core.build_system import build_system
 from candide.core.core import open_workspace
 from candide.plugins.build_model import GOAL
-from candide.plugins.make import MakePlugin, is_make_project
+from candide.plugins.make import is_make_project
 from candide.plugins.toolchain import ToolError
 
 needs_make = pytest.mark.skipif(shutil.which("make") is None or shutil.which("gcc") is None, reason="needs make and gcc")
@@ -179,24 +178,48 @@ def test_a_project_with_a_configure_runs_it_first(opened, tmp_path):
     assert until(lambda: any(target.name == "app" for target in core.commands.run("make.model").targets))
 
 
+def _runs_when_read(mark):
+    """What an agent, or a merge, may write: the shell runs it though nothing is built."""
+    return f"$(shell touch {mark})\n{DEMO['Makefile']}\nmore: app\n"
+
+
 @needs_make
-def test_make_is_not_asked_while_the_project_is_configured_or_built(opened, tmp_path, monkeypatch):
-    """What a Makefile includes is made for the answer: beside a `configure` that makes the same files, one of the two failed."""
+def test_a_makefile_that_changed_is_read_when_the_user_says_so(opened, tmp_path):
     core = opened(write(tmp_path, DEMO))
     _looked_at(core)
-    (tmp_path / "Makefile").write_text(DEMO["Makefile"].replace("\t$(Q)echo \"  LD", "\ttouch started; sleep 1\n\t$(Q)echo \"  LD"))
-    done = []
-    thread = threading.Thread(target=lambda: done.append(core.commands.run("make.build")))
-    thread.start()
-    until(lambda: (tmp_path / "started").exists())
-    asked = []
-    real = MakePlugin._ask_make
-    monkeypatch.setattr(MakePlugin, "_ask_make", lambda plugin: (asked.append(plugin._running), real(plugin)))
+    assert core.commands.run("make.outdated") == []
+    (tmp_path / "Makefile").write_text(_runs_when_read("ran"))
     core.workspace._tell([(str(tmp_path / "Makefile"), "modified")])
-    thread.join(30)
-    assert done[0].exit_code == 0
-    until(lambda: asked)
-    assert set(asked) == {0}  # once it ended
+    until(lambda: core.commands.run("make.outdated") == ["Makefile"])
+    time.sleep(1)  # more than it waits before it looks again
+    assert not (tmp_path / "ran").exists()
+    core.commands.run("make.reconfigure")
+    assert (tmp_path / "ran").exists() and core.commands.run("make.outdated") == []
+    assert "more" in [target.name for target in core.commands.run("make.model").targets]
+
+
+@needs_make
+def test_opened_again_it_is_known_without_asking(opened, tmp_path):
+    _looked_at(first := opened(write(tmp_path, DEMO)))
+    first.close()
+    time.sleep(0.02)
+    (tmp_path / "Makefile").write_text(_runs_when_read("ran"))
+    core = opened(tmp_path)
+    assert {"app", "clean"} <= {target.name for target in _looked_at(core).targets}
+    until(lambda: core.commands.run("make.outdated") == ["Makefile"])
+    assert not (tmp_path / "ran").exists()
+    core.commands.run("make.build")
+    assert (tmp_path / "ran").exists() and core.commands.run("make.outdated") == []
+
+
+@needs_make
+def test_a_language_server_may_run_compilers_only(opened, tmp_path, monkeypatch):
+    """The names come from the project: a program of the computer that is no compiler is none of them."""
+    entries = [{"directory": str(tmp_path), "file": "a.c", "arguments": [name, "-c", "a.c"]} for name in ("python3", "arm-none-eabi-gcc", "gcc")]
+    entries = [{**entry, "output": str(number)} for number, entry in enumerate(entries)]
+    monkeypatch.setattr("candide.plugins.make.programs.find", lambda name, **_how: f"/usr/bin/{name}")
+    core = opened(write(tmp_path, {"Makefile": "all:\n", "a.c": "", "compile_commands.json": json.dumps(entries)}))
+    assert until(lambda: core.compile_commands and core.compile_commands.compilers) == ("/usr/bin/arm-none-eabi-gcc",)
 
 
 @needs_make
