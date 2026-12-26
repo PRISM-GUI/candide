@@ -24,6 +24,7 @@ from candide.plugins.git_log import GitLog
 from candide.plugins.git_model import Commit, GitStatus, line_changes
 from candide.plugins.git_ongoing import GitOngoing, Ongoing
 from candide.plugins.git_stash import Aside, GitStash
+from candide.plugins.git_submodules import Submodules
 from candide.plugins.git_undo import KEEP, GitUndo
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget, goes_nowhere
@@ -53,6 +54,7 @@ from candide.ui.git_view import (
 )
 from candide.ui.log_window import LogSide
 from candide.ui.meson_panel import Items
+from candide.ui.submodules_offer import SubmodulesOffer
 
 _FETCH_SECONDS = 300.0
 _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
@@ -136,6 +138,7 @@ class _Seen(NamedTuple):
     diffs: dict[str, Shown]
     ongoing: Ongoing | None
     asides: list[Aside]
+    submodules: Submodules
 
 
 class ChangeRows(Items):
@@ -229,6 +232,7 @@ class GitSide:
         window.core.panels.add(PANEL, "Git", self.build_panel, area="right", icon=panel_icons.CHANGES)
         self.branches = BranchesSide(window, self)
         self.asides = AsidesSide(window, self)
+        self.submodules = SubmodulesOffer(window, self)
         self.blame = BlameSide(window, self)
         self.authors = AuthorsMargin(window, self)
         window.git_fetch.observe(lambda _clicks: self._act_named("fetch"))
@@ -446,6 +450,7 @@ class GitSide:
             {key: read_shown(self.git, each.path, each.staged, each) for key, each in diffs.items()},
             self._ongoing.now(status.branch, status.upstream),
             GitStash(self.git).list(),
+            self.submodules.read(),
         )
 
     def _apply(self, future) -> None:
@@ -470,6 +475,7 @@ class GitSide:
         self.conflicts.now(seen.ongoing, status)
         self._rows = change_rows(status, seen.incoming, self.conflicts.sides, seen.asides, time.time())
         w.git_none.value = "No changes"  # not before git was asked
+        self.submodules.now(seen.submodules)
         self.asides.now(sum(change.kind == "untracked" for change in status.files))
         w.git_rows_source.show(
             self._rows,

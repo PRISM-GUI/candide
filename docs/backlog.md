@@ -4,6 +4,26 @@ New features and ideas. What is built but unfinished or wrong is in `unfinished.
 
 Ideas the user asked to keep, not yet designed. Each needs a short design before it is built.
 
+## Candide used as real people would
+
+Asked by the user, 2026-12-26: use Candide as each of these people would, look for what is missing (not the common features, but those
+that make sense to that person) and for what the UI and UX can do better. Make Candide a cozy place for a developer.
+
+- [ ] An Arduino beginner
+- [ ] An FPGA beginner
+- [ ] An FPGA expert
+- [ ] A C++ expert
+- [ ] A C expert
+- [ ] An embedded expert
+- [ ] A C++ developer who knows PRISM well
+- [ ] A hard-core software optimizer
+- [ ] Hide what has nothing to do with the project: no plot of compiled or embedded programs in Trends for a project in pure Python
+- [ ] Review every widget and panel: which ones to merge, which to split
+
+## The module map says how one module uses another
+
+Asked by the user, 2026-12-26: a click, or a right click, on the link between two modules says how and where the first uses the second.
+
 ## Offering help at the right moment
 
 Asked by the user, 2026-12-24: Candide should see what is missing or went wrong, and offer the next step, instead of waiting to be asked.

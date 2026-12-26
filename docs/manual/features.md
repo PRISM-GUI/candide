@@ -260,6 +260,8 @@ A right click > "Copy GitHub Link" copies the address of the selected lines, at 
 - *Branches.* A click on the branch's name lists them; a right click on one merges it into yours, rebases yours onto it, renames it or
   deletes it. Commits that are nowhere else are counted before they go, and the server's branch has a question of its own. When you and
   the server both have new commits, a pull asks: merge or rebase, this time or always in this project.
+- *Submodules.* A project may keep others inside of it, which a clone leaves empty. One line above the files offers to fetch them, and
+  after a pull or a change of branch, to move them to the commit the project now asks for. A submodule where you work is left alone.
 - *Set aside.* "Set changes aside…" in the same menu puts them away with a name (git's stash); they stay in the list, to look at, take
   back or drop. When they are in the way of a checkout, one line offers to carry them along.
 - *Who wrote this line.* The status bar says it for the caret's line; a click opens the commit in the History tab. "View > Who Wrote Each

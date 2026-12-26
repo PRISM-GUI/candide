@@ -15,6 +15,7 @@ from candide.plugins.git_names import BRANCH, TAG, GitNames, Going, going_words,
 from candide.plugins.git_ongoing import GitOngoing, set_aside, why
 from candide.plugins.git_patch import lines_of, parse
 from candide.plugins.git_stash import GitStash
+from candide.plugins.git_submodules import GitSubmodules
 
 LIST, SET_ASIDE, TAKE_BACK = "list", "set_aside", "take_back"
 RENAME, DELETE, PUSH, PUSH_ALL = "rename", "delete", "push", "push_all"
@@ -29,6 +30,7 @@ class GitTools:
         self._git = git
         command = core.commands.command
         command("git.pull", mutating=True)(self.pull)
+        command("git.update_submodules", mutating=True)(self.update_submodules)
         command("git.blame")(self.blame)
         command("git.conflicts")(self.conflicts)
         command("git.stash", asks=_changes)(self.stash)
@@ -46,6 +48,13 @@ class GitTools:
             return GitBranches(self._git).pull(how)
         except WentApart as apart:
             return False, f'{apart}. Ask the user, then call git.pull with how="{MERGE}" or how="{REBASE}"'
+
+    def update_submodules(self) -> tuple[bool, str]:
+        """Fetch the project's submodules that a clone left empty, and move those that a pull left behind to the commit the
+        project asks for. One where the user works is left alone."""
+        submodules = GitSubmodules(self._git)
+        paths = [path for some in submodules.now() for path in some]
+        return submodules.update(paths) if paths else (True, "Every submodule is as the project asks")
 
     def blame(self, path: str, first: int, last: int) -> list[dict]:
         """Who last changed the lines `first` to `last` (from 1) of a file, and in which commit: [{line, sha, author, time

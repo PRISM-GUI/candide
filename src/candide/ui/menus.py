@@ -349,6 +349,7 @@ _NOT_IN_MENUS = {
     "python.add_package": "Adding a package",
     "python.remove_package": "Removing a package",
     "python.update_package": "Updating a package",
+    "git.update_submodules": "Fetching the project's submodules",
     "git.stash": "Setting changes aside, or taking them back",
     "git.stage_lines": "Staging lines of a file",
     "git.branch": "Renaming or deleting a branch",

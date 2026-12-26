@@ -394,6 +394,7 @@ def test_a_trusted_repository_registers_the_git_commands(clones):
             "git.push",
             "git.stage",
             "git.unstage",
+            "git.update_submodules",
             "git.stage_all",
             "git.unstage_all",
             "git.commit",
