@@ -33,6 +33,7 @@ from candide.plugins.cmake_dependencies import Dependency, read_dependencies
 from candide.plugins.cmake_presets import Preset, read_presets
 from candide.plugins.meson import ninja_env
 from candide.plugins.meson_jobs import RunResult
+from candide.plugins.test_reports import with_reports
 
 _LOGGER = logging.getLogger(__name__)
 _FILE = "CMakeLists.txt"
@@ -249,7 +250,7 @@ class CMakePlugin(BuildPlugin):
         self._build.configurations.update({str(name): str(each) for name, each in chosen.items()} if isinstance(chosen, dict) else {})
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
-        return self._build.model(folder)
+        return with_reports(self._build.model(folder), self._core.workspace.root)
 
     def _counts_lines(self, model: BuildModel) -> bool:
         """The project may have an option of its own for it: what the compiler is told is what counts."""

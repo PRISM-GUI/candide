@@ -168,6 +168,7 @@ class FpgaBuild:
 class FpgaPlugin(BuildPlugin):
     title = "FPGA"
     file = FILE
+    failures_are_problems = False
 
     def __init__(self, core):
         self._root = core.workspace.root

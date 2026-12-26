@@ -9,6 +9,10 @@ a double-click goes to the line that failed; a right-click debugs it. "Run > Run
 (Ctrl+Alt+T) runs the one you are writing. The failures are in the Problems panel too, and agents
 have the same commands (`tests.run`, `tests.run_failed`, `tests.list`, `debug.test`).
 
+A test of Meson or CMake is a whole program: each check that failed in it has its line in Problems, as Catch2, doctest, GoogleTest, Qt Test and
+others print it. Candide also reads what Catch2 and doctest write to a file (`args : ['-r', 'xml', '-o', 'x.xml']`, or `junit`) instead of the terminal.
+In a folder you trust, builds and their tests use the project's Python environment, as the Terminal panel does.
+
 Tick "Run on save" and what ran last (all the tests, a file, one test, those that failed) runs again each time you save a file, until
 you take the tick away or close Candide. A page of text does not count.
 

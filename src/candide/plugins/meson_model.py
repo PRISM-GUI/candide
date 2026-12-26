@@ -134,6 +134,6 @@ def _results(text: str | None) -> tuple[TestResult, ...]:
             continue
         name = str(item["name"]).partition(":")[2] or str(item["name"])
         results.append(
-            TestResult(name, str(item.get("result", "")), float(item.get("duration", 0.0)), _said(item))
+            TestResult(name, str(item.get("result", "")), float(item.get("duration", 0.0)), _said(item), started=float(item.get("startTime") or 0.0))
         )
     return tuple(results)

@@ -4,27 +4,30 @@ test it through the core's runner, and keep what came out as facts. Meson and CM
 import dataclasses
 import json
 import logging
+import os
 import pathlib
 import threading
 import time
 from collections.abc import Callable, Iterable
 
-from candide.core import build_limit
+from candide.core import build_limit, python_choice
 from candide.core.ansi import OWN_COLOURS
 from candide.core.commands import CALLER
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.location import Location, Position, Range
-from candide.core.workspace import BuildSystem
+from candide.core.trust import Trust
+from candide.core.workspace import BuildSystem, environment_python
 from candide.plugins import coverage_model, gcov_coverage
 from candide.plugins.build_model import FAILED, PROGRAMS_AND_LIBRARIES, BuildModel, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics, shown
-from candide.plugins.failing_place import where_failed
+from candide.plugins.failing_place import every_failure, where_failed
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.ninja_log import Step, longest, made, read_steps
 
 _LOGGER = logging.getLogger(__name__)
+FAILURES_SOURCE = "build.failures"  # the lines where tests failed, as problems
 TEST_SOURCE = "meson.test"  # of CMake's too, as BUILD_SOURCE: what Trends reads
 _MAX_SAVED_BYTES = 100_000
 _LANDING_SECONDS = 10.0
@@ -36,6 +39,7 @@ class BuildPlugin:
 
     title = ""  # "Meson"
     file = ""  # the project file at the root
+    failures_are_problems = True  # not for one that makes problems of what its tests print
 
     def __init__(self, core, system: BuildSystem):
         self._core = core
@@ -159,7 +163,11 @@ class BuildPlugin:
         return self._on_active(argv_of, True, facts)
 
     def _environment(self) -> dict[str, str]:
-        return {**build_limit.environment(self._most_at_once), **({} if self._core.firmware is None else self._core.firmware.environment())}
+        """The project's Python environment as in the Terminal panel: what Meson and CMake find is the Python with the project's packages."""
+        root = self._core.workspace.root
+        python = environment_python(root) if Trust().trusts(root) else None
+        activated = {} if python is None else python_choice.activated(python, os.environ)
+        return {**build_limit.environment(self._most_at_once), **activated, **({} if self._core.firmware is None else self._core.firmware.environment())}
 
     @property
     def _most_at_once(self) -> int:
@@ -270,6 +278,7 @@ class BuildPlugin:
         """Each where it failed, else where it is declared, else at the top of the project's build file."""
         root, declared = self._core.workspace.root, {test.name: (test.path, test.line) for test in model.tests if test.path}
         by_path: dict[str, list[Fact]] = {}
+        failures = self._failures_of_others(model)
         for result in model.results:
             failed_at = where_failed(result, model.paths_from, root) if result.result in FAILED else None
             path, line = failed_at or declared.get(result.name) or (self.file, 0)
@@ -277,8 +286,17 @@ class BuildPlugin:
             fact = Fact("test", Location(path, at), TEST_SOURCE, None, result.result, result.duration,
                         data={"name": result.name, "duration": result.duration})
             by_path.setdefault(path, []).append(fact)
+            if failed_at is not None and self.failures_are_problems:
+                failures += [_failure(result.name, *failure) for failure in every_failure(result, model.paths_from, root)]
         self._core.facts.replace_source(TEST_SOURCE, by_path)
+        self._replace_facts(FAILURES_SOURCE, failures)
         return [fact for facts in by_path.values() for fact in facts]
+
+    def _failures_of_others(self, model: BuildModel) -> list[Fact]:
+        """What the tests that did not run this time had to say, while they are there."""
+        left_out = {test.name for test in model.tests} - {result.name for result in model.results}
+        known = self._core.facts.all("diagnostic")
+        return [fact for fact in known if fact.source == FAILURES_SOURCE and (fact.data or {}).get("test") in left_out]
 
     def _activate(self, preferred: str | None) -> str | None:
         """Make `preferred` (else the first folder) active; returns the chosen folder's name."""
@@ -311,3 +329,8 @@ class BuildPlugin:
 
 def result_of(finished: Finished, command: str = "", **counts) -> RunResult:
     return RunResult(command, finished.exit_code, finished.cancelled, finished.seconds, **counts)
+
+
+def _failure(test: str, place: tuple[str, int], said: str) -> Fact:
+    at = Position(place[1], 0)
+    return Fact("diagnostic", Location(place[0], Range(at, at)), FAILURES_SOURCE, None, f"{test}: {said}", data={"severity": "error", "test": test})

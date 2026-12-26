@@ -7,14 +7,14 @@ import functools
 import os
 import pathlib
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection
 
 import prism
 
 from candide.core import shells
 from candide.core.panels import is_shown
 from candide.core.trust import Trust
-from candide.core.python_choice import folder_of, is_conda, is_environment
+from candide.core.python_choice import activated
 from candide.core.workspace import is_network_path, project_python
 from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.run import python_env
@@ -34,15 +34,6 @@ _PASTE_START, _PASTE_END, _PASTE_WIDTH = 8, 4, 200  # what the question shows of
 def free_name(base: str, taken: Collection[str]) -> str:
     names = [base, *(f"{base} {number}" for number in range(2, len(taken) + 3))]
     return next(name for name in names if name not in taken)
-
-
-def project_environment(python: pathlib.Path, inherited: Mapping[str, str]) -> dict[str, str]:
-    """What activating `python`'s environment sets; nothing when it is in none."""
-    folder = folder_of(python)
-    if not is_environment(folder):
-        return {}
-    path = os.pathsep.join([str(python.parent), *filter(None, [inherited.get("PATH")])])
-    return {"CONDA_PREFIX" if is_conda(folder) else "VIRTUAL_ENV": str(folder), "PATH": path}
 
 
 def paste_preview(text: str) -> str:
@@ -323,7 +314,7 @@ class TerminalSide:
         root = core.workspace.root
         # A folder from elsewhere may ship an environment whose `ls` is not ls.
         trusted = Trust().trusts(root)
-        environment = {**python_env(core), **project_environment(project_python(root), os.environ)} if trusted else {}
+        environment = {**python_env(core), **activated(project_python(root), os.environ)} if trusted else {}
         folder, variables = shell.place or (str(root), {})
         command = shell.program or self._own_shell()
         shell.tell(None)

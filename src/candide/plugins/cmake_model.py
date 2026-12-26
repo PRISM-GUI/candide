@@ -4,6 +4,8 @@ Pure: files are read through `read_text`."""
 
 from __future__ import annotations
 
+import dataclasses
+import datetime
 import pathlib
 import xml.etree.ElementTree as ElementTree
 
@@ -210,7 +212,16 @@ def _results(text: str | None) -> list[TestResult]:
         suite = ElementTree.fromstring(text)
     except ElementTree.ParseError:  # half written
         return []
-    return [_result(case) for case in suite.iter("testcase")]
+    started = _seconds(suite.get("timestamp", ""))
+    return [dataclasses.replace(_result(case), started=started) for case in suite.iter("testcase")]
+
+
+def _seconds(timestamp: str) -> float:
+    """ctest writes the clock's time, without its zone."""
+    try:
+        return datetime.datetime.fromisoformat(timestamp).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return 0.0
 
 
 def _result(case: ElementTree.Element) -> TestResult:

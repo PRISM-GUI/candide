@@ -4,6 +4,7 @@ import json
 import pathlib
 import shutil
 import threading
+import venv
 
 import pytest
 
@@ -14,6 +15,7 @@ from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
 from candide.core.panels import Panels
+from candide.core.trust import Trust
 from candide.core.workspace import Workspace
 from candide.plugins import meson
 
@@ -400,3 +402,58 @@ def test_as_many_files_at_once_as_the_settings_say(project):
     core.settings.set("build_jobs", 0)
     core.commands.run("meson.test")
     assert "-j" not in titles[4] and "--no-rebuild" not in titles[4]
+
+
+_TELLS_A_FILE = r"""#include <stdio.h>
+#include <string.h>
+int main(int argc, char** argv)
+{
+    if (argc < 3 || GOOD)
+        return 0;
+    FILE* out = fopen(argv[2], "w");
+    fputs("<?xml version=\"1.0\"?><Catch2TestRun><TestCase name=\"adds\" filename=\"../told.c\" line=\"3\"><Expression success=\"false\" type=\"CHECK\""
+          " filename=\"../told.c\" line=\"6\"><Original>one() == 2</Original><Expanded>1 == 2</Expanded></Expression></TestCase></Catch2TestRun>", out);
+    fclose(out);
+    return 42;
+}
+"""
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_what_failed_is_a_problem_where_it_failed_also_when_only_a_file_was_told(project):
+    (project / "told.c").write_text(_TELLS_A_FILE.replace("GOOD", "0"))
+    (project / "says.c").write_text('#include <stdio.h>\nint main(void)\n{\n    puts("../says.c:4: Failure\\nExpected: 2");\n    return 1;\n}\n')
+    with (project / "meson.build").open("a", encoding="utf-8") as file:
+        file.write("\ntest('told', executable('told', 'told.c'), args: ['-o', 'told.xml', '-r', 'xml'])\ntest('says', executable('says', 'says.c'))\n")
+    core = _built(project)
+
+    def problems():
+        return {fact.location.path: (fact.location.range.start.line, fact.message) for fact in core.facts.all("diagnostic") if fact.source == "build.failures"}
+
+    assert sorted(core.commands.run("meson.test").failed_tests) == ["says", "told"]
+    both = {"told.c": (5, "told: CHECK( one() == 2 ) with expansion: 1 == 2 in \"adds\""), "says.c": (3, "says: Expected: 2")}
+    assert problems() == both
+    (project / "told.c").write_text(_TELLS_A_FILE.replace("GOOD", "1"))
+    core.commands.run("meson.test_one", name="told")
+    assert problems() == {"says.c": both["says.c"]}, "the other did not run: what it said still holds"
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_the_projects_python_environment_is_the_one_meson_finds(project):
+    venv.create(project / ".venv", symlinks=True)
+    with (project / "meson.build").open("a", encoding="utf-8") as file:
+        file.write("\nmessage('found ' + import('python').find_installation('python3').full_path())\n")
+    core = _core(project)
+    assert f"found {project}" not in "\n".join(_lines_of(core, "meson.setup", name="one")), "nothing of a folder that is not trusted"
+    Trust().trust(project)
+    assert f"found {project / '.venv'}" in "\n".join(_lines_of(core, "meson.setup", name="two"))
+
+
+def _lines_of(core, command, **arguments):
+    lines = []
+    stop = core.output.observe(lambda event: lines.extend(event.lines or ()))
+    core.commands.run(command, **arguments)
+    stop()
+    return lines

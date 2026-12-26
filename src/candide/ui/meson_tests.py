@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
-import re
 
 from candide.plugins.build_model import BuildModel, TestResult
-from candide.plugins.failing_place import where_failed
+from candide.plugins.failing_place import what_failed, where_failed
 from candide.plugins.pytest_model import Test, Tests
 
-_PANIC = re.compile(r"panicked at .+:\d+:\n(.+)")  # what a Rust test says, below the line
 _FAILED = ("TIMEOUT", "UNEXPECTEDPASS")  # Meson's own words for a failure
 
 
@@ -28,8 +26,7 @@ def as_tests(model: BuildModel | None, before: Tests, root: pathlib.Path) -> dic
 
 def _result(result: TestResult, failed_at: tuple[str, int] | None) -> Test:
     bad = result.result in _FAILED
-    panic = _PANIC.search(result.output)
-    told = result.message or panic[1] if result.message or panic else result.result.lower() if bad or result.output else ""
+    told = result.message or what_failed(result.output) or (result.result.lower() if bad or result.output else "")
     return Test(
         result.name, "", result="FAIL" if bad else result.result, seconds=result.duration,
         message="\n".join(filter(None, [told, result.output])), failed_at=failed_at,

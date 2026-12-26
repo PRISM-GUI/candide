@@ -107,9 +107,7 @@ def python_env(core: Core) -> dict[str, str]:
 
 def environment_of(root: pathlib.Path) -> dict[str, str]:
     """As in a terminal where the project's Python environment is activated."""
-    if (python := environment_python(root)) is None:
-        return {}
-    return {"PATH": os.pathsep.join([str(python.parent), os.environ.get("PATH", "")]), "VIRTUAL_ENV": str(python_choice.folder_of(python))}
+    return {} if (python := environment_python(root)) is None else python_choice.activated(python, os.environ)
 
 
 def kind_of(path: str, language: Language | None) -> str:

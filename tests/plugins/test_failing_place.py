@@ -2,7 +2,8 @@ import time
 
 import pytest
 
-from candide.plugins.failing_place import failing_place
+from candide.plugins.build_model import TestResult
+from candide.plugins.failing_place import every_failure, failing_place, what_failed
 
 
 @pytest.fixture
@@ -70,3 +71,36 @@ def test_a_long_output_is_read_fast(root):
     started = time.process_time()
     assert failing_place("\n".join(lines), root / "build", root) is None
     assert time.process_time() - started < 3
+
+
+@pytest.mark.parametrize(
+    ("output", "said"),
+    [
+        ("../tests/t.cpp:7: ERROR: CHECK( f() == 2 ) is NOT correct!\n  values: CHECK( 1 == 2 )\n\n====\n", "CHECK( f() == 2 ) is NOT correct! values: CHECK( 1 == 2 )"),
+        ("-----\nadds\n-----\n../tests/t.cpp:7: FAILED:\n  REQUIRE( f() == 2 )\nwith expansion:\n  1 == 2\n\n====\n", "REQUIRE( f() == 2 ) with expansion: 1 == 2"),
+        ("../tests/t.cpp:7: Failure\nExpected equality of these values:\n  f()\n    Which is: 1\n  2\n\n[  FAILED  ] T.adds", "Expected equality of these values: f() Which is: 1 2"),
+        ('../tests/t.cpp(7): error: in "adds": check f() == 2 has failed [1 != 2]\n../tests/t.cpp(9): error: in "adds": no\n', 'in "adds": check f() == 2 has failed [1 != 2]'),
+        ("app: ../tests/t.cpp:7: int main(): Assertion `f() == 2' failed.\n", "Assertion `f() == 2' failed"),
+        ("PASS   : T::a()\nFAIL!  : T::adds() Compared values are not the same\n   Actual   (f()): 1\n   Expected (2)  : 2\n   Loc: [../tests/t.cpp(7)]\n", "T::adds() Compared values are not the same Actual (f()): 1 Expected (2) : 2"),
+        ("../tests/t.cpp:7:test_adds:FAIL: Expected 2 Was 1\n", "Expected 2 Was 1"),
+        ("thread 'adds' panicked at src/t.rs:7:5:\nassertion failed: no\nnote: run with\n", "assertion failed: no note: run with"),
+        ("thread 'adds' panicked at 'no', src/t.rs:7:5\n", "no"),
+        ("AssertionError: 1 == 2\n    at check (/usr/lib/a.js:2:3)\n    at /x/a.js:9:1\n", "AssertionError: 1 == 2"),
+        ("At line 7 of file t.f90\nFortran runtime error: Index '4'\n", "Fortran runtime error: Index '4'"),
+        ('Traceback (most recent call last):\n  File "/x/t.py", line 11, in <module>\n    import numpy as np\nModuleNotFoundError: No module named \'numpy\'\n', "ModuleNotFoundError: No module named 'numpy'"),
+        ("", ""), ("oh no", ""),
+    ],
+)
+def test_what_failed_is_said_in_a_line(output, said):
+    assert what_failed(output) == said
+
+
+def test_each_failure_of_a_program_with_many_tests(root):
+    def failures(output, **known):
+        return every_failure(TestResult("t", "FAIL", 0.1, output.replace("{root}", str(root)), **known), root / "build", root)
+
+    two = "../tests/t.cpp:7: FAILED:\n  CHECK( a )\n\n/usr/x.h:1: FAILED:\n  no\n\n../tests/t.cpp:3: FAILED:\n  CHECK( b )\n\n../tests/t.cpp:3: FAILED:\n  CHECK( b )\n"
+    assert failures(two) == [(("tests/t.cpp", 6), "CHECK( a )"), (("tests/t.cpp", 2), "CHECK( b )")]
+    assert failures("Error: no\n    at f ({root}/tests/t.cpp:7:14)\n    at {root}/tests/t.cpp:9:1\n") == [(("tests/t.cpp", 6), "Error: no")]
+    assert failures("anything", failed_at=("tests/t.cpp", 1), message="left != right") == [(("tests/t.cpp", 1), "left != right")]
+    assert failures("oh no") == []

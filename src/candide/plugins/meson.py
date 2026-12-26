@@ -18,6 +18,7 @@ from candide.plugins.meson_wraps import (
     read_wraps,
     restore_keys,
 )
+from candide.plugins.test_reports import with_reports
 
 WRAPS_CHANNEL = "wraps"  # in no panel: a wrap command must not clear the output of a running build
 # The machine file template's [binaries]: Meson's name for each tool, the program looked up.
@@ -97,7 +98,7 @@ class MesonPlugin(BuildPlugin):
         })
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
-        return read_model(folder, self._core.runner.read_text)
+        return with_reports(read_model(folder, self._core.runner.read_text), self._core.workspace.root)
 
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
         return [*meson_program(), "compile", "-C", str(folder), *self._jobs_asked(), *targets]

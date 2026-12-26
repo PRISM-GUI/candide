@@ -10,9 +10,9 @@ from candide.core.kernelspecs import Kernelspec, fitting, folders, installed
 from candide.core.notebook import Notebook
 from candide.core.notebook_kernel import HELPER, Kernel
 from candide.core.notebook_session import Session
+from candide.core.python_choice import activated
 from candide.core.workspace import project_python
 from candide.plugins.run import python_env
-from candide.ui.terminal_window import project_environment
 
 OWN = "The Project's Python"
 
@@ -24,7 +24,7 @@ def kernel_command(root: pathlib.Path) -> list[str]:
 def start(core, folder: pathlib.Path, hear: Callable[[dict], None], spec: Kernelspec | None = None) -> Kernel:
     """In `folder`: `spec`'s kernel, or that of the project's Python. OSError when it does not start."""
     root = core.workspace.root
-    environment = {**python_env(core), **project_environment(project_python(root), os.environ)}
+    environment = {**python_env(core), **activated(project_python(root), os.environ)}
     return Kernel([*kernel_command(root), *([spec.described()] if spec is not None else [])], folder, hear, environment)
 
 

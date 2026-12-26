@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from candide.core.files import read_regular, write_atomic
 from candide.core.trust import user_settings
@@ -31,6 +31,15 @@ def is_environment(folder: pathlib.Path) -> bool:
 
 def is_conda(folder: pathlib.Path) -> bool:
     return (folder / "conda-meta").is_dir()
+
+
+def activated(python: pathlib.Path, inherited: Mapping[str, str]) -> dict[str, str]:
+    """What activating `python`'s environment sets; nothing when it is in none."""
+    folder = folder_of(python)
+    if not is_environment(folder):
+        return {}
+    path = os.pathsep.join([str(python.parent), *filter(None, [inherited.get("PATH")])])
+    return {"CONDA_PREFIX" if is_conda(folder) else "VIRTUAL_ENV": str(folder), "PATH": path}
 
 
 def chosen(root: pathlib.Path) -> pathlib.Path | None:
