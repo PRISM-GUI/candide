@@ -61,10 +61,11 @@ def choose(root: pathlib.Path, folder: pathlib.Path | None) -> None:
     write_atomic(file, json.dumps(kept, indent=1, sort_keys=True))
 
 
-def candidates(root: pathlib.Path) -> list[pathlib.Path]:
-    """The environments there are to pick from: the project's first, then the user's, conda's among them."""
+def candidates(root: pathlib.Path, below: pathlib.Path) -> list[pathlib.Path]:
+    """The environments there are to pick from: the project's first, then the user's, conda's among them. `below`: where its
+    Python project is."""
     picked = chosen(root)
-    found = [*_in(root), *([picked] if picked else []), *_shared()]
+    found = [*_in(root), *_in(below), *([picked] if picked else []), *_shared()]
     return [folder for folder in dict.fromkeys(found) if python_in(folder)]
 
 

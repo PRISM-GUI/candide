@@ -20,6 +20,7 @@ from candide.core.python_env import (
     FOLDER, PythonProject, Replacing, creation, installation, installing_itself, is_incomplete, is_making, mark_incomplete, python_of, read_project,
     uv_program, version_of,
 )
+from candide.core.python_folder import python_folder
 from candide.core.python_needs import Installed, changed_at, is_noted, is_outdated, needs_of, read_note, write_note
 from candide.core.python_packages import lacking
 from candide.core.trust import Trust
@@ -51,7 +52,8 @@ class Environment(NamedTuple):
 
 
 def environment_of(root: pathlib.Path) -> Environment:
-    python = environment_python(root)
+    """`root`: the folder that is opened."""
+    python, root = environment_python(root), python_folder(root)
     if python is None:
         return Environment(None, is_project=read_project(root) is not None)
     folder, project = folder_of(python), read_project(root)
@@ -97,8 +99,13 @@ class PythonEnvs:
         self._thread = threading.Thread(target=self._watch, name="candide-python-env", daemon=True)
         self._thread.start()
 
+    @property
+    def folder(self) -> pathlib.Path:
+        """Where the Python project is: the root, or a folder below it."""
+        return python_folder(self.root)
+
     def project(self) -> PythonProject | None:
-        return read_project(self.root)
+        return read_project(self.folder)
 
     @property
     def making(self) -> bool:
@@ -112,7 +119,7 @@ class PythonEnvs:
         now, project = environment_of(self.root), self.project()
         return {
             "folder": now.folder, "python": str(now.python or ""), "version": now.version,
-            "others": [str(folder) for folder in candidates(self.root) if now.python is None or folder != folder_of(now.python)],
+            "others": [str(folder) for folder in candidates(self.root, self.folder) if now.python is None or folder != folder_of(now.python)],
             "choices": list(project.choices) if project else [], "suggested": list(project.suggested) if project else [],
             "uv": uv_program() is not None, "outdated": now.outdated, "lacking": list(now.lacking),
         }
@@ -121,7 +128,7 @@ class PythonEnvs:
         project = self.project()
         if project is None:
             raise ValueError("this is not a Python project: no [project] in pyproject.toml, no setup.py, no requirements.txt")
-        return creation(self.root, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself, keep=keep)
+        return creation(self.folder, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself, keep=keep)
 
     def create(self, include: list[str] | None = None, version: str = "", install_project: bool = True) -> str:
         """Make the project's .venv and install its needs. One that is there is replaced once the new one is ready. `include`: extras, dependency groups or requirements files (python.environment lists them; those
@@ -137,7 +144,7 @@ class PythonEnvs:
                 choose(self.root, None)  # the new one is the one to use
                 self._note(wanted, install_project)
             elif not kept:
-                mark_incomplete(self.root / FOLDER)
+                mark_incomplete(self.folder / FOLDER)
         self.look()
         if done:
             made = environment_of(self.root)
@@ -153,7 +160,7 @@ class PythonEnvs:
         if lacks := environment_of(self.root).lacking:
             self.change(lambda python: [installation(python, *lacks, uv=uv_program())], "The dependencies are not installed")
             return _INSTALLED
-        note, project = read_note(self.root / FOLDER), self.project()
+        note, project = read_note(self.folder / FOLDER), self.project()
         if note is None or project is None:
             raise ValueError("Candide did not make this environment")
         include = [name for name in note.include if name in project.choices]
@@ -171,7 +178,7 @@ class PythonEnvs:
 
     def note_of(self, folder: pathlib.Path) -> Installed | None:
         """What Candide made this environment with, for this project; None for any other."""
-        return read_note(folder) if folder == self.root / FOLDER else None
+        return read_note(folder) if folder == self.folder / FOLDER else None
 
     def choose(self, folder: str = "") -> str:
         """Use another Python environment for this project: its folder (python.environment lists those there are). None
@@ -184,11 +191,11 @@ class PythonEnvs:
 
     def _note(self, include: list[str], itself: bool) -> None:
         if (project := self.project()) is not None:
-            write_note(self.root / FOLDER, Installed(needs_of(self.root, project), tuple(include), itself))
+            write_note(self.folder / FOLDER, Installed(needs_of(self.folder, project), tuple(include), itself))
 
     def _replace(self, commands: list[list[str]]) -> tuple[Finished, bool]:
         """How it ended, and whether the environment is the one from before."""
-        with Replacing(self.root) as replacing:
+        with Replacing(self.folder) as replacing:
             finished = self._run(commands)
             if finished.exit_code == 0:
                 replacing.finished()
@@ -251,11 +258,11 @@ class PythonEnvs:
         """`programs`: of the environment, first on the PATH: a project may be built with the Meson that is in there."""
         # One that is active around Candide, or named by the user's shell, is not this project's.
         env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **(more or {})}
-        env["PATH"] = os.pathsep.join([str(programs or python_of(self.root / FOLDER).parent), os.environ.get("PATH", "")])
+        env["PATH"] = os.pathsep.join([str(programs or python_of(self.folder / FOLDER).parent), os.environ.get("PATH", "")])
         for argv in commands:
             if self._cancelled or self._stopped:
                 return Finished(-1, True, 0.0, ())
-            finished = self._jobs.run(_KEY, argv, self.root, cancellable=True, env=env)
+            finished = self._jobs.run(_KEY, argv, self.folder, cancellable=True, env=env)
             if finished.exit_code != 0:
                 break
         return finished

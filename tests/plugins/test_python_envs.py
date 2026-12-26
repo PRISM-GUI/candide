@@ -131,3 +131,21 @@ def test_what_an_environment_made_elsewhere_lacks_is_installed_there(envs, monke
     assert envs.update() == "The project's dependencies are installed"
     assert asked == [("python", ("numpy>=2", "scipy"))]
     assert not environment_of(envs.root).lacking
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for uv")
+def test_the_environment_of_a_python_project_below_the_opened_folder(tmp_path, monkeypatch):
+    below = tmp_path / "crates" / "demo-py"
+    below.mkdir(parents=True)
+    (tmp_path / "Cargo.toml").touch()
+    (below / "pyproject.toml").write_text('[project]\nname = "demo"\n')
+    Trust().trust(tmp_path)
+    core = open_workspace(tmp_path)
+    monkeypatch.setattr(python_envs, "creation", lambda folder, *_a, **_k: [[sys.executable, "-c", MAKE]])
+    try:
+        assert core.python_envs.current.is_project and core.python_envs.environment()["python"] == ""
+        assert core.python_envs.create([]).startswith("Python 3.14.0")
+        assert environment_of(tmp_path).python == below / ".venv" / "bin" / "python" and not (tmp_path / ".venv").exists()
+        assert not environment_of(tmp_path).outdated and core.python_envs.note_of(below / ".venv") is not None
+    finally:
+        core.close()

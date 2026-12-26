@@ -12,6 +12,7 @@ from candide.core.build_system import build_system
 from candide.core.core import Core
 from candide.core.new_project import NeedsTrust, NewProjectError
 from candide.core.python_env import read_project
+from candide.core.python_folder import python_folder
 from candide.core.templates import TemplateStore
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
@@ -42,7 +43,7 @@ def project_checks(core: Core) -> list[setup.Check]:
         [core.languages.get(name) for name in sorted(written_in)],
         few={name for name, files in written_in.items() if files < _A_PART * written_in.total()},
         build=build_system(core),
-        python=read_project(root) is not None,
+        python=read_project(python_folder(root)) is not None,
         on_github=trusted and GitHub(root).on_github(),
         project=root,
         trusted=trusted,

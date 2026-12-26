@@ -1,6 +1,7 @@
 """The package to install for a module that a project's tests did not find. The name of a module does not tell: one of that name
 may be anybody's. So it is only one that the project names itself: in an extra, a group, a requirements file, or the
-`pip install` lines of its CI. And none that it takes from elsewhere than PyPI, where the same name may be anybody's."""
+`pip install` lines of its CI. And none of a project that uses another index than PyPI, where the same name may be anybody's:
+which of its packages come from which is not to be guessed."""
 
 from __future__ import annotations
 
@@ -9,7 +10,6 @@ import pathlib
 import re
 import shlex
 from collections.abc import Container, Iterable, Iterator
-from typing import NamedTuple
 
 from candide.core.files import read_regular
 from candide.core.python_env import PythonProject, pyproject_of
@@ -19,9 +19,10 @@ _NOT_FOUND = re.compile(r"No module named '([^'\n]{1,200})'")
 _INSTALLS = re.compile(r"\bpip3?[ \t]+install[ \t]+(?P<words>[^\n]{1,4000})")
 _ENDS = re.compile(r"\s(?:&&|\|\|?|;|#)\s|;\s")  # what follows is another command
 _WITH_A_FILE = ("-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target")
-_ANOTHER_INDEX = re.compile(r"(?<!\S)[\"']?(?:-[if]|--(?:extra-)?index|--default-index|--find-links|--no-index)")
-_SET_ANOTHER = re.compile(r"\b(?:PIP|UV)_\w*(?:INDEX|FIND_LINKS)|\bpip3?[ \t]+config\b")  # for every command of the file
+_ANOTHER_INDEX = re.compile(r"index[-_]?url|--(?:default-|no-)?index\b|find[-_]links|\b(?:PIP|UV)_\w*INDEX|\bpip3?[ \t]+config\b|\bpip\.(?:conf|ini)\b", re.IGNORECASE)
+_SHORT_FOR_IT = re.compile(r"(?<!\S)[\"']?-[A-Za-z]*[if]")  # of "pip install"
 _CI = (".github/workflows/*.yml", ".github/workflows/*.yaml", ".gitlab-ci.yml")
+_REQUIREMENTS = ("*requirements*.txt", "*requirements*.in", "requirements/*", "constraints*.txt")
 _MOST_FILES, _MOST_BYTES = 50, 500_000
 _CALLED = {  # those whose package has another name
     "attr": "attrs", "bs4": "beautifulsoup4", "cv2": "opencv-python", "dateutil": "python-dateutil", "docx": "python-docx", "dotenv": "python-dotenv",
@@ -38,36 +39,38 @@ def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tup
     return tuple(dict.fromkeys(name for name in names if "." not in name or name in built))
 
 
-class _Named(NamedTuple):
-    need: str
-    elsewhere: bool  # not from PyPI
-
-
-def packages_for(root: pathlib.Path, project: PythonProject, modules: Iterable[str]) -> dict[str, str]:
-    """What to install for each of `modules`, with the versions the project asks for; without those it names nowhere."""
-    if _has_its_own_index(root):
+def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, modules: Iterable[str]) -> dict[str, str]:
+    """What to install for each of `modules`, with the versions the project asks for; without those it names nowhere. `folder`:
+    where the Python project is, `root` or below it."""
+    ci = [re.sub(r"\\\r?\n", " ", text) for text in _texts(root, _CI)]
+    if _has_its_own_index(folder) or _uses_another_index([*ci, *_texts(root, _REQUIREMENTS), *_texts(folder, _REQUIREMENTS)]):
         return {}
     wanted = {canonical(_CALLED.get(module, module)): module for module in modules}
-    named = [*_of_project(root, project), *_installed_by_ci(root)]
-    elsewhere = {name_in(each.need) for each in named if each.elsewhere} | _sources(root)
+    needs = [*(need for _place, need in needs_named(folder, project)), *itertools.chain.from_iterable(map(_installed_by, ci))]
+    elsewhere = {name_in(need) for need in needs if "@" in need} | _sources(folder)
     found: dict[str, str] = {}
-    for name, need in ((name_in(each.need), each.need) for each in named):
+    for need in needs:
+        name = name_in(need)
         module = wanted.get(name)
         if module is not None and module not in found and name not in elsewhere and (asked := _plain(need)):
             found[module] = asked
     return {module: found[module] for module in wanted.values() if module in found}
 
 
-def _has_its_own_index(root: pathlib.Path) -> bool:
-    """For all its packages, as uv, Poetry and PDM have it."""
-    tools = _table(pyproject_of(root), "tool")
+def _uses_another_index(texts: Iterable[str]) -> bool:
+    return any(_ANOTHER_INDEX.search(text) or any(map(_SHORT_FOR_IT.search, _commands(text))) or re.search(r"^\s*-[if]", text, re.MULTILINE) for text in texts)
+
+
+def _has_its_own_index(folder: pathlib.Path) -> bool:
+    """As uv, Poetry and PDM have it."""
+    tools = _table(pyproject_of(folder), "tool")
     uv = _table(tools, "uv")
     asked = (uv.get("index"), uv.get("index-url"), uv.get("extra-index-url"), uv.get("find-links"), _table(uv, "pip"), _table(tools, "poetry").get("source"), _table(tools, "pdm").get("source"))
-    return any(asked)
+    return any(asked) or (folder / "uv.toml").exists()
 
 
-def _sources(root: pathlib.Path) -> set[str]:
-    return set(map(canonical, _table(_table(_table(pyproject_of(root), "tool"), "uv"), "sources")))
+def _sources(folder: pathlib.Path) -> set[str]:
+    return set(map(canonical, _table(_table(_table(pyproject_of(folder), "tool"), "uv"), "sources")))
 
 
 def _table(said: dict, name: str) -> dict:
@@ -75,10 +78,9 @@ def _table(said: dict, name: str) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def _of_project(root: pathlib.Path, project: PythonProject) -> Iterator[_Named]:
-    others = {name for name in project.files if _ANOTHER_INDEX.search(_read(root / name))}
-    for place, need in needs_named(root, project):
-        yield _Named(need, place in others or "@" in need)
+def _texts(root: pathlib.Path, patterns: tuple[str, ...]) -> list[str]:
+    files = itertools.chain.from_iterable(sorted(root.glob(pattern)) for pattern in patterns)
+    return [_read(file) for file in itertools.islice(files, _MOST_FILES)]
 
 
 def _read(path: pathlib.Path) -> str:
@@ -96,14 +98,13 @@ def _plain(need: str) -> str:
         return ""
 
 
-def _installed_by_ci(root: pathlib.Path) -> Iterator[_Named]:
-    files = itertools.chain.from_iterable(sorted(root.glob(pattern)) for pattern in _CI)
-    for text in map(_read, itertools.islice(files, _MOST_FILES)):
-        another = _SET_ANOTHER.search(text) is not None
-        for line in _INSTALLS.finditer(re.sub(r"\\\r?\n", " ", text)):
-            words = _ENDS.split(line["words"])[0]
-            elsewhere = another or _ANOTHER_INDEX.search(words) is not None
-            yield from (_Named(word, elsewhere or "@" in word) for word in _packages_in(words))
+def _commands(text: str) -> list[str]:
+    """What each "pip install" of `text` is given."""
+    return [_ENDS.split(line["words"])[0] for line in _INSTALLS.finditer(text)]
+
+
+def _installed_by(text: str) -> Iterator[str]:
+    return itertools.chain.from_iterable(map(_packages_in, _commands(text)))
 
 
 def _packages_in(words: str) -> list[str]:

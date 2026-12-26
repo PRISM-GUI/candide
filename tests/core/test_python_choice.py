@@ -39,7 +39,7 @@ def test_the_environments_there_are(tmp_path, home):
     conda = _conda(tmp_path / "miniconda" / "envs" / "science")
     (home / ".conda").mkdir()
     (home / ".conda" / "environments.txt").write_text(f"{conda}\n/gone\n\n")
-    assert candidates(root) == [own, other, shared, conda]
+    assert candidates(root, root) == [own, other, shared, conda]
     assert version_of(python_in(conda)) == "3.12.4" and version_of(python_in(own)) == "3.13.1"
 
 
@@ -48,7 +48,7 @@ def test_the_picked_one_is_used_until_it_is_gone(tmp_path, home):
     own = _venv(root / ".venv")
     choose(root, elsewhere)
     assert chosen(root) == elsewhere and environment_python(root) == elsewhere / "bin/python"
-    assert elsewhere in candidates(root) and chosen(tmp_path / "another") is None
+    assert elsewhere in candidates(root, root) and chosen(tmp_path / "another") is None
     worktree = root / ".candide" / "worktrees" / "w"
     worktree.mkdir(parents=True)
     assert environment_python(worktree) == elsewhere / "bin/python"

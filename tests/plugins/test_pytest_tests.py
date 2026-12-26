@@ -308,3 +308,18 @@ def test_coverage_without_pytest_cov_says_so(make, monkeypatch, tmp_path):
 def test_a_part_of_a_package_counts_when_the_project_builds_it():
     failed = [pytest_model.Test("a::b", "a", result="ERROR", message="No module named 'demo._core'\nNo module named 'os.x'")]
     assert pytest_model.modules_not_found(failed) == () and pytest_model.modules_not_found(failed, {"demo._core"}) == ("demo._core",)
+
+
+def test_the_configuration_of_a_python_project_below_the_opened_folder_counts(tmp_path):
+    below = tmp_path / "bindings" / "python"
+    (below / "tests").mkdir(parents=True)
+    configured = '[tool.pytest.ini_options]\npython_functions = ["check_*"]\ntestpaths = ["tests"]\n'
+    (below / "pyproject.toml").write_text(f'[project]\nname = "demo"\n{configured}')
+    (below / "tests" / "test_a.py").write_text("def check_this(): pass\n")
+    Trust().trust(tmp_path)
+    core = open_workspace(tmp_path)
+    try:
+        core.commands.run("tests.run")
+        assert list(_results(core)) == ["bindings/python/tests/test_a.py::check_this"]
+    finally:
+        core.close()

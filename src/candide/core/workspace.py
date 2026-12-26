@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
 from candide.core.python_choice import chosen, python_in
+from candide.core.python_folder import python_folder
 
 _LOGGER = logging.getLogger(__name__)
 _SKIPPED = {".git", "__pycache__", ".venv", ".candide", "node_modules"}
@@ -56,7 +57,7 @@ def worktree_owner(root: pathlib.Path) -> pathlib.Path | None:
 
 def project_python(root: pathlib.Path) -> pathlib.Path:
     """The Python of the environment the user picked for `root`, else of the virtualenv directly in it (any
-    name, found by its pyvenv.cfg; `.venv` first), else of the project `root` is a worktree of, else the one Candide runs on."""
+    name, found by its pyvenv.cfg; `.venv` first) or in its Python project's folder, else of the project `root` is a worktree of, else the one Candide runs on."""
     return environment_python(root) or pathlib.Path(sys.executable)
 
 
@@ -64,7 +65,8 @@ def environment_python(root: pathlib.Path) -> pathlib.Path | None:
     """The same, None when the project has no environment."""
     picked = chosen(root)
     owner = worktree_owner(root)
-    return (python_in(picked) if picked else None) or _venv_python(root) or (environment_python(owner) if owner else None)
+    found = (python_in(picked) if picked else None) or _venv_python(root) or _venv_python(python_folder(root))
+    return found or (environment_python(owner) if owner else None)
 
 
 def _venv_python(root: pathlib.Path) -> pathlib.Path | None:

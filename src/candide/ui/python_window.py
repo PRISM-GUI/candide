@@ -47,12 +47,12 @@ def _outdated_text(environment) -> str:
 
 
 def _holds(root: pathlib.Path, module: str) -> bool:
-    return any((folder / name).exists() for folder in (root, root / "src") for name in (module, f"{module}.py"))
+    return any((folder / name).exists() for folder in (root, root / "src", root / "python") for name in (module, f"{module}.py"))
 
 
 def _named(folder: pathlib.Path, root: pathlib.Path) -> str:
     """Each its own: two may have one name."""
-    where = folder.name if folder.parent == root else str(folder)
+    where = folder.relative_to(root).as_posix() if folder.is_relative_to(root) else str(folder)
     return f"Python {version_of(python_in(folder))}   {where}"
 
 
@@ -102,7 +102,8 @@ class PythonSide:
         if now.python:
             w._offers.withdraw(_OFFER)
         elif self.there and not self._envs.making and Trust().trusts(self._envs.root):
-            text = "This Python project has no environment: Candide can make one and install what it needs."
+            where = "This Python project" if self._envs.folder == self._envs.root else f"The Python project in {self._envs.folder.relative_to(self._envs.root).as_posix()}"
+            text = f"{where} has no environment: Candide can make one and install what it needs."
             w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show))
         if now.outdated and not self._envs.making and Trust().trusts(self._envs.root):
             w._offers.make(Offer(_OUTDATED, _outdated_text(now), "Install them", self._update))
@@ -141,14 +142,14 @@ class PythonSide:
         if now.python is None:
             text = f"The tests need {named}, and the project has no Python environment: Candide can make one and install what it needs."
             self.w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show, first=True))
-        elif rust := rust_modules(self._envs.root).intersection(modules):
+        elif rust := rust_modules(self._envs.folder).intersection(modules):
             how = "maturin develop" if building(now.python)[-1] == "develop" else "pip install -e ."
             text = f"The tests need {', '.join(rust)}, which this project writes in Rust and has not built: {how}"
             self.w._offers.make(Offer(_RUST, text, "Build it", lambda: self._build_module(again), first=True))
-        elif project.package and any(_holds(self._envs.root, module) for module in modules):
+        elif project.package and any(_holds(self._envs.folder, module) for module in modules):
             text = f"The tests do not find {named}: the project itself is not installed in its Python environment ({now.folder})."
             self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(again), first=True))
-        elif packages := packages_for(self._envs.root, project, modules):
+        elif packages := packages_for(self._envs.root, self._envs.folder, project, modules):
             text = f"The tests need {', '.join(packages)}, not in the project's Python environment: {self._command(*packages.values())}"
             self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*packages.values(), then=again), first=True))
 
@@ -225,7 +226,7 @@ class PythonSide:
     def choose(self) -> None:
         """The quick popup, with the environments there are."""
         root = self._envs.root
-        there = {_named(folder, root): folder for folder in candidates(root)}
+        there = {_named(folder, root): folder for folder in candidates(root, self._envs.folder)}
         picks = {**({_AUTOMATIC: None} if chosen(root) else {}), **there}
         self.w._choose([*picks, _ANOTHER], lambda label: self._browse() if label == _ANOTHER else self._chosen(picks[label]), "Which Python runs this project?")
 

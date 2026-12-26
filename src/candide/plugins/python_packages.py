@@ -33,7 +33,7 @@ class PythonPackages:
 
     def installed(self) -> list[Package]:
         python = environment_python(self._root)
-        return packages(self._root, folder_of(python), self._envs.project()) if python else []
+        return packages(self._envs.folder, folder_of(python), self._envs.project()) if python else []
 
     def told(self) -> list[dict]:
         """The packages of the project's Python environment, those the project asks for first. `asked`: where its files
@@ -82,7 +82,7 @@ class PythonPackages:
         self._envs.change(
             lambda python: removing(project, python, name, asked, uv=uv_program(), kept=self._envs.note_of(folder_of(python))),
             f"{name} is not removed",
-            lambda: [forget_requirement(self._root / place, name) for place in asked if project and place in project.files],
+            lambda: [forget_requirement(self._envs.folder / place, name) for place in asked if project and place in project.files],
         )
         still = self._asked().get(canonical(name), ())
         return f"{name} is removed" + (". The project's files still name it" if still else "")
@@ -90,14 +90,14 @@ class PythonPackages:
     def update(self, package: str) -> str:
         """Install the newest version of a package that the project accepts."""
         name, project = requirement(package), self._envs.project()
-        wanted = wanted_as(self._root, project, name) if project else []
+        wanted = wanted_as(self._envs.folder, project, name) if project else []
         self._envs.change(lambda python: updating(project, python, name, wanted, uv=uv_program()), f"{name} is not updated")
         now = next((each.version for each in self.installed() if canonical(each.name) == canonical(name)), "")
         return f"{name} is at {now}"
 
     def _asked(self) -> dict[str, tuple[str, ...]]:
         project = self._envs.project()
-        return asked_by(self._root, project) if project else {}
+        return asked_by(self._envs.folder, project) if project else {}
 
     def _requirements(self, project, place: str) -> pathlib.Path | None:
         if project is None or not project.files:
@@ -105,4 +105,4 @@ class PythonPackages:
         if place not in ("", PROJECT, *project.files):
             raise ValueError(f"the project has no {place!r}: it has {', '.join(project.files)}")
         main = "requirements.txt" if "requirements.txt" in project.files else project.files[0]
-        return self._root / (place if place in project.files else main)
+        return self._envs.folder / (place if place in project.files else main)

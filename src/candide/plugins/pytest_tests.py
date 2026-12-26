@@ -17,6 +17,8 @@ from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import WITH_TESTS, build_system
 from candide.core.core import Core
 from candide.core.facts import Fact
+from candide.core.python_env import pyproject_of
+from candide.core.python_folder import python_folder
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored, project_python, vendored_folders, worktree_owner
 from candide.plugins import coverage_model
@@ -183,6 +185,7 @@ class PytestPlugin:
         # --rootdir: else a test's name would depend on the tests asked for.
         going_on = ["--continue-on-collection-errors"]  # one broken file must not hide the others
         argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", "--color=yes", *going_on, *options]
+        argv += _configured_below(root)
         if not chosen:
             argv += [f"--ignore={folder}" for folder in vendored_folders(root)]
         with tempfile.TemporaryDirectory(prefix="candide-tests-") as folder:
@@ -248,7 +251,7 @@ class PytestPlugin:
         summary = counts(shown) if ran else f"{len(shown)} test{'s' if len(shown) != 1 else ''} found"
         return TestRun(
             finished.exit_code, finished.cancelled, finished.seconds, summary, tuple(map(_told, failed[:_TOLD])),
-            coverage=coverage_model.total(lines), not_found=modules_not_found(failed, rust_modules(self._core.workspace.root)),
+            coverage=coverage_model.total(lines), not_found=modules_not_found(failed, rust_modules(python_folder(self._core.workspace.root))),
             elsewhere="" if shown else self._elsewhere(),
         )
 
@@ -323,6 +326,15 @@ def reporter_env(core: Core) -> dict[str, str]:
 
 def _env(core: Core, report: pathlib.Path) -> dict[str, str | None]:
     return {**OWN_COLOURS, **reporter_env(core), "CANDIDE_PYTEST_REPORT": str(report)}
+
+
+def _configured_below(root: pathlib.Path) -> list[str]:
+    """What pytest finds by itself only in the folder it runs in."""
+    folder = python_folder(root)
+    if folder == root or "pytest" not in pyproject_of(folder).get("tool", {}):
+        return []
+    # Not the "testpaths" of that configuration: they are read as if they were in this folder.
+    return ["-c", str(folder / "pyproject.toml"), "--override-ini=testpaths="]
 
 
 def _short_enough(ids: list[str]) -> list[str]:
