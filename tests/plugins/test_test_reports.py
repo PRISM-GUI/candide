@@ -2,10 +2,11 @@
 
 import os
 import pathlib
+import time
 
 import pytest
 
-from candide.plugins.build_model import BuildModel, Test, TestResult
+from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, TestResult
 from candide.plugins.failing_place import failing_place, what_failed
 from candide.plugins.test_reports import failures_in, with_reports
 
@@ -119,3 +120,26 @@ def test_a_report_of_an_earlier_run_or_of_elsewhere_is_left_alone(root, tmp_path
 
 def test_a_command_that_names_no_file(root):
     assert _output(root, ("t", "-o")) == _output(root, ("t", "-o", "gone.xml")) == _output(root, ("t", "-o", str(pathlib.PurePath("x\0y")))) == ""
+
+
+def test_a_path_on_the_network_is_never_looked_at(root, monkeypatch):
+    looked = []
+    monkeypatch.setattr(pathlib.Path, "resolve", lambda self, strict=False: looked.append(self) or self)
+    for file, folder in ((r"\\host\share\t.xml", ""), ("//host/share/t.xml", ""), ("t.xml", r"\\host\share"), ("/etc/t.xml", ""), ("../../../t.xml", "")):
+        assert _output(root, ("t", "-o", file), folder=folder) == ""
+    assert looked == []
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        "<a><TestCase name='x' line='1' filename='t'>" + "<Exception>" * 3_000 + "y" * 100_000 + "</Exception>" * 3_000 + "</TestCase></a>",
+        "<a>" + "<Exception filename='t' line='1'>no</Exception>" * 60_000 + "</a>",
+        "<a><testcase name='x'><failure>" + "at " * 300_000 + "</failure></testcase></a>",
+        "<!DOCTYPE a [<!ENTITY b '" + "b" * 1_000 + "'>]><a><Exception>" + "&b;" * 100_000 + "</Exception></a>",
+    ],
+)
+def test_a_hostile_report_costs_little(report):
+    started = time.process_time()
+    assert len(failures_in(report.encode())) <= 2 * MAX_OUTPUT_CHARS
+    assert time.process_time() - started < 2
