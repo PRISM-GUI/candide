@@ -85,6 +85,7 @@ _ALSO = {
     "Profile File": "performance slow",
     "What Fills a Program\u2026": "size flash ram memory map bloat",
     "Stack of a Program\u2026": "depth overflow task",
+    "Show Its Window\u2026": "prism preview gui screenshot picture interface",
     "Problems": "errors warnings diagnostics",
 }
 _SHORTCUT = re.compile(r"  \([^()]*\)$")

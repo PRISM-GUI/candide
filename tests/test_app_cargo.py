@@ -2,6 +2,7 @@
 
 import prism
 import pytest
+from conftest import menu_items
 
 from candide.app import build_window
 from candide.core.core import open_workspace
@@ -26,7 +27,7 @@ def opened(tmp_path):
 
 
 def _items(window, menu):
-    return [item["text"] for item in window._menu_bar._shown[menu] if item != "-"]
+    return [item["text"] for item in menu_items(window, menu)]
 
 
 def _panel_items(window, label):
@@ -43,7 +44,7 @@ def test_a_rust_project_builds_runs_and_tests_from_the_window(opened):
         source = window.meson_targets_source
         assert [(source.label(row), source.note(row)) for row in range(3)] == [("demo (library)", ""), ("demo", "executable"), ("hello (example)", "executable")]
         assert window.meson_folder.value == "Builds the debug profile" and window.meson_untrusted.value is False
-        assert _items(window, "build_menu") == ["Build", "Build Target\u2026", "Run Test\u2026", "Wipe and Rebuild", "Check the Code", "Cancel", "Build Profile\u2026"]
+        assert _items(window, "build_menu") == ["Build", "Build Target\u2026", "Run Test\u2026", "Check the Code", "Wipe and Rebuild", "Cancel", "Build Profile\u2026"]
         assert "Cargo" in _items(window, "view_menu") and "Debug Target\u2026" in _items(window, "debug_menu")
         assert {"Run Target\u2026", "Run Options\u2026", "Run All Tests"} <= set(_items(window, "run_menu"))
         app.press_keys(["Ctrl+B"])

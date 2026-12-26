@@ -16,7 +16,7 @@ import prism
 import pydantic
 import pydantic.json_schema
 import pytest
-from conftest import process_alive
+from conftest import menu_items, process_alive
 from candide.core.output import OutputEvent
 
 
@@ -133,7 +133,7 @@ def _run_main(monkeypatch, argv, on_run=None):
 
     runs, execs = [], []
 
-    def fake_run(model, title=None, mono_font=""):
+    def fake_run(model, title=None, **_window):
         runs.append(model)
         if on_run:
             on_run(model)
@@ -189,10 +189,11 @@ def test_a_file_argument_opens_its_folder_and_the_file(tmp_path, monkeypatch):
 
     path = tmp_path / "a.py"
     path.write_text("x = 1\n", encoding="utf-8")
-    captured = []
+    captured, places = [], []
 
-    def fake_run(window, title=None, mono_font=""):
+    def fake_run(window, title=None, **place):
         captured.append(window)
+        places.append(place)
 
     monkeypatch.setattr(__main__.prism, "run", fake_run)
     __main__.main([str(path)])
@@ -200,6 +201,9 @@ def test_a_file_argument_opens_its_folder_and_the_file(tmp_path, monkeypatch):
     window = captured[0]
     assert window.core.workspace.root == pathlib.Path(tmp_path).resolve()
     assert window.current_path == "a.py"
+    # Large enough for code and its panels, then as it was left; the file is kept outside the project.
+    assert places[0]["width"] >= 1200 and places[0]["remember"].name == "window.json"
+    assert not places[0]["remember"].is_relative_to(tmp_path)
 
 
 def test_the_layout_is_saved_and_restored(tmp_path):
@@ -1667,7 +1671,7 @@ def test_the_palette_lists_the_window_commands_not_those_needing_arguments(tmp_p
         with prism.headless(window, timeout=10) as app:
             _palette_by_keys(app, window)
             names = [item.split("  (")[0] for item in window.quick_results.to_list()]
-        assert {"File: Save", "File: Go to File…", "File: Settings…"} <= set(names)
+        assert {"File: Save", "Go: Go to File…", "File: Settings…"} <= set(names)
         assert not [name for name in names if name.startswith("facts.query")]
     finally:
         window.close()
@@ -1970,7 +1974,7 @@ def _bar(window):
 
 def _items(window, menu):
     """What the menu shows, and what can be chosen in it."""
-    return {item["text"]: item["enabled"] for item in window._menu_bar._shown[menu] if item != "-"}
+    return {item["text"]: item["enabled"] for item in menu_items(window, menu)}
 
 
 def test_a_python_project_has_no_build_menu(tmp_path):
@@ -1979,7 +1983,7 @@ def test_a_python_project_has_no_build_menu(tmp_path):
         with prism.headless(window, timeout=10) as app:
             assert _bar(window) == ["file_menu", "edit_menu", "view_menu", "go_menu", "run_menu", "debug_menu"]
             assert _items(window, "run_menu")["Run File"] is False
-            app.wait_until(lambda: window.run_menu.items == list(_items(window, "run_menu")), 5)
+            app.wait_until(lambda: {"Run File", "My Commands\u2026"} <= {*window.run_menu.items}, 5)
             assert "Meson" not in _items(window, "view_menu") and "Output" in _items(window, "view_menu")
             window.open_file("a.py")
             app.wait_until(lambda: _items(window, "run_menu")["Run File"], 5)
@@ -2005,7 +2009,7 @@ def test_every_panel_is_in_the_view_menu(tmp_path):
 
     window = _window_with_files(tmp_path, ["a.py", "test_a.py", "meson.build"])
     try:
-        shown = {item.text for item in menus.VIEW_MENU if item != menus.SEPARATOR}
+        shown = {item.text for item in menus.flat(menus.VIEW_MENU)}
         assert {title for _name, title, _build in window.core.panels.entries()} <= shown
     finally:
         window.close()
@@ -3801,26 +3805,27 @@ def test_the_gutter_hover_shows_the_line_diagnostics(tmp_path, monkeypatch):
 def test_the_run_menu_lists_its_entries():
     from candide.ui import menus
 
-    assert [item.text for item in menus.RUN_MENU if item != menus.SEPARATOR] == [
+    assert [item.text for item in menus.flat(menus.RUN_MENU)] == [
         "Run File",
         "Run Target…",
-        "Run Options…",
         "Run Selected Lines",
+        "Simulate",
+        "Run Again",
+        "Run Options…",
+        "My Commands\u2026",
+        "Show Its Window…",
+        "Run All Tests",
+        "Run Failed Tests",
+        "Run Test at Cursor",
+        "Find Memory Errors\u2026",
+        "Prove Assertions",
+        "New Test Bench",
         "Profile File",
         "Profile Target…",
         "Profile a Running Program…",
         "Profile Compile Time",
         "What Fills a Program…",
         "Stack of a Program…",
-        "Simulate",
-        "Find Memory Errors\u2026",
-        "Prove Assertions",
-        "New Test Bench",
-        "My Commands\u2026",
-        "Run Again",
-        "Run All Tests",
-        "Run Failed Tests",
-        "Run Test at Cursor",
         "Python Environment…",
         "Choose Python Environment\u2026",
         "Stop",

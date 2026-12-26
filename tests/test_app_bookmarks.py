@@ -1,5 +1,6 @@
 import prism
 import pytest
+from conftest import menu_items
 
 from candide.app import build_window
 from candide.core.core import open_workspace
@@ -29,8 +30,7 @@ def _run(window, command):
 
 def test_put_go_from_one_to_the_next_pick_and_take_off(window):
     def offered():
-        items = window._menu_bar._shown["go_menu"]
-        return next(item["enabled"] for item in items if item != "-" and item["text"].startswith("Next Bookmark"))
+        return next(item["enabled"] for item in menu_items(window, "go_menu") if item["text"].startswith("Next Bookmark"))
 
     assert not offered()
     _caret(window, "a.py", 1)

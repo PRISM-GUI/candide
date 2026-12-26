@@ -290,9 +290,9 @@ def test_the_python_panel_comes_when_the_project_becomes_a_python_one(tmp_path):
     try:
         with prism.headless(window, timeout=20) as app:
             app.wait_until(lambda: "python" in window.layout.closed, 5)
-            assert "Python" not in window.view_menu.items and not window.py_there.value
+            assert "Python" not in str(window._menu_bar._shown["view_menu"]) and not window.py_there.value
             (tmp_path / "requirements.txt").write_text("numpy\n")
-            app.wait_until(lambda: "python" not in window.layout.closed and "Python" in window.view_menu.items, 10)
+            app.wait_until(lambda: "python" not in window.layout.closed and "Python" in str(window._menu_bar._shown["view_menu"]), 10)
             assert "python" in {entry["name"] for entry in window.layout.auto_hidden}
             app.wait_until(lambda: "no environment" in window.of_text.value, 5)
             window._post(window._reset_layout)

@@ -1740,6 +1740,7 @@ class _Window(prism.Model):
         if path in self._documents:
             self._wrapped[path] = not self._documents[path].wrap
             self._documents[path].set_wrap(self._wrapped[path])
+            self._menu_bar.refresh()
 
     def _set_typing_everywhere(self) -> None:
         for path in self._indents.keys() & self._documents.keys():
@@ -2817,6 +2818,7 @@ class _Window(prism.Model):
         self._notebooks.settings_changed()
         self._neovim.apply(settings)
         self._git.settings_changed()
+        self._menu_bar.refresh()
         keys, _problems = keys_of(settings)
         if keys != self._keys:
             self._keys = keys
@@ -3195,8 +3197,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         notebook_cell_menu = prism.context_menu(notebook_items())
         debug_menu = prism.menu("&Debug", [])
         debug_menu_there = prism.field(False)
-        review_menu = prism.menu("Revie&w", [])
-        review_menu_there = prism.field(False)
+        git_menu = prism.menu("G&it", [])
+        git_menu_there = prism.field(False)
         keys_menu = prism.menu("My Keys", menus.command_items(keys))
         has_own_keys = prism.field(bool(menus.command_items(keys)))
         st_popup = prism.popup(modal=True, width=660, near_top=True)  # its tabs stay under the mouse
@@ -3777,7 +3779,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         trust_text = prism.label("", wrap=True)
         trust_yes = prism.button("Trust")
         trust_no = prism.button("Not now", primary=False)
-        git_menu = prism.context_menu([])
+        gt_menu = prism.context_menu([])
         df_menu = prism.context_menu([])
         bl_there = prism.field(False)
         bl_line = prism.button("", primary=False, tooltip="Who wrote the caret's line (git blame): opens the commit in the History tab")

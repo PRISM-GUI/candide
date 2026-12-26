@@ -178,8 +178,7 @@ def test_the_line_shown_is_opened_in_its_file(repo, window):
 
 def test_the_menu_offers_both(window):
     with prism.headless(window, timeout=30) as app:
-        app.wait_until(lambda: len(window.review_menu.items) == 2, 5)
-        assert [getattr(item, "text", item) for item in window.review_menu.items] == ["Review Uncommitted Changes", "Review Branch"]
+        app.wait_until(lambda: {"Review Uncommitted Changes", "Review Branch"} <= {*window.git_menu.items}, 5)
 
 
 def test_a_line_is_followed_through_one_change():

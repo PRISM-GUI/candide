@@ -6,7 +6,7 @@ import functools
 
 from candide.core.location import Location, Position, Range
 
-_NONE = "No bookmark in this project: Go > Toggle Bookmark puts one on the caret's line"
+_NONE = "No bookmark in this project: Go > Bookmark > Toggle Bookmark puts one on the caret's line"
 
 
 class BookmarksSide:

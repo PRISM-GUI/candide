@@ -29,7 +29,7 @@ The same box counts the lines of Go, of Rust and of JavaScript. Go needs nothing
 offers; it builds in a folder of its own, so the first run is long. For JavaScript, vitest needs `@vitest/coverage-v8` in the project; jest
 and `node --test` need nothing. When something is missing the tests run all the same, and the status bar says what.
 
-For C and C++, set the Meson option `b_coverage` to true (Meson panel, Options, then Apply): "Build > Test" then
+For C and C++, set the Meson option `b_coverage` to true (Meson panel, Options, then Apply): "Run > Run All Tests" then
 colours the lines the same way. It reads the counters with the compiler's own gcov (llvm-cov for
 clang), and forgets those of the runs before.
 
@@ -88,33 +88,41 @@ see them with `run.own_commands` and run one with `run.own`, once you agree.
 
 ## Profiles
 
-"Run > Profile File" runs the shown Python file as "Run File" does, in the project's Python, with nothing to install. Its time is the
+"Run > Profile > Profile File" runs the shown Python file as "Run File" does, in the project's Python, with nothing to install. Its time is the
 clock's: a function that waits (a download, a sleep, another thread) counts too. "Stop" ends the program and shows what it did until then;
 "Run Again" measures again. The Python processes it starts (`multiprocessing`, `subprocess`) are measured too, together under one name beside its threads.
 
 "Profile Cell", in the Cells menu, runs the chosen cell in its kernel, with what the others left there, and shows the same for it. "Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
 test of Meson, CMake, Cargo or Go it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
 
-"Run > Profile a Running Program…" looks for ten seconds into one that runs already, and leaves it running: with `perf`, or from inside for a
+"Run > Profile > Profile a Running Program…" looks for ten seconds into one that runs already, and leaves it running: with `perf`, or from inside for a
 program in Python 3.14 or later.
 
-"Run > Profile Target…" builds a C, C++, Fortran or Rust program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is
+"Run > Profile > Profile Target…" builds a C, C++, Fortran or Rust program, runs it and measures it with Linux's `perf`, which "File > Set Up Tools" lists. Its time is
 the processor's: waiting does not count. A build with debug symbols (`buildtype=debugoptimized`, `RelWithDebInfo`) gives the best names.
 Some systems do not let programs be measured; Candide then says the command an administrator can run, and never runs it.
 
 In the Profile tab each box is a function, as wide as the time it took, above those it called; a click on one goes in and names it under the graph;
 "Open its code" there goes to it. The table under it has the same functions, with a filter; a double-click opens the code. For C and C++ the language server says where a function
-is, so one of the project's C++ files must have been opened. "Ask an agent…" hands over the hottest functions.
+is, so one of the project's C++ files must have been opened. "Ask an agent…" hands over the hottest functions and lines.
 
-"Run > Profile Compile Time" compiles the shown C or C++ file with clang, by the project's own command, and shows where the compiler's time
+"By line", above the table, lists the lines of the project instead, the slowest first. While the Profile tab is there, the files shown have the share of each line left of
+its number (in the place of who wrote it); a click on one goes to the list. A line counts with what it calls outside the project: `std::sort`, NumPy, a sleep. This also tells the
+functions apart that the compiler put inside others, which the graph shows as one. A compiled program needs its debug symbols (`-g`), and perf 6.4 or later.
+
+For a compiled program one line under the title says what the processor counted: the instructions it did in a cycle (less than 1 often means that it waits for the memory), the
+branches it guessed wrong, and the cache misses. Most virtual machines do not count them. The title of a second profile of the same thing says how much less or more it took than
+the one before.
+
+"Run > Profile > Profile Compile Time" compiles the shown C or C++ file with clang, by the project's own command, and shows where the compiler's time
 goes: each header it reads, each template it makes. GCC cannot say it: a GCC project is timed with clang when that is installed.
 
-"Run > What Fills a Program…" shows the bytes of a program in the same tab: its sections, and in each one the code by folder, file and function,
+"Run > Profile > What Fills a Program…" shows the bytes of a program in the same tab: its sections, and in each one the code by folder, file and function,
 the constants and the variables. For a microcontroller this is what fills the flash (`.text`, `.rodata`, `.data`) and the RAM (`.data`, `.bss`, a heap or a
 stack that the linker script keeps). A double click on a function goes to its code. It reads ELF programs, which are those of Linux and of
 microcontrollers. Trends keeps the sizes from one build to the next.
 
-"Run > Stack of a Program…" says how deep the stack goes, to choose the size of a task's stack: the project's files are compiled again, aside and with
+"Run > Profile > Stack of a Program…" says how deep the stack goes, to choose the size of a task's stack: the project's files are compiled again, aside and with
 the project's own commands, for the compiler to say what each function takes and what it calls. A box is as wide as the stack from there down, and the
 table has every function, with its own bytes ("Own") and those with its deepest calls ("Total"). A "+" means at least that much: it calls
 through a pointer, a library that is not compiled here, or itself. An interrupt adds its own on top. With clang, or GCC before 10, each function is counted alone,
@@ -124,6 +132,18 @@ Recordings in Chrome's trace format (a `.json`) open as profiles too: what PRISM
 write; "When each step ran" shows them along time, a row for each level. A `.folded` or `.collapsed` file opens as a profile from the Files panel: what `py-spy record --format raw` and the stackcollapse scripts
 write. The last ten profiles are kept in `.candide/profiles`. Agents measure with `run.profile_file` and `run.profile_target`, once you agree,
 and read `run.hottest`.
+
+## The window of a PRISM program
+
+"Run > Show Its Window…" shows, beside the code, the window of a program made with [PRISM](https://prism-gui.readthedocs.io): the Python file that is shown when it
+imports `prism`, else a program of the build, which you pick. Candide builds it and runs it without opening anything; PRISM draws the window aside, writes its
+picture once nothing moves in it, and ends. The arguments, variables and folder of "Run > Run Options…" count.
+
+It is drawn again each time you save a file of the project, as long as the tab is open and "After each save" is ticked. When the program no longer builds or starts, the
+tab says why over the last picture there was. The item is in the menu when the project or the shown file uses PRISM.
+
+An agent can look at the interface it writes: `run.window_picture` gives it the picture, once you agree. What an agent writes is not run by itself: the
+window is drawn again when *you* save.
 
 ## Trends
 

@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "of_c" (one that builds C and C++), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch or an FPGA project: its board is chosen), "sketch" (the first), "perf" (such a project on Linux), "simulates" (an FPGA project), "proofs" (one with assertions), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "script" (one in Python is), "cells" (a notebook, or a script with "# %%" lines), "pieces" (such a script), "bookmarks" (there is one), "memory" (a program in machine code is debugged: its bytes can be read), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "of_c" (one that builds C and C++), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch or an FPGA project: its board is chosen), "sketch" (the first), "perf" (such a project on Linux), "simulates" (an FPGA project), "proofs" (one with assertions), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "prism" (its programs have windows made with PRISM, or the Python file that is shown does), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "script" (one in Python is), "cells" (a notebook, or a script with "# %%" lines), "pieces" (such a script), "bookmarks" (there is one), "memory" (a program in machine code is debugged: its bytes can be read), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -21,6 +21,13 @@ class Item(NamedTuple):
     needs: str = ""
 
 
+class Group(NamedTuple):
+    """A submenu; one of which the project has a single item is that item."""
+
+    text: str
+    items: tuple[Item | str, ...]
+
+
 SEPARATOR = "-"
 SHOW_MEMORY, STOP_ON_CHANGE, DO_NOT_STOP = "Show Memory", "Stop When It Changes", "Do Not Stop When It Changes"  # of a value of the paused program
 _ACROSS = "Ctrl+Alt+" if sys.platform == "darwin" else "Alt+"  # Option+Left moves by word in a Mac's text
@@ -32,18 +39,17 @@ FILE_MENU = (
     Item("Open Folder\u2026", "window.open_folder", "Ctrl+O"),
     Item("Open Recent\u2026", "window.open_recent"),
     Item("Update from Template", "project.update", needs="template"),
+    SEPARATOR,
     Item("&Save", "window.save", "Ctrl+S"),
     Item("Save All", "window.save_all", "Ctrl+Alt+S"),
     Item("Close Tab", "window.close_tab", "Ctrl+W"),
     Item("Close All", "window.close_all"),
     Item("Reopen Closed Tab", "window.reopen_tab", "Ctrl+Shift+T"),
+    SEPARATOR,
     Item("Compare With\u2026", "window.compare", needs="file"),
     Item("Compare With Clipboard", "window.compare_with_clipboard", needs="file"),
     Item("Deleted Files\u2026", "window.deleted_files", needs="kept"),
-    Item("Go to File\u2026", "window.go_to_file", "Ctrl+P"),
-    Item("Command Palette\u2026", "window.command_palette", "Ctrl+Shift+P"),
-    Item("Find in Files\u2026", "window.find_in_files", "Ctrl+Shift+F"),
-    Item("Replace in Files\u2026", "window.replace_in_files", "Ctrl+Shift+H"),
+    SEPARATOR,
     Item("Settings\u2026", "window.settings", "Ctrl+,"),
     Item("Set Up Tools\u2026", "window.set_up"),
 )
@@ -52,46 +58,73 @@ EDIT_MENU = (
     Item("Undo", "edit.undo", "Ctrl+Z", needs="file"),
     Item("Redo", "edit.redo", "Ctrl+Shift+Z", needs="file"),
     Item("Undo File Changes", "edit.undo_file_changes", needs="file_changes"),
+    SEPARATOR,
     Item("Find", "edit.find", "Ctrl+F", needs="file"),
     Item("Replace", "edit.replace", "Ctrl+H", needs="file"),
     Item("Find Next", "edit.find_next", "F3", needs="file"),
     Item("Find Previous", "edit.find_previous", "Shift+F3", needs="file"),
+    Item("Find in Files\u2026", "window.find_in_files", "Ctrl+Shift+F"),
+    Item("Replace in Files\u2026", "window.replace_in_files", "Ctrl+Shift+H"),
     SEPARATOR,
     Item("Toggle Comment", "edit.toggle_comment", "Ctrl+/", needs="file"),
-    Item("Move Line Up", "edit.move_line_up", "Alt+Up", needs="file"),
-    Item("Move Line Down", "edit.move_line_down", "Alt+Down", needs="file"),
-    Item("Duplicate Line", "edit.duplicate_line", "Ctrl+Shift+D", needs="file"),
-    Item("Delete Line", "edit.delete_line", "Ctrl+Shift+K", needs="file"),
-    Item("Sort Lines", "edit.sort_lines", needs="file"),
-    Item("Join Lines", "edit.join_lines", needs="file"),
-    Item("Upper Case", "edit.upper_case", needs="file"),
-    Item("Lower Case", "edit.lower_case", needs="file"),
-    SEPARATOR,
-    Item("Expand Selection", "edit.expand_selection", "Shift+Alt+Right", needs="file"),
-    Item("Shrink Selection", "edit.shrink_selection", "Shift+Alt+Left", needs="file"),
-    Item("Select to Matching Bracket", "edit.select_to_matching_bracket", needs="file"),
-    Item("Select Next Match", "edit.select_next_match", "Ctrl+D", needs="file"),
-    Item("Select All Matches", "edit.select_all_matches", "Ctrl+Shift+L", needs="file"),
-    Item("Add Caret Above", "edit.add_caret_above", "Ctrl+Alt+Up", needs="file"),
-    Item("Add Caret Below", "edit.add_caret_below", "Ctrl+Alt+Down", needs="file"),
-    SEPARATOR,
     Item("Format Document", "edit.format_document", "Shift+Alt+F", needs="file"),
     Item("Format Selection", "edit.format_selection", "Ctrl+K Ctrl+F", needs="file"),
-    Item("Organize Imports", "edit.organize_imports", "Shift+Alt+O", needs="file"),
     Item("Quick Fix\u2026", "edit.quick_fix", "Ctrl+.", needs="file"),
-    Item("Extract Variable", "edit.extract_variable", "Ctrl+Alt+V", needs="file"),
-    Item("Extract Function", "edit.extract_function", "Ctrl+Alt+M", needs="file"),
-    Item("Inline Variable", "edit.inline_variable", "Ctrl+Alt+I", needs="file"),
     Item("Insert Snippet\u2026", "edit.insert_snippet", needs="file"),
     Item("Document the Function", "edit.document_function", "Ctrl+K Ctrl+D", needs="file"),
     Item("Show What the Call Takes", "edit.show_call", "Ctrl+Shift+Space", needs="file"),
+    Group(
+        "Refactor",
+        (
+            Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="code"),
+            Item("Extract Variable", "edit.extract_variable", "Ctrl+Alt+V", needs="file"),
+            Item("Extract Function", "edit.extract_function", "Ctrl+Alt+M", needs="file"),
+            Item("Inline Variable", "edit.inline_variable", "Ctrl+Alt+I", needs="file"),
+            Item("Organize Imports", "edit.organize_imports", "Shift+Alt+O", needs="file"),
+        ),
+    ),
     SEPARATOR,
-    Item("Fold", "edit.fold", "Ctrl+-", needs="file"),
-    Item("Unfold", "edit.unfold", "Ctrl+=", needs="file"),
-    Item("Fold All", "edit.fold_all", "Ctrl+Shift+-", needs="file"),
-    Item("Unfold All", "edit.unfold_all", "Ctrl+Shift+=", needs="file"),
+    Group(
+        "Lines",
+        (
+            Item("Move Line Up", "edit.move_line_up", "Alt+Up", needs="file"),
+            Item("Move Line Down", "edit.move_line_down", "Alt+Down", needs="file"),
+            Item("Duplicate Line", "edit.duplicate_line", "Ctrl+Shift+D", needs="file"),
+            Item("Delete Line", "edit.delete_line", "Ctrl+Shift+K", needs="file"),
+            Item("Sort Lines", "edit.sort_lines", needs="file"),
+            Item("Join Lines", "edit.join_lines", needs="file"),
+            Item("Upper Case", "edit.upper_case", needs="file"),
+            Item("Lower Case", "edit.lower_case", needs="file"),
+        ),
+    ),
+    Group(
+        "Selection",
+        (
+            Item("Expand Selection", "edit.expand_selection", "Shift+Alt+Right", needs="file"),
+            Item("Shrink Selection", "edit.shrink_selection", "Shift+Alt+Left", needs="file"),
+            Item("Select to Matching Bracket", "edit.select_to_matching_bracket", needs="file"),
+            Item("Select Next Match", "edit.select_next_match", "Ctrl+D", needs="file"),
+            Item("Select All Matches", "edit.select_all_matches", "Ctrl+Shift+L", needs="file"),
+            Item("Add Caret Above", "edit.add_caret_above", "Ctrl+Alt+Up", needs="file"),
+            Item("Add Caret Below", "edit.add_caret_below", "Ctrl+Alt+Down", needs="file"),
+        ),
+    ),
+    Group(
+        "Folding",
+        (
+            Item("Fold", "edit.fold", "Ctrl+-", needs="file"),
+            Item("Unfold", "edit.unfold", "Ctrl+=", needs="file"),
+            Item("Fold All", "edit.fold_all", "Ctrl+Shift+-", needs="file"),
+            Item("Unfold All", "edit.unfold_all", "Ctrl+Shift+=", needs="file"),
+        ),
+    ),
 )
 GO_MENU = (
+    Item("Go to File\u2026", "window.go_to_file", "Ctrl+P"),
+    Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
+    Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),
+    Item("Go to Line\u2026", "window.go_to_line", "Ctrl+G", needs="file"),
+    SEPARATOR,
     Item("Go to Definition", "window.go_to_definition", "F12", needs="code"),
     Item("Show Definition Here", "window.show_definition", "Alt+F12", needs="code"),
     Item("Go to Declaration", "window.go_to_declaration", needs="file"),
@@ -99,27 +132,27 @@ GO_MENU = (
     Item("Go to Type Definition", "window.go_to_type_definition", needs="code"),
     Item("Find References", "window.find_references", "Shift+F12", needs="code"),
     Item("Manual Page", "window.manual_page", needs="cpp"),
+    SEPARATOR,
     Item("Switch Header/Source", "window.switch_header_source", "Alt+O", needs="cpp"),
     Item("Switch Code/Test", "window.switch_code_test", "Ctrl+Alt+Shift+T", needs="file"),
     Item("Show Assembly", "window.show_assembly", needs="cpp"),
-    Item("Copy GitHub Link", "window.copy_github_link", needs="github"),
-    Item("Rename Symbol\u2026", "window.rename_symbol", "F2", needs="code"),
-    Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
-    Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),
-    Item("Go to Line\u2026", "window.go_to_line", "Ctrl+G", needs="file"),
+    Item("Show in the PDF", "window.show_in_pdf", needs="latex"),
     Item("Go to Matching Bracket", "window.go_to_matching_bracket", "Ctrl+Shift+\\", needs="file"),
-    Item("Toggle Bookmark", "window.toggle_bookmark", "Ctrl+Alt+B", needs="file"),
-    Item("Next Bookmark", "window.next_bookmark", "Ctrl+Alt+J", needs="bookmarks"),
-    Item("Previous Bookmark", "window.previous_bookmark", "Ctrl+Alt+Shift+J", needs="bookmarks"),
-    Item("Bookmarks\u2026", "window.bookmarks", "Ctrl+Alt+Shift+B", needs="bookmarks"),
+    SEPARATOR,
     Item("Next Problem", "window.next_problem", "F4"),
     Item("Previous Problem", "window.previous_problem", "Shift+F4"),
-    Item("Show in the PDF", "window.show_in_pdf", needs="latex"),
     Item("Notes Left in the Code", "window.code_notes"),
     Item("Misspelt Words of the Project", "window.misspelt_words"),
-    Item("Commit of This Line", "window.line_commit", needs="panel.git"),
-    Item("Switch Branch\u2026", "window.switch_branch", needs="panel.git"),
-    Item("New Branch\u2026", "window.new_branch", needs="panel.git"),
+    Group(
+        "Bookmark",
+        (
+            Item("Toggle Bookmark", "window.toggle_bookmark", "Ctrl+Alt+B", needs="file"),
+            Item("Next Bookmark", "window.next_bookmark", "Ctrl+Alt+J", needs="bookmarks"),
+            Item("Previous Bookmark", "window.previous_bookmark", "Ctrl+Alt+Shift+J", needs="bookmarks"),
+            Item("Bookmarks\u2026", "window.bookmarks", "Ctrl+Alt+Shift+B", needs="bookmarks"),
+        ),
+    ),
+    SEPARATOR,
     Item("Last Edit", "window.last_edit", "Ctrl+K Ctrl+Q"),
     Item("Back", "window.back", f"{_ACROSS}Left"),
     Item("Forward", "window.forward", f"{_ACROSS}Right"),
@@ -128,48 +161,61 @@ BUILD_MENU = (
     Item("Build", "meson.build", "Ctrl+B", needs="builds"),
     Item("Build Target\u2026", "window.build_target", needs="targets"),
     Item("Run Test\u2026", "window.run_test", needs="targets"),
-    Item("Reconfigure", "meson.reconfigure", needs="build_folders"),
-    Item("Clean", "meson.clean", needs="build_folders"),
-    Item("Wipe and Rebuild", "meson.wipe_rebuild", needs="wipes"),
     Item("Check the Code", "window.check_code", needs="checks"),
     Item("Load into the Board", "fpga.load", needs="board"),
     Item("Write to Flash\u2026", "fpga.write_flash", needs="flash"),
+    SEPARATOR,
+    Item("Reconfigure", "meson.reconfigure", needs="build_folders"),
+    Item("Clean", "meson.clean", needs="build_folders"),
+    Item("Wipe and Rebuild", "meson.wipe_rebuild", needs="wipes"),
     Item("Cancel", "meson.cancel", needs="builds"),
     SEPARATOR,
     Item("Install\u2026", "window.install_build", needs="build_folders"),
     Item("Make a Package", "meson.package", needs="build_folders"),
     SEPARATOR,
-    Item("New Build Folder\u2026", "window.new_build_folder", needs="build_folders"),
-    Item("Preset\u2026", "window.configure_preset", needs="presets"),
-    Item("Build Folder\u2026", "window.choose_build_folder", needs="build_folders"),
-    Item("Delete a Build Folder\u2026", "window.delete_build_folder", needs="build_folders"),
     Item("Board\u2026", "window.choose_board", needs="boards"),
     Item("Arduino Library\u2026", "window.arduino_library", needs="sketch"),
     Item("Arduino Examples\u2026", "window.arduino_examples", needs="sketch"),
     Item("Build Profile\u2026", "window.choose_build_profile", needs="profiles"),
     Item("Go Module\u2026", "window.choose_go_module", needs="modules"),
+    Item("Preset\u2026", "window.configure_preset", needs="presets"),
+    Group(
+        "Build Folders",
+        (
+            Item("Build Folder\u2026", "window.choose_build_folder", needs="build_folders"),
+            Item("New Build Folder\u2026", "window.new_build_folder", needs="build_folders"),
+            Item("Delete a Build Folder\u2026", "window.delete_build_folder", needs="build_folders"),
+        ),
+    ),
 )
 RUN_MENU = (
     Item("Run File", "window.run_file", "Ctrl+Shift+F10", needs="file"),
     Item("Run Target\u2026", "window.run_target", needs="programs"),
-    Item("Run Options\u2026", "window.run_options", needs="runs"),
     Item("Run Selected Lines", "run.lines", "Alt+Shift+E", needs="script"),
-    Item("Profile File", "window.profile_file", needs="file"),
-    Item("Profile Target\u2026", "window.profile_target", needs="perf"),
-    Item("Profile a Running Program\u2026", "window.profile_running"),
-    Item("Profile Compile Time", "window.profile_compile_time", needs="cpp"),
-    Item("What Fills a Program\u2026", "window.program_sizes", needs="targets"),
-    Item("Stack of a Program\u2026", "window.program_stack", needs="of_c"),
     Item("Simulate", "window.simulate", "F5", needs="simulates"),
-    Item("Find Memory Errors\u2026", "window.find_memory_errors", needs="of_c"),
-    Item("Prove Assertions", "window.prove", needs="proofs"),
-    Item("New Test Bench", "window.new_bench", needs="simulates"),
-    Item("My Commands\u2026", "window.my_commands"),
     Item("Run Again", "run.again", "Shift+F10"),
+    Item("Run Options\u2026", "window.run_options", needs="runs"),
+    Item("My Commands\u2026", "window.my_commands"),
+    Item("Show Its Window\u2026", "window.show_window", needs="prism"),
     SEPARATOR,
     Item("Run All Tests", "tests.run", "Ctrl+T", needs="tests"),
     Item("Run Failed Tests", "tests.run_failed", "Ctrl+Alt+F10", needs="tests"),
     Item("Run Test at Cursor", "window.run_test_at_cursor", "Ctrl+Alt+T", needs="tests"),
+    Item("Find Memory Errors\u2026", "window.find_memory_errors", needs="of_c"),
+    Item("Prove Assertions", "window.prove", needs="proofs"),
+    Item("New Test Bench", "window.new_bench", needs="simulates"),
+    SEPARATOR,
+    Group(
+        "Profile",
+        (
+            Item("Profile File", "window.profile_file", needs="file"),
+            Item("Profile Target\u2026", "window.profile_target", needs="perf"),
+            Item("Profile a Running Program\u2026", "window.profile_running"),
+            Item("Profile Compile Time", "window.profile_compile_time", needs="cpp"),
+            Item("What Fills a Program\u2026", "window.program_sizes", needs="targets"),
+            Item("Stack of a Program\u2026", "window.program_stack", needs="of_c"),
+        ),
+    ),
     SEPARATOR,
     Item("Python Environment\u2026", "window.python_environment", needs="python"),
     Item("Choose Python Environment\u2026", "window.choose_python_environment", needs="python"),
@@ -178,32 +224,37 @@ RUN_MENU = (
 )
 # A panel's item has its title: the window finds it by that.
 VIEW_MENU = (
-    Item("Files", "view.files", needs="panel.files"),
-    Item("Outline", "view.outline", needs="panel.outline"),
-    Item("Git", "view.git", needs="panel.git"),
-    Item("GitHub", "view.github", needs="panel.github"),
-    Item("Agents", "view.agents", needs="panel.agents"),
-    Item("Herdr", "view.herdr", needs="panel.herdr"),
-    Item("Tests", "view.tests", needs="panel.tests"),
-    Item("Meson", "view.meson", needs="panel.meson"),
-    Item("CMake", "view.cmake", needs="panel.cmake"),
-    Item("Cargo", "view.cargo", needs="panel.cargo"),
-    Item("Go", "view.go", needs="panel.go"),
-    Item("Node", "view.node", needs="panel.node"),
-    Item("Python", "view.python", needs="panel.python"),
-    Item("Symbol graph", "view.symbol_graph", needs="panel.symbol_graph"),
-    SEPARATOR,
-    Item("Search", "view.search", needs="panel.search"),
-    Item("Problems", "view.problems", needs="panel.problems"),
-    Item("Build", "view.build", needs="builds"),
-    Item("Output", "view.output", needs="no_build"),
-    Item("Run", "view.run", needs="panel.run"),
-    Item("Debug", "view.debug", needs="panel.debug"),
-    Item("Debug Console", "view.debug_console", needs="panel.debug_console"),
-    Item("Console", "view.console", needs="panel.console"),
-    Item("Variables", "view.variables", needs="panel.variables"),
-    Item("Monitor", "view.monitor", needs="panel.monitor"),
-    Item("Board", "view.board", needs="panel.board"),
+    Group(
+        "Panels",
+        (
+            Item("Files", "view.files", needs="panel.files"),
+            Item("Outline", "view.outline", needs="panel.outline"),
+            Item("Git", "view.git", needs="panel.git"),
+            Item("GitHub", "view.github", needs="panel.github"),
+            Item("Agents", "view.agents", needs="panel.agents"),
+            Item("Herdr", "view.herdr", needs="panel.herdr"),
+            Item("Tests", "view.tests", needs="panel.tests"),
+            Item("Meson", "view.meson", needs="panel.meson"),
+            Item("CMake", "view.cmake", needs="panel.cmake"),
+            Item("Cargo", "view.cargo", needs="panel.cargo"),
+            Item("Go", "view.go", needs="panel.go"),
+            Item("Node", "view.node", needs="panel.node"),
+            Item("Python", "view.python", needs="panel.python"),
+            Item("Symbol graph", "view.symbol_graph", needs="panel.symbol_graph"),
+            SEPARATOR,
+            Item("Search", "view.search", needs="panel.search"),
+            Item("Problems", "view.problems", needs="panel.problems"),
+            Item("Build", "view.build", needs="builds"),
+            Item("Output", "view.output", needs="no_build"),
+            Item("Run", "view.run", needs="panel.run"),
+            Item("Debug", "view.debug", needs="panel.debug"),
+            Item("Debug Console", "view.debug_console", needs="panel.debug_console"),
+            Item("Console", "view.console", needs="panel.console"),
+            Item("Variables", "view.variables", needs="panel.variables"),
+            Item("Monitor", "view.monitor", needs="panel.monitor"),
+            Item("Board", "view.board", needs="panel.board"),
+        ),
+    ),
     Item("Terminal", "window.terminal", "Ctrl+`"),
     Item("New Terminal", "window.new_terminal", "Ctrl+Shift+`"),
     SEPARATOR,
@@ -215,19 +266,31 @@ VIEW_MENU = (
     Item("Block Diagram", "window.blocks", needs="simulates"),
     Item("Chip", "window.chip", needs="simulates"),
     SEPARATOR,
+    Item("Command Palette\u2026", "window.command_palette", "Ctrl+Shift+P"),
     Item("Show or Hide the Last Panel", "window.toggle_panel", "Ctrl+J"),
     Item("Move Tab to the Other Side", "window.move_tab", "Ctrl+Alt+\\", needs="file"),
-    Item("Wrap Long Lines", "window.wrap_lines", "Alt+Z", needs="file"),
-    Item("Types and Argument Names", "window.code_hints"),
-    Item("Function Headers at the Top", "window.kept_headers"),
-    Item("Indentation Lines", "window.indent_guides"),
-    Item("Spaces and Tabs", "window.spaces_shown"),
-    Item("Text Suggested as You Type", "window.suggestions"),
-    Item("Misspelt Words", "window.spelling"),
-    Item("Who Wrote Each Line", "window.authors", needs="panel.git"),
-    Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),
-    Item("Zoom Out", "window.zoom_out", "Ctrl+Alt+-"),
-    Item("Usual Size", "window.zoom_reset", "Ctrl+Alt+0"),
+    SEPARATOR,
+    Group(
+        "In the Editor",
+        (
+            Item("Wrap Long Lines", "window.wrap_lines", "Alt+Z", needs="file"),
+            Item("Types and Argument Names", "window.code_hints"),
+            Item("Function Headers at the Top", "window.kept_headers"),
+            Item("Indentation Lines", "window.indent_guides"),
+            Item("Spaces and Tabs", "window.spaces_shown"),
+            Item("Text Suggested as You Type", "window.suggestions"),
+            Item("Misspelt Words", "window.spelling"),
+            Item("Who Wrote Each Line", "window.authors", needs="panel.git"),
+        ),
+    ),
+    Group(
+        "Zoom",
+        (
+            Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),
+            Item("Zoom Out", "window.zoom_out", "Ctrl+Alt+-"),
+            Item("Usual Size", "window.zoom_reset", "Ctrl+Alt+0"),
+        ),
+    ),
     SEPARATOR,
     Item("Reset Layout", "window.reset_layout"),
 )
@@ -276,31 +339,45 @@ DEBUG_MENU = (
     Item("Pause", "debug.pause", needs="debugging"),
     Item("Restart", "debug.restart"),
     Item("Stop", needs="debugging"),
+    SEPARATOR,
     Item("Show Value as Table", "window.show_value", needs="debugging"),
     Item(SHOW_MEMORY, "window.show_memory", needs="memory"),
     Item(STOP_ON_CHANGE, "window.stop_on_change", needs="memory"),
     SEPARATOR,
     Item("Toggle Breakpoint", "window.toggle_breakpoint", "Ctrl+F8", needs="file"),
-    Item("Edit Breakpoint\u2026", "window.edit_breakpoint", needs="file"),
-    Item("Hit Count\u2026", "window.edit_hit_count", needs="file"),
-    Item("Add Log Point\u2026", "window.add_logpoint", needs="file"),
-    Item("Toggle Breakpoint Enabled", "debug.toggle_breakpoint_enabled", needs="file"),
+    Group(
+        "Breakpoint",
+        (
+            Item("Edit Breakpoint\u2026", "window.edit_breakpoint", needs="file"),
+            Item("Hit Count\u2026", "window.edit_hit_count", needs="file"),
+            Item("Add Log Point\u2026", "window.add_logpoint", needs="file"),
+            Item("Toggle Breakpoint Enabled", "debug.toggle_breakpoint_enabled", needs="file"),
+        ),
+    ),
 )
 # The text editor keeps Ctrl+arrows and Ctrl+Z, and F7/F8 are the debugger's; Alt+F5 steps through
 # changes as in VS Code.
-REVIEW_MENU = (
+GIT_MENU = (
+    Item("Switch Branch\u2026", "window.switch_branch", needs="panel.git"),
+    Item("New Branch\u2026", "window.new_branch", needs="panel.git"),
+    Item("Commit of This Line", "window.line_commit", needs="panel.git"),
+    Item("Copy GitHub Link", "window.copy_github_link", needs="github"),
+    SEPARATOR,
     Item("Review Uncommitted Changes", "review.changes", "Ctrl+Alt+G", needs="git"),
     Item("Review Branch", "review.branch", needs="git"),
+    SEPARATOR,
     Item("Stage or Unstage Lines", "window.stage_lines", "Ctrl+Alt+A", needs="file_diff"),
     Item("Discard Lines", "window.discard_lines", "Ctrl+Alt+Z", needs="file_diff"),
-    Item("Keep Change", "review.keep", "Ctrl+Alt+K", needs="review"),
-    Item("Drop Change", "review.drop", "Ctrl+Alt+R", needs="review"),
     Item("Next Change", "review.next", "Alt+F5", needs="diff"),
     Item("Previous Change", "review.previous", "Shift+Alt+F5", needs="diff"),
+    SEPARATOR,
     Item("Next Conversation", "review.next_talk", "Alt+F8", needs="pull"),
     Item("Previous Conversation", "review.previous_talk", "Shift+Alt+F8", needs="pull"),
     Item("Next File to Review", "review.next_file", "Ctrl+Alt+N", needs="pull"),
     Item("Conversation Below or Beside", "review.move_talk", needs="pull"),
+    SEPARATOR,
+    Item("Keep Change", "review.keep", "Ctrl+Alt+K", needs="review"),
+    Item("Drop Change", "review.drop", "Ctrl+Alt+R", needs="review"),
     Item("Keep All Changes", "review.keep_all", "Ctrl+Alt+Shift+K", needs="review"),
 )
 # The window's menu fields and what each holds.
@@ -313,18 +390,29 @@ BAR = {
     "run_menu": RUN_MENU,
     "debug_menu": DEBUG_MENU,
     "cells_menu": CELLS_MENU,
-    "review_menu": REVIEW_MENU,
+    "git_menu": GIT_MENU,
 }
 
 
 def items() -> list[Item]:
     """Every item a key can be given to."""
-    return [item for menu in BAR.values() for item in menu if item != SEPARATOR and item.id]
+    return [item for menu in BAR.values() for item in flat(menu) if item.id]
+
+
+def flat(menu: Iterable[Item | Group | str]) -> list[Item]:
+    """Its items and those of its submenus."""
+    return [item for entry in menu if entry != SEPARATOR for item in (flat(entry.items) if isinstance(entry, Group) else [entry])]
+
+
+def path_of(menu: str, item: Item) -> str:
+    """"Run > Profile > Profile File", as the manual says it."""
+    group = next((entry.text for entry in BAR[menu] if isinstance(entry, Group) and item in entry.items), "")
+    return " > ".join(filter(None, [menu.removesuffix("_menu").capitalize(), group, item.text.replace("&", "")]))
 
 
 def id_of(menu: str, text: str) -> str:
     """The id of the item that reads `text`; "" for one the window made itself, a kernel's."""
-    return next((item.id for item in BAR[menu] if item != SEPARATOR and item.text.replace("&", "") == text), "")
+    return next((item.id for item in flat(BAR[menu]) if item.text.replace("&", "") == text), "")
 
 
 _BUILDERS = ("meson.", "cmake.", "cargo.", "go.", "node.", "fpga.", "mcu.", "arduino.")
@@ -398,6 +486,7 @@ _NOT_IN_MENUS = {
     "run.profile_running": "Profiling a running program",
     "run.profile_compiling": "Timing the compiler",
     "run.sizes": "Reading what fills a program",
+    "run.window_picture": "Drawing the window",
     "run.open_profile": "Reading the profile",
 }
 
@@ -414,20 +503,20 @@ def default_keys() -> dict[str, str]:
     return {item.id: item.key for item in items() if item.key}
 
 
-def prism_items(menu: Iterable[Item | str], keys: Mapping[str, str], there: Collection[str]) -> list:
-    """The menu as prism.menu() takes it, each item with its key in `keys`. `there`: the needs met."""
-    return [
-        item
-        if item == SEPARATOR
-        else {
-            "text": item.text,
-            "shortcut": keys.get(item.id, ""),
-            "enabled": item.needs not in GREYED or item.needs in there,
-        }
-        for item in _without_stray_separators(
-            item for item in menu if item == SEPARATOR or _shown(item, there)
-        )
-    ]
+def prism_items(menu: Iterable[Item | Group | str], keys: Mapping[str, str], there: Collection[str], on: Mapping[str, bool] = {}) -> list:
+    """The menu as prism.menu() takes it, each item with its key in `keys`. `there`: the needs met; `on`: by id, of what is shown or
+    not, whether it is."""
+    entries = []
+    for entry in menu:
+        if isinstance(entry, Group):
+            inside = prism_items(entry.items, keys, there, on)
+            entries += inside if len(inside) < 2 else [{"text": entry.text, "items": inside}]
+        elif entry == SEPARATOR:
+            entries.append(entry)
+        elif _shown(entry, there):
+            enabled = entry.needs not in GREYED or entry.needs in there
+            entries.append({"text": entry.text, "shortcut": keys.get(entry.id, ""), "enabled": enabled, **({"checked": on[entry.id]} if entry.id in on else {})})
+    return _without_stray_separators(entries)
 
 
 def usable(item: Item, there: Collection[str]) -> bool:
@@ -443,9 +532,9 @@ def _shown(item: Item, there: Collection[str]) -> bool:
     return not item.needs or item.needs in GREYED or item.needs in there
 
 
-def _without_stray_separators(items: Iterable[Item | str]) -> list[Item | str]:
+def _without_stray_separators(items: Iterable[dict | str]) -> list[dict | str]:
     """None first, last or twice in a row."""
-    kept: list[Item | str] = []
+    kept: list[dict | str] = []
     for item in items:
         if item != SEPARATOR or (kept and kept[-1] != SEPARATOR):
             kept.append(item)

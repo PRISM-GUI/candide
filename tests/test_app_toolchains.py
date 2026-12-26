@@ -4,6 +4,7 @@ import json
 
 import prism
 import pytest
+from conftest import menu_items
 from tests_helpers_toolchain import GO, NODE, needs_go, write
 
 from candide.app import build_window
@@ -26,7 +27,7 @@ def opened(tmp_path):
 
 
 def _items(window, menu):
-    return [item["text"] for item in window._menu_bar._shown[menu] if item != "-"]
+    return [item["text"] for item in menu_items(window, menu)]
 
 
 def _panel_items(window, label):

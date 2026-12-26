@@ -73,7 +73,7 @@ def test_the_git_panes_actions_are_in_the_palette_in_its_words(tmp_path):
             assert not [row for row in _palette(window, app, "") if row.startswith("git.")]
             _on_logic_thread(window, app, lambda: setattr(window.git_more, "items", ["Take back: a merge", "-", *window.git_more.items]))
             assert _palette(window, app, "merge")[0] == "Git: Take back: a merge"
-            assert not [row for row in _palette(window, app, "review") if row.startswith("Git: Review")]  # the Review menu has them
+            assert {row.partition("  ")[0] for row in _palette(window, app, "review") if row.startswith("Git: Review")} == {"Git: Review Branch", "Git: Review Uncommitted Changes"}  # once: the menu's
             _on_logic_thread(window, app, lambda: window._quick.show(">commit"))
             assert window.quick_results.to_list()[0] == "Git: Commit…"
             _on_logic_thread(window, app, window._quick.accept)

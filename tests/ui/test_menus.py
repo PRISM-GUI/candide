@@ -1,16 +1,23 @@
 """What each project gets in its menus, and what is grey."""
 
+import pathlib
+import re
+
 import pytest
 
 from candide.ui import menus
 
 
+def _flat(items):
+    return [each for item in items for each in (_flat(item["items"]) if item != "-" and "items" in item else [item])]
+
+
 def _texts(menu, *there):
-    return [item if item == "-" else item["text"] for item in menus.prism_items(menu, {}, there)]
+    return [item if item == "-" else item["text"] for item in _flat(menus.prism_items(menu, {}, there))]
 
 
 def _enabled(menu, *there):
-    return {item["text"]: item["enabled"] for item in menus.prism_items(menu, {}, there) if item != "-"}
+    return {item["text"]: item["enabled"] for item in _flat(menus.prism_items(menu, {}, there)) if item != "-"}
 
 
 def test_a_project_without_a_build_has_nothing_to_build():
@@ -20,7 +27,7 @@ def test_a_project_without_a_build_has_nothing_to_build():
 
 
 def test_an_fpga_project_simulates_and_has_no_build_folder():
-    assert _texts(menus.BUILD_MENU, "builds") == ["Build", "Cancel"]
+    assert _texts(menus.BUILD_MENU, "builds") == ["Build", "-", "Cancel"]
     assert "Simulate" in _texts(menus.RUN_MENU, "builds", "simulates")
     assert "Simulate" not in _texts(menus.RUN_MENU, "builds", "build_folders")
     assert menus.said("fpga.simulate") == "Simulate"
@@ -66,18 +73,53 @@ def test_c_and_cpp_projects_alone_switch_to_a_header():
 def test_what_waits_for_a_file_or_a_debugger_is_grey_not_gone():
     assert _enabled(menus.DEBUG_MENU)["Step Over"] is False
     assert _enabled(menus.DEBUG_MENU, "debugging")["Step Over"] is True
-    assert not any(_enabled(menus.EDIT_MENU).values())
+    assert [text for text, on in _enabled(menus.EDIT_MENU).items() if on] == ["Find in Files\u2026", "Replace in Files\u2026"]
 
 
 def test_no_separator_is_left_alone():
     for there in ((), ("builds",), ("panel.run",)):
         for menu in menus.BAR.values():
-            texts = _texts(menu, *there)
+            texts = [item if item == "-" else item["text"] for item in menus.prism_items(menu, {}, there)]
             assert "-" not in (texts[:1] + texts[-1:])
             assert all(a != "-" or b != "-" for a, b in zip(texts, texts[1:]))
 
 
 def test_every_need_is_known():
-    known = menus.GREYED | {"", "builds", "build_folders", "targets", "programs", "checks", "of_c", "wipes", "profiles", "modules", "boards", "sketch", "board_debug", "perf", "simulates", "proofs", "board", "flash", "runs", "no_build", "presets", "cpp", "latex", "python", "review", "git", "pull", "diff", "file_diff", "github", "template", "file_changes", "notebook", "script", "cells", "pieces", "kept", "memory"}
-    needs = {item.needs for menu in menus.BAR.values() for item in menu if item != "-"}
+    known = menus.GREYED | {"", "builds", "build_folders", "targets", "programs", "checks", "of_c", "wipes", "profiles", "modules", "boards", "sketch", "board_debug", "perf", "prism", "simulates", "proofs", "board", "flash", "runs", "no_build", "presets", "cpp", "latex", "python", "review", "git", "pull", "diff", "file_diff", "github", "template", "file_changes", "notebook", "script", "cells", "pieces", "kept", "memory"}
+    needs = {item.needs for menu in menus.BAR.values() for item in menus.flat(menu)}
     assert {need for need in needs - known if not need.startswith("panel.")} == set()
+
+
+def test_what_goes_together_is_one_submenu_unless_the_project_has_one_of_it():
+    run = menus.prism_items(menus.RUN_MENU, {}, {"file", "cpp"})
+    (profile,) = [item for item in run if item != "-" and item["text"] == "Profile"]
+    assert [item["text"] for item in profile["items"]] == ["Profile File", "Profile a Running Program\u2026", "Profile Compile Time"]
+    alone = (menus.Group("More", (menus.Item("One", "x.one"), menus.Item("Two", "x.two", needs="cpp"))),)
+    assert [item["text"] for item in menus.prism_items(alone, {}, ())] == ["One"]
+
+
+def test_what_is_shown_is_ticked():
+    shown = _flat(menus.prism_items(menus.VIEW_MENU, {}, (), {"window.spelling": True, "window.spaces_shown": False}))
+    ticks = {item["text"]: item["checked"] for item in shown if item != "-" and "checked" in item}
+    assert ticks == {"Misspelt Words": True, "Spaces and Tabs": False}
+
+
+def test_no_menu_is_longer_than_a_small_screen():
+    everything = {item.needs for menu in menus.BAR.values() for item in menus.flat(menu)}
+    for name, menu in menus.BAR.items():
+        assert len(menus.prism_items(menu, {}, everything)) <= 34, name
+
+
+def test_the_manual_and_the_messages_name_the_items_where_they_are():
+    """"Run > Profile > Profile File": a path to nowhere sends the reader looking."""
+    paths = [menus.path_of(menu, item).rstrip("\u2026") for menu, items in menus.BAR.items() for item in menus.flat(items)]
+    groups = [f"{menu.removesuffix('_menu').capitalize()} > {entry.text}" for menu, items in menus.BAR.items() for entry in items if isinstance(entry, menus.Group)]
+    root = pathlib.Path(__file__).parents[2]
+    files = [*(root / "docs/manual").glob("*.md"), root / "README.md", root / "docs/release-notes/next.md", *(root / "src/candide").rglob("*.py")]
+    lost = []
+    for file in files:
+        text = re.sub(r"\s*\n\s*", " ", file.read_text("utf-8")).replace("\\u2026", "\u2026")
+        for said in re.finditer(r"\b(?:File|Edit|View|Go|Build|Run|Debug|Review|Git) > [A-Z][^\"`]{0,80}", text):
+            if not said[0].startswith((*paths, *groups)):
+                lost.append(f"{file.name}: {said[0]}")
+    assert lost == []

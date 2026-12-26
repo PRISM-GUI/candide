@@ -13,6 +13,25 @@ from candide.ui import menus
 from candide.ui.window_commands import window_action
 
 _TYPED_IN = {"agents": "ag_prompt", "console": "console_input", "debug_console": "debug_console_input", "search": "se_query"}
+# Items that act with those of another menu than the one they are in.
+_ACTS_IN = {
+    "window.go_to_file": "file_menu",
+    "window.command_palette": "file_menu",
+    "window.find_in_files": "file_menu",
+    "window.replace_in_files": "file_menu",
+    "window.rename_symbol": "go_menu",
+    "window.copy_github_link": "go_menu",
+}
+# What is shown or not, by its item: ticked when it is.
+_SETTINGS = {
+    "window.code_hints": "code_hints",
+    "window.kept_headers": "kept_headers",
+    "window.indent_guides": "indent_guides",
+    "window.spaces_shown": "spaces_shown",
+    "window.suggestions": "suggestions",
+    "window.spelling": "spelling",
+    "window.authors": "line_authors",
+}
 
 
 class MenuBar:
@@ -40,6 +59,7 @@ class MenuBar:
         languages = (core.languages.for_path(f"a.{suffix}") for suffix in suffixes)
         self._has_presets = bool({"CMakePresets.json", "CMakeUserPresets.json"} & set(core.workspace.files()))
         self._has_cpp = any(language is not None and language.name == "cpp" for language in languages)
+        self.w._window_tab.files_changed()
         self._has_latex = "tex" in suffixes and core.papers is not None
         self.refresh()
 
@@ -57,13 +77,17 @@ class MenuBar:
         there = self._there()
         self.w._trends.offer(there)
         for menu, items in menus.BAR.items():
-            shown = menus.prism_items(items, self._keys, there) if menu != "debug_menu" or "panel.debug" in there else []
+            shown = menus.prism_items(items, self._keys, there, self._on()) if menu != "debug_menu" or "panel.debug" in there else []
             if menu == "cells_menu" and "notebook" in there:
                 shown += self.w._notebooks.kernel_items()
             if shown != self._shown.get(menu):
                 self._shown[menu] = shown
                 getattr(self.w, menu).items = shown
                 getattr(self.w, f"{menu}_there").value = bool(shown)
+
+    def _on(self) -> dict[str, bool]:
+        settings, document = self.w.core.settings.current, self.w._documents.get(self.w._path)
+        return {"window.wrap_lines": document is not None and document.wrap, **{id: getattr(settings, name) for id, name in _SETTINGS.items()}}
 
     def _there(self) -> set[str]:
         """The needs met now (see menus.py)."""
@@ -87,6 +111,7 @@ class MenuBar:
             "profiles": w._meson.system == "cargo",
             "modules": w._meson.system == "go" and len(w._meson.call("folders") or []) > 1,
             "perf": sys.platform == "linux" and w._meson.system in COMPILED,
+            "prism": w._window_tab.there,
             "runs": w.current_path is not None or w._meson.system in WITH_TARGETS,
             "simulates": w._waves.there,
             "proofs": w._waves.has_proofs,
@@ -125,8 +150,8 @@ class MenuBar:
         return [
             (self._said(menu, item), functools.partial(self._choose, menu, item.text))
             for menu, items in menus.BAR.items()
-            for item in items
-            if item != menus.SEPARATOR and item.id != "window.command_palette" and menus.usable(item, there)
+            for item in menus.flat(items)
+            if item.id != "window.command_palette" and menus.usable(item, there)
         ]
 
     def _said(self, menu: str, item: menus.Item) -> str:
@@ -136,7 +161,8 @@ class MenuBar:
 
     def _choose(self, menu: str, label: str) -> None:
         w, text = self.w, label.replace("&", "")
-        action = window_action(menus.id_of(menu, text))
+        id = menus.id_of(menu, text)
+        action = window_action(id)
         if action is not None:
             action(w)
             return
@@ -149,7 +175,7 @@ class MenuBar:
             "run_menu": w._run_chosen,
             "debug_menu": w._debug.chosen,
             "cells_menu": w._cells_chosen,
-        }[menu](text)
+        }[_ACTS_IN.get(id, menu)](text)
 
     def _view_chosen(self, label: str) -> None:
         actions = {

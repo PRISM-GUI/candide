@@ -61,7 +61,7 @@ _BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
 PANEL = "git"
 _HISTORY_TAB = 1
 TAKE_LAST_BACK = "Take back: "
-_REVIEWS = ["Review changes", "Review branch"]  # in the Review menu too
+_REVIEWS = ["Review changes", "Review branch"]  # in the Git menu too
 _MORE = [*_REVIEWS, "Stage all", "Unstage all"]
 _OFF = "Git is off: activate to trust this folder"
 
@@ -246,8 +246,8 @@ class GitSide:
             lambda _clicks: setattr(window.pr_popup, "open", False)
         )
         self._menu_row: Row | None = None
-        window.git_menu.on_open(self._menu_items)
-        window.git_menu.on_choice(self._menu_choice)
+        window.gt_menu.on_open(self._menu_items)
+        window.gt_menu.on_choice(self._menu_choice)
         window.discard_yes.observe(lambda _clicks: self._said_yes())
         window.discard_no.observe(
             lambda _clicks: setattr(window.discard_popup, "open", False)
@@ -351,7 +351,7 @@ class GitSide:
                 vb.widget(w.git_commit),
                 vb.tree(w.git_rows, detail=False, filter=True),
                 vb.when_empty(w.git_none),
-                vb.context_menu(w.git_menu),
+                vb.context_menu(w.gt_menu),
             )
         )
 

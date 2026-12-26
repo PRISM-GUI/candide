@@ -44,7 +44,7 @@ ollama pull qwen2.5-coder:1.5b-base                                    # or Olla
 ```
 
 Then in "File > Settings… > Suggestions" type its address, `http://localhost:8080/v1` (Ollama: `http://localhost:11434/v1`, and the model's name), press
-"Save and Try", which says how long it takes to answer, and check the box above. "View > Text Suggested as You Type" turns it off and on. A lab's server
+"Save and Try", which says how long it takes to answer, and check the box above. "View > In the Editor > Text Suggested as You Type" turns it off and on. A lab's server
 does as well (vLLM, llama.cpp): give the name of the environment variable that holds your key, and the file of its certificate when the system does not know it.
 
 The model must be one that fills in the middle of a text, as those made for code do (Qwen Coder, StarCoder, Codestral, DeepSeek Coder); one made to chat answers beside the

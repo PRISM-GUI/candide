@@ -18,7 +18,7 @@ can merge or discard them later.
 Instead of merging a worktree session at once, choose Review in its ⋯ menu (or R on a
 leftover). The panel lists the changed files. Each opens in a review tab: the agent's version,
 with "Keep · Drop" above each change and the removed lines struck through. Keep copies the change
-into your file; Drop takes it out of the agent's. The Review menu does the same from the keyboard
+into your file; Drop takes it out of the agent's. The Git menu does the same from the keyboard
 on the change at the caret: Keep Change (Ctrl+Alt+K), Drop Change (Ctrl+Alt+R), Next Change
 (Alt+F5) and Previous Change (Shift+Alt+F5), which go on to the next or previous file, and Keep
 All Changes (Ctrl+Alt+Shift+K), which leaves the changes that conflict with yours. You can edit a

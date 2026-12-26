@@ -32,7 +32,7 @@ def _shown(window, app):
 def test_no_item_is_without_an_action():
     sources = pathlib.Path(candide.__file__).parent.rglob("*.py")
     code = "".join(path.read_text("utf-8") for path in sources if path.name != "menus.py").replace("\\u2026", "…")
-    texts = {item.text.replace("&", ""): item.id for menu in menus.BAR.values() for item in menu if item != menus.SEPARATOR}
+    texts = {item.text.replace("&", ""): item.id for menu in menus.BAR.values() for item in menus.flat(menu)}
     assert not [text for text, id in texts.items() if window_action(id) is None and f'"{text}"' not in code]
 
 
@@ -48,7 +48,7 @@ def test_an_item_is_done_by_its_keys(window):
 @pytest.mark.parametrize("menu, text, seen", [
     ("view_menu", "Zoom In", lambda window: window.core.settings.current.zoom != 100),
     ("go_menu", "Toggle Bookmark", lambda window: window.core.bookmarks.paths() == ["a.py"]),
-    ("file_menu", "Go to File…", lambda window: window.quick_open.open),
+    ("go_menu", "Go to File…", lambda window: window.quick_open.open),
 ])  # fmt: skip
 def test_an_item_chosen_in_a_menu_is_done(window, menu, text, seen):
     with prism.headless(window, timeout=20) as app:

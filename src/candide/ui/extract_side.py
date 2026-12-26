@@ -1,4 +1,4 @@
-"""Edit > Extract Variable, Extract Function and Inline Variable: Candide does it for Python, the language server for the others. The new name is selected
+"""Edit > Refactor > Extract Variable, Extract Function and Inline Variable: Candide does it for Python, the language server for the others. The new name is selected
 wherever it is, so that one types a better one at once. Held by the window, `w`. UI thread, but where it is said."""
 
 from __future__ import annotations

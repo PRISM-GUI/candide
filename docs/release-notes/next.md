@@ -19,8 +19,12 @@ Not released yet. It needs prism-gui 0.1.18.
 - A compiler or a program that prints hundreds of megabytes no longer holds the build, nor fills the memory; colours are read five times faster.
 - **Microcontrollers that crash**: the debugger stops on the line that did it and says why, the tasks of FreeRTOS are listed with the stack each never used, and the
   addresses an ESP32 or another board writes on its serial port as it crashes are followed by their functions and lines.
+- **The time of each line**: after "Profile File" or "Profile Target…" the files show the share of the time of each line beside its number, and the Profile tab lists the slowest lines. For compiled
+  programs it also says how many instructions the processor did in a cycle, the branches it guessed wrong and the cache misses; and each new profile, how much faster it is than the one before.
 - **What fills a program, and how deep its stack goes**: two items of the Run menu show, in the Profile tab, the bytes of each section, folder, file and
   function, for the flash and the RAM of a microcontroller, and the deepest calls of `main`, of each task and interrupt.
+- **The window of a PRISM program beside its code**, in C++ or Python, drawn again after each save: "Run > Show Its Window…". An agent can look at it too.
+- **Candide opens again at the size and place you left it**, and larger the first time.
 - **Manual Page**: what `man` says of the C function at the caret, in a tab.
 - **Check the Code** is there for C and C++ too: clang-tidy reads the files you changed, the open one or the whole project, several at once. Candide installs it in one click.
 - **The Assembly tab shows two more things** of the lines you ask for: the code with its macros replaced, and what the optimizer did or could not do (loops vectorized or not, and why; calls inlined). The assembly of files full of templates, once refused as too long, is shown.
@@ -30,8 +34,8 @@ Not released yet. It needs prism-gui 0.1.18.
   again where you left it. "Debug > Stop" ends the debugged program only, no longer one that runs beside it.
 - **The header of the function you read** stays at the top of the editor, with those of its namespaces, of its class and of the loop you are in, also
   where braces stand alone on their line or the arguments take several. A click on one goes
-  there. "View > Function Headers at the Top" turns it off.
-- **Thin lines show the indentation**, and "View > Spaces and Tabs" each space and tab. **Go to Matching Bracket** (Ctrl+Shift+\) goes to the other of the pair.
+  there. "View > In the Editor > Function Headers at the Top" turns it off.
+- **Thin lines show the indentation**, and "View > In the Editor > Spaces and Tabs" each space and tab. **Go to Matching Bracket** (Ctrl+Shift+\) goes to the other of the pair.
 - **Text suggested as you type**, greyed at the caret, from a model server of your own (llama.cpp, Ollama, vLLM): Tab takes it. Off until you name one in the settings.
 - **An agent writes the commit message**, if you ask in the "…" menu of the Git pane: it comes in the box, for you to read and commit.
 - **Go to Implementation** (Ctrl+Alt+F12) and **Go to Type Definition**: from a method to those that override it, from a class to those made from it, from a variable to its class.
@@ -115,7 +119,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Databases and Excel files** (`.sqlite`, `.db`, `.duckdb`, `.xlsx`) open as tables, with a filter, a sort and a plot, as CSV files do.
 - **LaTeX papers**: "Run File" makes the PDF and shows it beside the text. "Show in the PDF" goes from a line to its place, Ctrl+click in the PDF
   goes back to the line. Errors are in Problems.
-- **Misspelt words**: "View > Misspelt Words" underlines them, "Quick Fix" corrects them, "Go > Misspelt Words of the Project" lists them all.
+- **Misspelt words**: "View > In the Editor > Misspelt Words" underlines them, "Quick Fix" corrects them, "Go > Misspelt Words of the Project" lists them all.
 - **Document the Function** (Ctrl+K Ctrl+D) writes a documentation to fill in, with the parameters, the result and the exceptions, in the style the
   project has already: numpy, Google or Sphinx for Python, Doxygen or JSDoc for the others.
 - **Snippets of your own**: select code, "Edit > Insert Snippet…", give it a name; type the name to have it back, with places to fill in.
@@ -165,9 +169,11 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Language servers** installed by hand while a file is open start at its next save.
 - **A project opens faster**: 2.6 s where it took 3.7, for one of 39,000 files. PRISM watches the files now, without the build folders: what a build writes costs nothing,
   and starting to watch no longer stops the window. The language servers of the files that were open start after the window.
-- **Names in notebooks** have the colours of what they are, and the types and argument names of View > Types and Argument Names, as in a file.
+- **Names in notebooks** have the colours of what they are, and the types and argument names of View > In the Editor > Types and Argument Names, as in a file.
 - **Unsaved edits survive a crash**, of Candide or of the machine. They are kept every two seconds, on your computer and outside the project, and are back
   in their tabs the next time, still unsaved. When the file changed meanwhile, one line asks first. The open tabs come back too.
 - **Emoji** have their own colours; flags, families and skin tones are one picture.
 - **Copy GitHub Link**, on a right click in a file: the address of the selected lines, for a message to a colleague.
-- **Edit menu**: Sort Lines, Join Lines, Upper Case, Lower Case. The status bar counts what is selected.
+- **Shorter menus**: what goes together is in a submenu (Refactor, Lines, Selection, Profile, Breakpoint, Panels, In the Editor…), and what is shown in the editor is ticked. A Git menu has the branches, the
+  commit of a line and the reviews; "Find in Files" is in Edit, "Go to File" in Go. The keys are the same.
+- **Edit > Lines**: Sort Lines, Join Lines, Upper Case, Lower Case. The status bar counts what is selected.

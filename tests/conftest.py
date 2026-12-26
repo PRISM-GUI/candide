@@ -139,3 +139,12 @@ def write_fake_meson(tmp_path, monkeypatch):
         outputs=tmp_path / "meson_outputs.json",
         after=tmp_path / "after",
     )
+
+
+def menu_items(window, menu):
+    """What a menu of the bar shows, its submenus' items in their place."""
+
+    def flat(items):
+        return [each for item in items if item != "-" for each in (flat(item["items"]) if "items" in item else [item])]
+
+    return flat(window._menu_bar._shown[menu])

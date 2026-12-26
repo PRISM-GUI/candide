@@ -26,7 +26,7 @@ Issues, pull requests and releases show the pictures GitHub hosts.
 | Fold, unfold | Ctrl+-, Ctrl+= |
 | Format the selected lines (ruff, black, clang-format or the language server) | Ctrl+K Ctrl+F |
 | Organize the imports (the settings can do it at each save) | Shift+Alt+O |
-| Mark a line with a bookmark, go to the next one (Go > Bookmarks… lists them) | Ctrl+Alt+B, Ctrl+Alt+J |
+| Mark a line with a bookmark, go to the next one (Go > Bookmark > Bookmarks… lists them) | Ctrl+Alt+B, Ctrl+Alt+J |
 
 ## Writing pages
 
@@ -104,7 +104,7 @@ Python through basedpyright (or ty, pyright, pylsp: "Choose Language Server…")
 C and C++ through clangd with the active build folder's `compile_commands.json`, Rust, Fortran and more: see
 [Languages](languages.md). Hover, go to
 definition and declaration, implementation (the methods that override this one, the classes made from this one: Ctrl+Alt+F12), type definition, references, symbols, rename, problems as you type, and the quick fixes and refactorings each server knows (Ctrl+.). One that creates, renames or deletes files is shown first, and Edit > Undo File Changes takes it back.
-Types, functions and macros have the colour the server gives them. "View > Types and Argument Names" shows, within the lines, what the
+Types, functions and macros have the colour the server gives them. "View > In the Editor > Types and Argument Names" shows, within the lines, what the
 code leaves out. The completions open as you type a name, after a dot (`->` and `::` in C++), and with Ctrl+Space. Beside the list is what the name picked is: its signature and its documentation, which
 the wheel scrolls. A function picked from the completions brings its arguments: Tab goes from one to the next. A name that is not
 imported yet is among them too, with where it comes from beside it: taking it adds the import, or the `#include`, at the top of the file. One Ctrl+Z
@@ -115,28 +115,28 @@ are; "Go There" goes to it. "Go > Last Edit" (Ctrl+K Ctrl+Q) goes back to where 
 
 While you scroll in a long function, its first line stays at the top of the editor, below those of its namespaces and of its class.
 A click on one goes there. A brace alone on its line shows as the line that names what it opens.
-"View > Function Headers at the Top" turns this off. With Neovim's keys it is always off.
+"View > In the Editor > Function Headers at the Top" turns this off. With Neovim's keys it is always off.
 
-Thin lines show the steps of the indentation in code; "View > Indentation Lines" turns them off. "View > Spaces and Tabs" shows each space as
+Thin lines show the steps of the indentation in code; "View > In the Editor > Indentation Lines" turns them off. "View > In the Editor > Spaces and Tabs" shows each space as
 a dot and each tab as an arrow, and underlines in red the no-break spaces that come with code pasted from a web page. "Go > Go to Matching Bracket"
-(Ctrl+Shift+\) goes from a bracket to the other of the pair, or to the one open around the caret; "Edit > Select to Matching Bracket" selects
+(Ctrl+Shift+\) goes from a bracket to the other of the pair, or to the one open around the caret; "Edit > Selection > Select to Matching Bracket" selects
 all that is between.
 
 ## Extract a variable or a function
 
-Select an expression, then "Edit > Extract Variable" (Ctrl+Alt+V): it gets a name, on a line of its own above. Select statements, then "Edit >
-Extract Function" (Ctrl+Alt+M): they become a function above the one they were in, or a method of the same class when they use `self`. It takes what
+Select an expression, then "Edit > Refactor > Extract Variable" (Ctrl+Alt+V): it gets a name, on a line of its own above. Select statements, then "Edit >
+Refactor > Extract Function" (Ctrl+Alt+M): they become a function above the one they were in, or a method of the same class when they use `self`. It takes what
 they read, and gives back what is read after them. The new name is selected in both places: type a better one. When it cannot be done without
 changing what the program does, the status bar says why.
 
-"Edit > Inline Variable" (Ctrl+Alt+I) is the way back: with the caret on a variable, its value is written wherever it is read, and its line goes. The status
+"Edit > Refactor > Inline Variable" (Ctrl+Alt+I) is the way back: with the caret on a variable, its value is written wherever it is read, and its line goes. The status
 bar says so when that value is now computed later, or more than once. The three are in Quick Fix too.
 
 Candide does this itself for Python. For the other languages it asks the language server: clangd, rust-analyzer, gopls and TypeScript's know how.
 
 ## Misspelt words
 
-"View > Misspelt Words" underlines the mistakes one makes when typing, in the code as in the text. "Quick Fix" (Ctrl+.) on such a word
+"View > In the Editor > Misspelt Words" underlines the mistakes one makes when typing, in the code as in the text. "Quick Fix" (Ctrl+.) on such a word
 corrects it, or keeps it as right in this project. "Go > Misspelt Words of the Project" lists those of all its files in the Search panel. They
 are found by [typos](https://github.com/crate-ci/typos), which Candide offers to install for itself the first time: it knows the usual mistakes
 of English rather than every word there is, so names and other languages are left alone. A `typos.toml` in the project is followed.
@@ -182,7 +182,7 @@ The first choice of that tab shows something else of the same lines:
 - **Optimizer**: below each line, what GCC or clang did (✓: a loop vectorized or unrolled, a call inlined) and which loops it could
   not vectorize, and why (✗). When the project does not optimize, it is shown as if it did, with `-O2`.
 
-The Edit menu also sorts the selected lines, joins them, and makes the selection (or the word at the caret) upper or lower case.
+"Edit > Lines" also sorts the selected lines, joins them, and makes the selection (or the word at the caret) upper or lower case.
 The status bar says how much is selected.
 
 ## Building and running
@@ -214,7 +214,7 @@ The status bar says how far a build is, "Build… 37 of 120". On a small machine
 
 The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran; for Rust, Go and
 JavaScript, "Coverage" in the Tests panel does.
-Run a file or a target from the Run menu. The menus only show what fits the project.
+Run a file or a target from the Run menu. The menus only show what fits the project, and what the View menu shows or hides is ticked when it is shown.
 Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
 
 Edits you did not save are kept every two seconds, outside the project, in a folder only you can read. After a crash or a power cut they are back in
@@ -249,14 +249,20 @@ For C, C++, Rust and Fortran, three more, in the same menus:
 
 ## Profiles
 
-"Run > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where
+"Run > Profile > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where
 the time went: a flame graph, and the functions with their own and total time. An agent can be asked how to make
-it faster. A `.folded` file, as py-spy writes, opens the same way.
+it faster, and the files show the share of each line beside its number. A `.folded` file, as py-spy writes, opens the same way.
 
 "What Fills a Program…" shows its bytes in the same way: what is in the flash and the RAM of a microcontroller, by file and function. "Stack of a
 Program…" shows how deep its stack goes, and through which calls.
 
 More: [Profiles](tests-and-runs.md#profiles).
+
+## The window of a PRISM program
+
+"Run > Show Its Window…" keeps the window of a program made with PRISM, in C++ or in Python, beside its code: a picture of it, drawn again after each save.
+
+More: [The window of a PRISM program](tests-and-runs.md#the-window-of-a-prism-program).
 
 ## History
 
@@ -309,8 +315,8 @@ A right click > "Copy GitHub Link" copies the address of the selected lines, at 
   after a pull or a change of branch, to move them to the commit the project now asks for. A submodule where you work is left alone.
 - *Set aside.* "Set changes aside…" in the same menu puts them away with a name (git's stash); they stay in the list, to look at, take
   back or drop. When they are in the way of a checkout, one line offers to carry them along.
-- *Who wrote this line.* The status bar says it for the caret's line; a click opens the commit in the History tab. "View > Who Wrote Each
-  Line" says it for all of them, left of the line numbers.
+- *Who wrote this line.* The status bar says it for the caret's line; a click opens the commit in the History tab. "View > In the Editor >
+  Who Wrote Each Line" says it for all of them, left of the line numbers.
 - *From an older commit.* A right click in the History tab copies it to your branch, undoes it with a new commit, tags it, or resets the
   branch to it. One on a commit with a tag pushes the tag or deletes it; "Push all tags…" is in the "…" menu.
 - What throws away lines (Discard, Drop, Abort, a hard reset) puts the files in the local history first, and says which ones it cannot keep.
@@ -362,7 +368,7 @@ PowerShell, else cmd. New there, and not tried on a real Windows yet.
 
 ## Trends
 
-Every build and test run is kept with its date and commit. "Build > Trends" plots
+Every build and test run is kept with its date and commit. "View > Trends" plots
 them: warnings, compile time per file, time per test, tests that got slower or fail now and then. It also has the files
 that change most and have problems, and the project's TODO, FIXME and HACK notes.
 
