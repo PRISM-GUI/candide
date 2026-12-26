@@ -87,6 +87,25 @@ def test_a_requirements_file_with_its_own_index(tmp_path, line):
     assert packages_for(tmp_path, tmp_path, read_project(tmp_path), ("cdflib",)) == {}
 
 
+@pytest.mark.parametrize("more", ['[[tool.uv.index]]\nurl = "x"\n', '[tool.uv.sources]\nddt = {index = "x"}\n'])
+def test_what_the_folders_above_the_python_project_say_counts(tmp_path, more):
+    below = tmp_path / "a" / "b"
+    below.mkdir(parents=True)
+    project = _project(below)
+    (below / "requirements.txt").write_text("ddt\n")
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text("pip install ddt\n")
+    assert packages_for(tmp_path, below, project, ("ddt",)) == {"ddt": "ddt"}
+    (tmp_path / "a" / "pyproject.toml").write_text(more)
+    assert packages_for(tmp_path, below, project, ("ddt",)) == {}
+
+
+def test_nothing_is_offered_when_a_file_is_not_read(tmp_path):
+    project = _project(tmp_path)
+    (tmp_path / "requirements.txt").write_text("ddt\n" * 200_000)
+    assert packages_for(tmp_path, tmp_path, project, ("ddt",)) == {}
+
+
 def test_a_large_workflow_is_read_fast(tmp_path):
     project = _project(tmp_path, "pip install " * 40_000)
     started = time.process_time()

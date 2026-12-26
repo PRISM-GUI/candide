@@ -42,12 +42,13 @@ def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tup
 def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, modules: Iterable[str]) -> dict[str, str]:
     """What to install for each of `modules`, with the versions the project asks for; without those it names nowhere. `folder`:
     where the Python project is, `root` or below it."""
-    ci = [re.sub(r"\\\r?\n", " ", text) for text in _texts(root, _CI)]
-    if _has_its_own_index(folder) or _uses_another_index([*ci, *_texts(root, _REQUIREMENTS), *_texts(folder, _REQUIREMENTS)]):
+    places = [folder, *(each for each in folder.parents if each.is_relative_to(root))]  # uv reads its settings in those above too
+    ci, others = _texts(root, _CI), [_texts(place, _REQUIREMENTS) for place in places]
+    if ci is None or None in others or any(map(_has_its_own_index, places)) or _uses_another_index([*ci, *itertools.chain.from_iterable(others)]):
         return {}
     wanted = {canonical(_CALLED.get(module, module)): module for module in modules}
     needs = [*(need for _place, need in needs_named(folder, project)), *itertools.chain.from_iterable(map(_installed_by, ci))]
-    elsewhere = {name_in(need) for need in needs if "@" in need} | _sources(folder)
+    elsewhere = {name_in(need) for need in needs if "@" in need}.union(*map(_sources, places))
     found: dict[str, str] = {}
     for need in needs:
         name = name_in(need)
@@ -78,16 +79,16 @@ def _table(said: dict, name: str) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def _texts(root: pathlib.Path, patterns: tuple[str, ...]) -> list[str]:
-    files = itertools.chain.from_iterable(sorted(root.glob(pattern)) for pattern in patterns)
-    return [_read(file) for file in itertools.islice(files, _MOST_FILES)]
-
-
-def _read(path: pathlib.Path) -> str:
+def _texts(root: pathlib.Path, patterns: tuple[str, ...]) -> list[str] | None:
+    """None when one of them is not read: what it says of another index is not known."""
+    files = [file for pattern in patterns for file in sorted(root.glob(pattern)) if not file.is_dir()]
+    if len(files) > _MOST_FILES:
+        return None
     try:
-        return read_regular(path, _MOST_BYTES, allow_symlink=False).decode("utf-8", errors="replace")
+        texts = [read_regular(file, _MOST_BYTES, allow_symlink=False).decode("utf-8", errors="replace") for file in files]
     except OSError:
-        return ""
+        return None
+    return [re.sub(r"\\\r?\n", " ", text) for text in texts]
 
 
 def _plain(need: str) -> str:
