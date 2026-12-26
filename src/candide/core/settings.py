@@ -45,7 +45,7 @@ class Settings(pydantic.BaseModel):
     python_types: bool = False  # type errors of a Python project that has no type checker of its own
     spelling: bool = False  # misspelt words are underlined
     suggestions: bool = False  # what the server below would write next is greyed at the caret
-    kept_headers: bool = True  # the first lines of the class, the function and the loops one reads stay at the top
+    kept_headers: bool = True  # the first lines of the namespaces, the class, the function and the loops one reads stay at the top
     indent_guides: bool = True  # a thin line at each step of the indentation, in code
     spaces_shown: bool = False  # a dot for each space, an arrow for each tab
     line_authors: bool = False  # who wrote each line, left of the line numbers

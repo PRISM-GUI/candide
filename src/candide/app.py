@@ -233,7 +233,7 @@ def status_line(path: str, saved: bool) -> str:
     return f"{path}" + ("" if saved else " (modified)")
 
 
-_MOST_HEADERS = 4  # kept at the top of an editor: a class, a function, and two blocks
+_MOST_HEADERS = 8  # kept at the top of an editor: namespaces, a class, a function and its blocks
 
 
 def highlight_of(core: Core, path: str) -> str:
@@ -3154,7 +3154,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
             tooltip="Without this, only those of a project that sets up a type checker (pyright, mypy, ty…); in the others, what is surely wrong",
         )
         st_spelling = prism.checkbox(False, "Underline misspelt words", tooltip="Found by typos, which knows the usual mistakes of English. Quick Fix corrects one")
-        st_kept_headers = prism.checkbox(True, "Keep the header of the function one reads at the top")
+        st_kept_headers = prism.checkbox(True, "Keep the namespace, the class and the function one reads at the top")
         st_indent_guides = prism.checkbox(True, "Show the steps of the indentation as thin lines")
         st_neovim = prism.checkbox(False, "Neovim keys: your own Neovim edits the text", tooltip="With its configuration, in the folders you trust. Needs nvim")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust. On GitHub's pages, those GitHub hosts")

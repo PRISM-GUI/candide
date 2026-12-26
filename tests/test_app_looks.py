@@ -70,7 +70,7 @@ def test_hints_come_and_go_with_the_menu(window):
 
 def test_the_headers_kept_at_the_top_go_with_the_menu_and_the_settings(window, tmp_path):
     document = window._documents["a.py"]
-    window.app.wait_until(lambda: document.kept_heads == 4, 10)
+    window.app.wait_until(lambda: document.kept_heads == 8, 10)
     window._post(lambda: window.core.commands.run("window.kept_headers"))
     window.app.wait_until(lambda: document.kept_heads == 0, 10)
     (tmp_path / "b.py").write_text(TEXT)
@@ -81,7 +81,7 @@ def test_the_headers_kept_at_the_top_go_with_the_menu_and_the_settings(window, t
     window._post(lambda: window._settings.show())
     window.app.wait_until(lambda: not window.st_kept_headers.value, 10)
     window.st_kept_headers.value = True
-    window.app.wait_until(lambda: window._documents["b.py"].kept_heads == 4, 10)
+    window.app.wait_until(lambda: window._documents["b.py"].kept_heads == 8, 10)
     window._post(lambda: window.open_file("c.md"))
     window.app.wait_until(lambda: "c.md" in window._documents, 10)
     assert window._documents["c.md"].kept_heads == 0

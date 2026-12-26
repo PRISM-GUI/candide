@@ -113,7 +113,8 @@ takes both back (in TypeScript and Rust, two). In a notebook the import goes to 
 "Go > Show Definition Here" (Alt+F12) opens the definition of the name at the caret in a window over the file, to read it without leaving where you
 are; "Go There" goes to it. "Go > Last Edit" (Ctrl+K Ctrl+Q) goes back to where you typed last, and again to the place before.
 
-While you scroll in a long function, its first line stays at the top of the editor, below that of its class. A click on it goes there.
+While you scroll in a long function, its first line stays at the top of the editor, below those of its namespaces and of its class.
+A click on one goes there. A brace alone on its line shows as the line that names what it opens.
 "View > Function Headers at the Top" turns this off. With Neovim's keys it is always off.
 
 Thin lines show the steps of the indentation in code; "View > Indentation Lines" turns them off. "View > Spaces and Tabs" shows each space as
