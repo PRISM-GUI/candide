@@ -41,6 +41,15 @@ def test_a_file_draws_its_window_with_the_arguments_kept_for_it(core, tmp_path):
     assert picture.is_relative_to(tmp_path / ".candide") and picture.name == "app.py.png"
 
 
+def test_its_size_and_its_theme_are_asked_of_prism(core, tmp_path):
+    (tmp_path / "app.py").write_text("import os\nprint(os.environ.get('PRISM_SCREENSHOT_SIZE'), os.environ.get('PRISM_SCREENSHOT_THEME'))\n")
+    said = [core.commands.run(COMMAND, program="app.py", **look)["said"].splitlines()[0] for look in ({}, {"width": 400, "height": 700, "theme": "light"})]
+    assert said == ["None None", "400x700 light"]
+    for wrong in ({"width": 400}, {"width": 5, "height": 5}, {"theme": "blue"}):
+        with pytest.raises(ValueError):
+            core.commands.run(COMMAND, program="app.py", **wrong)
+
+
 def test_what_went_wrong_is_said_and_no_old_picture_is_given(core, tmp_path):
     (tmp_path / "app.py").write_text(DRAWS)
     assert _drawn(core)["picture"]

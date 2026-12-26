@@ -15,6 +15,8 @@ from candide.core.uses_prism import imports_prism, uses_prism
 WINDOW_KEY = "window:"  # its tab among the files; no file in the workspace is named so
 COMMAND = "run.window_picture"
 _MOST_BYTES = 64 << 20
+SIZES = {"Its own size": (0, 0), "400 x 700": (400, 700), "800 x 600": (800, 600), "1280 x 800": (1280, 800), "1920 x 1080": (1920, 1080)}
+THEMES = {"Its own theme": "", "Light": "light", "Dark": "dark"}
 _NO_TARGETS = "The build makes no program"
 
 
@@ -28,12 +30,14 @@ class WindowSide:
         self._again = False  # something was saved since the drawing one waits for began
         self._project_uses = False
         window.wn_again.observe(lambda _clicks: self._draw())
+        for chosen in (window.wn_size, window.wn_theme):
+            chosen.observe(lambda _value: self._draw() if self._program else None)
 
     def build(self, vb) -> None:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: (vb.widget(w.wn_title), vb.spacer(), vb.widget(w.wn_each_save), vb.widget(w.wn_again))),
+                vb.hstack(lambda: (vb.widget(w.wn_title), vb.spacer(), vb.widget(w.wn_size), vb.widget(w.wn_theme), vb.widget(w.wn_each_save), vb.widget(w.wn_again))),
                 vb.visible_if(w.wn_has_said, lambda: vb.widget(w.wn_said)),
                 vb.visible_if(w.wn_there, lambda: vb.canvas(w.wn_picture)),
             )
@@ -91,7 +95,8 @@ class WindowSide:
         self._drawing, self._again, program = True, False, self._program
         w, name = self.w, name_of_target(program) or program
         w.wn_title.value = f"{name}: drawing\u2026"
-        done = w._run_command(COMMAND, worker=w.core.builder, program=program)
+        width, height = SIZES[w.wn_size.value]
+        done = w._run_command(COMMAND, worker=w.core.builder, program=program, width=width, height=height, theme=THEMES[w.wn_theme.value])
         done.add_done_callback(lambda done: self._arrived(program, done))
 
     def _arrived(self, program: str, done: Future) -> None:  # the thread the program was run from

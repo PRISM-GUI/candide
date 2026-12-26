@@ -123,3 +123,15 @@ def test_what_an_agent_writes_is_not_run(window):
     window._workspace_changed(["app.py"])
     window.app.wait_until(lambda: "of an agent" in window._documents["app.py"].text, 20)
     assert not window._window_tab._drawing and _times(window) == 1
+
+
+def test_it_is_drawn_again_at_another_size_or_with_the_other_theme(window):
+    _show(window)
+    asked = []
+    run = window._run_command
+    window._run_command = lambda command, /, worker=None, **given: asked.append(given) or run(command, worker=worker, **given)
+    window._post(lambda: setattr(window.wn_size, "value", "400 x 700"))
+    window.app.wait_until(lambda: len(asked) == 1 and window.wn_title.value == "app.py", 30)
+    window._post(lambda: setattr(window.wn_theme, "value", "Light"))
+    window.app.wait_until(lambda: len(asked) == 2 and window.wn_title.value == "app.py", 30)
+    assert [(each["width"], each["height"], each["theme"]) for each in asked] == [(400, 700, ""), (400, 700, "light")]

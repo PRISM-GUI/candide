@@ -25,7 +25,8 @@ Not released yet. It needs prism-gui 0.1.18.
   programs it also says how many instructions the processor did in a cycle, the branches it guessed wrong and the cache misses; and each new profile, how much faster it is than the one before.
 - **What fills a program, and how deep its stack goes**: two items of the Run menu show, in the Profile tab, the bytes of each section, folder, file and
   function, for the flash and the RAM of a microcontroller, and the deepest calls of `main`, of each task and interrupt.
-- **The window of a PRISM program beside its code**, in C++ or Python, drawn again after each save: "Run > Show Its Window…". An agent can look at it too.
+- **The window of a PRISM program beside its code**, in C++ or Python, drawn again after each save: "Run > Show Its Window…", at another size or
+  in the light or dark theme too. An agent can look at it too.
 - **Candide opens again at the size and place you left it**, and larger the first time.
 - **Manual Page**: what `man` says of the C function at the caret, in a tab.
 - **Check the Code** is there for C and C++ too: clang-tidy reads the files you changed, the open one or the whole project, several at once. Candide installs it in one click.
