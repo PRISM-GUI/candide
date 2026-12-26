@@ -43,7 +43,10 @@ class Settings(pydantic.BaseModel):
     close_pairs: bool = True  # a bracket or a quote typed brings the one that closes it
     code_hints: bool = False  # types and names of arguments, from the language server, within the lines
     spelling: bool = False  # misspelt words are underlined
+    suggestions: bool = False  # what the server below would write next is greyed at the caret
     kept_headers: bool = True  # the first lines of the class, the function and the loops one reads stay at the top
+    indent_guides: bool = True  # a thin line at each step of the indentation, in code
+    spaces_shown: bool = False  # a dot for each space, an arrow for each tab
     line_authors: bool = False  # who wrote each line, left of the line numbers
     review_talk_below: bool = False  # a review's conversation is under the changes, not beside them
     keymap: Keymap = "candide"
@@ -62,6 +65,7 @@ class Settings(pydantic.BaseModel):
     cpu_alert_minutes: int = pydantic.Field(30, ge=0)
     servers: dict[str, str] = {}  # a language's name -> its language server; without one, the first listed
     formatters: dict[str, str] = {}  # a language's name -> what formats it; without one, the first found
+    suggestion_server: dict[str, str] = {}  # url, model, key_variable, certificate: see core/suggestions.py
     keys: dict[str, str] = {}  # a menu item's id or a command's name -> its key ("" for none)
 
 

@@ -20,12 +20,45 @@ format_on_save = true
 wrap = "prose"            # long lines go on in the next row: in "prose" (text and Markdown), "always" or "never"
 servers = { python = "ty" }
 formatters = { python = "black", cpp = "nothing" }  # by default the first one found, or the language server
+indent_guides = false     # thin lines at each step of the indentation, in code
+spaces_shown = true       # a dot for each space, an arrow for each tab
+suggestions = true        # what the server below would write next, greyed at the caret
 close_pairs = false       # a bracket or a quote typed brings the one that closes it
 neovim = true             # your own Neovim edits the text
 
 [keys]
 "window.go_to_file" = "Ctrl+Shift+J"
 "meson.build" = ""           # no key
+```
+
+## Text suggested as you type
+
+A model can propose what comes next: the end of the line, or the lines of a function. It shows greyed at the caret when you stop typing for a moment.
+Tab writes it, Ctrl+Right (Option+Right on a Mac) its next word, Escape drops it, and you can type on without looking at it.
+
+Candide brings no model and calls no service: you name a server. One on your machine is easiest, for example
+
+```sh
+llama-server -hf ggml-org/Qwen2.5-Coder-1.5B-Q8_0-GGUF --port 8080    # llama.cpp
+ollama pull qwen2.5-coder:1.5b-base                                    # or Ollama
+```
+
+Then in "File > Settings… > Suggestions" type its address, `http://localhost:8080/v1` (Ollama: `http://localhost:11434/v1`, and the model's name), press
+"Save and Try", which says how long it takes to answer, and check the box above. "View > Text Suggested as You Type" turns it off and on. A lab's server
+does as well (vLLM, llama.cpp): give the name of the environment variable that holds your key, and the file of its certificate when the system does not know it.
+
+The model must be one that fills in the middle of a text, as those made for code do (Qwen Coder, StarCoder, Codestral, DeepSeek Coder); one made to chat answers beside the
+point. About 8,000 letters before the caret and 2,000 after are sent, to that server only. Nothing is sent of files that hold passwords or keys (`.env`, `*.pem`, a name with
+"secret" or "credential"…), nor while [Neovim](#neovim-keys) edits the text. A project's settings cannot name a server, nor turn this on.
+
+```toml
+suggestions = true
+
+[suggestion_server]
+url = "https://models.my-lab.example/v1"
+model = "qwen3-coder"
+key_variable = "LAB_KEY"
+certificate = "~/lab-ca.pem"
 ```
 
 ## Neovim keys

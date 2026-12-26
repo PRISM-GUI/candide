@@ -9,7 +9,11 @@ Not released yet. It needs prism-gui 0.1.18.
   again where you left it. "Debug > Stop" ends the debugged program only, no longer one that runs beside it.
 - **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
   there. "View > Function Headers at the Top" turns it off.
+- **Thin lines show the indentation**, and "View > Spaces and Tabs" each space and tab. **Go to Matching Bracket** (Ctrl+Shift+\) goes to the other of the pair.
+- **Text suggested as you type**, greyed at the caret, from a model server of your own (llama.cpp, Ollama, vLLM): Tab takes it. Off until you name one in the settings.
+- **An agent writes the commit message**, if you ask in the "…" menu of the Git pane: it comes in the box, for you to read and commit.
 - **Go to Implementation** (Ctrl+Alt+F12) and **Go to Type Definition**: from a method to those that override it, from a class to those made from it, from a variable to its class.
+- **Show Definition Here** (Alt+F12) reads a definition without leaving the file; **Last Edit** (Ctrl+K Ctrl+Q) goes back to where you typed.
 - **A name from the completions brings its import**, or its `#include`: Python, C, C++, Go, TypeScript, Rust. The list says which module each comes from.
 - **The completions open after a dot**, `->` and `::`, with nothing typed yet, in the order the language server means. The list scrolls with the wheel, and what the name
   picked is, its signature and its documentation, shows beside it.

@@ -94,8 +94,16 @@ the wheel scrolls. A function picked from the completions brings its arguments: 
 imported yet is among them too, with where it comes from beside it: taking it adds the import, or the `#include`, at the top of the file. One Ctrl+Z
 takes both back (in TypeScript and Rust, two). In a notebook the import goes to the cell that has the others.
 
+"Go > Show Definition Here" (Alt+F12) opens the definition of the name at the caret in a window over the file, to read it without leaving where you
+are; "Go There" goes to it. "Go > Last Edit" (Ctrl+K Ctrl+Q) goes back to where you typed last, and again to the place before.
+
 While you scroll in a long function, its first line stays at the top of the editor, below that of its class. A click on it goes there.
 "View > Function Headers at the Top" turns this off. With Neovim's keys it is always off.
+
+Thin lines show the steps of the indentation in code; "View > Indentation Lines" turns them off. "View > Spaces and Tabs" shows each space as
+a dot and each tab as an arrow, and underlines in red the no-break spaces that come with code pasted from a web page. "Go > Go to Matching Bracket"
+(Ctrl+Shift+\) goes from a bracket to the other of the pair, or to the one open around the caret; "Edit > Select to Matching Bracket" selects
+all that is between.
 
 ## Extract a variable or a function
 
@@ -222,6 +230,8 @@ A right click > "Copy GitHub Link" copies the address of the selected lines, at 
   does it for the selected lines. A notebook goes cell by cell.
 - *The last commit.* The "…" menu of the Changes tab amends it (its message comes back in the box) or undoes it. When the server has it
   already, Candide asks first, and the next push asks before it replaces it there.
+- *Its message.* "Ask an agent for the message…", in the same menu: the agent reads what is staged and how the last commits are written, and its
+  message comes in the box. You read it and commit; what you typed there meanwhile stays.
 - *Conflicts.* They are the first rows of the Changes tab. In the editor, each has "Take yours", "Take theirs", "Take both" and "Ask an
   agent…" above it, with the branches' names, the right way round in a rebase too; Alt+F5 goes to the next one. A line above
   the changes says what is under way (a merge, a rebase and how far it is), with Continue, Skip and Abort. A notebook has "Merge cell by

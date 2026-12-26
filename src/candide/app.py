@@ -64,6 +64,7 @@ from candide.ui.debug_window import DebugSide
 from candide.ui.describe_side import DescribeSide
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.compare_files import FileComparison
+from candide.ui.editor_settings import follow_settings
 from candide.ui.extract_side import ExtractSide
 from candide.ui.failures import FailureSide
 from candide.ui.go_to_place import LINE_PREFIX
@@ -73,6 +74,7 @@ from candide.ui.git_view import DIFF_LANGUAGE, FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, OWN_COPY, THIS_COMPUTER, THIS_FOLDER, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.other_places import OtherPlaces
+from candide.ui.peek_side import PeekSide
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
 from candide.plugins.github_model import VERDICTS
@@ -157,6 +159,7 @@ from candide.ui.symbol_graph_panel import (
 from candide.ui.setup_window import SetupSide
 from candide.ui.snippets_window import SnippetsSide
 from candide.ui.spelling_side import SpellingSide
+from candide.ui.suggestions_side import SuggestionsSide
 from candide.ui.start_tab import START_KEY, StartTab
 from candide.ui.start_window import shown as shown_folder
 from candide.ui.unsaved import Unsaved
@@ -431,6 +434,7 @@ class _Window(prism.Model):
         self._place = AtCaret(core.code_model, self._post)
         self._looks = ServerLooks(core.code_model, core.documents, self._post)
         self._spelling = SpellingSide(self)
+        self._suggestions = SuggestionsSide(self)
         self._papers = PapersSide(self)
         self._scripts = ScriptResults(self)
         self._jumps = navigation.History()
@@ -488,6 +492,8 @@ class _Window(prism.Model):
         self._describe = DescribeSide(self)
         self._test_switch = TestSwitch(self)
         self._other_places = OtherPlaces(self)
+        self._peek = PeekSide(self, functools.partial(highlight_of, core))
+        self._edited_places = navigation.EditedPlaces()
         self._imports = NeededImports(self)
         self._kernel_names = KernelNames(self._post)
         self._tidy_code = TidyCode(self)
@@ -644,6 +650,7 @@ class _Window(prism.Model):
                 vb.popup(self.ro_popup, self._runs.build),
                 vb.popup(self.oc_popup, self._own_commands.build),
                 vb.popup(self.sn_popup, self._snippets.build),
+                vb.popup(self.pk_popup, self._peek.build),
                 self._offers.build(vb),
                 vb.with_bar(self.debug_bar, lambda: self._build_dock(vb), lambda: self._debug.build_bar(vb)),
                 vb.status_bar(
@@ -913,6 +920,8 @@ class _Window(prism.Model):
             "Go to Definition": self._go_to_definition,
             "Go to Declaration": self._go_to_declaration,
             **{label: functools.partial(self._other_places.act, label) for label in ("Go to Implementation", "Go to Type Definition")},
+            "Show Definition Here": self._peek.ask,
+            "Last Edit": self._go_to_last_edit,
             "Find References": self._find_references,
             "Switch Header/Source": self._switch_header_source,
             "Switch Code/Test": self._test_switch.go,
@@ -923,6 +932,7 @@ class _Window(prism.Model):
             "Go to Symbol in Project\u2026": functools.partial(
                 self._quick.show, WORKSPACE_PREFIX
             ),
+            "Go to Matching Bracket": lambda: self._at_caret(lambda document, _line: document.go_to_bracket()),
             "Go to Line\u2026": functools.partial(self._quick.show, LINE_PREFIX),
             "Next Problem": functools.partial(self._step_problem, True),
             "Previous Problem": functools.partial(self._step_problem, False),
@@ -1092,6 +1102,24 @@ class _Window(prism.Model):
         if target is not None:
             self._show_location(target)
 
+    def _note_edit(self, path: str) -> None:
+        if path in self._documents:
+            document = self._documents[path]
+            self._edited_places.edited(path, *document.caret, document.text.count("\n") + 1)
+
+    def _go_to_last_edit(self) -> None:
+        here = self._here()
+        place = self._edited_places.back(self._path, here.range.start.line if here is not None and here.path == self._path else -1)
+        if place is None:
+            self.status.value = "Nothing was edited yet"
+            return
+        path, line, byte = place
+        if here is not None:
+            self._jumps.jumped(here)
+        self._open(path)
+        if path in self._documents:
+            self._documents[path].jump_to(line, byte)
+
     def _name_at_caret(self) -> tuple:
         """Its place and itself, in a file or a notebook's cell."""
         return self._notebooks.name_at_caret() or (self._caret_location(), self._word_at_caret())
@@ -1172,6 +1200,7 @@ class _Window(prism.Model):
         self._page_pictures.stop()
         self._looks.stop()
         self._spelling.close()
+        self._suggestions.close()
         self._papers.close()
         if self._symbols is not None:
             self._symbols.close()
@@ -1590,6 +1619,7 @@ class _Window(prism.Model):
             **{label: functools.partial(self._add_carets, where) for label, where in _MORE_CARETS.items()},
             "Expand Selection": self._grow.expand,
             "Shrink Selection": self._grow.shrink,
+            "Select to Matching Bracket": lambda: self._at_caret(lambda document, _line: document.go_to_bracket(select=True)),
             "Undo File Changes": self._changes.undo,
             "Format Document": self._format_document,
             "Format Selection": functools.partial(self._format_document, selection=True),
@@ -1650,7 +1680,7 @@ class _Window(prism.Model):
 
     def _set_typing(self, path: str) -> None:
         settings = self.core.settings.current
-        self._documents[path].set_close_pairs(settings.close_pairs)
+        follow_settings(self._documents[path], settings, wraps(path, "prose"))
         self._documents[path].set_wrap(self._wrapped.get(path, wraps(path, settings.wrap)))
         language = self.core.languages.for_path(path)
         self._documents[path].set_completes_after(language.members if language is not None else [])
@@ -2449,6 +2479,7 @@ class _Window(prism.Model):
             self._modified.remove(old)
             self._modified.add(new)
         self._neovim.renamed(new)
+        self._edited_places.renamed(old, new)
         source.set_language(highlight_of(self.core, new))
         self._set_typing(new)
         self._show_project_file(new)
@@ -2521,11 +2552,8 @@ class _Window(prism.Model):
         settings = self.core.settings.current
         return _MOST_HEADERS if settings.kept_headers and not settings.neovim and not wraps(path, "prose") else 0
 
-    def toggle_kept_headers(self) -> None:
-        self.core.settings.set("kept_headers", not self.core.settings.current.kept_headers)
-
-    def toggle_code_hints(self) -> None:
-        self.core.settings.set("code_hints", not self.core.settings.current.code_hints)
+    def switch(self, setting: str) -> None:
+        self.core.settings.set(setting, not getattr(self.core.settings.current, setting))
 
     def _reveal_file(self, path: str | None) -> None:
         """The tree shows the file being edited."""
@@ -2593,6 +2621,7 @@ class _Window(prism.Model):
         self._outline.edited(path)
         self._scripts.edited(path)
         self._look_again(path)
+        self._suggestions.edited(path)
         # simplify: rendered on each change; cmark parses a README in well under a
         # millisecond. Debounce if a long document makes typing lag.
         self._render(path)
@@ -2600,6 +2629,7 @@ class _Window(prism.Model):
             return
         document = self._documents[path]
         self.core.documents.change(path, document.text)
+        self._post(functools.partial(self._note_edit, path))  # the caret moves once the edit is told
         self._modified.add(path)
         if path == self._path:
             self._refresh_status()
@@ -2671,6 +2701,7 @@ class _Window(prism.Model):
         for path, document in self._documents.items():
             document.kept_heads = self._kept_heads(path)
         self._spelling.wanted()
+        self._suggestions.settings_changed(settings)
         for path in self._open_paths:
             self._look_again(path, after=0.0)
         self._notebooks.settings_changed()
@@ -3066,6 +3097,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_code_hints = prism.checkbox(False, "Show types and names of arguments within the code")
         st_spelling = prism.checkbox(False, "Underline misspelt words", tooltip="Found by typos, which knows the usual mistakes of English. Quick Fix corrects one")
         st_kept_headers = prism.checkbox(True, "Keep the header of the function one reads at the top")
+        st_indent_guides = prism.checkbox(True, "Show the steps of the indentation as thin lines")
         st_neovim = prism.checkbox(False, "Neovim keys: your own Neovim edits the text", tooltip="With its configuration, in the folders you trust. Needs nvim")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust. On GitHub's pages, those GitHub hosts")
         st_notify_label = prism.label("When I am in another program, notify me of")
@@ -3078,6 +3110,18 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_note = prism.label("", wrap=True)  # what is wrong
         st_keys_hint = prism.label(KEYS_HINT, wrap=True)
         st_page = prism.tabs()
+        st_suggestions = prism.checkbox(False, "Suggest what comes next while I type: greyed at the caret, Tab takes it")
+        st_ai_url = prism.text_field("", placeholder="http://localhost:8080/v1")
+        st_ai_model = prism.text_field("", placeholder="The first it has")
+        st_ai_key_variable = prism.text_field("", placeholder="None", tooltip="The name of an environment variable, not the key itself: the settings are a plain file")
+        st_ai_certificate = prism.text_field("", placeholder="The system's own", tooltip="A file, for a server whose certificate the system does not know")
+        st_ai_said = prism.label("", wrap=True)
+        st_ai_try = prism.button("Save and Try")
+        st_ai_hint = prism.label(
+            "llama.cpp, Ollama, vLLM or another server that speaks as OpenAI's, with a model made for code. The text around the caret is sent there "
+            "and nowhere else; that of files such as .env and keys, never. A model of 1 to 7 billion parameters on this machine is quick enough.",
+            wrap=True,
+        )
         st_close = prism.button("Close")
         debug_stack_source = stack
         debug_stack = prism.tree_field(stack)
@@ -3324,6 +3368,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         nv_mode = prism.label("", tooltip="The mode of Neovim, which has the editors' keys")
         py_there = prism.field(False)
         py_state = prism.button("", primary=False, tooltip="The project's Python environment: make it, or make it again")
+        pk_popup = prism.popup(modal=True, width=860, height=480, near_top=True)
+        pk_title = prism.label("", heading=True)
+        pk_close = prism.button("Close", primary=False)
+        pk_go = prism.button("Go There")
         sn_popup = prism.popup(modal=True, width=640)
         sn_name = prism.text_field("", placeholder="What you type to have it: main")
         sn_language = prism.choice([])

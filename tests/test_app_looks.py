@@ -170,3 +170,28 @@ def test_a_file_shown_later_has_its_authors_too(tmp_path):
         app.wait_until(lambda: "a.txt" in window._documents and window._documents["a.txt"].margin_texts, 10)
         assert window._documents["new.txt"].margin_texts == []
         assert git(root, "status", "--short").strip() == "?? new.txt"
+
+
+def test_the_lines_of_the_indentation_and_the_spaces_go_with_the_menu_and_the_settings(window, tmp_path):
+    document = window._documents["a.py"]
+    window.app.wait_until(lambda: document.indent_guides and not document.spaces_shown, 10)
+    window._post(lambda: window.core.commands.run("window.spaces_shown"))
+    window.app.wait_until(lambda: document.spaces_shown, 10)
+    (tmp_path / "c.md").write_text("* one\n  * two\n")
+    window._post(lambda: window.open_file("c.md"))
+    window.app.wait_until(lambda: "c.md" in window._documents and window._documents["c.md"].spaces_shown, 10)
+    assert not window._documents["c.md"].indent_guides
+    window._post(lambda: window._settings.show())
+    window.app.wait_until(lambda: window.st_popup.open and window.st_indent_guides.value, 10)
+    window.st_indent_guides.value = False
+    window.app.wait_until(lambda: not document.indent_guides, 10)
+
+
+def test_the_caret_goes_to_the_matching_bracket(window):
+    document = window._documents["a.py"]
+    window._post(lambda: (document.replace((0, 0), (0, 0), "f(a, [b])\n"), document.set_caret(0, 7), document.focus()))
+    window.app.wait_until(lambda: document.caret == (0, 7), 10)
+    window.app.press_keys(["Ctrl+Shift+\\"])
+    window.app.wait_until(lambda: document.caret == (0, 5), 10)
+    window._post(lambda: window._edit_chosen("Select to Matching Bracket"))
+    window.app.wait_until(lambda: document.selection == ((0, 5), (0, 8)), 10)

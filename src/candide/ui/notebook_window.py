@@ -753,6 +753,8 @@ class NotebookSide:
 
     def settings_changed(self) -> None:
         for tab in self._tabs.values():
+            for view in tab.views.values():
+                view.follow_settings()
             self._look_again(tab, after=0.0)
 
     def _look_again(self, tab: _Tab, after: float | None = None) -> None:

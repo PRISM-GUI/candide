@@ -19,6 +19,7 @@ from candide.ui import notebook_page
 from candide.ui.cell_results import Block, Calls, CellResults
 from candide.ui.editor_keys import undone_apart
 from candide.ui.editor_lsp import byte_position, marks_of
+from candide.ui.editor_settings import follow_settings
 
 _EMPTY_TEXT = "*An empty text*"
 ASK_HERE = "Ask an agent…"  # above a conflict
@@ -127,9 +128,12 @@ class CellView:
         self.cell, self._source = cell, None
         self.results.forget()
         self.show_problems([])
-        self.code.set_close_pairs(self._window.core.settings.current.close_pairs)
+        self.follow_settings()
         self.editing.value = editing or not self.is_text
         self.show(look)
+
+    def follow_settings(self) -> None:
+        follow_settings(self.code, self._window.core.settings.current, prose=self.is_text)
 
     def show(self, look: Look) -> None:
         cell = self.cell

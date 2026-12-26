@@ -347,7 +347,7 @@ def test_other_waves_are_picked_from_a_list(window, project):
     window.app.wait_until(lambda: waves.view.rows[1].signal.trace.values[1] == "0101", 10)
     assert waves._number == 1
     _simulated(window)
-    assert window.wv_open.text == "counter_tb \u25be"
+    window.app.wait_until(lambda: window.wv_open.text == "counter_tb \u25be", 10)
 
 
 def test_a_file_that_is_not_waves_says_so(window, project):

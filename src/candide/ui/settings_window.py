@@ -18,6 +18,7 @@ from candide.core.languages import Language
 from candide.core.settings import Keymap, Settings, SettingsError, Theme, Wrap
 from candide.ui import menus
 from candide.ui.palette import runnable
+from candide.ui.suggestions_side import SuggestionsPage
 
 THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
           "classic_dark": "Classic dark", "classic_light": "Classic light"}
@@ -36,6 +37,7 @@ _NUMBERS = {
     "cpu_alert_minutes": {0: "Never", **{each: f"{each} minutes" for each in (5, 10, 30, 60, 120)}},
 }
 DEFAULT = "default"
+_PAGES = ("General", "Languages", "Suggestions", "Keys")
 _NOTIFY = ("notify_agents", "notify_runs", "notify_github", "notify_monitor")
 KEYS_HINT = (
     f'Double-click a key to change it. Two keys in a row: "{prism.shortcut_text("Ctrl+K Ctrl+S")}". Empty: no key. "{DEFAULT}": the original one.'
@@ -212,11 +214,13 @@ class SettingsSide:
         window.st_code_hints.observe(lambda on: self._set("code_hints", bool(on)))
         window.st_spelling.observe(lambda on: self._set("spelling", bool(on)))
         window.st_kept_headers.observe(lambda on: self._set("kept_headers", bool(on)))
+        window.st_indent_guides.observe(lambda on: self._set("indent_guides", bool(on)))
         window.st_neovim.observe(lambda on: self._set("neovim", bool(on)))
         window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
         for name in _NOTIFY:
             getattr(window, f"st_{name}").observe(lambda on, name=name: self._set(name, bool(on)))
         self._languages = LanguagesPage(window, lambda text: setattr(window.st_note, "value", text))
+        self._suggestions = SuggestionsPage(window, self._set)
         window.st_close.observe(lambda _clicks: setattr(window.st_popup, "open", False))
 
     def build(self, vb) -> None:
@@ -224,7 +228,7 @@ class SettingsSide:
         vb.vstack(
             lambda: (
                 vb.widget(w.st_title),
-                vb.tabs(w.st_page, [("General", self._build_general), ("Languages", self._languages.build), ("Keys", self._build_keys)]),
+                vb.tabs(w.st_page, list(zip(_PAGES, (self._build_general, self._languages.build, self._suggestions.build, self._build_keys)))),
                 vb.hstack(lambda: (vb.widget(w.st_note), vb.spacer(), vb.widget(w.st_close))),
             )
         )
@@ -247,6 +251,7 @@ class SettingsSide:
                 vb.widget(w.st_close_pairs),
                 vb.widget(w.st_code_hints),
                 vb.widget(w.st_kept_headers),
+                vb.widget(w.st_indent_guides),
                 vb.widget(w.st_spelling),
                 vb.widget(w.st_web_pictures),
                 vb.widget(w.st_notify_label),
@@ -276,12 +281,14 @@ class SettingsSide:
         threading.Thread(target=self._look_for_choices, name="candide-choices", daemon=True).start()
         for name in _NUMBERS:
             self._show_number(name, getattr(settings, name))
+        self._suggestions.show(settings)
         self._languages.show_for(self.w.current_path)
         self.w.st_format.value = settings.format_on_save
         self.w.st_organize_imports.value = settings.organize_imports_on_save
         self.w.st_close_pairs.value = settings.close_pairs
         self.w.st_code_hints.value = settings.code_hints
         self.w.st_kept_headers.value = settings.kept_headers
+        self.w.st_indent_guides.value = settings.indent_guides
         self.w.st_spelling.value = settings.spelling
         self.w.st_neovim.value = settings.neovim
         self.w.st_web_pictures.value = settings.web_pictures
@@ -291,6 +298,10 @@ class SettingsSide:
         self.w.st_note.value = "\n".join(problems)
         self._refresh_keys()
         self.w.st_popup.open = True
+
+    def show_suggestions(self) -> None:
+        self.show()
+        self.w.st_page.value = _PAGES.index("Suggestions")
 
     def _look_for_choices(self) -> None:
         """On a thread: a machine may have thousands of fonts."""

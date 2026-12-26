@@ -3,6 +3,7 @@
 [keys]
 "window.go_to_file" = "Ctrl+Shift+N"
 "window.go_to_definition" = "Ctrl+B"
+"window.show_definition" = "Ctrl+Shift+I"
 "window.find_references" = "Alt+F7"
 "window.rename_symbol" = "Shift+F6"
 "window.go_to_file_symbol" = "Ctrl+F12"

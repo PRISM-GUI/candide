@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from candide.agents.commit_prompt import commit_task
 from candide.plugins.git_commits import SOFT, GitCommits, LastCommit
 
 AMEND, UNDO, LEAVE = "Amend the last commit", "Undo the last commit", "Do not amend"
+ASK_MESSAGE = "Ask an agent for the message\u2026"
 _NAMED = 3
+_LONGEST_MESSAGE = 10_000
 
 
 def unsaved_question(files: list[str]) -> str:
@@ -31,16 +34,44 @@ class CommitBox:
         self._to_stage: list[str] = []
         self._amended: LastCommit | None = None  # None: a new commit is written
         self._typed = ""  # what was in the box before the last message took its place
+        self._replaceable = ""  # what an agent's message may take the place of: the box's when it was asked, or its last one
 
     def items(self) -> list[str]:
         """Of the tab's "…" menu."""
-        return [LEAVE] if self._amended else [AMEND, UNDO]
+        ask = [ASK_MESSAGE] if self.w.core.agents is not None and (self._staged or self._to_stage or self._amended) else []
+        return [*ask, LEAVE] if self._amended else [*ask, AMEND, UNDO]
 
     def choose(self, label: str) -> None:
-        {AMEND: self._ask_amend, UNDO: self._ask_undo, LEAVE: self._leave}[label]()
+        {AMEND: self._ask_amend, UNDO: self._ask_undo, LEAVE: self._leave, ASK_MESSAGE: self._ask_message}[label]()
+
+    def _ask_message(self) -> None:
+        unsaved = sorted(set(self._staged or self._to_stage) & set(self.w.unsaved_files()))
+        if unsaved:
+            self.w.status.value = f"Save {unsaved[0]} first"
+            return
+        self._replaceable = self.w.git_message.value
+        self.w._agents.start_for(commit_task(self._staged, self._to_stage, self._amended.message if self._amended else ""), "folder", may_continue=True)
+
+    def propose(self, message: str) -> str:
+        """From an agent, on any thread. What the user typed meanwhile stays."""
+        message = message.strip()
+        if not message or len(message) > _LONGEST_MESSAGE:
+            return f"A message has between 1 and {_LONGEST_MESSAGE} characters"
+        if self.w.git_message.value.strip() not in ("", self._replaceable.strip()):
+            return "The user wrote a message meanwhile, which stays: write yours in the conversation"
+        self._replaceable = message
+        self.w._post(lambda: self._proposed(message))
+        return "It is in the Git pane, for the user to read and commit"
+
+    def _proposed(self, message: str) -> None:
+        self._show_message(message)
+        self.w.status.value = "The agent's commit message is in the Git pane"
 
     def show(self, staged: list[str], to_stage: list[str]) -> None:
+        could_ask = bool(self._staged or self._to_stage)
         self._staged, self._to_stage, count = staged, to_stage, len(staged)
+        if could_ask != bool(staged or to_stage):
+            self._side.show_more()
         word = "Amend" if self._amended else "Commit"
         if count:
             self.w.git_commit.text = f"{word} ({count} staged)"

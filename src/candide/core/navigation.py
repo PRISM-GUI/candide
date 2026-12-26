@@ -72,3 +72,34 @@ class History:
     @property
     def can_forward(self) -> bool:
         return bool(self._forward)
+
+
+_SAME_PLACE = 10  # lines
+_MOST_PLACES = 30
+
+
+class EditedPlaces:
+    """Where the user typed last, one place for what is near: path, line, byte. Lines typed or removed above a place move it."""
+
+    def __init__(self) -> None:
+        self._places: list[tuple[str, int, int]] = []  # the latest last
+        self._lengths: dict[str, int] = {}
+
+    def edited(self, path: str, line: int, byte: int, length: int) -> None:
+        """The caret is there after the edit, in a file of `length` lines now."""
+        more = length - self._lengths.get(path, length)
+        self._lengths[path] = length
+        first = line - max(more, 0)  # where the edit began
+        moved = [(at, max(old + more, first) if at == path and old > first else old, column) for at, old, column in self._places]
+        kept = [place for place in moved if place[0] != path or abs(place[1] - line) > _SAME_PLACE]
+        self._places = [*kept, (path, line, byte)][-_MOST_PLACES:]
+
+    def renamed(self, old: str, new: str) -> None:
+        self._places = [(new if path == old else path, *at) for path, *at in self._places]
+        if old in self._lengths:
+            self._lengths[new] = self._lengths.pop(old)
+
+    def back(self, path: str | None, line: int) -> tuple[str, int, int] | None:
+        """The latest; from one of them, the one before it, and the latest again from the first."""
+        here = next((n for n, place in enumerate(self._places) if place[:2] == (path, line)), len(self._places))
+        return self._places[here - 1] if self._places else None

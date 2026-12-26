@@ -572,6 +572,11 @@ class GitSide:
         take_back = [f"{TAKE_LAST_BACK}{last.words}", "-"] if last is not None else []
         self.w.git_more.items = [*take_back, *_MORE, "-", *self.box.items(), SET_ASIDE, PUSH_TAGS]
 
+    def propose_message(self, message: str) -> str:
+        """Put a commit message in the Git pane, for the user to read, change and commit: what they typed there themselves stays.
+        For when they ask for a message. It commits nothing."""
+        return self.box.propose(message) if self.repository else "This folder is not in a git repository"
+
     def _take_last_back(self) -> None:
         last = self._undo.last
         if last is None or self.git is None:

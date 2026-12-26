@@ -1,5 +1,5 @@
 from candide.core.location import Location, Position, Range
-from candide.core.navigation import History, contains, toggle_target
+from candide.core.navigation import EditedPlaces, History, contains, toggle_target
 
 
 def _loc(path, line, char):
@@ -112,3 +112,33 @@ def test_back_from_a_page_without_a_caret_leads_back_and_forward_does_not_lead_t
     history.jumped(_loc("a.py", 1, 0))
     assert history.back(None) == _loc("a.py", 1, 0)
     assert history.forward(_loc("a.py", 1, 0)) is None
+
+
+def _edited(*edits) -> EditedPlaces:
+    places = EditedPlaces()
+    for edit in edits:
+        places.edited(*edit)
+    return places
+
+
+def test_the_last_edits_are_gone_through_from_the_latest_and_what_is_near_is_one_place():
+    places = _edited(("a.py", 5, 1, 100), ("a.py", 7, 2, 100), ("b.py", 1, 0, 9), ("a.py", 50, 3, 100))
+    assert places.back("c.py", 0) == ("a.py", 50, 3)
+    assert places.back("a.py", 50) == ("b.py", 1, 0)
+    assert places.back("b.py", 1) == ("a.py", 7, 2)
+    assert places.back("a.py", 7) == ("a.py", 50, 3)
+    assert EditedPlaces().back("a.py", 1) is None
+    assert _edited(("a.py", 5, 1, 9)).back("a.py", 5) == ("a.py", 5, 1)
+
+
+def test_lines_typed_or_removed_above_a_place_move_it():
+    assert _edited(("a.py", 50, 1, 100), ("a.py", 23, 0, 103)).back("a.py", 23) == ("a.py", 53, 1)
+    assert _edited(("a.py", 50, 1, 100), ("a.py", 20, 0, 90)).back("a.py", 20) == ("a.py", 40, 1)
+    assert _edited(("a.py", 50, 1, 100), ("a.py", 80, 0, 90)).back("a.py", 80) == ("a.py", 50, 1)
+    assert _edited(("b.py", 50, 1, 100), ("a.py", 1, 0, 20), ("a.py", 9, 0, 28)).back("a.py", 9) == ("b.py", 50, 1)
+
+
+def test_a_renamed_file_keeps_its_places():
+    places = _edited(("a.py", 5, 1, 9))
+    places.renamed("a.py", "z.py")
+    assert places.back(None, -1) == ("z.py", 5, 1)

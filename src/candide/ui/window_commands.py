@@ -6,6 +6,7 @@ from __future__ import annotations
 import inspect
 
 from candide.core.core import NO_WINDOW, Core, NoWindow
+from candide.ui.git_window import GitSide
 from candide.ui.new_project import NewProjectSide
 from candide.ui.notebook_tools import NotebookTools
 from candide.ui.symbol_graph_panel import register_commands
@@ -17,6 +18,7 @@ from candide.ui.window_tools import WindowTools
 _MUTATING = frozenset(
     {
         "window.save",
+        "window.suggestions",
         "window.stage_lines",
         "window.discard_lines",
         "window.run_file",
@@ -69,13 +71,16 @@ _POSTED = {
     ),
     "window.wrap_lines": (lambda w: w._toggle_wrap(), "The shown file's long lines go on in the next row, or not."),
     "window.code_hints": (
-        lambda w: w.toggle_code_hints(),
+        lambda w: w.switch("code_hints"),
         "Shows types and the names of arguments within the code, as the language server knows them, or not.",
     ),
     "window.kept_headers": (
-        lambda w: w.toggle_kept_headers(),
+        lambda w: w.switch("kept_headers"),
         "Keeps the first lines of the class, the function and the loops one reads at the top of the editor, or not.",
     ),
+    "window.indent_guides": (lambda w: w.switch("indent_guides"), "Shows the steps of the indentation as thin lines, or not."),
+    "window.suggestions": (lambda w: w._suggestions.switch(), "Shows what the user's model server would write next, or not."),
+    "window.spaces_shown": (lambda w: w.switch("spaces_shown"), "Shows spaces as dots and tabs as arrows, or not."),
     "window.show_in_pdf": (lambda w: w._papers.show_line(), "Shows where the caret's line of a LaTeX paper is in its PDF."),
     "window.spelling": (lambda w: w._spelling.switched(), "Underlines misspelt words, or not."),
     "window.misspelt_words": (lambda w: w._spelling.list_all(), "Lists the misspelt words of the project's files in the Search panel."),
@@ -259,6 +264,7 @@ _ANSWERING = {
     "trends.charts": (TrendsSide.names, lambda w: w._trends, False),
     "trends.show": (TrendsSide.show_command, lambda w: w._trends, False),
     "trends.plot": (TrendsSide.plot_command, lambda w: w._trends, False),
+    "git.propose_message": (GitSide.propose_message, lambda w: w._git, False),
     "project.new": (NewProjectSide.command, lambda w: w._new_project, True),
 }
 

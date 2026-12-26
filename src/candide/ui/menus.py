@@ -67,6 +67,7 @@ EDIT_MENU = (
     SEPARATOR,
     Item("Expand Selection", "edit.expand_selection", "Shift+Alt+Right", needs="file"),
     Item("Shrink Selection", "edit.shrink_selection", "Shift+Alt+Left", needs="file"),
+    Item("Select to Matching Bracket", "edit.select_to_matching_bracket", needs="file"),
     Item("Select Next Match", "edit.select_next_match", "Ctrl+D", needs="file"),
     Item("Select All Matches", "edit.select_all_matches", "Ctrl+Shift+L", needs="file"),
     Item("Add Caret Above", "edit.add_caret_above", "Ctrl+Alt+Up", needs="file"),
@@ -90,6 +91,7 @@ EDIT_MENU = (
 )
 GO_MENU = (
     Item("Go to Definition", "window.go_to_definition", "F12", needs="code"),
+    Item("Show Definition Here", "window.show_definition", "Alt+F12", needs="code"),
     Item("Go to Declaration", "window.go_to_declaration", needs="file"),
     Item("Go to Implementation", "window.go_to_implementation", "Ctrl+Alt+F12", needs="code"),
     Item("Go to Type Definition", "window.go_to_type_definition", needs="code"),
@@ -102,6 +104,7 @@ GO_MENU = (
     Item("Go to Symbol in File\u2026", "window.go_to_file_symbol", "Ctrl+Shift+O", needs="file"),
     Item("Go to Symbol in Project\u2026", "window.go_to_project_symbol", "Ctrl+Alt+O"),
     Item("Go to Line\u2026", "window.go_to_line", "Ctrl+G", needs="file"),
+    Item("Go to Matching Bracket", "window.go_to_matching_bracket", "Ctrl+Shift+\\", needs="file"),
     Item("Toggle Bookmark", "window.toggle_bookmark", "Ctrl+Alt+B", needs="file"),
     Item("Next Bookmark", "window.next_bookmark", "Ctrl+Alt+J", needs="bookmarks"),
     Item("Previous Bookmark", "window.previous_bookmark", "Ctrl+Alt+Shift+J", needs="bookmarks"),
@@ -114,6 +117,7 @@ GO_MENU = (
     Item("Commit of This Line", "window.line_commit", needs="panel.git"),
     Item("Switch Branch\u2026", "window.switch_branch", needs="panel.git"),
     Item("New Branch\u2026", "window.new_branch", needs="panel.git"),
+    Item("Last Edit", "window.last_edit", "Ctrl+K Ctrl+Q"),
     Item("Back", "window.back", f"{_ACROSS}Left"),
     Item("Forward", "window.forward", f"{_ACROSS}Right"),
 )
@@ -201,6 +205,9 @@ VIEW_MENU = (
     Item("Wrap Long Lines", "window.wrap_lines", "Alt+Z", needs="file"),
     Item("Types and Argument Names", "window.code_hints"),
     Item("Function Headers at the Top", "window.kept_headers"),
+    Item("Indentation Lines", "window.indent_guides"),
+    Item("Spaces and Tabs", "window.spaces_shown"),
+    Item("Text Suggested as You Type", "window.suggestions"),
     Item("Misspelt Words", "window.spelling"),
     Item("Who Wrote Each Line", "window.authors", needs="panel.git"),
     Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),

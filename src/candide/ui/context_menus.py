@@ -48,6 +48,7 @@ def editor_items(
         *(["Run Cell", "Debug Cell"] if cells else []),
         *(["Run Selected Lines", "-"] if script else []),
         "Go to Definition",
+        "Show Definition Here",
         "Go to Implementation",
         "Find References",
         "Rename Symbol…",

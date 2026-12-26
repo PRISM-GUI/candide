@@ -145,6 +145,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Symbols, search, code
 
+- Text suggested as you type: not in the cells of a notebook, nor in the line to try under a script's results, nor with Neovim's keys. Tried with llama.cpp and
+  Qwen2.5-Coder 0.5B only: Ollama, vLLM and the marks of the other models were never tried with a real server. Only the file one types in is sent, not what
+  the other open files say.
 - The colours a language server gives are asked for a whole file each time the typing rests, up to 1 MB.
 - Python subclasses are read from the project's sources (basedpyright does not tell them): not those of a class from a library, nor a base that
   is computed; a project whose packages are neither in its folder nor in `src` is followed by relative imports only.

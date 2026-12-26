@@ -104,3 +104,37 @@ def test_with_nothing_staged_the_button_commits_every_change_and_says_so(repo):
     assert git(repo, "status", "--porcelain") == ""
     assert git(repo, "log", "-1", "--format=%s").strip() == "third"
     assert git(repo, "show", "HEAD:new.txt") == "new\n"
+
+
+def test_an_agent_writes_the_message_in_the_box(repo, monkeypatch):
+    write(repo, a_txt="one\ntwo\nthree\n")
+    given = []
+    with shown(repo) as (window, app):
+        ask = "Ask an agent for the message…"
+        app.wait_until(lambda: ask in window.git_more.items, 10)
+        monkeypatch.setattr(window._agents, "start_for", lambda task, *args, **more: given.append(task.prompt))
+        window._post(lambda: window._git._more_choice(ask))
+        app.wait_until(lambda: given, 10)
+        assert "changed since the last commit" in given[0] and "> 'a.txt'" in given[0]
+        propose = lambda text: window.core.commands.run("git.propose_message", message=text)
+        assert "in the Git pane" in propose("Three is there\n")
+        app.wait_until(lambda: window.git_message.value == "Three is there", 10)
+        assert "in the Git pane" in propose("Three is there too")
+        app.wait_until(lambda: window.git_message.value == "Three is there too", 10)
+        window.git_message.value = "mine"
+        assert "meanwhile" in propose("again") and window.git_message.value == "mine"
+        assert "between 1" in propose("  ")
+        window.core.commands.run("git.stage_all")
+        window._post(window._git.refresh)
+        app.wait_until(lambda: window.git_commit.text == "Commit (1 staged)", 10)
+        window._post(lambda: window._git._more_choice(ask))
+        app.wait_until(lambda: len(given) == 2, 10)
+        assert "is staged" in given[1]
+        propose("instead of mine, which was there when it was asked")
+        app.wait_until(lambda: window.git_message.value.startswith("instead"), 10)
+
+
+def test_nothing_changed_has_no_message_to_ask_for(repo):
+    with shown(repo) as (window, app):
+        app.wait_until(lambda: "Amend the last commit" in window.git_more.items, 10)
+        assert not [item for item in window.git_more.items if "agent" in item]
