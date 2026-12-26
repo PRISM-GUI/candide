@@ -60,6 +60,7 @@ class Debugger:
     download: dict = field(default_factory=dict)
     attach: dict = field(default_factory=dict)  # how it joins a program that runs: a value "{pid}" is its number; empty: it cannot
     in_terminal: dict | None = None  # what the launch says more to have the program in a terminal; None: it cannot
+    helper: str = ""  # "python", "gdb" or "lldb": its console runs Python, which can write a large value to a file (candide.debug_helper)
     needs: str = ""  # another program, which `command` only starts
 
     @property

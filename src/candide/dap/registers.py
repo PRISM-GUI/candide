@@ -3,6 +3,7 @@ then each register by itself, in its own size: a chip's registers are no memory,
 
 from __future__ import annotations
 
+import pathlib
 from concurrent.futures import Future
 
 from candide.core.chip_registers import Chip, Peripheral, Register
@@ -26,6 +27,9 @@ class WithRegisters:
 
     def evaluate(self, expression: str, frame_id: int, context: str) -> Future[EvalResult]:
         return self._session.evaluate(expression, frame_id, context)
+
+    def write_value(self, expression: str, frame_id: int, path: pathlib.Path) -> str:
+        return self._session.write_value(expression, frame_id, path)
 
     def frames(self, thread: int) -> Future:
         return self._session.frames(thread)

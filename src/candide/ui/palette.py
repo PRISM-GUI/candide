@@ -24,6 +24,7 @@ IN_WORDS = {
 _ALSO = {
     "Settings…": "preferences options theme dark light font size indent tab keys keyboard shortcuts",
     "Commit of This Line": "blame annotate author who",
+    "Show Value as Table": "debug plot array data frame variable numpy pandas vector",
     "Types and Argument Names": "inlay hints parameters",
     "Who Wrote Each Line": "blame annotate author commit",
     "Choose Python Environment…": "interpreter venv conda",

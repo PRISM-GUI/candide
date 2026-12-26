@@ -19,13 +19,16 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Run options
 
-- "In the Terminal panel": gdb cannot run its program there (it is said); lldb-dap
-  is asked to in the words of its documentation, but was never tried.
+- "In the Terminal panel": gdb cannot run its program there (it is said). lldb-dap does (tried with 22 on Linux, not on a Mac).
 
 ## Debugging a program that runs already
 
-- Tried by hand with gdb 18 and debugpy on Linux; never with lldb-dap, on macOS or on Windows. Go and JavaScript programs are not joined.
+- Tried with gdb 18, lldb-dap 22 and debugpy on Linux; never on macOS or on Windows. Go and JavaScript programs are not joined.
 - gdb stops the program where it is, debugpy lets it go on until a breakpoint or Pause.
+
+## Show Value as Table
+
+- Tried with gdb 18, lldb-dap 22 and debugpy, on Linux. What delve (Go) and js-debug list was only read about, and is at most 2,000 values. An array of more than two axes is shown one part at a time (`name[0]`).
 
 ## Profiles
 

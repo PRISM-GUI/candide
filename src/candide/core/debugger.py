@@ -3,14 +3,18 @@ what the user asks of it (the frame to look at, the watches, whether values show
 
 The session (in `candide.dap`) publishes here; the window observes. Any thread."""
 
-import threading
 import logging
+import pathlib
+import threading
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
 _LOGGER = logging.getLogger(__name__)
+
+
+MOST_LISTED = 2000  # variables of a scope or of a value
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,7 @@ class Variable:
     value: str
     type: str
     ref: int  # 0: nothing to expand
+    expression: str = ""  # what gives it in the whole frame, when the debugger says
 
 
 @dataclass(frozen=True)
@@ -70,6 +75,8 @@ class VariableSource(Protocol):
     def evaluate(self, expression: str, frame_id: int, context: str) -> Future: ...
 
     def frames(self, thread: int) -> Future: ...
+
+    def write_value(self, expression: str, frame_id: int, path: pathlib.Path) -> str: ...
 
 
 class Debugger:
@@ -165,6 +172,14 @@ class Debugger:
     def frames(self, thread: int) -> Future:
         """The frames of a thread, as a tuple of Frame."""
         return self._ask(lambda source: source.frames(thread))
+
+    def write_value(self, expression: str, path: pathlib.Path) -> str:
+        """Writes a value of the shown frame as a CSV file; what is to be said of it. Waits for the program: not for the UI thread.
+        Raises what says why it is no table."""
+        source, frame = self.source, self._current_frame()
+        if source is None or frame is None:
+            raise RuntimeError("the program is not paused")
+        return source.write_value(expression, frame, path)
 
     def _ask(self, ask: Callable[[VariableSource], Future]) -> Future:
         source = self.source

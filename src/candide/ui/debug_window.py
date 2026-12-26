@@ -12,6 +12,8 @@ from candide.plugins.build_model import SCRIPT
 from candide.plugins.debug import NoDebugger, language_of_running
 from candide.plugins.run import language_of_build
 from candide.ui import hints, menus, panel_icons
+from candide.ui.clipboard import copy_text
+from candide.ui.context_menus import selected_text
 from candide.ui.console import History
 from candide.ui.debug_panel import open_thread
 from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception
@@ -77,6 +79,7 @@ class DebugSide:
         self.inline_notes: dict[str, list[tuple[int, str]]] = {}
         self._shown_stop = 0  # the stop whose frames the Debug panel lists
         self._stopped_before = False  # in the program that runs
+        self._variables_opened = False  # its first frame's, once
         self._selecting = False
         core.panels.add("debug", "Debug", self.build_panel, area="bottom", icon=panel_icons.DEBUG)
         core.panels.add("debug_console", "Debug Console", self.build_console, area="bottom", icon=panel_icons.DEBUG_CONSOLE)
@@ -86,6 +89,7 @@ class DebugSide:
         window.debug_stack_source.changed = window.debug_stack.refresh
         window.debug_stack_source.on_loaded = self._thread_loaded
         window.debug_vars_source.changed = window.debug_vars.refresh
+        window.debug_vars_source.on_scopes = self._scopes_shown
         window.debug_watches_source.changed = window.debug_watches.refresh
         window.debug_exceptions_source.changed = window.debug_exceptions.refresh
         window.debug_stack.observe_selection(self._frame_chosen)
@@ -94,6 +98,7 @@ class DebugSide:
         window.debug_console_input.on_key(self._console_key)
         window.watch_input.on_submit(self._watch_submit)
         window.watches_menu.on_choice(self._watches_chosen)
+        window.debug_vars_menu.on_choice(self._variable_chosen)
         self._unsubscribers = [
             core.debugger.observe(lambda state: post(lambda: self._apply(state))),
             core.exception_filters.observe(lambda: post(self._exception_filters_changed)),
@@ -131,7 +136,7 @@ class DebugSide:
 
     def _build_columns(self, vb):
         vb.tree(self.w.debug_stack, detail=False)
-        vb.tree(self.w.debug_vars, detail=False)
+        vb.vstack(lambda: (vb.tree(self.w.debug_vars, detail=False), vb.context_menu(self.w.debug_vars_menu)))
         vb.vstack(
             lambda: (
                 vb.tree(self.w.debug_watches, detail=False),
@@ -195,6 +200,8 @@ class DebugSide:
             self.debug_file()
         elif label == "Debug Target\u2026":
             self.show_targets()
+        elif label == "Show Value as Table":
+            self.show_table()
         elif label == "Debug Test at Cursor":
             self.w._on_tests(TestsSide.debug_at_caret)
         elif label == "Toggle Breakpoint":
@@ -313,6 +320,7 @@ class DebugSide:
         self.w._menu_bar.refresh()
         self._hint.show(state.status in ("idle", "ended"))
         self._stopped_before = self._stopped_before and state.status in ("running", "paused")
+        self._variables_opened = self._variables_opened and state.status in ("running", "paused")
         stack = self.w.debug_stack_source
         stack.show(state, same_stop)
         self._expand_threads(opened)
@@ -427,6 +435,43 @@ class DebugSide:
         self._show_inline(frame)
         self.w.debug_vars_source.show(frame.id)
         self.w.debug_watches_source.show(frame.id)
+        self.w._file_pages.stopped()
+
+    def _scopes_shown(self, first: int) -> None:
+        """The frame's own variables are open at the first stop of a run; after that it is the user's choice."""
+        if not self._variables_opened:
+            self._variables_opened = True
+            self.w.debug_vars.expand(first)
+
+    def is_paused_in(self, path: str | None) -> bool:
+        return self._shown_frame is not None and self._shown_frame.path == path
+
+    def show_table(self) -> None:
+        """Of the name at the caret, or of the text selected."""
+        document = self.w._documents.get(self.w._path)
+        frame = self._shown_frame
+        if document is None or frame is None:
+            self.w.status.value = "Pause the program first, with the caret on a name"
+            return
+        line, byte = document.caret
+        selected = selected_text(document.text, document.selection).strip()
+        expression = selected if selected and "\n" not in selected else name_at(line_of(document.text, line), byte)
+        if expression:
+            self.w._file_pages.open_value(expression)
+        else:
+            self.w.status.value = "Put the caret on a name first"
+
+    def _variable_chosen(self, label: str) -> None:
+        source, node = self.w.debug_vars_source, self.w.debug_vars.selected
+        expression = source.expression(node)
+        if not expression:
+            self.w.status.value = "Choose a variable first"
+        elif label == "Show as Table":
+            self.w._file_pages.open_value(expression)
+        elif label == "Add watch":
+            self.w.core.debugger.add_watch(expression)
+        else:
+            copy_text(source.value(node))
 
     def _clear_paused(self) -> None:
         document = self.w._documents.get(self._paused_path) if self._paused_path else None
@@ -529,7 +574,11 @@ class DebugSide:
 
     def _watches_chosen(self, label: str) -> None:
         debugger = self.w.core.debugger
-        if label == "Add watch":
+        if label == "Show as Table":
+            source = self.w.debug_watches_source
+            if expression := source.expression(self.w.debug_watches.selected) or self.w.watch_input.value.strip():
+                self.w._file_pages.open_value(expression)
+        elif label == "Add watch":
             self._watch_submit(self.w.watch_input.value)
         elif label == "Remove watch":
             node = self.w.debug_watches.selected

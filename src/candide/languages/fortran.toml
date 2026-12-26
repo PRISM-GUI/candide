@@ -19,12 +19,14 @@ install = "fprettify"
 
 [[debuggers]]
 name = "gdb"
+helper = "gdb"
 command = ["gdb", "--quiet", "--interpreter=dap"]
 launch = { request = "launch", program = "{exe}", cwd = "{build}" }
 attach = { pid = "{pid}" }
 
 [[debuggers]]
 name = "lldb-dap"
+helper = "lldb"
 command = ["lldb-dap"]
 launch = { request = "launch", program = "{exe}", cwd = "{build}", disableASLR = false }
 attach = { pid = "{pid}" }

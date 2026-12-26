@@ -80,6 +80,7 @@ from candide.ui.ci_window import is_run_key, run_title
 from candide.ui.release_window import is_release_key, release_title
 from candide.ui.file_moves import FileMoves
 from candide.ui.file_pages import FilePages, is_page_key, page_path
+from candide.ui.value_page import is_value_key, value_of
 from candide.ui.files_window import FilesSide
 from candide.ui.folded_code import FoldedCode
 from candide.ui.log_window import ChangedFiles, LogTable
@@ -242,6 +243,8 @@ def _tab_title(key: str, library: set[str]) -> str:
         return _TOOL_TITLES[key]
     if is_page_key(key):
         return pathlib.PurePath(page_path(key)).name
+    if is_value_key(key):
+        return value_of(key)
     if is_diagram_key(key):
         return diagram_title(key)
     if is_review_key(key):
@@ -1859,6 +1862,7 @@ class _Window(prism.Model):
             chip=self.core.chip is not None and self.core.board.now is not None and self._path is not None and is_source(self._path),
             github=self._github is not None and self._path not in self._library,
             latex=self._path is not None and self._path not in self._library and self._papers.takes(self._path),
+            paused=self._debug.is_paused_in(self._path),
             test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         )
 
@@ -1866,7 +1870,7 @@ class _Window(prism.Model):
         self._go_chosen(label)
         self._edit_chosen(label)
         self._clipboard_chosen(label)
-        if label == "Debug Test at Cursor":
+        if label in ("Debug Test at Cursor", "Show Value as Table"):
             self._debug.chosen(label)
         elif label in _TEST_ITEMS:
             self._run_chosen(label)
@@ -2102,7 +2106,7 @@ class _Window(prism.Model):
         if path == PROFILE_KEY:
             self._profile.build(vb)
             return
-        if is_page_key(path):
+        if is_page_key(path) or is_value_key(path):
             self._file_pages.build_tab(vb, path)
             return
         if is_diagram_key(path):
@@ -2257,7 +2261,7 @@ class _Window(prism.Model):
         if key in _TOOL_TITLES:
             return _TOOL_TITLES[key]
         if any(
-            is_one(key) for is_one in (is_page_key, is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
+            is_one(key) for is_one in (is_page_key, is_value_key, is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
         ):
             return key
         return str(self.core.workspace.root / key)
@@ -2448,6 +2452,7 @@ class _Window(prism.Model):
         self._git.shown(self._path)
         self._outline.shown(self._path)
         self._reveal_file(path if self._notebooks.has(path) else self._path)
+        self._file_pages.chosen(path)
         if is_diagram_key(path) and self._diagram_tabs is not None:
             self._diagram_tabs.focused(path)
 
@@ -3018,7 +3023,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_exceptions = prism.tree_field(exceptions)
         has_exception_filters = prism.field(False)
         watch_input = prism.text_field("", placeholder="Add watch")
-        watches_menu = prism.context_menu(["Add watch", "Remove watch", "Remove all watches"])
+        debug_vars_menu = prism.context_menu(["Show as Table", "Add watch", "Copy value"])
+        watches_menu = prism.context_menu(["Show as Table", "Add watch", "Remove watch", "Remove all watches"])
         debug_console_lines = prism.document()
         debug_console_input = prism.text_field("", placeholder="Evaluate in the selected frame")
         debug_paused = prism.field(False)

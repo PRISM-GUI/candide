@@ -44,6 +44,7 @@ install = "black"
 
 [[debuggers]]
 name = "debugpy"
+helper = "python"
 command = ["{python}", "-P", "-m", "debugpy.adapter"]  # -P: never one from the project's folder
 install = "debugpy"
 launch = { type = "python", request = "launch", program = "{path}", cwd = "{root}", python = "{project_python}", justMyCode = true, console = "internalConsole" }

@@ -229,6 +229,52 @@ def test_the_stopped_frames_variables_are_listed_and_open_one_level_at_a_time(lo
         window.close()
 
 
+def test_a_value_shows_in_a_table_that_follows_the_steps(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug.debug_file()
+            _paused(window, app)
+            assert window._editor_menu_items()[0] == "Show Value as Table"
+            window._post(lambda: window._file_pages.open_value("counter"))
+            app.wait_until(lambda: window.current_file.value == "value:counter", 5)
+            page = window._file_pages._pages["value:counter"]
+            app.wait_until(lambda: "one value: 1" in page.note.value, 10)
+
+            window._post(lambda: window._file_pages.open_value("point"))
+            app.wait_until(lambda: window.current_file.value == "value:point", 5)
+            point = window._file_pages._pages["value:point"]
+            app.wait_until(lambda: point.note.value == "1 row, 2 columns", 10)
+            assert point.first.value == "value"
+
+            assert window.debug_vars.is_expanded(window.debug_vars_source.root_at(0))
+            window._debug.chosen("Step Over")
+            app.wait_until(lambda: "one value: 2" in page.note.value, 10)
+            window._post(lambda: window.open_files.erase(window.open_files.to_list().index("value:counter")))
+            app.wait_until(lambda: "value:counter" not in window._file_pages._pages, 5)
+    finally:
+        window.close()
+
+
+def test_a_variable_is_shown_as_a_table_from_its_row(long_project):
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug.debug_file()
+            _paused(window, app)
+            source = window.debug_vars_source
+            app.wait_until(lambda: source.root_count() == 1, 5)
+            source.child_count(source.root_at(0))
+            app.wait_until(lambda: source.child_count(source.root_at(0)) == 2, 5)
+            window._post(lambda: setattr(window.debug_vars, "selected", source.child_at(source.root_at(0), 1)))
+            window._post(lambda: window._debug._variable_chosen("Add watch"))
+            window._post(lambda: window._debug._variable_chosen("Show as Table"))
+            app.wait_until(lambda: window.current_file.value == "value:point", 5)
+            assert window.core.debugger.watches == ["point"]
+    finally:
+        window.close()
+
+
 def test_continuing_clears_the_paused_line_and_the_end_is_in_the_status(long_project):
     window = _debugging(long_project)
     try:

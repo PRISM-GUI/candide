@@ -61,6 +61,26 @@ def test_debugpy_evaluates_an_expression_in_the_stopped_frame(tmp_path):
         core.close()
 
 
+def test_values_of_python_are_written_as_tables(tmp_path):
+    (tmp_path / "two.py").write_text("rows = [{'speed': n / 2, 'it\\'s': 'a'} for n in range(5000)]\nanswer = 42\nprint(answer)\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    core.breakpoints.toggle("two.py", 2)
+    try:
+        assert core.commands.run("debug.file", path="two.py") is None
+        _wait(lambda: core.debugger.state.status == "paused")
+
+        out = tmp_path / "out.csv"
+        assert core.debugger.write_value("rows", out) == ""
+        assert out.read_text().splitlines()[:3] == ["speed,it's", "0.0,a", "0.5,a"] and len(out.read_text().splitlines()) == 5001
+        with pytest.raises(ValueError, match="int has no rows"):
+            core.debugger.write_value("answer", out)
+        with pytest.raises(Exception, match="nothere"):
+            core.debugger.write_value("nothere", out)
+    finally:
+        core.commands.run("debug.stop")
+        core.close()
+
+
 def test_debugpy_stops_a_conditional_breakpoint_once_with_the_condition_true(tmp_path):
     (tmp_path / "loop.py").write_text(
         "total = 0\nfor i in range(6):\n    total += i\nprint(total)\n", encoding="utf-8"

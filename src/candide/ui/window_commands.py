@@ -29,6 +29,7 @@ _MUTATING = frozenset(
         "window.debug_file",
         "window.debug_target",
         "window.debug_running",
+        "window.show_value",  # it runs what is selected in the paused program
         "window.blocks",  # it runs a design in Python
         "window.show_assembly",  # it runs the compiler the project names
         "window.terminal",  # it may start a shell
@@ -168,6 +169,10 @@ _POSTED = {
     "window.debug_running": (
         lambda w: w._debug.show_running(),
         "Debugs a program that runs already: picks one. It goes on running afterwards.",
+    ),
+    "window.show_value": (
+        lambda w: w._debug.show_table(),
+        "Shows the value of the name at the caret, in the paused program, as a table with a plot.",
     ),
     "window.update_syntax": (
         lambda w: w._update_syntax(),

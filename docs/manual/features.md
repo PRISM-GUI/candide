@@ -269,6 +269,10 @@ them: warnings, compile time per file, time per test, tests that got slower or f
 that change most and have problems, and the project's TODO, FIXME and HACK notes.
 
 More: [Trends](tests-and-runs.md#trends).
+While the program is paused, **Show Value as Table** opens a list, an array, a data frame or a C++ vector in a tab: its rows, and a
+plot of them. An array of many columns is drawn as an image. It is in the Debug menu and on a right click: on a name in the code (or a
+selected expression), on a variable, on a watch. The tab is read again at each stop, so beside the code it shows what each step does.
+A value that is no table says why. Python, C, C++, Rust and Fortran give up to two million rows; Go and JavaScript the first two thousand.
 
 ## A Python console
 

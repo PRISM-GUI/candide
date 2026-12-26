@@ -9,6 +9,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core import science_file
 from candide.core.science_file import MissingPackage
+from candide.ui.data_page import IMAGE
 from candide.ui.file_pages import said_size
 
 pytestmark = pytest.mark.skipif(not prism.has_markdown, reason="no Markdown in this build of PRISM")
@@ -55,6 +56,21 @@ def test_a_table_is_shown_filtered_and_plotted(window):
     window._post(page._ask)
     window.app.wait_until(lambda: "sped" in page.note.value, 20)
     assert page.source.row_count() == 2
+
+
+def test_a_table_of_many_columns_is_drawn_as_an_image(window, tmp_path):
+    (tmp_path / "data/grid.csv").write_text("a,b,c\n" + "".join(f"{n},{n * 2},{-n}\n" for n in range(50)))
+    window.app.wait_until(lambda: window.tree_source.id_of("data/grid.csv") is not None, 20)
+    page = _see(window, "data/grid.csv")
+    window.app.wait_until(lambda: page.note.value == "50 rows, 3 columns", 20)
+    shown = []
+    page._imaged = lambda done, real=page._imaged: (real(done), shown.append(done.result().cells.shape))
+    page.first.value = IMAGE
+    window.app.wait_until(lambda: shown == [(50, 3)] and page.drawn[0].value, 20)
+    drawn = []
+    page._plotted = lambda done, real=page._plotted: (real(done), drawn.append(done.result()[0]))
+    page.first.value = "b"
+    window.app.wait_until(lambda: drawn == [["b"]], 20)
 
 
 def test_a_database_shows_its_tables_one_at_a_time(window, tmp_path):

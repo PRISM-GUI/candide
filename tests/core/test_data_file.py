@@ -99,3 +99,16 @@ def test_of_too_many_rows_the_lowest_and_the_highest_are_drawn(tmp_path, monkeyp
         assert (points.y[1][0], points.y[1][-1]) == (0, 999)
     finally:
         file.close()
+
+
+def test_many_columns_make_a_grid(tmp_path, monkeypatch):
+    (tmp_path / "a.csv").write_text("a,b\n1,2\n3,\n5,6\n7,8\n")
+    file = DataFile(tmp_path / "a.csv")
+    cells, among = file.grid(["a", "b"])
+    assert among == 1 and cells.shape == (4, 2)
+    assert cells.tolist()[0] == [1, 2] and cells[1, 1] != cells[1, 1]
+    monkeypatch.setattr(data_file, "MOST_CELLS", 4)
+    cells, among = file.grid(["a", "b"])
+    assert among == 2 and cells.tolist() == [[1, 2], [5, 6]]
+    file.where("a > 100")
+    assert file.grid(["a", "b"]).cells is None

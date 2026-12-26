@@ -102,6 +102,51 @@ def test_only_a_variable_with_a_reference_has_children_and_each_level_is_read_on
     assert _children(source, point) == ["y = 2"]
 
 
+def test_what_is_open_stays_so_at_the_next_stop_whatever_was_read_first():
+    debugger = FakeDebugger()
+    source, _changes = _source(debugger)
+
+    def numbers(order):
+        source.show(1000)
+        scopes = [source.root_at(index) for index in range(2)]
+        for scope in order(scopes):
+            source.child_count(scope)
+        point = source.child_at(scopes[0], 1)
+        source.child_count(point)
+        return scopes, point, source.child_at(point, 0)
+
+    debugger.pending[20] = _done([Variable("x", "1", "int", 0), Variable("x", "2", "int", 0)])
+    assert numbers(lambda scopes: scopes) == numbers(reversed)
+    hidden = [source.child_at(source.root_at(1), index) for index in range(2)]
+    assert [source.label(node) for node in hidden] == ["x = 1", "x = 2"]
+
+
+def test_a_value_is_said_on_one_line():
+    debugger = FakeDebugger()
+    debugger.pending[10] = _done([Variable("special variables", "", "", 5), Variable("grid", "[[0 1]\n [2 3]]", "ndarray", 6)])
+    source, _changes = _source(debugger)
+    source.show(1000)
+    source.child_count(source.root_at(0))
+
+    assert _children(source, source.root_at(0)) == ["special variables", "grid = [[0 1] [2 3]]"]
+
+
+def test_a_row_knows_what_gives_its_value():
+    debugger = FakeDebugger()
+    debugger.pending[10] = _done([Variable("rows", "[...]", "list", 11), Variable("x", "1", "int", 0, "self.x")])
+    debugger.pending[11] = _done([Variable("[0]", "3", "int", 0), Variable("size", "1", "int", 0)])
+    source, _changes = _source(debugger)
+    source.show(1000)
+    scope = source.root_at(0)
+    source.child_count(scope)
+    rows, x = (source.child_at(scope, index) for index in range(2))
+    source.child_count(rows)
+
+    assert [source.expression(node) for node in (None, scope, rows, x)] == ["", "", "rows", "self.x"]
+    assert [source.expression(source.child_at(rows, index)) for index in range(2)] == ["rows[0]", "rows.size"]
+    assert source.value(x) == "1"
+
+
 def test_an_answer_that_comes_after_the_frame_changed_is_dropped():
     debugger = FakeDebugger()
     debugger.pending[10] = Future()

@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from candide.core.debugger import DebugState, Debugger, Frame, ThreadInfo
+from candide.core.debugger import MOST_LISTED, DebugState, Debugger, Frame, ThreadInfo
 from candide.core.exception_filters import ExceptionFilter, ExceptionFilters
 
 
@@ -135,17 +135,29 @@ class CallStackSource:
         self.on_loaded(thread)
 
 
+def part_of(whole: str, name: str) -> str:
+    """For a debugger that does not say how to reach a part: "[3]" of `rows` is `rows[3]`, "x" of `point` is `point.x`."""
+    return whole + name if name.startswith("[") else f"{whole}.{name}" if whole else name
+
+
+def _row_label(name: str, value: str) -> str:
+    """On one line: numpy writes a matrix on several. debugpy's groups of variables have no value."""
+    return f"{name} = {' '.join(value.split())}" if value.strip() else name
+
+
 @dataclass
 class _Node:
     label: str
     ref: int  # 0: nothing to expand
+    expression: str = ""  # what gives it in the frame; "" for a scope
+    value: str = ""
     children: list[int] | None = None  # None: not read yet
     reading: bool = False
 
 
 @dataclass
 class _Rows:
-    nodes: list[_Node] = field(default_factory=list)
+    nodes: dict[int, _Node] = field(default_factory=dict)
     roots: list[int] = field(default_factory=list)
 
 
@@ -154,7 +166,7 @@ class VariablesSource:
     reference by reading its own. Nothing is read until the row is opened.
 
     `post` runs a call on the UI thread (an answer arrives on another); `changed` tells the
-    tree to read the source again."""
+    tree to read the source again; `on_scopes(first)` hears of the scopes of a frame."""
 
     def __init__(
         self,
@@ -165,6 +177,8 @@ class VariablesSource:
         self._debugger = debugger
         self._post = post
         self.changed = changed
+        self.on_scopes: Callable[[int], None] = lambda _first: None
+        self._ids: dict[tuple, int] = {}  # a row by its parent and its name: the same number at each stop, for what is open to stay so
         self._rows = _Rows()
         self._frame = 0  # which frame's answers are still wanted
 
@@ -223,15 +237,31 @@ class VariablesSource:
 
     def _scopes_read(self, scopes: list) -> None:
         self._rows.roots = [self._add(scope.name, scope.ref) for scope in scopes]
+        if scopes:
+            self.on_scopes(self._rows.roots[0])
 
     def _variables_read(self, node: int, variables: list) -> None:
+        parent = self._rows.nodes[node].expression
         self._rows.nodes[node].children = [
-            self._add(f"{variable.name} = {variable.value}", variable.ref) for variable in variables
+            self._add(_row_label(each.name, each.value), each.ref, each.expression or part_of(parent, each.name), each.value, (node, each.name))
+            for each in variables
         ]
+        if len(variables) >= MOST_LISTED:
+            self._rows.nodes[node].children.append(self._add(f"\u2026 only the first {MOST_LISTED:,} are listed: Show as Table has more", 0, parent))
 
-    def _add(self, label: str, ref: int) -> int:
-        self._rows.nodes.append(_Node(label, ref))
-        return len(self._rows.nodes) - 1
+    def expression(self, node: int | None) -> str:
+        return self._rows.nodes[node].expression if node is not None else ""
+
+    def value(self, node: int | None) -> str:
+        return self._rows.nodes[node].value if node is not None else ""
+
+    def _add(self, label: str, ref: int, expression: str = "", value: str = "", place: tuple[int, str] | None = None) -> int:
+        """`place`: its parent and its name; none for a root. Two of one name, as a C variable that hides another, are two rows."""
+        same = 0
+        while (node := self._ids.setdefault((*(place or (None, label)), same), len(self._ids))) in self._rows.nodes:
+            same += 1
+        self._rows.nodes[node] = _Node(label, ref, expression, value)
+        return node
 
 
 class WatchesSource(VariablesSource):
@@ -245,7 +275,7 @@ class WatchesSource(VariablesSource):
         expressions = list(self._debugger.watches)
         self._expressions = expressions
         self._rows = _Rows()
-        self._rows.roots = [self._add(expression, 0) for expression in expressions]
+        self._rows.roots = [self._add(expression, 0, expression) for expression in expressions]
         self.changed()
         if frame_id is not None:
             for node, expression in zip(self._rows.roots, expressions):
@@ -265,7 +295,7 @@ class WatchesSource(VariablesSource):
 
     def _evaluated(self, node: int, expression: str, result) -> None:
         entry = self._rows.nodes[node]
-        entry.label, entry.ref = f"{expression} = {result.value}", result.ref
+        entry.label, entry.ref, entry.value = _row_label(expression, result.value), result.ref, result.value
 
     def _failed(self, node: int, expression: str, error: Exception) -> None:
         self._rows.nodes[node].label = f"{expression}: {error}"

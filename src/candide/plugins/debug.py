@@ -517,6 +517,7 @@ class DebugPlugin:
             self._core.exception_filters,
             functools.partial(self._run_in_terminal, tab) if tab else None,
             reads_only=on_board,
+            helper=adapter.helper,
         )
         self._session, self._on_board, self._joined = session, on_board, joined
         self._core.debugger.source = session if chip is None else WithRegisters(session, chip)

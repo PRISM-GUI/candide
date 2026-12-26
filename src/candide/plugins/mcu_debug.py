@@ -43,7 +43,7 @@ def esp_gdb(compiler: str, path: str) -> str | None:
 
 
 def adapter(gdb: str) -> Debugger:
-    return Debugger("gdb", [gdb, *(part for setting in _SETTINGS for part in ("-iex", setting)), "--interpreter=dap"], {})
+    return Debugger("gdb", [gdb, *(part for setting in _SETTINGS for part in ("-iex", setting)), "--interpreter=dap"], {}, helper="gdb")
 
 
 def launch(program: pathlib.Path, serve: list[str]) -> dict:

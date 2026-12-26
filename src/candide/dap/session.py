@@ -11,11 +11,12 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from candide.core.ansi import COLOUR_ENV
 from candide.core.breakpoints import Breakpoint, Breakpoints
-from candide.core.debugger import DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
+from candide.core.debugger import MOST_LISTED, DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.core.exception_filters import MAX_ID, ExceptionFilter, ExceptionFilters
 from candide.core.debug_adapters import is_server
 from candide.dap.client import DapClient
 from candide.dap.connection import AdapterEnded, DapError
+from candide.dap import value_table
 from candide.dap.only_reads import WHY_NOT, breakpoint_only_reads, only_reads
 from candide.dap.server_client import ServerClient
 
@@ -58,6 +59,7 @@ class DebugSession:
         exception_filters: ExceptionFilters | None = None,
         in_terminal: Callable[[list[str], pathlib.Path, dict[str, str]], None] | None = None,
         reads_only: bool = False,
+        helper: str = "",
     ):
         """`in_terminal`: starts the program for an adapter that was asked to have it there. `reads_only`: no expression but what
         the user types changes anything, whoever wrote it and when."""
@@ -69,7 +71,7 @@ class DebugSession:
         self._on_state = on_state
         self._on_output = on_output
         self._in_terminal = in_terminal
-        self._reads_only = reads_only
+        self._reads_only, self._helper = reads_only, helper
         self._work = ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-debug")
         self._initialized = threading.Event()
         self._ended = threading.Event()
@@ -199,16 +201,18 @@ class DebugSession:
         )
 
     def variables(self, ref: int) -> Future:
+        """At most MOST_LISTED: lldb-dap reads a long array one value at a time, for minutes."""
         return mapped(
-            self._ask("variables", {"variablesReference": ref}),
+            self._ask("variables", {"variablesReference": ref, "start": 0, "count": MOST_LISTED}),
             lambda body: [
                 Variable(
                     variable["name"],
                     variable.get("value", ""),
                     variable.get("type", ""),
                     variable.get("variablesReference", 0),
+                    variable.get("evaluateName", ""),
                 )
-                for variable in body["variables"]
+                for variable in body["variables"][:MOST_LISTED]
             ],
         )
 
@@ -236,6 +240,17 @@ class DebugSession:
                 body.get("result", ""), body.get("type", ""), body.get("variablesReference", 0)
             ),
         )
+
+    def write_value(self, expression: str, frame_id: int, path: pathlib.Path) -> str:
+        if self._reads_only and not only_reads(expression):
+            raise ValueError(WHY_NOT)
+        if self._helper:
+            command = value_table.command(self._helper, expression, path)
+            try:
+                return value_table.answer(self.evaluate(command, frame_id, "repl").result(value_table.PATIENCE).value)
+            except value_table.NoHelper:  # an lldb or a gdb made without Python
+                _LOGGER.info("the %s debugger did not run its helper", self._helper, exc_info=True)
+        return value_table.listed(self, expression, frame_id, path)
 
     def _ask(self, command: str, arguments: dict) -> Future:
         if self._client is None:

@@ -38,10 +38,11 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
 
 
 def editor_items(
-    markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, chip: bool = False, test: bool = False, github: bool = False, latex: bool = False
+    markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, chip: bool = False, test: bool = False, github: bool = False, latex: bool = False, paused: bool = False
 ) -> list[str]:
-    """`test`: the line clicked is in one."""
+    """`test`: the line clicked is in one. `paused`: the program one debugs is, in this file."""
     return [
+        *(["Show Value as Table", "-"] if paused else []),
         *(["Run Test at Cursor", "Debug Test at Cursor", "-"] if test else []),
         "Go to Definition",
         "Find References",

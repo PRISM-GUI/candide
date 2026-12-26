@@ -1,6 +1,7 @@
 """The real C++ adapters: gdb and lldb-dap debugging a tiny C program, through the entries of
 cpp.toml. Each is skipped where its tool is missing (gdb before 14 has no DAP)."""
 
+import os
 import pathlib
 import re
 import shutil
@@ -11,6 +12,7 @@ import pytest
 
 from candide.core import debug_adapters
 from candide.core.breakpoints import Breakpoints
+from candide.core.debugger import MOST_LISTED
 from candide.core.languages import Languages
 from candide.dap.session import DebugSession
 
@@ -109,5 +111,137 @@ def test_the_adapter_stops_at_a_breakpoint_shows_a_local_and_runs_to_the_end(tmp
         _wait(lambda: states[-1].status == "ended")
         assert states[-1].text.startswith("Debug ended")
         assert "42" in output
+    finally:
+        session.stop()
+
+
+def _session(tmp_path, name, launch, breakpoints, states, **more):
+    debugger = next(each for each in Languages.load_builtin().get("cpp").debuggers if each.name == name)
+    return DebugSession(debug_adapters.resolve(debugger), tmp_path, None, launch(debugger), breakpoints, tmp_path, states.append, lambda _lines: None, helper=debugger.helper, **more)
+
+
+ASKING = """#include <stdio.h>
+#include <unistd.h>
+int main(int argc, char** argv) {
+    int stop = argc > 1;
+    while (stop) {
+        usleep(20000);
+        stop += 1;
+    }
+    printf("terminal %d\\n", isatty(0));
+    fflush(stdout);
+    return 0;
+}
+"""
+
+
+@pytest.mark.skipif(not _AVAILABLE["lldb-dap"], reason="needs lldb-dap")
+def test_lldb_has_the_program_in_a_terminal(tmp_path):
+    (tmp_path / "main.c").write_text(ASKING)
+    subprocess.run(["cc", "-g", "-O0", str(tmp_path / "main.c"), "-o", str(tmp_path / "main")], check=True)
+    ours, theirs = os.openpty()
+    started, states = [], []
+
+    def run(argv, cwd, env):
+        started.append(subprocess.Popen(argv, cwd=cwd, env={**os.environ, **env}, stdin=theirs, stdout=theirs, stderr=theirs, start_new_session=True))
+
+    breakpoints = Breakpoints()
+    breakpoints.toggle("main.c", 8)
+    session = _session(tmp_path, "lldb-dap", lambda it: {**debug_adapters.fill(it.launch, {"exe": str(tmp_path / "main"), "build": str(tmp_path)}), **it.in_terminal}, breakpoints, states, in_terminal=run)
+    session.start()
+    try:
+        _wait(lambda: states and states[-1].status in ("paused", "ended"))
+        assert states[-1].text == "Paused at main.c:9 (breakpoint)" and len(started) == 1
+        session.resume()
+        _wait(lambda: states[-1].status == "ended")
+        assert b"terminal 1" in os.read(ours, 4096)
+        assert states[-1].text == "Debug ended (code 0)"
+    finally:
+        session.stop()
+        for each in started:
+            each.kill()
+            each.wait()
+        os.close(ours)
+        os.close(theirs)
+
+
+@pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
+def test_a_program_that_runs_is_joined_and_left(tmp_path, name):
+    if not _AVAILABLE[name]:
+        pytest.skip(f"{name} (with DAP) or cc is not installed, or ptrace is not permitted")
+    (tmp_path / "main.c").write_text(ASKING)
+    subprocess.run(["cc", "-g", "-O0", str(tmp_path / "main.c"), "-o", str(tmp_path / "main")], check=True)
+    program = subprocess.Popen([tmp_path / "main", "on"], stdout=subprocess.DEVNULL)
+    breakpoints, states = Breakpoints(), []
+    breakpoints.toggle("main.c", 6)
+    session = _session(tmp_path, name, lambda it: {"request": "attach", **{key: program.pid for key in it.attach}}, breakpoints, states)
+    try:
+        session.start()
+
+        def is_there():
+            if states and states[-1].status == "paused" and "main.c:7" not in states[-1].text:
+                session.resume()
+                time.sleep(0.2)
+            return states and (states[-1].status == "ended" or "main.c:7" in states[-1].text)
+
+        _wait(is_there)
+        assert states[-1].text == "Paused at main.c:7 (breakpoint)"
+        assert int(session.evaluate("stop", states[-1].frames[0].id, "watch").result(30).value) >= 1
+        session.stop()
+        time.sleep(0.3)
+        assert program.poll() is None  # it goes on
+    finally:
+        session.stop()
+        program.kill()
+        program.wait()
+
+
+NUMBERS = """#include <stdio.h>
+#include <array>
+#include <vector>
+struct Run { double speed; int count; };
+int main() {
+    std::vector<double> speeds(100000, 1.5);
+    std::vector<Run> runs{{400.5, 3}, {500.5, 4}};
+    int grid[2][3] = {{1, 2, 3}, {4, 5, 6}};
+    std::array<int, 2> pair{7, 8};
+    int one = speeds.size() + pair[0] - 7;
+    printf("%d %zu %d\\n", one, runs.size(), grid[1][2]);
+    return 0;
+}
+"""
+
+
+@pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
+def test_values_of_cpp_are_written_as_tables(tmp_path, name):
+    if not _AVAILABLE[name] or shutil.which("c++") is None:
+        pytest.skip(f"{name} (with DAP) or c++ is not installed, or ptrace is not permitted")
+    (tmp_path / "main.cpp").write_text(NUMBERS)
+    subprocess.run(["c++", "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / "main")], check=True)
+    debugger = next(each for each in Languages.load_builtin().get("cpp").debuggers if each.name == name)
+    launch = debug_adapters.fill(debugger.launch, {"exe": str(tmp_path / "main"), "build": str(tmp_path)})
+    breakpoints = Breakpoints()
+    breakpoints.toggle("main.cpp", 10)
+    states = []
+    session = DebugSession(debug_adapters.resolve(debugger), tmp_path, None, launch, breakpoints, tmp_path, states.append, lambda _lines: None, helper=debugger.helper)
+    session.start()
+    try:
+        _wait(lambda: states and states[-1].status == "paused")
+        frame, out = states[-1].frames[0].id, tmp_path / "out.csv"
+
+        def rows(expression):
+            session.write_value(expression, frame, out)
+            return out.read_text().splitlines()
+
+        assert rows("runs") == ["speed,count", "400.5,3", "500.5,4"]
+        assert rows("grid") == ["column 0,column 1,column 2", "1,2,3", "4,5,6"]
+        assert rows("pair") == ["value", "7", "8"]
+        assert len(rows("speeds")) == 100001 and rows("speeds")[1] == "1.5"
+        with pytest.raises(ValueError, match="one|no list"):
+            session.write_value("one", frame, out)
+        with pytest.raises(Exception, match="nothere"):
+            session.write_value("nothere", frame, out)
+        speeds = next(each for scope in session.scopes(frame).result(30) for each in session.variables(scope.ref).result(30) if each.name == "speeds")
+        assert len(session.variables(speeds.ref).result(30)) == MOST_LISTED
     finally:
         session.stop()

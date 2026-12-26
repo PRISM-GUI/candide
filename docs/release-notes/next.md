@@ -10,6 +10,10 @@ Not released yet. It needs prism-gui 0.1.18.
 - **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
   there. "View > Function Headers at the Top" turns it off.
 - **PDF files** open in a tab: chapters, words to find, links, text to select and copy.
+- **Show Value as Table**: while a program is paused, an array, a data frame, a list or a C++ vector opens in a tab with its plot, or as an image, and follows each step.
+- In the Debug panel the variables of the frame are open at the first stop, and what you open stays open from one stop to the next.
+- Opening a very long array in the variables of a C++ program no longer hangs lldb, the debugger of a Mac: the first 2,000 values are listed.
+- A table of many columns can be drawn as an image.
 - **Databases and Excel files** (`.sqlite`, `.db`, `.duckdb`, `.xlsx`) open as tables, with a filter, a sort and a plot, as CSV files do.
 - **LaTeX papers**: "Run File" makes the PDF and shows it beside the text. "Show in the PDF" goes from a line to its place, Ctrl+click in the PDF
   goes back to the line. Errors are in Problems.

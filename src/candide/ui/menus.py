@@ -239,6 +239,7 @@ DEBUG_MENU = (
     Item("Pause", "debug.pause", needs="debugging"),
     Item("Restart", "debug.restart"),
     Item("Stop", needs="debugging"),
+    Item("Show Value as Table", "window.show_value", needs="debugging"),
     SEPARATOR,
     Item("Toggle Breakpoint", "window.toggle_breakpoint", "Ctrl+F8", needs="file"),
     Item("Edit Breakpoint\u2026", "window.edit_breakpoint", needs="file"),

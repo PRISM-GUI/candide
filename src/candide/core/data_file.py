@@ -3,6 +3,7 @@ rows, their order, or the points of a plot. `rows` and `order` are for one threa
 
 from __future__ import annotations
 
+import array
 import pathlib
 import sqlite3
 import zipfile
@@ -16,17 +17,19 @@ from candide.core import tables
 
 MOST_ROWS = 2_000_000
 MOST_POINTS = 200_000
+MOST_CELLS = 2_000_000  # of an image
 _MOST_BYTES = 2 << 30
 _MEMORY = "4GB"
 _LONGEST = 300  # letters of a cell
 _READERS = {
     ".csv": "read_csv(?, sample_size = 50000)",
+    ".value": "read_csv(?, sample_size = 50000, header = true)",  # of a paused program (dap/value_table.py)
     ".tsv": "read_csv(?, sample_size = 50000)",
     ".jsonl": "read_json(?, format = 'newline_delimited')",
     ".ndjson": "read_json(?, format = 'newline_delimited')",
     ".parquet": "read_parquet(?)",
 }
-SUFFIXES = (*_READERS, *tables.SUFFIXES)
+SUFFIXES = (*(suffix for suffix in _READERS if suffix != ".value"), *tables.SUFFIXES)
 _NUMBERS = ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT", "FLOAT", "DOUBLE", "DECIMAL")
 _TIMES = ("DATE", "TIMESTAMP")
 
@@ -52,6 +55,11 @@ class Points(NamedTuple):
     x: list[float]
     y: list[list[float]]  # of each column; nan where it has no value
     among: int  # 1: all the rows; n: the lowest and the highest among n
+
+
+class Grid(NamedTuple):
+    cells: memoryview | None  # rows by columns; None without a row
+    among: int  # as Points
 
 
 class DataFile:
@@ -127,6 +135,15 @@ class DataFile:
         nan = float("nan")
         lines = [[nan if value is None else value for value in column] for column in zip(*found)] or [[] for _ in range(1 + len(y))]
         return Points(lines[0], lines[1:], among)
+
+    def grid(self, names: Sequence[str]) -> Grid:
+        """Of many columns, for an image. Of more than MOST_CELLS, one row of each few."""
+        among = -(-self.count * len(names) // MOST_CELLS) or 1
+        numbers = ", ".join(self._as_number(each) for each in names)
+        found = self._database.execute(f"select {numbers} from {self._shown} where rowid % {among} = 0 order by rowid").fetchall()
+        nan = float("nan")
+        cells = array.array("f", (nan if value is None else value for row in found for value in row))
+        return Grid(memoryview(cells).cast("B").cast("f", (len(found), len(names))) if found else None, among)
 
     def _extremes(self, numbers: list[str], across: str, among: int) -> str:
         """The rows to keep of each `among`; the first one where a column has no value at all, for the hole to show."""
