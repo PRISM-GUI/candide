@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 
@@ -29,18 +30,54 @@ def test_what_another_wrote_there_is_read_with_care(tmp_path):
     assert kept_commands(tmp_path / "commands.json").all() == {}
 
 
-@pytest.mark.skipif(shutil.which("sh") is None, reason="no sh here")
-@pytest.mark.parametrize("line", ["printf %s {file}", 'printf %s "{file}"', "printf %s '{file}'"])
-def test_the_shown_file_is_one_word_whatever_its_name(tmp_path, line):
-    root = tmp_path / "it's $HOME"
-    root.mkdir()
-    argv = OwnCommand(line).argv(shutil.which("sh"), root, "a b.py")
-    assert subprocess.run(argv, capture_output=True, text=True).stdout == f"{root}/a b.py"
+_ODD = "a b $(touch hacked) `touch hacked` \" ' $HOME;touch hacked.py"
+
+
+def _said(shell, line, root, shown=_ODD):
+    command = OwnCommand(line)
+    env = {**os.environ, **command.variables(root, shown)}
+    return subprocess.run(command.argv(shell, root), capture_output=True, text=True, cwd=root, env=env).stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="paths are written otherwise")
+@pytest.mark.parametrize("shell", ["sh", "bash", "zsh", "fish"])
+@pytest.mark.parametrize(
+    "line, said",
+    [
+        ("printf '<%s>' {file} end", "<{}><end>"),
+        ("printf '<%s>' \"{file}\" end", "<{}><end>"),
+        ("printf '<%s>' '{file}' end", "<{}><end>"),
+        ("printf '<%s>' \"out/{file}s it's\" end", "<out/{}s it's><end>"),
+        ("printf '<%s>' 'say \"{file}\"' end", "<say \"{}\"><end>"),
+        ("printf '<%s>' \"$(printf %s {file})\" end", "<{}><end>"),
+        ("printf '<%s>' \"$(printf %s \"{file}\")\" \\\"{file}", "<{0}><\"{0}>"),
+    ],
+)
+def test_the_shown_file_is_one_word_and_never_code_whatever_its_name(tmp_path, shell, line, said):
+    if (program := shutil.which(shell)) is None:
+        pytest.skip(f"no {shell} here")
+    assert _said(program, line, tmp_path) == said.format(os.path.join(tmp_path, _ODD))
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-ins are scripts")
+def test_powershell_and_nu_have_their_own_ways(tmp_path):
+    for shell in ("pwsh", "nu"):
+        (tmp_path / shell).write_text("#!/bin/sh\n")
+        (tmp_path / shell).chmod(0o755)
+    root = tmp_path / "project"
+    line = lambda shell, text: OwnCommand(text).argv(str(tmp_path / shell), root)[-1]
+    assert line("pwsh", 'cat {file} "`"{project}/x"') == 'cat "${env:CANDIDE_FILE}" "`"${env:CANDIDE_PROJECT}/x"'
+    assert line("nu", "open {file}") == "open $env.CANDIDE_FILE"
+    for shell, text in (("pwsh", "cat '{file}'"), ("nu", 'open "{file}"')):
+        with pytest.raises(OwnCommandError, match="does not read {file} within these quotes"):
+            line(shell, text)
 
 
 def test_without_a_shown_file_it_says_so(tmp_path):
     with pytest.raises(OwnCommandError, match="Open a file: {file} stands for the shown one"):
-        OwnCommand("cat {file}").argv("", tmp_path, None)
+        OwnCommand("cat {file}").variables(tmp_path, None)
+    assert OwnCommand("ls {project}").variables(tmp_path, None) == {"CANDIDE_PROJECT": str(tmp_path)}
 
 
 def test_a_folder_that_is_not_there(tmp_path):

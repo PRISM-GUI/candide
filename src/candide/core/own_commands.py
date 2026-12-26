@@ -5,13 +5,25 @@ from __future__ import annotations
 import os
 import pathlib
 import re
-import shlex
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from candide.core import shells
 from candide.core.kept_by_name import KeptByName
 
-_PLACE = re.compile(r"""(?P<quote>["']?)\{(?P<of>file|project)\}(?P=quote)""")  # its own quotes are put, not those typed around it
+_PLACE = re.compile(r"\{(?P<of>file|project)\}")
+_VARIABLES = {"file": "CANDIDE_FILE", "project": "CANDIDE_PROJECT"}
+
+
+class _Style(NamedTuple):
+    escape: str
+    reference: dict[str, str | None]  # to a variable, by the quote it is in; None: it would not be read there
+
+
+# In quotes: they end, the variable comes in its own, and they start again.
+_POSIX = _Style("\\", {"": '"$%s"', '"': '""$%s""', "'": "'\"$%s\"'"})
+_POWERSHELL = _Style("`", {"": '"${env:%s}"', '"': "${env:%s}", "'": None})
+_NU = _Style("\\", {"": "$env.%s", '"': None, "'": None})
 
 
 class OwnCommandError(ValueError):
@@ -24,9 +36,15 @@ class OwnCommand:
     folder: str = ""  # from the project's
     terminal: bool = False  # in the Terminal panel, where it can be answered
 
-    def argv(self, chosen_shell: str, root: pathlib.Path, shown: str | None) -> list[str]:
+    def argv(self, chosen_shell: str, root: pathlib.Path) -> list[str]:
+        """To be run with `variables`."""
         shell = _shell(chosen_shell, root)
-        return [shell, "-c", _placed(self.line, root, shown, _quotes_of(shell))]
+        return [shell, "-c", _placed(self.line, _style_of(shell))]
+
+    def variables(self, root: pathlib.Path, shown: str | None) -> dict[str, str]:
+        if shown is None and "{file}" in self.line:
+            raise OwnCommandError("Open a file: {file} stands for the shown one")
+        return {"CANDIDE_PROJECT": str(root)} | ({} if shown is None else {"CANDIDE_FILE": os.path.join(root, shown)})
 
     def cwd(self, root: pathlib.Path) -> pathlib.Path:
         folder = root / pathlib.Path(self.folder.strip()).expanduser()
@@ -53,18 +71,38 @@ def _shell(chosen: str, root: pathlib.Path) -> str:
     return shell
 
 
-def _quotes_of(shell: str):
-    if shells.name_of(shell).lower() in ("pwsh", "powershell"):
-        return lambda path: "'" + path.replace("'", "''") + "'"
-    return shlex.quote
+def _style_of(shell: str) -> _Style:
+    name = shells.name_of(shell).lower()
+    return _POWERSHELL if name in ("pwsh", "powershell") else _NU if name == "nu" else _POSIX
 
 
-def _placed(line: str, root: pathlib.Path, shown: str | None, quoted) -> str:
-    places = {"project": str(root), "file": None if shown is None else os.path.join(root, shown)}
+def _placed(line: str, style: _Style) -> str:
+    """The shell reads each path from a variable: whatever a file is named, its name is never read as a part of the line."""
+    parts, end = [], 0
+    for found in _PLACE.finditer(line):
+        reference = style.reference[_quoted_in(line[: found.start()], style.escape)]
+        if reference is None:
+            raise OwnCommandError(f"This shell does not read {found[0]} within these quotes: put it outside of them")
+        parts += [line[end : found.start()], reference % _VARIABLES[found["of"]]]
+        end = found.end()
+    return "".join([*parts, line[end:]])
 
-    def place(found: re.Match) -> str:
-        if (path := places[found["of"]]) is None:
-            raise OwnCommandError("Open a file: {file} stands for the shown one")
-        return quoted(path)
 
-    return _PLACE.sub(place, line)
+def _quoted_in(before: str, escape: str) -> str:
+    """The quote that is open after `before`, "" when none is; what is in $( ) has its own."""
+    opened, at = [""], 0
+    while at < len(before):
+        letter, quote = before[at], opened[-1]
+        if letter == escape and quote != "'":
+            at += 1
+        elif letter == quote:
+            opened[-1] = ""
+        elif letter in "'\"" and not quote:
+            opened[-1] = letter
+        elif before.startswith("$(", at) and quote != "'":
+            opened.append("")
+            at += 1
+        elif letter == ")" and not quote and len(opened) > 1:
+            opened.pop()
+        at += 1
+    return opened[-1]

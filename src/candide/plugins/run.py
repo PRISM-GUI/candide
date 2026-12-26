@@ -195,7 +195,8 @@ class RunPlugin:
             return f"There is no command {name}"
         if not Trust().trusts(root):
             return f"{name} may be the project's: trust this folder first"
-        return Program(command.argv(self._core.settings.current.shell, root, self._core.shown_file()), command.cwd(root), environment_of(root))
+        env = environment_of(root) | command.variables(root, self._core.shown_file())
+        return Program(command.argv(self._core.settings.current.shell, root), command.cwd(root), env)
 
     def options(self, program: str) -> dict[str, str | bool]:
         """How a program runs, is debugged and is profiled: its arguments, variables and folder. `program`: a file's path, or
