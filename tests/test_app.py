@@ -3,6 +3,7 @@ import dataclasses
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -3662,9 +3663,30 @@ def test_the_update_command_downloads_the_newer_definitions(tmp_path, monkeypatc
         with prism.headless(window, timeout=10) as app:
             window.core.commands.run("window.update_syntax")
             app.wait_until(lambda: b'version="2"' in (default_folder() / "toy.xml").read_bytes(), 5)
-            app.wait_until(lambda: window.status.value == "1 syntax definition", 5)
+            app.wait_until(lambda: re.fullmatch(r"\d+ syntax definitions?", window.status.value), 5)  # PRISM keeps those of other tests
         assert TOY_URL in calls
     finally:
+        window.close()
+
+
+@pytest.mark.syntax
+def test_a_download_of_the_definitions_that_runs_already_answers_the_one_asked_for(tmp_path, monkeypatch):
+    if not prism.has_syntax:
+        pytest.skip("built without prism-syntax")
+    from candide.core import syntax_download
+
+    calls = use_site(monkeypatch, {INDEX_URL: toy_index(1), TOY_URL: toy_definition(1)})
+    go, serve = threading.Event(), syntax_download.fetch_url
+    monkeypatch.setattr(syntax_download, "fetch_url", lambda url: go.wait(10) and serve(url))
+    window = window_with_syntax(tmp_path, monkeypatch)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.commands.run("window.update_syntax")
+            window._post(go.set)
+            app.wait_until(lambda: re.fullmatch(r"\d+ syntax definitions?", window.status.value), 5)
+        assert calls.count(INDEX_URL) == 1
+    finally:
+        go.set()
         window.close()
 
 

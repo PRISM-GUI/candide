@@ -580,6 +580,7 @@ class _Window(prism.Model):
         self._terminals.start()
         if self._github is not None:
             self._github.start()
+        self._syntax_downloads = self._syntax_asked = False
         self._start_syntax()
         self._settings_changed(core.settings.current)  # PRISM starts dark, with a page's margins
         prism.on_theme_change(self._theme_changed)
@@ -2846,15 +2847,18 @@ class _Window(prism.Model):
             self._update_syntax(asked=False)
 
     def _update_syntax(self, *, asked: bool = True) -> None:
-        if not prism.has_syntax:
+        """`asked`: the user wants to hear of it; at start it is no news. One that runs already answers both."""
+        self._syntax_asked = self._syntax_asked or asked
+        if not prism.has_syntax or self._syntax_downloads:
             return
+        self._syntax_downloads = True
         folder = default_folder()
         self.status.value = "Downloading syntax definitions\u2026"
         threading.Thread(
-            target=self._fetch_syntax, args=(folder, asked), name="candide-syntax", daemon=True
+            target=self._fetch_syntax, args=(folder,), name="candide-syntax", daemon=True
         ).start()
 
-    def _fetch_syntax(self, folder: pathlib.Path, asked: bool) -> None:
+    def _fetch_syntax(self, folder: pathlib.Path) -> None:
         """On a background thread. A daemon thread, so closing Candide never waits for it."""
         try:
             download(folder)
@@ -2862,10 +2866,13 @@ class _Window(prism.Model):
             _LOGGER.warning("syntax definitions offline: %s", error)
         except Exception:
             _LOGGER.exception("syntax definitions failed")
-        self._post(lambda: self._syntax_ready(folder, asked))
+        self._post(lambda: self._syntax_downloaded(folder))
+
+    def _syntax_downloaded(self, folder: pathlib.Path) -> None:
+        asked, self._syntax_asked, self._syntax_downloads = self._syntax_asked, False, False
+        self._syntax_ready(folder, asked)
 
     def _syntax_ready(self, folder: pathlib.Path, asked: bool = False) -> None:
-        """`asked`: the user wants to hear of it; at start it is no news."""
         if _has_definitions(folder):
             prism.syntax_folder(folder)
         self._reapply_languages()

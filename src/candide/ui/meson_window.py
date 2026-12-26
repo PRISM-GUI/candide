@@ -152,7 +152,7 @@ class MesonSide:
             self.w._tests.build_changed(model)
 
     def _offer_setup(self) -> None:
-        if self.call("folders"):
+        if self.w.core.workspace.active_build is not None:
             self.w._offers.withdraw(_BUILD)
         elif Trust().trusts(self.w.core.workspace.root):
             self.w._offers.make(Offer(_BUILD, _NOT_SET_UP, "Set up\u2026", self.show_setup))
