@@ -21,6 +21,7 @@ _INSTALLS = re.compile(r"\bpip3?[ \t]+install[ \t]+(?P<words>[^\n]{1,2000})")
 _ENDS = re.compile(r"\s(?:&&|\|\|?|;|#)\s|;\s")  # what follows is another command
 _WITH_A_FILE = ("-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target")
 _A_FOLDER = ("-f", "--find-links")
+_HARMLESS = ("--no-index", "--upgrade", "-U", "--force-reinstall", "--no-deps", "--pre", "--quiet", "-q", "--verbose", "-v", "--user")
 _ANOTHER_INDEX = re.compile(r"index[-_]?url|--(?:default-|no-)?index\b|find[-_]links|\b(?:PIP|UV)_\w*INDEX|\bpip3?[ \t]+config\b|\bpip\.(?:conf|ini)\b", re.IGNORECASE)
 _SHORT_FOR_IT = re.compile(r"(?<!\S)[\"']?-[A-Za-z]*[if]")  # of "pip install"
 _CI = (".github/workflows/*.yml", ".github/workflows/*.yaml", ".gitlab-ci.yml")
@@ -48,12 +49,11 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
     ci, others = _texts(root, _CI), [_texts(place, _REQUIREMENTS) for place in places]
     if ci is None or None in others or any(map(_has_its_own_index, places)) or sum(len(_INSTALLS.findall(text)) for text in ci) > _MOST_COMMANDS:
         return {}
-    wheels = [command for text in ci for command in _commands(text) if _is_of_wheels(command)]
-    if _uses_another_index([*(_without_wheels(text) for text in ci), *itertools.chain.from_iterable(others)]):
+    if _uses_another_index([*(_without_own_wheel(text, project.name) for text in ci), *itertools.chain.from_iterable(others)]):
         return {}
     wanted = {canonical(_CALLED.get(module, module)): module for module in modules}
     needs = [*(need for _place, need in needs_named(folder, project)), *itertools.chain.from_iterable(map(_installed_by, ci))]
-    elsewhere = {name_in(need) for need in needs if "@" in need}.union(*map(_sources, places), *(map(name_in, _packages_in(command)) for command in wheels))
+    elsewhere = {name_in(need) for need in needs if "@" in need}.union([canonical(project.name)], *map(_sources, places))
     found: dict[str, str] = {}
     for need in needs:
         name = name_in(need)
@@ -63,15 +63,18 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
     return {module: found[module] for module in wanted.values() if module in found}
 
 
-def _is_of_wheels(command: str) -> bool:
-    """Installs packages by their names from a folder, the project's own just built most often: no index is asked."""
+def _installs_own_wheel(command: str, name: str) -> bool:
+    """The project's own package, just built, from the folder it is in: no index is asked, and nothing else is named."""
     said = _words(command)
-    return "--no-index" in said and not any(word in _WITH_A_FILE or word.startswith((".", "-r", "-c", "-e")) for word in said)
+    folders = {at + 1 for at, word in enumerate(said) if word in _A_FOLDER}
+    left = [word for at, word in enumerate(said) if at not in folders and word not in (*_A_FOLDER, *_HARMLESS)]
+    plain = not any("://" in said[at] for at in folders if at < len(said))
+    return bool(name) and plain and "--no-index" in said and list(map(canonical, left)) == [canonical(name)]
 
 
-def _without_wheels(text: str) -> str:
+def _without_own_wheel(text: str, name: str) -> str:
     def left(line: re.Match) -> str:
-        return line["words"].removeprefix(command) if _is_of_wheels(command := _command_in(line)) else line[0]
+        return line["words"].removeprefix(command) if _installs_own_wheel(command := _command_in(line), name) else line[0]
 
     return _INSTALLS.sub(left, text)
 

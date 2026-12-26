@@ -63,12 +63,18 @@ def test_nothing_is_offered_of_a_project_with_its_own_server(tmp_path, line):
     assert packages_for(tmp_path, tmp_path, project, ("ddt", "cdflib", "cyclopts")) == {}
 
 
-def test_a_wheel_just_built_is_installed_without_an_index(tmp_path):
-    project = _project(tmp_path, "pip install --no-index --find-links $W/dist cdflib\npip install ddt cdflib\n")
-    assert packages_for(tmp_path, tmp_path, project, ("ddt", "cdflib", "dist")) == {"ddt": "ddt"}
-    for all_of_them in (".", "-r x.txt", "-e .", "./demo"):
-        (tmp_path / ".github" / "workflows" / "ci.yml").write_text(f"pip install --no-index --find-links wheels {all_of_them}\npip install ddt\n")
-        assert packages_for(tmp_path, tmp_path, project, ("ddt",)) == {}
+def test_the_projects_own_wheel_is_installed_without_an_index(tmp_path):
+    project = _project(tmp_path, "pip install --no-index -U --find-links $W/dist demo && x\npip install ddt demo\n")
+    assert packages_for(tmp_path, tmp_path, project, ("ddt", "demo", "dist")) == {"ddt": "ddt"}
+
+
+@pytest.mark.parametrize("words", [
+    "--find-links wheels .", "--find-links wheels -r x.txt", "-f wheels -e .", "-f wheels ./demo", "-f wheels cdflib", "-f wheels demo cdflib", "-f wheels demo[all]",
+    "-f https://own.example/ demo", "--find-links=https://own.example/ demo", "-f wheels --requirement=x demo", "-Ur x demo", "-f wheels", "-f",
+])
+def test_anything_else_installed_without_an_index_is_a_doubt(tmp_path, words):
+    project = _project(tmp_path, f"pip install --no-index {words}\npip install ddt\n")
+    assert packages_for(tmp_path, tmp_path, project, ("ddt",)) == {}
 
 
 def test_a_package_from_an_address_is_never_taken_from_pypi(tmp_path):
