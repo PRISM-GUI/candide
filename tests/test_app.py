@@ -3609,12 +3609,14 @@ def test_the_offline_message_shows_when_the_network_fails_with_an_os_error(tmp_p
 
 @pytest.mark.syntax
 def test_an_existing_folder_loads_without_a_download(tmp_path, monkeypatch):
+    from candide.core import syntax_download
     from candide.core.syntax_download import default_folder
 
     if not prism.has_syntax:
         pytest.skip("built without prism-syntax")
     default_folder().mkdir(parents=True)
-    (default_folder() / "toy.xml").write_bytes(toy_definition(1))
+    use_site(monkeypatch, {INDEX_URL: toy_index(1), TOY_URL: toy_definition(1)})
+    syntax_download.download(default_folder())
     calls = use_site(monkeypatch, {INDEX_URL: toy_index(1), TOY_URL: toy_definition(1)})
     (tmp_path / "a.toy").write_text("kw other\n", encoding="utf-8")
     window = window_with_syntax(tmp_path, monkeypatch)
@@ -3624,6 +3626,24 @@ def test_an_existing_folder_loads_without_a_download(tmp_path, monkeypatch):
             app.wait_until(lambda: window.current_path == "a.toy", 5)
         assert window.current_language == "Toy"
         assert calls == []
+    finally:
+        window.close()
+
+
+@pytest.mark.syntax
+def test_a_download_that_the_last_window_cut_short_goes_on(tmp_path, monkeypatch):
+    from candide.core.syntax_download import default_folder, is_complete
+
+    if not prism.has_syntax:
+        pytest.skip("built without prism-syntax")
+    default_folder().mkdir(parents=True)
+    (default_folder() / "other.xml").write_bytes(toy_definition(1).replace(b"Toy", b"Other").replace(b".toy", b".other"))
+    use_site(monkeypatch, {INDEX_URL: toy_index(1), TOY_URL: toy_definition(1)})
+    (tmp_path / "a.toy").write_text("kw other\n", encoding="utf-8")
+    window = build_window(open_workspace(tmp_path), initial="a.toy")
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window.current_language == "Toy" and is_complete(default_folder()), 5)
     finally:
         window.close()
 

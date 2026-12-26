@@ -3,11 +3,13 @@ cache folder. Downloaded files are data: they are parsed, never run."""
 
 from __future__ import annotations
 
+import collections
 import logging
 import os
 import pathlib
 import re
 import tempfile
+import threading
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
@@ -16,6 +18,8 @@ from http.client import HTTPException
 
 INDEX_URL = "https://kate-editor.org/syntax/update-6.33.xml"
 _TIMEOUT = 30  # seconds per request
+_AT_ONCE = 8
+_ALL_THERE = ".all-there"  # a file of the folder
 # A response bigger than this is refused: the index and every definition are far smaller.
 _MAX_BYTES = 16 * 1024 * 1024
 # A plain file name: no separators, no drive letters, no leading dot.
@@ -86,10 +90,40 @@ def download(folder: pathlib.Path, fetch: Fetch | None = None) -> int:
     index = _index(fetch)
     names = stale(index, folder)
     _make_folder(folder)
-    written = sum(_fetch_into(fetch, folder, *index[name]) for name in names)
+    written = _fetch_all(fetch, folder, [index[name] for name in names])
     if names and not written:
         raise DownloadError("no syntax definition could be downloaded")
+    if written == len(names):
+        (folder / _ALL_THERE).touch()
     return written
+
+
+def is_complete(folder: pathlib.Path) -> bool:
+    """Not one whose download was cut short, by a window that closed or a network that went away."""
+    return (folder / _ALL_THERE).is_file()
+
+
+def _fetch_all(fetch: Fetch, folder: pathlib.Path, wanted: list[tuple[str, int]]) -> int:
+    """How many came. On threads that Candide does not wait for when it closes, as those of a pool would make it."""
+    left, came = collections.deque(wanted), []
+
+    def work() -> None:
+        while each := _taken(left):
+            came.append(_fetch_into(fetch, folder, *each))
+
+    threads = [threading.Thread(target=work, name="candide-syntax", daemon=True) for _ in range(min(_AT_ONCE, len(wanted)))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return sum(came)
+
+
+def _taken(left: collections.deque) -> tuple[str, int] | None:
+    try:
+        return left.popleft()
+    except IndexError:
+        return None
 
 
 def _index(fetch: Fetch) -> dict[str, tuple[str, int]]:

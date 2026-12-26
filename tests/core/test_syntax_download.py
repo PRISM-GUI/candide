@@ -5,7 +5,7 @@ import urllib.request
 import pytest
 
 from candide.core import syntax_download
-from candide.core.syntax_download import DownloadError, download, parse_index, stale
+from candide.core.syntax_download import DownloadError, download, is_complete, parse_index, stale
 
 INDEX_URL = syntax_download.INDEX_URL
 SITE = "https://kate-editor.org/syntax/"
@@ -71,6 +71,17 @@ def test_download_writes_the_stale_files_and_counts_them(tmp_path):
 
     assert (folder / "toy.xml").read_bytes() == definition("Toy", 3)
     assert (folder / "other.xml").read_bytes() == definition("Other", 7)
+    assert is_complete(folder)
+
+
+def test_a_download_cut_short_is_known_until_the_rest_came(tmp_path):
+    folder, files = tmp_path / "syntax", site_of(TWO)
+    assert not is_complete(folder)
+    download(folder, fake_fetch(files | {SITE + "other.xml": OSError("the network went away")}))
+    assert (folder / "toy.xml").is_file() and not is_complete(folder)
+    calls = []
+    assert download(folder, fake_fetch(files, calls)) == 1 and calls == [INDEX_URL, SITE + "other.xml"]
+    assert is_complete(folder)
 
 
 def test_unsafe_or_foreign_urls_are_never_fetched_or_written(tmp_path):
@@ -86,7 +97,7 @@ def test_unsafe_or_foreign_urls_are_never_fetched_or_written(tmp_path):
     assert download(tmp_path / "syntax", fake_fetch(site_of(entries), calls)) == 1
 
     assert calls == [INDEX_URL, SITE + "good.xml"]
-    assert sorted(path.name for path in (tmp_path / "syntax").iterdir()) == ["good.xml"]
+    assert sorted(path.name for path in (tmp_path / "syntax").glob("*.xml")) == ["good.xml"]
     assert [path.name for path in tmp_path.iterdir()] == ["syntax"]
 
 

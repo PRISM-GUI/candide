@@ -32,7 +32,7 @@ from candide.core.panels import across, holds, panel_names, shown
 from candide.core.project_changes import is_ours, touches_files
 from candide.core.recent import RecentFiles, RecentFolders
 from candide.core.serial_port import SPEEDS
-from candide.core.syntax_download import DownloadError, default_folder, download
+from candide.core.syntax_download import DownloadError, default_folder, download, is_complete
 from candide.core.workspace import is_library, is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
 from candide.ui import breakpoint_marks, cell_exports, describe_side, hints, menus, panel_icons
@@ -2841,7 +2841,7 @@ class _Window(prism.Model):
         folder = default_folder()
         if _has_definitions(folder):
             self._syntax_ready(folder)
-        else:
+        if not is_complete(folder):
             self._update_syntax(asked=False)
 
     def _update_syntax(self, *, asked: bool = True) -> None:
