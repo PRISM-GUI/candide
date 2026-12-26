@@ -31,6 +31,7 @@ class Chart(pydantic.BaseModel):
     open: str = ""
     line: str = ""
     reads: str = ""
+    needs: str = ""
     hidden: bool = False
     total: bool = False
     empty: str = "Nothing yet."

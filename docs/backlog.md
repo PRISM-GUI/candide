@@ -17,7 +17,7 @@ that make sense to that person) and for what the UI and UX can do better. Make C
 - [ ] An embedded expert
 - [ ] A C++ developer who knows PRISM well
 - [ ] A hard-core software optimizer
-- [ ] Hide what has nothing to do with the project: no plot of compiled or embedded programs in Trends for a project in pure Python
+- [x] Hide what has nothing to do with the project: no plot of compiled or embedded programs in Trends for a project in pure Python
 - [ ] Review every widget and panel: which ones to merge, which to split
 
 ## Better CMake and Meson panels

@@ -84,6 +84,8 @@ Candide keeps the result of each build and of each test run in `.candide/facts.d
 `facts.snapshot` keeps the current problems too. "View > Trends" opens on the first chart that has something; double-click a row
 to follow one test or one file over time.
 
+The list has the charts that fit the project: those of compile times and program sizes come with a build system that compiles.
+
 "Compile time per file" is a bar for each file, the slowest first; "Steps of the last build" shows what ninja ran and when, a row
 for each job at once: what the others waited for stands alone at the end. A click opens the file.
 

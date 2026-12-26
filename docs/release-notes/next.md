@@ -55,6 +55,7 @@ Not released yet. It needs prism-gui 0.1.18.
   make a package, delete a build folder.
 - **New build folder**: the form lists the project's own options, its cross, native or toolchain files and its presets. When it does not
   work, Candide says that the build could not be set up, no longer that it failed.
+- **Trends** lists only the charts that fit the project: a project in Python has none of compile times or program sizes.
 - Module map: a click on a link, or on a number of the matrix, lists how and where one module uses the other, each line one double click away. Agents can ask it too (`graph.uses`).
 - Git submodules: one line offers to fetch those a clone left empty, and to update those a pull left behind.
 - Firmware: what a board's compiler defines by itself (`_POSIX_THREADS` in one built for threads) is known to the editor, which showed errors without it.

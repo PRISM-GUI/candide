@@ -9,12 +9,15 @@
 #   line    the column holding the line (from 1) of that file
 #   reads   what is read again when the chart is picked: "churn" (the commits), "notes" (TODO and the
 #           like), "sizes" (functions, from the language servers) or "binaries" (the built programs)
+#   needs   what the project must have for the chart to be in the list, in the words of ui/menus.py: "targets"
+#           (it compiles programs), "builds", "python", "git"; without it, it always is
 #   total   true when the first plotted column adds up: the sum is written above the plot
 #   hidden  true for a chart only reached through another's detail
 # Your own go in charts.toml in the settings folder, in the same form.
 
 [[chart]]
 name = "Warnings per full build"
+needs = "targets"
 kind = "line"
 y = ["warnings"]
 empty = "No full build yet: only a build that compiles every file sees every warning (Build > Wipe and Rebuild)."
@@ -27,6 +30,7 @@ group by run, taken, commit_id order by run
 
 [[chart]]
 name = "Time of full builds"
+needs = "targets"
 kind = "line"
 y = ["seconds"]
 empty = "No full build yet (Build > Wipe and Rebuild)."
@@ -37,6 +41,7 @@ where source = 'meson.build' and complete order by run
 
 [[chart]]
 name = "Compile time per file"
+needs = "targets"
 kind = "bars"
 y = ["seconds"]
 detail = "Compile time of one file"
@@ -66,6 +71,7 @@ from compile_times where path = $key group by run, taken, commit_id, path order 
 
 [[chart]]
 name = "Steps of the last build"
+needs = "targets"
 kind = "timeline"
 start = "start"
 y = ["seconds"]
@@ -150,6 +156,7 @@ select taken, commit_id as commit, seconds, result from test_results where name 
 
 [[chart]]
 name = "Test coverage, Python"
+needs = "python"
 kind = "line"
 y = ["percent"]
 empty = "No whole test run with coverage yet (Tests panel > Coverage, then Run all)."
@@ -163,6 +170,7 @@ from lines group by run, taken, commit_id order by run
 
 [[chart]]
 name = "Test coverage, the build's tests"
+needs = "builds"
 kind = "line"
 y = ["percent"]
 empty = "No whole test run with coverage yet: for C and C++, set b_coverage to true in the Meson panel, then Build > Test; for Rust, Go and JavaScript, Tests panel > Coverage, then Run all."
@@ -211,6 +219,7 @@ where runs.source = 'snapshot' group by runs.run, runs.taken, runs.commit_id ord
 
 [[chart]]
 name = "Hot spots: often changed, with problems"
+needs = "git"
 kind = "bars"
 y = ["score"]
 open = "path"
@@ -220,6 +229,7 @@ sql = "select path, score, commits, problems, notes, authors from hot_spots"
 
 [[chart]]
 name = "Commits per file, last year"
+needs = "git"
 kind = "bars"
 y = ["commits"]
 open = "path"
@@ -229,6 +239,7 @@ sql = "select path, commits, added, removed, authors, mostly, last from file_chu
 
 [[chart]]
 name = "TODO, FIXME and HACK notes"
+needs = "git"
 kind = "rows"
 open = "path"
 line = "line"
@@ -238,6 +249,7 @@ sql = "select path, line, word, text from notes"
 
 [[chart]]
 name = "Notes over time"
+needs = "git"
 kind = "line"
 y = ["notes"]
 reads = "notes"
@@ -263,6 +275,7 @@ sql = "select name, lines, path, line, container from function_sizes limit 1000"
 
 [[chart]]
 name = "Largest functions in the programs"
+needs = "targets"
 kind = "bars"
 y = ["bytes"]
 detail = "Size of one function"
@@ -282,6 +295,7 @@ where kind = 'binary_function' and name = $key group by run, taken, commit_id or
 
 [[chart]]
 name = "Code size of the programs"
+needs = "targets"
 kind = "bars"
 y = ["bytes"]
 detail = "Code size of one program"

@@ -2,6 +2,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core.charts import BUILT_IN, read_charts
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
@@ -91,7 +92,8 @@ def test_an_empty_chart_says_how_to_fill_it(make):
         assert not window.tr_has_plot.value
 
 
-def test_the_tab_opens_on_the_first_chart_that_has_something(make):
+def test_the_tab_opens_on_the_first_chart_that_has_something(make, tmp_path):
+    (tmp_path / "meson.build").write_text("project('a', 'c')\n")
     window = make()
     with prism.headless(window, timeout=20) as app:
         window._post(window._show_trends)
@@ -185,3 +187,35 @@ def test_a_reader_that_fails_is_said(make):
     with prism.headless(window, timeout=20) as app:
         window.core.commands.run("trends.show", name="Notes over time")
         app.wait_until(lambda: window.tr_note.value == "git: it timed out", 5)
+
+
+def test_a_project_in_python_has_no_chart_of_compiled_programs(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'a'\nversion = '1'\n")
+    (tmp_path / "a.py").write_text("x = 1\n")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        offered = window._trends.names()
+        assert offered == list(window.tr_chart.options)
+        assert {"Failed tests", "Test coverage, Python", "Problems per file"} <= set(offered)
+        assert not [name for name in offered if "build" in name or "Compile" in name or "programs" in name or "git" in name]
+        window.core.facts.record("meson.build", [_compile("a.c", 1.0)])
+        with prism.headless(window, timeout=20) as app:
+            window.core.commands.run("trends.show", name="Compile time per file")  # asked by name: shown all the same
+            app.wait_until(lambda: window.tr_chart.value == "Compile time per file" and len(_labels(window)) == 1, 5)
+    finally:
+        window.close()
+
+
+def test_a_project_that_compiles_has_them_and_not_those_of_python(tmp_path):
+    (tmp_path / "meson.build").write_text("project('a', 'c')\n")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        assert {"Compile time per file", "Code size of the programs", "Test coverage, the build's tests"} <= set(window._trends.names())
+        assert "Test coverage, Python" not in window._trends.names()
+    finally:
+        window.close()
+
+
+def test_what_a_chart_needs_is_a_word_the_menus_know(make):
+    window = make()
+    assert {chart.needs for chart in read_charts(BUILT_IN) if chart.needs} <= set(window._menu_bar.needs())

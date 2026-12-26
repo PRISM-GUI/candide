@@ -73,7 +73,8 @@ class TrendsSide:
         self._picks = 0  # of a chart by the user: what is still read for an older one is let go
         self._reading = False
         self._unread = ""  # why the shown chart's facts could not be read
-        window.tr_chart.options = [chart.name for chart in self._charts.values() if not chart.hidden]
+        self._there: set[str] = set()  # what the project has, in the words of menus.py
+        window.tr_chart.options = self.names()
         window.tr_chart.observe(self._picked)
         window.tr_back.observe(lambda _clicks: self._picked(window.tr_chart.value))
         window.tr_rows.observe_activate(window.tr_rows_source.activate)
@@ -82,10 +83,19 @@ class TrendsSide:
         self._unsubscribe = window.core.facts.observe_runs(lambda _run: window._post(self.refresh))
         window.tr_note.value = self._problem or "Pick a chart."
 
+    def offer(self, there: set[str]) -> None:
+        """Lists the charts that fit what the project has, and the shown one."""
+        self._there = there
+        shown = self.w.tr_chart.value
+        names = [name for name in self._all() if name == shown or self._fits(name)]
+        if names != list(self.w.tr_chart.options):
+            self.w.tr_chart.options = names
+            self.w.tr_chart.value = shown
+
     def start(self) -> None:
         """Shows the first chart that has something, unless one is shown."""
         if self._shown is None:
-            found = self.w._runner.submit(_first_filled, self.w.core.facts, list(self._charts.values()))
+            found = self.w._runner.submit(_first_filled, self.w.core.facts, [self._charts[name] for name in self.names()])
             found.add_done_callback(lambda found: found.cancelled() or self.w._post(lambda: self._start_with(found.result())))
 
     def _start_with(self, name: str | None) -> None:
@@ -118,8 +128,14 @@ class TrendsSide:
         )
 
     def names(self) -> list[str]:
-        """The charts trends.show can show."""
+        """The charts for what this project has."""
+        return [name for name in self._all() if self._fits(name)]
+
+    def _all(self) -> list[str]:
         return [chart.name for chart in self._charts.values() if not chart.hidden]
+
+    def _fits(self, name: str) -> bool:
+        return self._charts[name].needs in ("", *self._there)
 
     def show_detail(self, name: str, key: str) -> None:
         """What a double click on the row `key` of the chart `name` shows. UI thread."""
@@ -131,7 +147,7 @@ class TrendsSide:
 
     def show_command(self, name: str) -> None:
         """Show one of the Trends tab's charts (trends.charts lists them)."""
-        if name not in self.names():
+        if name not in self._all():
             raise ValueError(f"no chart named {name!r}; there are: {', '.join(self.names())}")
         if not self.w._post(lambda: (self.w._show_trends(), self._pick(name))):
             raise NoWindow
@@ -153,6 +169,8 @@ class TrendsSide:
             self._show(*self._shown)
 
     def _pick(self, name: str) -> None:
+        if name not in self.w.tr_chart.options:  # asked by name: a chart for another kind of project
+            self.w.tr_chart.options = [each for each in self._all() if each == name or self._fits(each)]
         if self.w.tr_chart.value == name:
             self._picked(name)
         else:

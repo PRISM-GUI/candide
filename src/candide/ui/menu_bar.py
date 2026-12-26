@@ -55,6 +55,7 @@ class MenuBar:
 
     def refresh(self) -> None:
         there = self._there()
+        self.w._trends.offer(there)
         for menu, items in menus.BAR.items():
             shown = menus.prism_items(items, self._keys, there)
             if menu == "cells_menu" and "notebook" in there:
@@ -66,10 +67,14 @@ class MenuBar:
 
     def _there(self) -> set[str]:
         """The needs met now (see menus.py)."""
-        w, board = self.w, self.w.core.board.now
         panels = {f"panel.{name}" for name in self._titles.values()}
+        return panels | {need for need, met in self.needs().items() if met}
+
+    def needs(self) -> dict[str, bool]:
+        """Each need and whether it is met now."""
+        w, board = self.w, self.w.core.board.now
         pull = w._pulls is not None and w._pulls.active
-        now = {
+        return {
             "builds": w._meson.system is not None,
             "build_folders": w._meson.system in SET_UP,
             "targets": w._meson.system in COMPILED,
@@ -109,7 +114,6 @@ class MenuBar:
             "tests": w._tests is not None,
             "debugging": w.core.debugger.state.status not in ("idle", "ended"),
         }
-        return panels | {need for need, met in now.items() if met}
 
     def actions(self) -> list[tuple[str, object]]:
         """What the menus offer now: "Edit: Toggle Comment  (Ctrl+/)" and what does it."""
