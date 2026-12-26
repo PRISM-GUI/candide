@@ -1,0 +1,20 @@
+name = "vhdl"
+display = "VHDL"
+patterns = ["*.vhd", "*.vhdl"]
+members = [".", "'"]
+
+# What it is started with is in plugins/hdl_lang.py.
+[[servers]]
+name = "vhdl_ls"
+command = ["vhdl_ls", "--silent"]
+
+[servers.release]
+repository = "VHDL-LS/rust_hdl"
+linux-x86_64 = "vhdl_ls-x86_64-unknown-linux-musl.zip"
+macos-arm64 = "vhdl_ls-aarch64-apple-darwin.zip"
+windows-x86_64 = "vhdl_ls-x86_64-pc-windows-msvc.zip"
+
+[[formatters]]
+name = "ghdl"
+command = ["ghdl", "fmt", "--std=08", "{text}"]
+get = "https://github.com/YosysHQ/oss-cad-suite-build"  # one of the FPGA tools of Build > Set Up Tools

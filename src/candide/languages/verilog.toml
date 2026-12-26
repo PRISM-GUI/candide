@@ -1,0 +1,32 @@
+name = "verilog"
+display = "Verilog"
+patterns = ["*.v", "*.sv", "*.vh", "*.svh"]
+members = [".", "$", "`", "::"]
+ids = { "*.sv" = "systemverilog", "*.svh" = "systemverilog" }
+
+[[servers]]
+name = "slang-server"
+command = ["slang-server"]
+trusted_only = true  # the project's .slang/server.json can name commands that list its files
+
+[servers.release]
+repository = "hudson-trading/slang-server"
+linux-x86_64 = "slang-server-linux-x64.tar.gz"
+linux-arm64 = "slang-server-linux-arm64.tar.gz"
+macos-x86_64 = "slang-server-macos.tar.gz"
+macos-arm64 = "slang-server-macos.tar.gz"
+windows-x86_64 = "slang-server-windows-x64.zip"
+windows-arm64 = "slang-server-windows-arm64.zip"
+
+[[formatters]]
+name = "verible"
+command = ["verible-verilog-format", "--failsafe_success=false", "--stdin_name={path}", "-"]
+lines = ["--lines={first}-{last}"]
+
+[formatters.release]
+repository = "chipsalliance/verible"
+linux-x86_64 = "verible-*-linux-static-x86_64.tar.gz"
+linux-arm64 = "verible-*-linux-static-arm64.tar.gz"
+macos-x86_64 = "verible-*-macOS.tar.gz"
+macos-arm64 = "verible-*-macOS.tar.gz"
+windows-x86_64 = "verible-*-win64.zip"

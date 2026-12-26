@@ -83,6 +83,9 @@ class HdlCheck:
             found.setdefault(fact.location.path, []).append(replace(fact, source=SOURCE))
         self._core.facts.replace_files(SOURCE, found)
         self._forget_the_builds(found)
+        for language in (VERILOG, VHDL):
+            if server := self._core.code_model.provider_of(language):
+                server.say_again(found)
 
     def _forget_the_builds(self, paths: Iterable[str]) -> None:
         """What the last build said of these files was of their old text; what a simulation said as it ran stays until the next one."""

@@ -3,6 +3,8 @@ import pathlib
 import tomllib
 from dataclasses import dataclass, field
 
+from candide.core import released
+
 _BUNDLED = pathlib.Path(__file__).parent.parent / "languages"
 
 
@@ -14,6 +16,7 @@ class Server:
     untrusted: dict = field(default_factory=dict)  # settings more, in a folder the user does not trust
     install: str | None = None  # a bare pip project name that installs the server's program
     npm: list[str] = field(default_factory=list)  # the packages npm installs for it, when pip has none
+    release: dict[str, str] = field(default_factory=dict)  # where its maker publishes it for each system: see candide.core.released
     get: str = ""  # for one Candide does not install: the command the user runs in a terminal, or its page
     # It runs what the project brings or names, or asks the network what its files say. Each program without it has its
     # reason in tests/core/test_language_trust.py.
@@ -22,13 +25,13 @@ class Server:
 
     @property
     def installable(self) -> bool:
-        return bool(self.install or self.npm)
+        return bool(self.install or self.npm or released.archive_for(self.release))
 
 
 @dataclass(frozen=True)
 class Formatter:
     """A program that reads a file's text and writes it formatted. "{path}" in the command is the file's path, for
-    the project's own rules. An empty command: the language server formats. `imports` is the same for what only puts
+    the project's own rules; "{text}" a copy of the text in a file, for one that does not read its standard input. An empty command: the language server formats. `imports` is the same for what only puts
     the imports in order; empty: the language server does. `lines` is added to the command to format only some, from
     "{first}" to "{last}" ("{after}": the one after it); empty: it cannot."""
 
@@ -38,12 +41,13 @@ class Formatter:
     lines: list[str] = field(default_factory=list)
     install: str | None = None  # a bare pip project name that installs the program
     npm: list[str] = field(default_factory=list)  # as a Server's
+    release: dict[str, str] = field(default_factory=dict)  # as a Server's
     get: str = ""  # as a Server's
     trusted_only: bool = False  # as a Server's
 
     @property
     def installable(self) -> bool:
-        return bool(self.install or self.npm)
+        return bool(self.install or self.npm or released.archive_for(self.release))
 
 
 @dataclass(frozen=True)

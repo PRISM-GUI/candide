@@ -1,5 +1,6 @@
 """The Set Up window and its offer, with made-up checks."""
 
+import concurrent.futures
 import threading
 
 import prism
@@ -59,6 +60,28 @@ def test_a_command_is_typed_and_not_run_and_what_is_there_does_nothing(window, m
         window.su_rows.selected = 1
         app.wait_until(lambda: typed == ["gh auth login"], 10)
         assert not window.su_popup.open
+
+
+def test_the_only_thing_missing_is_installed_from_the_offer_which_then_goes(window, found, monkeypatch):
+    server = setup.Check("Verilog language server", "completion", needed=True, fix=setup.ServerInstall("verilog", "slang-server"))
+    asked = []
+
+    def install(language, server):
+        asked.append((language, server))
+        found[0] = setup.Check("Verilog language server", "completion", "slang-server", True)
+        done = concurrent.futures.Future()
+        done.set_result("verilog: slang-server")
+        window._command_done("language.install_server", done)
+
+    found[:] = [server]
+    monkeypatch.setattr(window, "_install", install)
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window.of_there.value, 10)
+        assert window.of_yes.text == "Install"
+        window.of_yes.value += 1
+        app.wait_until(lambda: asked and not window.of_there.value and window.su_note.value == "Everything is there", 10)
+        assert asked == [("verilog", "slang-server")] and not window.su_popup.open
+        assert window.status.value == "The language server is installed"
 
 
 def test_only_what_the_last_look_found_shows(window, found, monkeypatch):

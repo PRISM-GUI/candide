@@ -7,7 +7,7 @@ import os
 import pathlib
 import threading
 import time
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
 
 import attrs
@@ -176,8 +176,10 @@ class LspSession:
         on_status: Callable[[str], None],
         language: str = "python",
         cannot: Collection[str] = (),
+        environment: Mapping[str, str] | None = None,
     ):
         self._command = list(command)
+        self._environment = dict(environment or {})  # besides Candide's own
         self._cannot = frozenset(cannot)  # LSP methods never to send
         self._root = pathlib.Path(root).resolve()
         self._path = _Places(self._root)
@@ -952,7 +954,7 @@ class LspSession:
             lambda params: _LOGGER.info("%s server: %s", self._language, params.message)
         )
         try:
-            await client.start_io(*self._command, **OWN_GROUP)
+            await client.start_io(*self._command, env={**os.environ, **self._environment} if self._environment else None, **OWN_GROUP)
             own_group(client._server)
             if self._stopping:
                 await self._discard(client)

@@ -7,6 +7,7 @@ ids = { "*.bib" = "bibtex" }
 name = "texlab"
 command = ["texlab"]
 get = "https://github.com/latex-lsp/texlab/releases"
+release = { repository = "latex-lsp/texlab", linux-x86_64 = "texlab-x86_64-linux.tar.gz", linux-arm64 = "texlab-aarch64-linux.tar.gz", macos-x86_64 = "texlab-x86_64-macos.tar.gz", macos-arm64 = "texlab-aarch64-macos.tar.gz", windows-x86_64 = "texlab-x86_64-windows.zip", windows-arm64 = "texlab-aarch64-windows.zip" }
 trusted_only = true  # it runs latexmk to read the project's latexmkrc, which is a program
 
 [[formatters]]

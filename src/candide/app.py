@@ -202,7 +202,8 @@ _CHOOSE_SERVER = "language.choose_server"
 _INSTALL_SERVER = "language.install_server"
 _UPDATE_SERVERS = "language.update_servers"
 # these two set the status themselves, on the UI thread, when they switch servers
-_SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
+_SETS_OWN_STATUS = (_CHOOSE_SERVER,)
+_INSTALLED = {_INSTALL_SERVER: "The language server is installed", "debug.install_adapter": "The debugger is installed"}
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
 _BUILDS = (".build", ".build_target", ".wipe_rebuild")
@@ -930,6 +931,9 @@ class _Window(prism.Model):
             self.status.value = f"{menus.said(name)}: {result['said']}"
             if result["changed"]:
                 self._reveal_panel("git")
+        elif name in _INSTALLED:
+            self.status.value = _INSTALLED[name]
+            self._setup.look()
         elif name in _DEBUG_COMMANDS:
             if isinstance(result, str):
                 self.status.value = result

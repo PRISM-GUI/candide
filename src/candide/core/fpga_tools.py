@@ -3,7 +3,6 @@ every project. How that copy is found, checked and unpacked; whoever calls has a
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import pathlib
@@ -11,7 +10,6 @@ import platform
 import sys
 import urllib.request
 from collections.abc import Callable
-from http.client import HTTPException
 
 from candide.core import download
 from candide.core.download import TIMEOUT, DownloadError, Release, Said, megabytes
@@ -20,14 +18,12 @@ from candide.core.tools import tools_dir
 
 _LOGGER = logging.getLogger(__name__)
 SUITE = "oss-cad-suite"
-PAGE = "https://github.com/YosysHQ/oss-cad-suite-build"
-_LATEST = "https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest"
-_DOWNLOADS = f"{PAGE}/releases/download/"
+_REPOSITORY = "YosysHQ/oss-cad-suite-build"
+PAGE = f"https://github.com/{_REPOSITORY}"
 _SYSTEMS = {
     ("linux", "x86_64"): "linux-x64", ("linux", "aarch64"): "linux-arm64",
     ("darwin", "arm64"): "darwin-arm64", ("win32", "amd64"): "windows-x64",
 }
-_MOST_JSON = 2_000_000
 
 
 class NotInstalled(Exception):
@@ -80,16 +76,7 @@ def latest(open_url: Callable = urllib.request.urlopen, system: str = sys.platfo
     made_for = _SYSTEMS.get((system, (machine or platform.machine()).lower()))
     if made_for is None:
         raise DownloadError(f"{SUITE} is not made for this computer")
-    try:
-        with open_url(_LATEST, timeout=TIMEOUT) as response:
-            said = json.loads(response.read(_MOST_JSON))
-        found = [asset for asset in said["assets"] if asset["name"].startswith(f"{SUITE}-{made_for}-") and asset["name"].endswith(".tgz")]
-        release = Release(str(found[0]["browser_download_url"]), int(found[0]["size"]), str(found[0].get("digest") or "").removeprefix("sha256:"))
-    except (OSError, HTTPException, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
-        raise DownloadError(f"cannot read the releases of {SUITE}: {error}") from error
-    if not release.url.startswith(_DOWNLOADS) or not 0 < release.size <= _MOST_BYTES or len(release.sha256) != 64:
-        raise DownloadError(f"the release of {SUITE} is not announced as usual: get it from {PAGE}")
-    return release
+    return download.announced(_REPOSITORY, f"{SUITE}-{made_for}-*.tgz", _MOST_BYTES, open_url)
 
 
 def install(release: Release, said: Said, stopped: Callable[[], bool] = lambda: False, open_url: Callable = urllib.request.urlopen) -> None:

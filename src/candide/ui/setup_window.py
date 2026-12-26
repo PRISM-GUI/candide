@@ -3,6 +3,7 @@ window, `w`: its su_* fields."""
 
 from __future__ import annotations
 
+import functools
 from concurrent.futures import Future, ThreadPoolExecutor
 
 from candide.core import setup
@@ -15,6 +16,7 @@ from candide.ui.offers import Offer
 from candide.ui.suite_install import SuiteInstall
 
 _OFFER = "setup"
+_INSTALLED_HERE = (setup.ServerInstall, setup.DebuggerInstall)  # with nothing to read or to choose first
 _DO = {setup.Typed: "click for the command", setup.ServerInstall: "click to install", setup.DebuggerInstall: "click to install", setup.FpgaTools: "click to download", setup.OwnCommand: "click to install", setup.Page: "click for its page"}
 
 
@@ -104,7 +106,8 @@ class SetupSide:
         self.needed = needed = [check for check in missing if check.needed]
         self.w._start.project.refresh()
         if needed:
-            self.w._offers.make(Offer(_OFFER, offer_text(needed), "Set up\u2026", self.show))
+            ours = needed[0].fix if len(needed) == 1 and isinstance(needed[0].fix, _INSTALLED_HERE) else None
+            self.w._offers.make(Offer(_OFFER, offer_text(needed), "Install" if ours else "Set up\u2026", functools.partial(self.do, ours) if ours else self.show))
         else:
             self.w._offers.withdraw(_OFFER)
 

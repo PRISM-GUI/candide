@@ -117,6 +117,10 @@ Not released yet. It needs prism-gui 0.1.18.
 - **FPGA, from the first minute.** A folder of Verilog or VHDL files is a project, without a `fpga.toml`. A mistake shows as the file is saved, once and
   in plain words: a missing `;` gave twelve errors at the first simulation. "Run > New Test Bench" writes a first one, and "Build > Board…" asks for the
   board and writes which pin is which port.
+- **Verilog, SystemVerilog and VHDL as real languages.** Go to definition, uses, renaming across files, completion, errors as you type and what
+  drives a wire, with slang-server and vhdl_ls. Files are formatted by verible or GHDL. Nothing to configure.
+- **Language servers in one click**, for LaTeX and CMake too: Candide downloads them from their maker's releases, and checks them. The line that
+  says one is missing has an "Install" button, and goes away once it is done.
 - **What a board says, as curves.** When it writes numbers on its serial port, "Curves" in the Board panel draws them as they come. The serial port
   works on Windows too.
 - **Only the panels of use.** The Python console, the debugger and the symbol graph wait for a project in a language they are for.

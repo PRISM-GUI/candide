@@ -4,16 +4,18 @@ definition, hover and completion. Each language plugin describes itself with a S
 from __future__ import annotations
 
 import concurrent.futures
+import os
 import pathlib
 import subprocess
+import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
-from candide.core import npm, server_choice, tools
+from candide.core import fpga_tools, npm, released, server_choice, tools
 from candide.core.code_model import (
     Call,
     Change,
@@ -31,6 +33,7 @@ from candide.core.code_model import (
 )
 from candide.core.core import Core
 from candide.core.documents import Document
+from candide.core.download import DownloadError
 from candide.core.facts import Fact
 from candide.core.languages import Formatter, Language, Server
 from candide.core.location import Location, Position, Range, byte_to_utf16
@@ -52,6 +55,10 @@ def _no_arguments(folder: BuildFolder | None) -> list[str]:
     return []
 
 
+def _all_of_it(path: str, facts: list[Fact]) -> list[Fact]:
+    return facts
+
+
 class CannotStart(Exception):
     """The language's server lacks something to start with; the message says what, for the status bar."""
 
@@ -61,6 +68,8 @@ class Spec:
     language: str
     settings: Callable[[Core, BuildFolder | None, Server], dict] = _no_settings
     arguments: Callable[[BuildFolder | None], list[str]] = _no_arguments
+    environment: Callable[[], dict[str, str]] = dict  # what the server finds there besides Candide's own
+    sift: Callable[[str, list[Fact]], list[Fact]] = _all_of_it  # what is shown of the server's messages on a file
     follows_build: bool = True  # started again when another build folder is chosen
 
     @property
@@ -108,8 +117,13 @@ def _install(core: Core, program: Server | Formatter, run: tools.Run) -> None:
         raise ValueError(f"Candide cannot install {program.name}" + (f": {program.get}" if program.get else ""))
     core.post(partial(core.set_status, f"Installing {program.name}\u2026"))
     try:
-        npm.install(program.npm, run) if program.npm else tools.install(program.install, run)
-    except tools.InstallError as error:
+        if program.npm:
+            npm.install(program.npm, run)
+        elif program.install:
+            tools.install(program.install, run)
+        else:
+            released.install(program.command[0], program.release, lambda said: core.post(partial(core.set_status, f"{program.name}: {said}")))
+    except (tools.InstallError, DownloadError) as error:
         raise tools.InstallError(f"Could not install {program.name}: {error}") from error
 
 
@@ -119,6 +133,7 @@ def update_servers(core: Core, run: tools.Run = subprocess.run) -> str:
     requirements, packages = _installed_requirements(core), _installed_packages(core)
     changed = tools.upgrade(requirements, run) if requirements else []
     changed += npm.upgrade(packages, run) if packages else []
+    changed += [each.name for each in _downloaded(core) if released.install(each.command[0], each.release)]
     _restart_changed(core, changed)
     return ", ".join(changed) or "up to date"
 
@@ -150,6 +165,10 @@ def _installed_packages(core: Core) -> list[str]:
     return list(dict.fromkeys(installed))
 
 
+def _downloaded(core: Core) -> list[Server | Formatter]:
+    return [each for each in _programs(core) if each.release and released.program(each.command[0], each.release)]
+
+
 def _restart_changed(core: Core, changed: list[str]) -> None:
     for language in core.languages.all():
         if not language.servers or not _comes_from(server_choice.chosen(language), changed):
@@ -160,7 +179,7 @@ def _restart_changed(core: Core, changed: list[str]) -> None:
 
 
 def _comes_from(server: Server, changed: list[str]) -> bool:
-    return not {server.install, *server.npm}.isdisjoint(changed)
+    return not {server.name, server.install, *server.npm}.isdisjoint(changed)
 
 
 def _switch(core: Core, provider, display: str, name: str) -> None:
@@ -202,6 +221,8 @@ class LspLanguage:
         self._build_then: object = None
         self._why_not = ""  # said once: why there is no server
         self._open: dict[str, Document] = {}
+        self._said: dict[str, list[Fact]] = {}  # by file, what the server says of it
+        self._saying = threading.Lock()  # around `_said` and what is shown of it
         self._waking = threading.Lock()
         self._woken = False
         self._wake: concurrent.futures.Future | None = None  # the last one done for a search
@@ -487,18 +508,23 @@ class LspLanguage:
             text = document.text
         else:
             text = (self._core.workspace.root / relative).read_text(encoding="utf-8")
-        argv = [item.replace("{path}", relative) for item in command(formatter)]
-        process = subprocess.run(
-            argv,
-            input=text.encode("utf-8"),
-            check=False,
-            capture_output=True,
-            cwd=self._core.workspace.root,
-            timeout=30,
-        )
+        with tempfile.TemporaryDirectory(prefix="candide-format-", ignore_cleanup_errors=True) as folder:
+            copy = pathlib.Path(folder) / pathlib.PurePath(relative).name
+            argv = command(formatter)
+            if "{text}" in argv:
+                copy.write_text(text, encoding="utf-8", newline="")
+            process = subprocess.run(
+                [item.replace("{path}", relative).replace("{text}", str(copy)) for item in argv],
+                input=text.encode("utf-8"),
+                check=False,
+                capture_output=True,
+                cwd=self._core.workspace.root,
+                timeout=30,
+                env={**os.environ, **fpga_tools.environment()},
+            )
         if process.returncode != 0:
             stderr = process.stderr.decode("utf-8", errors="replace").strip()
-            message = stderr.splitlines()[0] if stderr else f"{formatter.name} failed"
+            message = stderr.splitlines()[0].replace(str(copy), relative) if stderr else f"{formatter.name} failed"
             raise RuntimeError(message)
         return format_edits(path, text, process.stdout.decode("utf-8"))
 
@@ -554,7 +580,9 @@ class LspLanguage:
         if old is not None:
             old.stop()
         self._why_not = ""
-        self._core.facts.clear(self._spec.source)
+        with self._saying:
+            self._said.clear()
+            self._core.facts.clear(self._spec.source)
         if self._open:
             self._ensure_session()
 
@@ -622,6 +650,7 @@ class LspLanguage:
             self._core.set_status,
             language=self._spec.language,
             cannot=self._server().cannot,
+            environment=self._spec.environment(),
         )
         session.start()
         self._watch_idle(IDLE_SECONDS)
@@ -679,4 +708,15 @@ class LspLanguage:
         ]
         if path.endswith(".py") and (document := self._core.documents.get(path)) is not None:
             facts = without_shown_values(facts, document.text)
-        self._core.facts.replace(self._spec.source, path, facts)
+        with self._saying:
+            self._said[path] = facts
+            self._show(path)
+
+    def say_again(self, paths: Iterable[str]) -> None:
+        """What `sift` keeps of these files has changed."""
+        with self._saying:
+            for path in self._said.keys() & set(paths):
+                self._show(path)
+
+    def _show(self, path: str) -> None:
+        self._core.facts.replace(self._spec.source, path, self._spec.sift(path, self._said[path]))

@@ -12,6 +12,11 @@ the words of slang for Verilog and of GHDL for VHDL; Verilator adds what is allo
   `led`, `leds[3:0]`, `button`, `reset`, `switch`, `uart_tx`, `uart_rx`. A port it does not know is left there with a question.
 - "Build > Load into the Board" then does the rest.
 
+One click installs what knows the code as you type: slang-server for Verilog and SystemVerilog, vhdl_ls for VHDL. Go to Definition from an
+instance to its module, all the uses of a signal, renaming a port in every file, completion, and on hover the type of a wire and what drives
+it. Neither needs a list of files: vhdl_ls wants a `vhdl_ls.toml`, and Candide keeps one outside the project unless yours has its own.
+"Format File" lays the code out: VHDL with the GHDL of the FPGA tools, Verilog with verible, which the settings install.
+
 A file `fpga.toml` says what cannot be found, as a top module when there are several (`top = "counter"`), or everything, which New Project does:
 
 ```toml

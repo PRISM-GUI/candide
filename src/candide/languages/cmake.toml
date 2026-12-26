@@ -8,6 +8,7 @@ aside = true
 name = "neocmakelsp"
 command = ["neocmakelsp", "stdio"]
 get = "https://github.com/neocmakelsp/neocmakelsp/releases"
+release = { repository = "neocmakelsp/neocmakelsp", linux-x86_64 = "neocmakelsp-x86_64-unknown-linux-musl.tar.gz", linux-arm64 = "neocmakelsp-aarch64-unknown-linux-musl.tar.gz", macos-x86_64 = "neocmakelsp-universal-apple-darwin.tar.gz", macos-arm64 = "neocmakelsp-universal-apple-darwin.tar.gz", windows-x86_64 = "neocmakelsp-x86_64-pc-windows-msvc.zip", windows-arm64 = "neocmakelsp-aarch64-pc-windows-msvc.zip" }
 trusted_only = true  # the project's .neocmake.toml can name the program that formats
 
 [[formatters]]

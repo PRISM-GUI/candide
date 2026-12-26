@@ -24,6 +24,9 @@ HARMLESS = {
     ("python", "black"): "pyproject.toml gives a layout; it has no plugins",
     ("shell", "bash-language-server"): "its settings come from Candide only; shellcheck, which it runs, reads .shellcheckrc: rules, and files to follow",
     ("shell", "shfmt"): ".editorconfig gives a layout",
+    ("verilog", "verible"): "it reads the text it is given and no configuration",
+    ("vhdl", "ghdl"): "it reads the copy of the text it is given",
+    ("vhdl", "vhdl_ls"): "vhdl_ls.toml names files to read as VHDL and what to warn of; it runs no program",
     ("xml", "xmllint"): "it reads no other file, unfolds no entity and asks no network (`--nonet`)",
 }
 
@@ -44,7 +47,7 @@ def test_every_server_and_formatter_needs_trust_or_says_why_not():
 @pytest.mark.parametrize("key", [
     ("rust", "rust-analyzer"), ("fortran", "fortls"), ("go", "gopls"), ("latex", "texlab"), ("cmake", "neocmakelsp"), ("cmake", "gersemi"),
     ("javascript", "typescript-language-server"), ("javascript", "prettier"), ("yaml", "yaml-language-server"), ("yaml", "prettier"),
-    ("json", "prettier"), ("toml", "tombi"), ("arduino", "arduino-language-server"),
+    ("json", "prettier"), ("toml", "tombi"), ("arduino", "arduino-language-server"), ("verilog", "slang-server"),
 ])
 def test_what_obeys_the_project_needs_trust(key):
     assert _programs()[key].trusted_only

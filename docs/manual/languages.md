@@ -13,6 +13,8 @@
 | YAML, JSON | yaml-language-server, vscode-json-language-server | the server, prettier | |
 | TOML | tombi | tombi | |
 | CMake's files | neocmakelsp | gersemi | |
+| Verilog, SystemVerilog | slang-server | verible | [simulation, boards](boards.md#fpga-modules) |
+| VHDL | vhdl_ls | `ghdl fmt` | [simulation, boards](boards.md#fpga-modules) |
 | Meson's files | none that is still maintained | `meson format` | |
 | XML, SVG | none; the Outline shows the elements | xmllint | |
 | Markdown | none; the Outline shows the headings | Candide aligns the tables | |
@@ -21,10 +23,10 @@ In a Python project, Candide reports type errors when the project sets up a type
 what is surely wrong: a name that does not exist, an import that is not found, a missing argument, a forgotten `await`. Settings > "Report the type errors of every
 Python project" gives all of them everywhere.
 
-"Choose Language Server…" says what the shown file can use. Candide installs those that come from PyPI or npm, once you agree, in its
-own tools environment; for the others (rust-analyzer, gopls, texlab, neocmakelsp) it gives the command to type or the page to go to. The
+"Choose Language Server…" says what the shown file can use. Candide installs those that come from PyPI, from npm or from
+their maker's releases on GitHub, once you agree, in its own data folder; for the others (rust-analyzer, gopls, Arduino's) it gives the command to type or the page to go to. The
 settings, build and data files of the last rows are formatted on save only when you chose a formatter for them. rust-analyzer, gopls, texlab, the
-TypeScript server, prettier and gersemi run what the project brings, fortls and neocmakelsp obey settings of the project, and the YAML and TOML
+TypeScript server, slang-server, prettier and gersemi run what the project brings, fortls and neocmakelsp obey settings of the project, and the YAML and TOML
 servers fetch the schema a file names: they start only in a folder you trust. The JSON server starts everywhere, but in a folder you do not trust it reads no schema. A language is a small file in
 [src/candide/languages](../../src/candide/languages).
 
@@ -104,5 +106,6 @@ a build system, "Run File" and "Debug File" compile the shown file with gfortran
 A missing language server is installed on request, into Candide's own tools environment
 (`~/.local/share/candide/tools` on Linux, `~/Library/Application Support/candide/tools` on macOS,
 `%LOCALAPPDATA%\candide\tools` on Windows). Nothing goes into your system or your project.
+Those of GitHub are in `programs` beside it, each checked against the SHA-256 GitHub announces.
 "Update Language Servers" upgrades them. A server found on the PATH is used when the tools
 environment does not have it.
