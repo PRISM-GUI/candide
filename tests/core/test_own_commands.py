@@ -50,6 +50,7 @@ def _said(shell, line, root, shown=_ODD):
         ("printf '<%s>' \"out/{file}s it's\" end", "<out/{}s it's><end>"),
         ("printf '<%s>' 'say \"{file}\"' end", "<say \"{}\"><end>"),
         ("printf '<%s>' \"$(printf %s {file})\" end", "<{}><end>"),
+        ("printf '<%s>' \"$( (printf %s) ; printf %s {file})\"", "<{}>"),
         ("printf '<%s>' \"$(printf %s \"{file}\")\" \\\"{file}", "<{0}><\"{0}>"),
     ],
 )
@@ -72,6 +73,12 @@ def test_powershell_and_nu_have_their_own_ways(tmp_path):
     for shell, text in (("pwsh", "cat '{file}'"), ("nu", 'open "{file}"')):
         with pytest.raises(OwnCommandError, match="does not read {file} within these quotes"):
             line(shell, text)
+
+
+def test_backquotes_are_refused_their_quotes_are_too_odd_to_follow(tmp_path):
+    with pytest.raises(OwnCommandError, match="instead of"):
+        OwnCommand("echo `cat {file}`").argv("", tmp_path)
+    assert OwnCommand("cat {file}; echo `date`").argv("", tmp_path)[-1].endswith("`date`")
 
 
 def test_without_a_shown_file_it_says_so(tmp_path):

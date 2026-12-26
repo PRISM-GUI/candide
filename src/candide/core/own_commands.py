@@ -77,10 +77,14 @@ def _style_of(shell: str) -> _Style:
 
 
 def _placed(line: str, style: _Style) -> str:
-    """The shell reads each path from a variable: whatever a file is named, its name is never read as a part of the line."""
+    """The shell reads each path from a variable: whatever a file is named, this shell never reads its name as a part of the line.
+    Another that the line starts (`sh -c "cat {file}"`) would: the manual says what to write for it."""
     parts, end = [], 0
     for found in _PLACE.finditer(line):
-        reference = style.reference[_quoted_in(line[: found.start()], style.escape)]
+        before = line[: found.start()]
+        if style is _POSIX and "`" in before:
+            raise OwnCommandError(f"Write $(\u2026) instead of `\u2026` in a line with {found[0]}")
+        reference = style.reference[_quoted_in(before, style.escape)]
         if reference is None:
             raise OwnCommandError(f"This shell does not read {found[0]} within these quotes: put it outside of them")
         parts += [line[end : found.start()], reference % _VARIABLES[found["of"]]]
@@ -89,7 +93,7 @@ def _placed(line: str, style: _Style) -> str:
 
 
 def _quoted_in(before: str, escape: str) -> str:
-    """The quote that is open after `before`, "" when none is; what is in $( ) has its own."""
+    """The quote that is open after `before`, "" when none is; what is in ( ) has its own."""
     opened, at = [""], 0
     while at < len(before):
         letter, quote = before[at], opened[-1]
@@ -99,9 +103,8 @@ def _quoted_in(before: str, escape: str) -> str:
             opened[-1] = ""
         elif letter in "'\"" and not quote:
             opened[-1] = letter
-        elif before.startswith("$(", at) and quote != "'":
+        elif letter == "(" and (not quote or (quote == '"' and before[at - 1 : at] == "$")):
             opened.append("")
-            at += 1
         elif letter == ")" and not quote and len(opened) > 1:
             opened.pop()
         at += 1

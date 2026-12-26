@@ -41,7 +41,7 @@ Profile all use it. Agents read it with `run.options`, and change it with `run.s
 "Run > My Commands…" keeps what you would type again and again in a terminal: build the manual, start a server, copy to another machine.
 Give it a name, the line as in your shell, and a folder if it is not the project's. From then on it is in that list and in the command
 palette, with what it runs. Its lines go to the Run panel, or it runs in the Terminal panel when it asks for something. "Run Again" and "Stop" work
-as for a program. `{file}` stands for the shown file and `{project}` for the project's folder; a script it starts finds them in `CANDIDE_FILE` and `CANDIDE_PROJECT`. The project's Python environment is active.
+as for a program. `{file}` stands for the shown file and `{project}` for the project's folder; a script it starts finds them in `CANDIDE_FILE` and `CANDIDE_PROJECT`. In a line for another shell, write the variable, in single quotes: `sh -c 'cat "$CANDIDE_FILE"'`. The project's Python environment is active.
 
 A right click in the list changes or removes a command. They are kept in `.candide/commands.json`, and run only in a folder you trust. Agents
 see them with `run.own_commands` and run one with `run.own`, once you agree.
