@@ -71,6 +71,7 @@ from candide.ui.files import FileTree
 from candide.ui.git_view import DIFF_LANGUAGE, FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, OWN_COPY, THIS_COMPUTER, THIS_FOLDER, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
+from candide.ui.other_places import OtherPlaces
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
 from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
 from candide.plugins.github_model import VERDICTS
@@ -480,6 +481,7 @@ class _Window(prism.Model):
         self._grow = GrowSelection(self)
         self._extract = ExtractSide(self)
         self._test_switch = TestSwitch(self)
+        self._other_places = OtherPlaces(self)
         self._tidy_code = TidyCode(self)
         self._git = GitSide(self, core.workspace.root)
         self.light = is_light(core.settings.current)  # what pictures are drawn for
@@ -902,6 +904,7 @@ class _Window(prism.Model):
         action = {
             "Go to Definition": self._go_to_definition,
             "Go to Declaration": self._go_to_declaration,
+            **{label: functools.partial(self._other_places.act, label) for label in ("Go to Implementation", "Go to Type Definition")},
             "Find References": self._find_references,
             "Switch Header/Source": self._switch_header_source,
             "Switch Code/Test": self._test_switch.go,

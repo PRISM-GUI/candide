@@ -1,7 +1,7 @@
 import concurrent.futures
 import threading
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 from candide.core.documents import Documents
 from candide.core.location import Location, Position, Range
@@ -67,6 +67,9 @@ class ServerCommand:
 
     name: str
     arguments: tuple = ()
+
+
+Kin = Literal["implementation", "type_definition"]
 
 
 @dataclass(frozen=True)
@@ -150,6 +153,8 @@ class CodeProvider(Protocol):
     def declaration_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[Location]]: ...
+
+    def kin_async(self, loc: Location, kin: Kin) -> concurrent.futures.Future[list[Location] | None]: ...
 
     def references_async(
         self, loc: Location
@@ -284,6 +289,11 @@ class CodeModel:
         if provider is None:
             return _answered([])
         return provider.declaration_async(loc)
+
+    def kin_async(self, loc: Location, kin: Kin) -> concurrent.futures.Future[list[Location] | None]:
+        """What carries out the name at `loc`, or the type of what it holds; None when the server cannot say."""
+        provider = self._provider(loc)
+        return provider.kin_async(loc, kin) if provider is not None else _answered(None)
 
     def references_async(
         self, loc: Location

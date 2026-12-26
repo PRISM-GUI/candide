@@ -22,6 +22,7 @@ from candide.core.code_model import (
     Completion,
     HierarchyItem,
     Hint,
+    Kin,
     ServerCommand,
     Signature,
     Symbol,
@@ -340,6 +341,9 @@ class LspLanguage:
         if self._session is None:
             return _answered([])
         return self._session.declaration_async(loc)
+
+    def kin_async(self, loc: Location, kin: Kin) -> concurrent.futures.Future[list[Location] | None]:
+        return self._session.kin_async(loc, kin) if self._session is not None else _answered(None)
 
     def references_async(
         self, loc: Location

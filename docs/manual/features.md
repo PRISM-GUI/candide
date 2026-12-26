@@ -87,7 +87,7 @@ out stay as they are. Files git ignores are skipped unless you give a path to th
 Python through basedpyright (or ty, pyright, pylsp: "Choose Language Server…"),
 C and C++ through clangd with the active build folder's `compile_commands.json`, Rust, Fortran and more: see
 [Languages](languages.md). Hover, go to
-definition and declaration, references, symbols, rename, problems as you type, and the quick fixes and refactorings each server knows (Ctrl+.). One that creates, renames or deletes files is shown first, and Edit > Undo File Changes takes it back.
+definition and declaration, implementation (the methods that override this one, the classes made from this one: Ctrl+Alt+F12), type definition, references, symbols, rename, problems as you type, and the quick fixes and refactorings each server knows (Ctrl+.). One that creates, renames or deletes files is shown first, and Edit > Undo File Changes takes it back.
 Types, functions and macros have the colour the server gives them. "View > Types and Argument Names" shows, within the lines, what the
 code leaves out. A function picked from the completions brings its arguments: Tab goes from one to the next.
 

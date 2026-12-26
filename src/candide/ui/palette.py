@@ -30,6 +30,8 @@ _ALSO = {
     "Choose Python Environment…": "interpreter venv conda",
     "Python Environment…": "interpreter venv conda packages pip",
     "Switch Code/Test": "go to tests of this file implementation unit",
+    "Go to Implementation": "overrides overridden subclasses derived abstract virtual",
+    "Go to Type Definition": "class of this variable",
     "Extract Variable": "refactor introduce constant local",
     "Extract Function": "refactor extract method",
     "Inline Variable": "refactor replace by its value remove",

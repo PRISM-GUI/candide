@@ -51,6 +51,9 @@ class _Server:
     def references_async(self, loc):
         return self._answer(loc, self.places)
 
+    def kin_async(self, loc, kin):
+        return self._answer(loc, self.kin.get(kin))
+
     def hover_async(self, loc):
         return self._answer(loc, "def f() -> None")
 
@@ -116,6 +119,14 @@ def test_many_references_are_cut_with_their_number(project):
     server.places = server.places * 5
     said = core.commands.run("code.references", path="a.py", line=1, symbol="f", limit=2)
     assert said.splitlines() == ["a.py:1: def f():"] * 2 + ["... and 3 more"]
+
+
+def test_what_overrides_a_name_is_told_or_that_the_server_does_not_know(project):
+    core, server, _root = project
+    server.kin = {"implementation": server.places}
+    assert core.commands.run("code.implementations", path="a.py", line=1, symbol="f") == "a.py:1: def f():"
+    server.kin = {}
+    assert "does not know implementations" in core.commands.run("code.implementations", path="a.py", line=1, symbol="f")
 
 
 def test_a_rename_writes_the_files_and_asks_the_user_first(project):

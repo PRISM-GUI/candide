@@ -33,6 +33,7 @@ def test_an_output_panel_offers_only_the_items_that_work_there():
 def test_the_editor_offers_its_navigation_and_edit_commands():
     assert editor_items() == [
         "Go to Definition",
+        "Go to Implementation",
         "Find References",
         "Rename Symbol…",
         "Quick Fix…",

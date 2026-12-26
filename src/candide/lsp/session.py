@@ -17,7 +17,6 @@ from pygls.protocol import default_converter
 from pygls.uris import from_fs_path, to_fs_path
 
 from candide.core.code_model import (
-    RENAME_COMMANDS,
     Call,
     Change,
     CodeAction,
@@ -27,6 +26,8 @@ from candide.core.code_model import (
     FileChange,
     HierarchyItem,
     Hint,
+    Kin,
+    RENAME_COMMANDS,
     RenameError,
     ServerCommand,
     Signature,
@@ -412,6 +413,19 @@ class LspSession:
             lambda result: _locations(result, self._path),
             [],
         )
+
+    def kin_async(self, loc: Location, kin: Kin) -> concurrent.futures.Future[list[Location] | None]:
+        async def request(client: _Client) -> list[Location] | None:
+            if not self._has(f"{kin}_provider"):
+                return None
+            document, place = types.TextDocumentIdentifier(uri=self._uri(loc.path)), _position(loc.range.start)
+            if kin == "implementation":
+                found = await client.text_document_implementation_async(types.ImplementationParams(document, place))
+            else:
+                found = await client.text_document_type_definition_async(types.TypeDefinitionParams(document, place))
+            return _locations(found, self._path)
+
+        return self._request_async(request, lambda found: found, None)
 
     def references_async(
         self, loc: Location

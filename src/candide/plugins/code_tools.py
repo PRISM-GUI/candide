@@ -33,6 +33,7 @@ class CodeTools:
             ("code.symbols", self.symbols, False),
             ("code.outline", self.outline, False),
             ("code.definition", self.definition, False),
+            ("code.implementations", self.implementations, False),
             ("code.references", self.references, False),
             ("code.describe", self.describe, False),
             ("code.rename", self.rename, True),
@@ -62,6 +63,14 @@ class CodeTools:
         with self._files.opened(path, WAIT_SECONDS):
             found = _answer(self._core.code_model.definition_async(self._at(path, line, symbol)))
         return self._places(found, _MOST_LINES, "No definition")
+
+    def implementations(self, path: str, line: int, symbol: str) -> str:
+        """What overrides the method or derives from the class `symbol` of the 1-based `line` of `path`, one `path:line: code` a line."""
+        with self._files.opened(path, WAIT_SECONDS):
+            found = _answer(self._core.code_model.kin_async(self._at(path, line, symbol), "implementation"))
+        if found is None:
+            raise Unavailable("this language's server does not know implementations: search the text instead")
+        return self._places(found, _MOST_LINES, "No implementation")
 
     def references(self, path: str, line: int, symbol: str, limit: int = _MOST_LINES) -> str:
         """Every use of `symbol` (named at the 1-based `line` of `path`) in the project, found by the
