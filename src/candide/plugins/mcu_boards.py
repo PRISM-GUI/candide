@@ -30,8 +30,9 @@ _MAY_SAY = {"debug", "probe"}
 _KEYS = {STM32: _LOADED_BY_USB | {"chip_id"}, ESP32: _COMMON, RP2: _LOADED_BY_USB}
 _DFU_FLASH = re.compile(r'name="@Internal Flash\s*/(0x[0-9A-Fa-f]+)/([^"/]+)')
 _DFU_SECTORS = re.compile(r"(\d+)\*(\d+)([ KM])")
+_BY_JTAG = "interface/jlink.cfg"  # a probe that would speak JTAG unless told, for which many boards have no socket
 _UNITS = {" ": 1, "K": 1024, "M": 1 << 20}
-_PROJECT_KEYS = {"board", "program", "cross"}
+_PROJECT_KEYS = {"board", "chip", "probe", "program", "cross"}
 
 
 @dataclass(frozen=True)
@@ -60,9 +61,11 @@ class Board:
 
 @dataclass(frozen=True)
 class Project:
-    board: str
+    board: str = ""
     program: str = ""  # the target to load, when there are several
     cross: str = ""  # the cross file the first build folder is set up with
+    chip: str = ""  # in place of a board, of one's own
+    probe: str = ""  # what loads that chip
 
 
 # What loads a chip
@@ -71,7 +74,8 @@ class Project:
 def openocd_argv(program: str, scripts: Iterable[str], steps: Iterable[str], gdb: str = "disabled") -> list[str]:
     """Without the ports it opens unless told: whoever is on this computer could then have it run commands."""
     commands = (f"gdb_port {gdb}", "telnet_port disabled", "tcl_port disabled", *steps)
-    return [program, *(part for script in scripts for part in ("-f", script)), *(part for command in commands for part in ("-c", command))]
+    by_wires = [part for script in scripts for part in ("-f", script, *(["-c", "transport select swd"] if script == _BY_JTAG else []))]
+    return [program, *by_wires, *(part for command in commands for part in ("-c", command))]
 
 
 def _openocd(board: Board, program: str, image: str) -> list[str]:
@@ -239,8 +243,10 @@ def read_project(text: str) -> Project:
         said = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise BoardError(f"{FILE}: {error}") from error
-    if not said.get("board") or not set(said) <= _PROJECT_KEYS or not all(_is_word(value) for value in said.values()):
-        raise BoardError(f'{FILE} has board = "..." and, if need be, program and cross')
+    if ("board" in said) == ("chip" in said) or not set(said) <= _PROJECT_KEYS or not all(_is_word(value) for value in said.values()):
+        raise BoardError(f'{FILE} has board = "..." or chip = "..." and, if need be, program and cross')
+    if "probe" in said and "board" in said:
+        raise BoardError(f"{FILE}: a board says itself what loads it; probe goes with chip")
     return Project(**said)
 
 

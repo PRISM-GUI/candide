@@ -317,6 +317,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Faults, FreeRTOS tasks and the lines of a crash: tried with the real gdb and FreeRTOS 11 on an emulated Cortex-M4; never on a chip, nor with the
   FreeRTOS of ESP-IDF, whose second processor's task is shown as ready. The variables of a task that waits, and where it is in the code, are not shown. The tasks of
   Zephyr, ThreadX or RTX have no list. An address the board writes is looked up in the program as last built, which may be newer than the board's.
+- STM32 chips named by `board.toml`, a `.ioc` file or a linker script: OpenOCD 0.12 takes the files Candide gives it for each family, but none was loaded for real.
+  Neither the WBA, N6, H5 and H7RS families nor the processors of an MP1 are known. STM32CubeIDE's own project files (`.cproject`) are not read: the Makefile or the
+  CMakeLists.txt CubeMX writes is needed.
+- What a linker says: seen with GNU's, lld and mold on Linux, and with ARM's. What Apple's and Microsoft's say is read as their manuals show it, never tried.
 - Arduino: a sketch's completion and errors come from arduino-language-server, tried on Linux only and with an Uno; it is installed by hand, from its
   releases page. The .cpp and .h
   files beside a sketch have clangd with the board's headers, tried with an Uno only; a library installed in the terminal is seen there after

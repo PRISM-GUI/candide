@@ -23,9 +23,10 @@ from candide.core.files import is_own_file, read_regular, write_bytes_atomic
 from candide.core.programs import find
 from candide.core.setup import Check, Page, Typed, install, package_manager
 from candide.core.trust import Trust
+from candide.core.workspace import is_vendored
 from candide.plugins import esp_idf, pico_sdk
 from candide.plugins.cmake import program as cmake_program
-from candide.plugins.firmware import FirmwareError, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage
+from candide.plugins.firmware import FirmwareError, Memory, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage
 from candide.plugins.fpga_boards import BoardError, usb_rights
 from candide.plugins.mcu_boards import (
     ESP32, FILE, LOADERS, RP2, Board, Project, dfu_flash, esp_chip, idf_target, is_idf, load_argv, names, other_chip, read_board, read_project,
@@ -35,11 +36,14 @@ from candide.plugins.mcu_debug import adapter, arm_gdb, esp_gdb, launch, serve_a
 from candide.plugins.meson_jobs import Jobs, RunResult
 from candide.plugins.build_plugin import result_of
 from candide.plugins.run import executable_path
+from candide.plugins.stm32_chips import ST_LINKS, chip_board, chip_of_scripts, cube_board, linker_ram, short_name
 
 _ARM_COMPILER = "arm-none-eabi-gcc"
 _FIRST_FOLDER = "build"
 _SECONDS = 30
 _SAID_BY = {FILE, "CMakeLists.txt", "sdkconfig", "sdkconfig.defaults"}  # the files a board is read from
+_BUILT_BY = {"meson.build": "meson.build", "CMakeLists.txt": "cmake.build", "Makefile": "make.build"}
+_CUBE_CHIP = re.compile(r"^Mcu\.\w+=STM32", re.MULTILINE)
 _CMAKE_COMPILER = re.compile(r"^CMAKE_C(?:XX)?_COMPILER:\w+=(.+)$", re.MULTILINE)
 _CMAKE_FOUND_COMPILER = re.compile(r'^set\(CMAKE_C(?:XX)?_COMPILER "(.+)"\)$', re.MULTILINE)  # a toolchain file's too
 _NO_IDF = "ESP-IDF is not installed: File > Set Up Tools says how to get it"
@@ -63,9 +67,9 @@ class McuPlugin:
         self._full: dict[pathlib.Path, str] = {}  # how full the chip is, by build folder, as last built
 
     def is_one(self) -> bool:
-        if not any((self._root / file).is_file() for file in ("meson.build", "CMakeLists.txt")):
+        if not self._build_command():
             return False
-        return (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or bool(self._own_boards())
+        return (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or bool(self._own_boards()) or bool(_CUBE_CHIP.search(self._cube_text()) or self._chip_of_scripts())
 
     def start(self) -> Callable[[], None]:
         core = self._core
@@ -87,16 +91,17 @@ class McuPlugin:
     # Which board
 
     def _look(self) -> None:
-        folder, debugged = self._core.workspace.active_build, self._debugged()
+        debugged = self._debugged()
         self._core.board.show(
             ProjectsBoard(
                 self._title(), self._usb(), build=self._build_command(), load="mcu.load", debug="mcu.debug" if debugged else "",
-                note=self._full.get(folder.path, "") if folder else "",
+                note=self._full.get(self._folder(), ""),
             )
         )
 
     def _build_command(self) -> str:
-        return "meson.build" if (self._root / "meson.build").is_file() else "cmake.build"
+        """Of the plugin that builds it, "" for none."""
+        return next((command for file, command in _BUILT_BY.items() if (self._root / file).is_file()), "")
 
     def _usb(self) -> tuple[str, ...]:
         """Nothing for a board that shows on USB only while it waits for a program, nor for an ESP32: their USB chips vary."""
@@ -104,6 +109,8 @@ class McuPlugin:
             board = self._board()
         except BoardError:
             return ()
+        if board is not None and "interface/stlink.cfg" in board.scripts:
+            return ST_LINKS
         return (board.usb,) if board is not None and board.usb and not LOADERS[board.loader].first else ()
 
     def _debugged(self) -> bool:
@@ -114,7 +121,7 @@ class McuPlugin:
         return board is not None and bool(board.debug)
 
     def _files_changed(self, paths: set[str]) -> None:
-        if paths & _SAID_BY:
+        if paths & _SAID_BY or any(path.endswith(".ioc") for path in paths):
             workspace = self._core.workspace
             self._core.post(lambda: workspace.set_active_build(workspace.active_build))
 
@@ -127,9 +134,9 @@ class McuPlugin:
         return " or ".join(titles) or "Microcontroller"
 
     def _board(self) -> Board | None:
-        """The one board.toml names; else what ESP-IDF, the build folder's options or the project's folders say."""
+        """The one board.toml names; else what ESP-IDF, the build folder's options, the project's folders, STM32CubeMX or the linker script say."""
         if (project := self._project()) is not None:
-            return read_board(project.board)
+            return read_board(project.board) if project.board else chip_board(project.chip, project.probe, self._ram(project.chip))
         if self._is_idf():
             return esp_chip(self._idf_target())
         if self._is_pico():
@@ -137,7 +144,25 @@ class McuPlugin:
             return read_board(name) if name else None
         own = self._own_boards()
         chosen = [name for name in own if name == self._board_option()] or own
-        return read_board(chosen[0]) if len(chosen) == 1 else None
+        if chosen:
+            return read_board(chosen[0]) if len(chosen) == 1 else None
+        board = cube_board(self._cube_text(), names())
+        if board is None and (chip := self._chip_of_scripts()):
+            board = chip_board(chip)
+        return board if board is None or board.name else replace(board, ram=self._ram(board.chip))
+
+    def _cube_text(self) -> str:
+        """What STM32CubeMX kept of the project, beside its build files."""
+        return next((self._read(path) or "" for path in sorted(self._root.glob("*.ioc")) if is_own_file(self._root, path.name)), "")
+
+    def _chip_of_scripts(self) -> str:
+        return chip_of_scripts(path for path in self._core.workspace.files() if not is_vendored(path))
+
+    def _ram(self, chip: str) -> Memory:
+        """By the linker script named after the chip, or the only one."""
+        there = [path for path in self._core.workspace.files() if path.lower().endswith(".ld") and is_own_file(self._root, path)]
+        named = [path for path in there if short_name(chip).lower() in path.lower()] or (there if len(there) == 1 else [])
+        return linker_ram(self._read(self._root / named[0]) or "") if named else Memory(0, 0)
 
     def _project(self) -> Project | None:
         text = self._read(self._root / FILE)
@@ -145,6 +170,11 @@ class McuPlugin:
 
     def _read(self, path: pathlib.Path) -> str | None:
         return self._core.runner.read_text(path)
+
+    def _folder(self) -> pathlib.Path:
+        """Where it is built: with make, in the project itself."""
+        active = self._core.workspace.active_build
+        return self._root if active is None or self._build_command() == "make.build" else active.path
 
     def _is_idf(self) -> bool:
         return is_idf(self._cmake_lists())
@@ -235,6 +265,7 @@ class McuPlugin:
             *(name for file in sorted(folder.glob("CMakeFiles/*/CMakeC*Compiler.cmake")) for name in _CMAKE_FOUND_COMPILER.findall(self._read(file) or "")),
             *_meson_compilers(self._read(folder / "meson-info" / "intro-compilers.json")),
             *_idf_compilers(self._read(folder / "project_description.json")),
+            *(self._core.compile_commands.compilers if folder == self._root and self._core.compile_commands is not None else ()),
         ]
         found = (find(name) for name in said)
         return sorted({path for path in found if path and "," not in path})
@@ -289,9 +320,9 @@ class McuPlugin:
         built = self._core.commands.run(build_command(self._core, "build"))
         if built.cancelled or built.exit_code != 0:
             return built
-        board, folder = self._known_board(), self._core.workspace.active_build
+        board, folder = self._known_board(), self._folder()
         self._leave_board()  # which holds its USB
-        argv = how(board, folder.path)
+        argv = how(board, folder)
         with self._core.serial.lent():
             loaded = self._jobs.run(folder.name, argv, self._root, cancellable=False, env={**self.environment(), **self._port(board)})
         if there := other_chip(loaded.lines):
@@ -366,8 +397,8 @@ class McuPlugin:
 
     def _loaded(self) -> tuple[pathlib.Path, list[str]] | None:
         # simplify: the program as last built, which may be newer than the board's. Upgrade: keep a copy of what is loaded.
-        board, folder = self._board(), self._core.workspace.active_build
-        if board is None or folder is None or not (compilers := self.compilers(folder.path)):
+        board = self._board()
+        if board is None or not (compilers := self.compilers(self._folder())):
             return None
         return self._debugged_program(board), compilers
 
@@ -534,7 +565,7 @@ def _help(board: Board, said: Sequence[str], system: str = sys.platform) -> list
         return ["Candide asks the chip which one it is before it writes, and this OpenOCD cannot: version 0.12 or newer does."]
     first = LOADERS[board.loader].first
     usb = replace(board, usb=board.usb.split(":")[0]) if board.family == RP2 else board  # it has another number while its program runs
-    return [*([f"To load it, {first}."] if first else []), *(usb_rights(usb) if system == "linux" else [])]
+    return [*([f"To load it, {first}."] if first else []), *(usb_rights(usb) if system == "linux" and usb.usb else [])]
 
 
 def serial_rights() -> list[str]:

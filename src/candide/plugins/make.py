@@ -317,7 +317,8 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
             result = self._run(lambda _folder: self._argv(*words, *tells), messages, whole=whole)[0]
             self._add(planned(messages.printed, str(self._root)))
         self._core.post(self._tell)
-        return result
+        note = self._core.firmware.note(self._root) if self._core.firmware is not None and result.exit_code == 0 else ""
+        return dataclasses.replace(result, note=", ".join(filter(None, [result.note, note])))
 
     def configure(self) -> RunResult:
         """Run the project's `configure`, made first when a clone does not have it."""

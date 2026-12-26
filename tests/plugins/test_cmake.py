@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -107,6 +108,19 @@ def test_a_folder_set_up_outside_candide_is_asked_at_the_first_build(opened, pro
     assert core.commands.run("cmake.model").targets == ()
     assert core.commands.run("cmake.build").exit_code == 0
     assert "app" in [target.name for target in core.commands.run("cmake.model").targets]
+
+
+def test_a_project_written_for_an_old_cmake_is_set_up(opened, project):
+    lists = project / "CMakeLists.txt"
+    lists.write_text(re.sub(r"cmake_minimum_required\s*\(.*?\)", "cmake_minimum_required(VERSION 3.1)", lists.read_text()))
+    core = opened()
+    assert core.commands.run("cmake.setup", name="build").exit_code == 0
+    cache = project / "build" / "CMakeCache.txt"
+    cache.write_text(cache.read_text().replace("CMAKE_POLICY_VERSION_MINIMUM:UNINITIALIZED", "SOMETHING:UNINITIALIZED"))
+    assert core.commands.run("cmake.reconfigure").exit_code == 0  # a folder made with an older CMake
+    assert core.commands.run("cmake.build").exit_code == 0
+    lists.write_text(lists.read_text() + "message(FATAL_ERROR no)\n")
+    assert core.commands.run("cmake.setup", name="other").exit_code == 1
 
 
 def test_presets_are_listed_and_set_up(opened, project):

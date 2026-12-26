@@ -80,7 +80,7 @@ def usage(found: Iterable[Segment], flash: Memory, ram: Memory) -> str:
     parts = list(found)
     kept = sum(len(segment.data) for segment in parts if flash.holds(segment.kept))
     used = sum(segment.size for segment in parts if ram.holds(segment.address))
-    return f"{100 * kept / flash.size:.1f} % of the flash used, {100 * used / ram.size:.1f} % of the RAM"
+    return f"{100 * kept / flash.size:.1f} % of the flash used" + (f", {100 * used / ram.size:.1f} % of the RAM" if ram.size else "")
 
 
 def esp_partition(table: bytes) -> int:

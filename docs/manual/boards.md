@@ -201,7 +201,17 @@ Without it, an ESP-IDF project is recognised by its `CMakeLists.txt` and its `sd
 `PICO_BOARD`, and a firmware for several boards by its
 `boards/<name>` folders and a Meson option `board`, where the names are Candide's.
 
-A board is a file of plain data. For one of your own, copy
+For a board of your own with an STM32, name the chip in place of the board, and the probe when it is no ST-LINK:
+
+```toml
+chip = "STM32F446RE"
+probe = "jlink"  # or "cmsis-dap"
+```
+
+A project of STM32CubeMX or STM32CubeIDE needs no `board.toml`, whether CMake or its Makefile builds it: the chip is read in its `.ioc` file, or in the name of
+its linker script, `STM32F746NGHx_FLASH.ld`. Its programs are loaded and debugged through an ST-LINK.
+
+A board is a file of plain data. For another one of your own, copy
 [one of Candide's](../../src/candide/boards/mcu) into `boards/mcu/` beside your `settings.toml`. For a Black Pill with an ST-LINK on its four pins, copy
 `blackpill_f411.toml` there and write in it `usb = "0483:3748"`, `loader = "openocd"` and `scripts = ["interface/stlink.cfg", "target/stm32f4x.cfg"]`. `debug` names
 OpenOCD's files to debug a board with, when they are not those that load it.

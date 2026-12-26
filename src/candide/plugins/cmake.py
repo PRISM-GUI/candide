@@ -38,7 +38,7 @@ from candide.plugins.cmake_dependencies import Dependency, read_dependencies
 from candide.plugins.cmake_presets import Preset, read_presets
 from candide.plugins.cmake_test_programs import targets_of_tests
 from candide.plugins.meson import ninja_env
-from candide.plugins.meson_jobs import RunResult
+from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.set_up_plugin import SetUpPlugin
 from candide.plugins.setup_choices import SetupChoices, cmake_options, toolchain_files
 from candide.plugins.stale_build import changed_since
@@ -56,6 +56,9 @@ _COUNTED = re.compile(r"--coverage|-fprofile-arcs|-ftest-coverage")
 # An app started from the macOS Dock has a short PATH.
 _MORE_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/Applications/CMake.app/Contents/bin")
 _LISTING_SECONDS = 30.0
+# What CMake 4 says of a project written for a CMake before 3.5, and the option it then names: the project is built as it was.
+_TOO_OLD = "Compatibility with CMake < 3.5 has been removed"
+_OLD_PROJECT = "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
 _COMPILERS = ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")
 
 
@@ -172,6 +175,8 @@ class CMakePlugin(SetUpPlugin):
         before = {folder.name for folder in self._build.folders()}
         argv = [program("cmake"), "--preset", name, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
         finished = self._jobs.run(name, argv, self._root, cancellable=False)
+        if _refuses_the_project(finished):
+            finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], self._root, cancellable=False)
         folder = _said_folder(finished.lines, self._root)
         names = [each.name for each in self._build.folders()]
         made = folder if folder in names else next((each for each in names if each not in before), None)
@@ -203,6 +208,8 @@ class CMakePlugin(SetUpPlugin):
         argv += [f"-D{option}" for option in options or []]
         self._ask(folder)
         finished = self._jobs.run(name, argv, self._root, cancellable=False)
+        if _refuses_the_project(finished):
+            finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], self._root, cancellable=False)
         if finished.exit_code == 0:
             self.select(name)
         return result_of(finished, command=" ".join(argv))
@@ -279,7 +286,10 @@ class CMakePlugin(SetUpPlugin):
         folder = self._core.workspace.active_build
         if folder is not None:
             self._ask(folder.path)
-        result = self._on_active(argv_of, False)
+        refused = []
+        result = self._on_active(argv_of, False, lambda _folder, finished: refused.append(_refuses_the_project(finished)) or result_of(finished))
+        if any(refused):
+            result = self._on_active(lambda path: [(argv := argv_of(path))[0], _OLD_PROJECT, *argv[1:]], False)
         if folder is not None:
             self._list_tests(folder.path)
             self._publish(folder.path)
@@ -413,6 +423,10 @@ class CMakePlugin(SetUpPlugin):
                 (folder / TESTS_FILE).write_text("\n".join(lines[_first_brace(lines):]), encoding="utf-8")
         except Exception:  # no ctest, a folder gone meanwhile: the last known tests stay
             _LOGGER.warning("cannot list the tests of %s", folder, exc_info=True)
+
+
+def _refuses_the_project(finished: Finished) -> bool:
+    return finished.exit_code != 0 and any(_TOO_OLD in line for line in finished.lines)
 
 
 def _stopped(result: RunResult) -> bool:
