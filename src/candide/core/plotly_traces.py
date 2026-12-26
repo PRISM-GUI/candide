@@ -14,6 +14,7 @@ from candide.core.chart_svg import round_step
 from candide.core.plotly_figure import Axis, Numbers, colour_of, part, values_of, words_of
 from candide.core.plotly_marks import Bars, Cells, Dots, Line, Mark, Photo, Place, Shades, Strokes
 
+_MOST_PIXELS = 50_000_000  # of a picture in a figure
 _PICTURE = re.compile(r"data:image/png;base64,[A-Za-z0-9+/=]+")
 
 
@@ -376,5 +377,7 @@ def of_picture(trace: Trace) -> Photo:
     if not data.startswith(b"\x89PNG") or len(data) < 24:
         raise ValueError("a picture whose size is not known")
     width, height = struct.unpack(">II", data[16:24])
+    if width * height > _MOST_PIXELS:
+        raise ValueError("it has too many pixels")
     x0, y0, dx, dy = (float(trace.said.get(name, other)) for name, other in (("x0", 0), ("y0", 0), ("dx", 1), ("dy", 1)))
     return Photo((x0 - dx / 2, y0 - dy / 2, x0 + (width - 0.5) * dx, y0 + (height - 0.5) * dy), source)

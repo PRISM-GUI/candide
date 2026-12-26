@@ -94,6 +94,27 @@ def test_a_table_of_numbers_with_its_colours():
     assert {"0", "1", "2", "nT"} <= set(_texts(svg))
 
 
+def _painted(svg):
+    """The size of the picture inside, in pixels, and where it is."""
+    data = base64.b64decode(re.search(r'href="data:image/png;base64,([^"]*)"', svg)[1])
+    place = re.search(r'<image x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height="([\d.]+)"', svg)
+    return struct.unpack(">II", data[16:24]), tuple(map(float, place.groups()))
+
+
+def test_a_narrow_range_paints_no_more_than_the_page():
+    table = {"type": "heatmap", "z": [[at + row for at in range(100)] for row in range(100)]}
+    (whole, _), (narrow, (x, y, width, height)) = _painted(_drawn(table)), _painted(_drawn(table, xaxis={"range": [50, 50.5]}, yaxis={"range": [50, 50.5]}, height=2000))
+    assert whole[0] * whole[1] < 1_000_000 and narrow[0] <= 900 and narrow[1] <= 2000
+    assert narrow == (round(width), round(height)) and 0 <= x and 0 <= y
+
+
+def test_a_picture_in_a_figure_and_one_that_is_too_large():
+    said = lambda *size: {"type": "image", "source": "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", *size)).decode()}
+    assert "<image" in _drawn(said(4, 2))
+    with pytest.raises(ValueError, match="too many pixels"):
+        _drawn(said(100_000, 100_000))
+
+
 def test_powers_of_ten_and_a_range_that_is_asked():
     svg = _drawn({"x": [1, 1000], "y": [0, 5]}, xaxis={"type": "log"}, yaxis={"range": [0, 10]})
     assert {"1", "10", "100", "1000", "10"} <= set(_texts(svg))

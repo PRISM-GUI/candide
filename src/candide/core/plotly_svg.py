@@ -13,7 +13,7 @@ from candide.core import chart_svg
 from candide.core.axis_ticks import Ticks, linear_ticks
 from candide.core.mermaid.model import Chart, Series
 from candide.core.plotly_figure import COLOURS, Axis, colour_of, part, scale_of, template_of, values_of, words_of
-from candide.core.plotly_marks import Bars, Cells, Line, Mark, Photo, Shades
+from candide.core.plotly_marks import HIGHEST, Bars, Cells, Line, Mark, Photo, Shades
 from candide.core.plotly_traces import Trace, names_of_boxes, of_bars, of_boxes, of_cells, of_picture, of_scatters
 from candide.core.svg_marks import (
     LIGHT, LINE, LONGEST_NAME, MARGIN, TEXT, WIDTH, Look, draw_box, draw_legend, draw_line, draw_text, draw_title, shortened, svg_page, widest,
@@ -22,7 +22,7 @@ from candide.core.svg_marks import (
 _LINES, _BARS, _CELLS = ("scatter", "scattergl"), ("bar", "histogram"), ("heatmap", "heatmapgl", "contour")
 KINDS = (*_LINES, *_BARS, *_CELLS, "box", "image", "pie")
 _HEIGHT = 480.0
-_LEAST, _MOST_HIGH = 240.0, 2000.0
+_LEAST = 240.0
 _SLANTED, _TURN = 150.0, 40.0  # the longest name written aslant, and its angle
 _BESIDE = 80.0  # the bar that says what the colours mean
 _MOST_WORDS = 200  # shapes, and as many notes
@@ -240,7 +240,7 @@ def _height(layout: dict) -> float:
     high, wide = layout.get("height"), layout.get("width")
     if not isinstance(high, (int, float)):
         return _HEIGHT
-    return min(max(high * (WIDTH / wide if isinstance(wide, (int, float)) and wide > 0 else 1.0), _LEAST), _MOST_HIGH)
+    return min(max(high * (WIDTH / wide if isinstance(wide, (int, float)) and wide > 0 else 1.0), _LEAST), HIGHEST)
 
 
 def _is_from(value: object, least: float) -> bool:

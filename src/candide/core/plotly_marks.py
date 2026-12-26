@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from candide.core.plotly_figure import Numbers, colour_at
-from candide.core.svg_marks import draw_box, draw_line, draw_shape, draw_text
+from candide.core.svg_marks import WIDTH, draw_box, draw_line, draw_shape, draw_text
 
 Place = tuple[float, float]
 To = Callable[[float, float], Place]  # from the axes' measures to the drawing
@@ -19,6 +19,7 @@ Extent = tuple[Iterable[float], Iterable[float]]
 _MOST_ON_LINE, _MOST_DOTS = 2000, 4000
 _DASHES = {"dot": "2 4", "dash": "8 5", "longdash": "14 6", "dashdot": "8 5 2 5", "longdashdot": "14 6 2 6"}
 _SHADES = 255
+HIGHEST = 2000.0  # of a page
 
 
 @dataclass
@@ -151,10 +152,13 @@ class Cells:
         return [self.columns[0], self.columns[-1]], [self.rows[0], self.rows[-1]]
 
     def draw(self, to: To) -> str:
-        """As a picture with a pixel for each place of the drawing: as quick with a million cells."""
+        """As a picture with a pixel for each place of the page: as quick with a million cells, and when a few of them fill it."""
         (left, _), (right, _) = to(self.columns[0], self.rows[0]), to(self.columns[-1], self.rows[0])
         (_, bottom), (_, top) = to(self.columns[0], self.rows[0]), to(self.columns[0], self.rows[-1])
-        x, y, width, height = min(left, right), min(top, bottom), abs(right - left), abs(bottom - top)
+        x, width = _on_page(left, right, WIDTH)
+        y, height = _on_page(top, bottom, HIGHEST)
+        if width <= 0 or height <= 0:
+            return ""
         across = _cell_at([to(edge, self.rows[0])[0] for edge in self.columns], x, width)
         down = _cell_at([to(self.columns[0], edge)[1] for edge in self.rows], y, height)
         lines = {row: self._line(row, across) for row in set(down)}
@@ -177,6 +181,12 @@ class Cells:
                     x, y = to((self.columns[column] + self.columns[column + 1]) / 2, (self.rows[row] + self.rows[row + 1]) / 2)
                     parts.append(draw_text(f"{value:.4g}", x, y, "#000000" if red * 0.3 + green * 0.6 + blue * 0.1 > 128 else "#ffffff", anchor="middle"))
         return "".join(parts)
+
+
+def _on_page(one: float, other: float, room: float) -> tuple[float, float]:
+    """Where what is between them starts on the page, and how much of it is there."""
+    start, end = max(min(one, other), 0.0), min(max(one, other), room)
+    return start, end - start
 
 
 def _cell_at(edges: list[float], start: float, length: float) -> list[int]:
