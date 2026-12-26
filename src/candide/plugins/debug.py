@@ -24,7 +24,7 @@ from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.trust import Trust, user_state
 from candide.core.workspace import is_network_path, project_python
-from candide.dap.registers import WithRegisters
+from candide.dap.registers import WithBoard
 from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
 from candide.plugins.build_model import SCRIPT, Target, targets_of
@@ -594,7 +594,7 @@ class DebugPlugin:
             **({"registers_at": functools.partial(registers_at, chip)} if on_board else {}),
         )
         self._session, self._on_board, self._joined, self._ending = session, on_board, joined, None
-        self._core.debugger.source = session if chip is None else WithRegisters(session, chip)
+        self._core.debugger.source = WithBoard(session, chip) if on_board else session
         session.start()
         self._is_outside = outside  # not sooner: until then the last session's state shows
 

@@ -19,7 +19,7 @@ from candide.core.exception_filters import MAX_ID, ExceptionFilter, ExceptionFil
 from candide.core.debug_adapters import is_server
 from candide.dap.client import DapClient
 from candide.dap.connection import AdapterEnded, DapError
-from candide.dap import value_table
+from candide.dap import arm_fault, value_table
 from candide.dap.memory import ProgramMemory
 from candide.dap.only_reads import WHY_NOT, breakpoint_only_reads, only_reads
 from candide.dap.server_client import ServerClient
@@ -35,6 +35,7 @@ _FRAMES = 50
 _EXCEPTION_CHARS = 120
 _MAX_FILTERS = 50
 _NOT_OFFERED = ("Ada ",) if sys.platform == "darwin" else ("Ada ", "Objective-C ")  # exceptions of languages nobody has here
+_INTERRUPTED = "<signal handler called>"  # gdb's name for what is between an interrupt and what it interrupted
 _LLDB_SIGNAL = re.compile("^(signal: )?signal (?=SIG)")
 _SIGNALS = {
     "SIGSEGV": "it used memory that is not its own",
@@ -277,12 +278,13 @@ class DebugSession:
         return self._memory.watched
 
     def memory(self, expression: str, count: int, frame_id: int) -> Future:
-        return self._answering(self._memory.read, expression, count, frame_id)
+        return self.answering(self._memory.read, expression, count, frame_id)
 
     def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future:
-        return self._answering(self._memory.watch if on else self._memory.unwatch, expression, frame_id)
+        return self.answering(self._memory.watch if on else self._memory.unwatch, expression, frame_id)
 
-    def _answering(self, job, *args) -> Future:
+    def answering(self, job, *args) -> Future:
+        """What `job` returns, which waits for the debugger more than once."""
         try:
             return self._work.submit(job, *args)
         except RuntimeError:
@@ -584,17 +586,18 @@ class DebugSession:
         except Exception as error:  # the stop still shows, and can be stepped from
             _LOGGER.debug("the stack could not be read", exc_info=True)
             frames, trouble = (), f": the stack could not be read: {error or type(error).__name__}"
-        failed = self._is_crash or reason in ("exception", "signal")
+        fault = self._fault_text(frames)
+        failed = self._is_crash or reason in ("exception", "signal") or bool(fault)
         first = self._first_to_look_at(frames, failed)
         where = f"{frames[first].path}:{frames[first].line + 1}" if frames and frames[first].path else ""
-        exception = self._exception_text(body, self._thread) if failed else ""
+        exception = fault or (self._exception_text(body, self._thread) if failed else "")
         exception = exception or (self._signal_text(frames[0].id) if (self._is_crash or reason == "signal") and frames else "")
         changed = self._memory.changed(frames[0].id) if frames else ""
         detail = f": {exception or changed}" if exception or changed else ""
         if self._is_crash:
             text = f"Crashed at {where or frames[0].name}{detail}" if frames else f"The crash cannot be shown{trouble}"
         else:
-            reason = "" if changed and not exception else f" ({reason})"
+            reason = "" if (changed and not exception) or fault else f" ({reason})"
             text = f"Paused at {where}{reason}{detail}" if where else f"Paused{reason}{detail}{trouble}"
         self._stops += 1
         self._publish("paused", text, frames, self._stops, threads, self._thread, exception, first=first, changed=changed)
@@ -617,9 +620,26 @@ class DebugSession:
 
     def _first_to_look_at(self, frames: tuple[Frame, ...], failed: bool) -> int:
         """The first one whose file is there; after a failure the first one of the project, which called the library that says so."""
-        there = [at for at, each in enumerate(frames) if each.path and (self._root / each.path).is_file()]
+        interrupted = next((at for at, each in enumerate(frames) if each.name == _INTERRUPTED), 0) if failed else 0
+        there = [at for at, each in enumerate(frames) if at >= interrupted and each.path and (self._root / each.path).is_file()]
         own = [at for at in there if failed and not pathlib.PurePath(frames[at].path).is_absolute()]
         return next(iter(own or there), 0)
+
+    def _fault_text(self, frames: tuple[Frame, ...]) -> str:
+        """Why the processor of a board went into the handler of a fault, "" when it is not in one."""
+        if not self._reads_only or all(each.name != _INTERRUPTED for each in frames):
+            return ""
+        try:
+            running = int(self.evaluate("$xpsr", frames[0].id, "hover").result(_TIMEOUT).value) & 0x1FF
+            if running not in arm_fault.HANDLERS:
+                return ""
+            read = [int.from_bytes(self.read_memory(address, 4).result(_TIMEOUT), "little") for address in arm_fault.REGISTERS]
+        except AdapterEnded:
+            raise
+        except Exception:  # not a Cortex-M
+            _LOGGER.debug("the fault could not be read", exc_info=True)
+            return ""
+        return arm_fault.fault_text(*read)
 
     def _signal_text(self, frame: int) -> str:
         """gdb does not say which signal it was, but knows."""

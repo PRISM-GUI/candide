@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 
 from candide.core.board import Board as ProjectsBoard
+from candide.core.board_addresses import BoardAddresses
 from candide.core.build_system import build_command
 from candide.core.chip_registers import MOST_BYTES, Chip, RegistersError, file_for, read_chip
 from candide.core.files import is_own_file, read_regular, write_bytes_atomic
@@ -69,6 +70,7 @@ class McuPlugin:
     def start(self) -> Callable[[], None]:
         core = self._core
         core.firmware = self
+        core.serial.explained = BoardAddresses(self._root, self._loaded)
         for name, function in (("load", self.load), ("debug", self.debug)):
             core.commands.command(f"mcu.{name}", always_asks=True)(function)
         core.tool_checks.append(self._tool_checks)
@@ -361,6 +363,13 @@ class McuPlugin:
         path, found = self._program(board)
         check_goes_in(found, board.flash)
         return path
+
+    def _loaded(self) -> tuple[pathlib.Path, list[str]] | None:
+        # simplify: the program as last built, which may be newer than the board's. Upgrade: keep a copy of what is loaded.
+        board, folder = self._board(), self._core.workspace.active_build
+        if board is None or folder is None or not (compilers := self.compilers(folder.path)):
+            return None
+        return self._debugged_program(board), compilers
 
     def _check_flash(self, board: Board, folder: str, program: str) -> None:
         """All dfu-util says of a chip is its flash. One that does not answer is dfu-util's to say, when it loads."""

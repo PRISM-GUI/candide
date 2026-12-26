@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 
 from candide.core.board import Board as ProjectsBoard
+from candide.core.board_addresses import BoardAddresses
 from candide.core.facts import Fact
 from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.programs import find
@@ -68,6 +69,7 @@ class ArduinoPlugin(BuildPlugin):
         super().__init__(core, _Build())
         core.commands.command("arduino.load", always_asks=True)(self.load)
         core.tool_checks.append(self._tool_checks)
+        core.serial.explained = BoardAddresses(self._root, self._built_program)
         self._unwatch = core.workspace.observe(self._files_changed)
         self._say_board()
         self._code = SketchCode(core, self._sketch, self._may_say_commands)
@@ -239,6 +241,13 @@ class ArduinoPlugin(BuildPlugin):
             finished, command=" ".join(argv), errors=severities.count("error"), warnings=severities.count("warning"),
             note=self._full if finished.exit_code == 0 else "",
         )
+
+    def _built_program(self) -> tuple[pathlib.Path, tuple[str, ...]] | None:
+        # simplify: as last built, which may be newer than the board's. Upgrade: keep a copy of what is loaded.
+        main, commands = main_file(self._root), self._core.compile_commands
+        if main is None or not Trust().trusts(self._root):
+            return None
+        return self._root / _FOLDER / f"{main.name}.elf", commands.compilers if commands is not None else ()
 
     def _found(self, finished: Finished, sketch: pathlib.Path) -> list[Fact]:
         """What the compiler says of the sketch, and the errors only of the libraries: their warnings are not the user's. It

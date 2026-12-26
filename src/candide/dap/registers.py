@@ -1,4 +1,4 @@
-"""The registers of the chip a program is debugged on, as one more scope of its frames. Nothing is read before its row is opened, and
+"""The registers of the chip a program is debugged on, and the tasks of its FreeRTOS, as more scopes of its frames. Nothing is read before its row is opened, and
 then each register by itself, in its own size: a chip's registers are no memory, reading some more than asked would act on it."""
 
 from __future__ import annotations
@@ -8,22 +8,30 @@ from concurrent.futures import Future
 
 from candide.core.chip_registers import Chip, Peripheral, Register
 from candide.core.debugger import EvalResult, Scope, Variable, when_all_done
-from candide.dap.session import DebugSession, mapped
+from candide.dap.free_rtos import FreeRtosTasks
+from candide.dap.session import DebugSession
 
-_FIRST = 2**40  # over any number an adapter gives, which has 31 bits
+_TASKS = 2**39  # over any number an adapter gives, which has 31 bits
+_FIRST = 2**40
+_PATIENCE = 60.0
 
 
-class WithRegisters:
-    """What a session shows, and the peripherals of the chip. `chip`: or why they are not known."""
+class WithBoard:
+    """What a session shows, the tasks and the peripherals of the chip. `chip`: or why they are not known, None when no word is needed."""
 
-    def __init__(self, session: DebugSession, chip: Chip | str):
-        self._session = session
-        self._scope = Scope(f"Peripherals: {chip}", 0) if isinstance(chip, str) else Scope("Peripherals", _FIRST)
-        self._opened: list[Chip | Peripheral | tuple[Register, int]] = [] if isinstance(chip, str) else [chip]
+    def __init__(self, session: DebugSession, chip: Chip | str | None):
+        self._session, self._tasks, self._frame = session, FreeRtosTasks(session), 0
+        self._scopes = [] if chip is None else [Scope(f"Peripherals: {chip}", 0) if isinstance(chip, str) else Scope("Peripherals", _FIRST)]
+        self._opened: list[Chip | Peripheral | tuple[Register, int]] = [chip] if isinstance(chip, Chip) else []
         self._places: dict[object, int] = {}
 
     def scopes(self, frame_id: int) -> Future:
-        return mapped(self._session.scopes(frame_id), lambda scopes: [*scopes, self._scope])
+        self._frame = frame_id
+        return self._session.answering(self._all_scopes, frame_id)
+
+    def _all_scopes(self, frame_id: int) -> list[Scope]:
+        scopes = self._session.scopes(frame_id).result(_PATIENCE)
+        return [*scopes, *([Scope("Tasks of FreeRTOS", _TASKS)] if self._tasks.is_there(frame_id) else []), *self._scopes]
 
     def evaluate(self, expression: str, frame_id: int, context: str) -> Future[EvalResult]:
         return self._session.evaluate(expression, frame_id, context)
@@ -49,6 +57,8 @@ class WithRegisters:
         return self._session.frames(thread)
 
     def variables(self, ref: int) -> Future:
+        if ref == _TASKS:
+            return self._session.answering(self._tasks.rows, self._frame)
         if ref < _FIRST:
             return self._session.variables(ref)
         match self._opened[ref - _FIRST]:

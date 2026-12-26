@@ -162,6 +162,13 @@ call and no change, a hit count is a plain number. What you type in the debug co
 To see the chip's registers by name, put the SVD file its maker publishes anywhere in the project (`STM32F7x6.svd` for an STM32F746): "Peripherals",
 under the variables, then has each peripheral, its registers and their fields. Only the registers of a peripheral you open are read, since reading some changes them.
 
+When a program on an STM32 or a Pico goes wrong (a HardFault), the debugger stops at once, on the line that did it, and says why: "it read or wrote where there
+is nothing, at 0x50000000", "it divided by zero", "its stack is full". With FreeRTOS, "Tasks of FreeRTOS", under the variables, has its tasks: which one runs, which
+wait, their priority, and the bytes of its stack each never used (when the kernel fills them: `INCLUDE_uxTaskGetStackHighWaterMark`).
+
+Without the debugger, a board that writes addresses as it crashes, as an ESP32's "Backtrace: 0x400d1234:…", has each followed by its function and its line in the
+Board panel. They are those of the program as last built: load it again after a build.
+
 - **STM32**: Meson and `arm-none-eabi-gcc`, with a start-up file, a memory layout and a `board.h` short enough to read; nothing of ST's is
   downloaded. OpenOCD loads the boards that have an ST-LINK. The Black Pill has none: `dfu-util` loads it by its own USB port, once BOOT0
   is held while NRST is pressed.

@@ -129,6 +129,7 @@ class SerialMonitor:
         self._lent = 0
         self.device, self.speed = "", 0  # of the port that is wanted, "" for none
         self.lines: deque[str] = deque(maxlen=KEPT_LINES)
+        self.explained: Callable[[list[str]], list[str]] = lambda lines: lines  # the project's plugin adds what some of them mean
 
     @property
     def state(self) -> str:
@@ -196,6 +197,7 @@ class SerialMonitor:
             self._reader = None
 
     def _came(self, lines: list[str]) -> None:
+        lines = self.explained(lines)
         self.lines.extend(lines)
         self._tell(lines)
 

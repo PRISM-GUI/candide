@@ -312,8 +312,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Debugging on a board: tried with the real gdb on an emulated STM32F4 and an emulated Pico, never with OpenOCD holding a chip; an ESP32 only with stand-ins. An ESP32,
   an ESP32-S2, an ESP32-C2 and an Arduino are not debugged: they need a probe Candide does not know. The chip's registers are shown by the maker's SVD
   file when the project holds it: one kept elsewhere, as in the Pico SDK, is not looked for, nor is any offered for download; they are read, not written; many files
-  do not say which registers change when they are read, and opening their peripheral then reads them. Its tasks have
-  no list, and what the program prints comes by its serial port only. Stop does not cut the writing of the program short.
+  do not say which registers change when they are read, and opening their peripheral then reads them. What the program
+  prints comes by its serial port only: neither RTT nor SWO is read. Stop does not cut the writing of the program short.
+- Faults, FreeRTOS tasks and the lines of a crash: tried with the real gdb and FreeRTOS 11 on an emulated Cortex-M4; never on a chip, nor with the
+  FreeRTOS of ESP-IDF, whose second processor's task is shown as ready. The variables of a task that waits, and where it is in the code, are not shown. The tasks of
+  Zephyr, ThreadX or RTX have no list. An address the board writes is looked up in the program as last built, which may be newer than the board's.
 - Arduino: a sketch's completion and errors come from arduino-language-server, tried on Linux only and with an Uno; it is installed by hand, from its
   releases page. The .cpp and .h
   files beside a sketch have clangd with the board's headers, tried with an Uno only; a library installed in the terminal is seen there after

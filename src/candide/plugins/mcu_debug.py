@@ -20,6 +20,7 @@ _SETTINGS = ("set may-call-functions off", "set remotetimeout 10")
 # However gdb goes, the program runs by itself and OpenOCD ends.
 _LEAVE = "foreach core [target names] {$core configure -event gdb-detach {reset run; shutdown}}"
 _ASK_SECONDS = 20
+_STOP_AT_A_FAULT = "foreach core [target names] {catch {$core cortex_m vector_catch hard_err}}"  # only where there is such a thing
 
 
 def arm_gdb(outside: Collection[pathlib.Path] = ()) -> str | None:
@@ -57,4 +58,4 @@ def _command_line(argv: list[str]) -> str:
 
 def serve_argv(openocd: str, board: Board) -> list[str]:
     """It speaks to the gdb that starts it, by a pipe: a port would let any program of this computer in."""
-    return openocd_argv(openocd, board.debug, [*probe_speed(board), "init", "reset halt", _LEAVE], gdb="pipe")
+    return openocd_argv(openocd, board.debug, [*probe_speed(board), "init", "reset halt", _STOP_AT_A_FAULT, _LEAVE], gdb="pipe")
