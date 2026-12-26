@@ -62,16 +62,16 @@ def _by_ghdl(bench: Bench, files: list[str], stop: str, program, folder: str, wa
     made = f"{folder}/{bench.name}"
     return (), (
         (ghdl, "-i", *how, *files),
-        (ghdl, "-m", *how, "-o", made, bench.name),
-        (ghdl, "--elab-run", *how, "-o", made, bench.name, f"--vcd={waves}", "--vcd-enums", f"--stop-time={stop.replace(' ', '')}"),
+        (ghdl, "-m", *how, "-o", made, bench.unit),
+        (ghdl, "--elab-run", *how, "-o", made, bench.unit, f"--vcd={waves}", "--vcd-enums", f"--stop-time={stop.replace(' ', '')}"),
     )
 
 
 def _by_icarus(bench: Bench, files: list[str], stop: str, program, folder: str, waves: str):
     made, extra = f"{folder}/{bench.name}.vvp", f"{folder}/candide_waves.v"
     included = [f"-I{place}" for place in dict.fromkeys(path.rpartition("/")[0] or "." for path in files)]
-    return ((extra, _waves_module(bench.name, waves, stop)),), (
-        (program("iverilog"), "-g2012", "-Wall", "-Wno-timescale", *included, "-s", bench.name, "-s", "candide_waves",
+    return ((extra, _waves_module(bench.unit, waves, stop)),), (
+        (program("iverilog"), "-g2012", "-Wall", "-Wno-timescale", *included, "-s", bench.unit, "-s", "candide_waves",
          "-o", made, extra, *files),
         (program("vvp"), "-n", made),
     )

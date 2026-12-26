@@ -65,13 +65,13 @@ def import_folders(root: pathlib.Path, sources: Iterable[str]) -> list[str]:
     return list(found)
 
 
-def found_in(root: pathlib.Path, files: Iterable[str], read_text: ReadText) -> Project:
+def found_in(root: pathlib.Path, files: Iterable[str], read_text: ReadText, top: str = "") -> Project:
     """What a project without the file has: the test benches are the files that simulate, the top module is the only one that no
     other uses. When there are several, it says so rather than choose."""
     texts = {path: read_text(root / path) or "" for path in in_language(files, PYTHON) if is_source(path)}
     benches = [path for path, text in texts.items() if simulates(text)]
     designs = {path: text for path, text in texts.items() if describes_hardware(text) and path not in benches}
-    tops = _tops("\n".join(designs.values()))
+    tops = [top] if top else _tops("\n".join(designs.values()))
     return Project(
         top=tops[0] if len(tops) == 1 else "", sources=tuple(map(glob.escape, designs)), tests=tuple(map(glob.escape, benches)),
         no_top="" if len(tops) == 1 else _no_top(tops),
@@ -87,5 +87,5 @@ def _tops(text: str) -> list[str]:
 
 
 def _no_top(tops: list[str]) -> str:
-    how = f'a file {FILE} with top = "..." and sources = ["..."] says which'
+    how = f'a file {FILE} with top = "..." says which'
     return f"{' or '.join(tops)}: any may be the top module, {how}" if tops else f"no top module was found: {how}"

@@ -7,6 +7,7 @@ import re
 from candide.core.vcd import Signal, Waves, WavesError
 from candide.core.waves_compare import Compared, compared, summary
 from candide.core.waves_draw import as_text, left_width
+from candide.core.waves_unknown import unknown_text
 from candide.core.waves_view import Row, View, first_signals, time_text
 from candide.plugins.hdl_messages import Moment
 
@@ -34,7 +35,7 @@ def waves_text(
     if cursor is not None:
         said.append(f"The test bench failed at {time_text(cursor, waves.exponent)}: the values on the left are those then.")
     said += [_differences(waves, beside, against[0])] if beside else []
-    said += filter(None, [note, waves.note, _left_out(waves, chosen[:_MOST_ROWS])])
+    said += filter(None, [note, waves.note, unknown_text(waves), _left_out(waves, chosen[:_MOST_ROWS])])
     return "\n".join([*said, "", as_text(waves, view, left_width(view.rows) + _COLUMNS, beside)])
 
 

@@ -10,7 +10,8 @@ Asked by the user, 2026-12-26: use Candide as each of these people would, look f
 that make sense to that person) and for what the UI and UX can do better. Make Candide a cozy place for a developer.
 
 - [x] An Arduino beginner: the board asked for, libraries and compilers in one click, curves, serial port on Windows, fewer panels
-- [ ] An FPGA beginner
+- [x] An FPGA beginner: a folder of Verilog or VHDL files needs no project file, mistakes shown as a file is saved, a first test bench and
+      the board's pins written for them
 - [ ] An FPGA expert
 - [ ] A C++ expert
 - [ ] A C expert

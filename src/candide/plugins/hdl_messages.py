@@ -1,4 +1,4 @@
-"""What GHDL, Icarus Verilog, Yosys and nextpnr say, as facts for Problems, and when a test bench failed. Pure, but for the lines of
+"""What GHDL, Icarus Verilog, slang, Verilator, Yosys and nextpnr say, as facts for Problems, and when a test bench failed. Pure, but for the lines of
 the files they name."""
 
 from __future__ import annotations
@@ -15,11 +15,26 @@ from candide.plugins.compiler_output import SOURCE, resolve, shown
 _FILE = r"(?P<file>(?:[A-Za-z]:(?=[\\/]))?[^:\s][^:]*)"
 _WORDS = {"error": "error", "failure": "error", "fatal": "error", "syntax error": "error", "sorry": "error", "warning": "warning"}
 _SAID = "|".join(_WORDS)
+_KEPT = "without a value in every case it keeps the last one, which makes a latch: give one first, or in a default"
+# What Verilator warns of that is seldom meant, and what to do. The rest is matters of taste, or slang says it too.
+_ADVICE = {
+    "BLKSEQ": "the lines after it already read the new value: a register is written with <=",
+    "COMBDLY": "<= is for registers, in a block at a clock's edge: write = here",
+    "CASEINCOMPLETE": _KEPT,
+    "LATCH": _KEPT,
+    "MULTIDRIVEN": "",
+    "MULTIDRIVENPROC": "a register is written in one block only",
+    "UNDRIVEN": "",
+}
 _LINES = [
     # GHDL: file.vhd:12:16:error: no declaration for "x"
     re.compile(rf"^{_FILE}:(?P<line>\d+):(?P<col>\d+):(?P<said>error|warning): ?(?P<message>.*)$"),
     # GHDL, as it runs: file.vhd:24:5:@70ns:(assertion error): expected 6, got 5
     re.compile(rf"^{_FILE}:(?P<line>\d+):(?P<col>\d+):@(?P<time>[^:]*):\((?:assertion|report) (?P<said>\w+)\): ?(?P<message>.*)$"),
+    # slang: file.v:12:31: error: expected ';'
+    re.compile(rf"^{_FILE}:(?P<line>\d+):(?P<letter>\d+): (?P<said>error|warning): (?P<message>.*?)(?: \[-W[\w-]+\])?$"),
+    # Verilator: %Warning-BLKSEQ: file.v:12:7: Blocking assignment '=' in sequential logic process
+    re.compile(rf"^%(?P<said>Warning)-(?P<kind>{'|'.join(_ADVICE)}): {_FILE}:(?P<line>\d+):(?P<letter>\d+): (?P<message>.*)$"),
     # Icarus: file.v:12: error: Unknown module type: y
     re.compile(rf"^{_FILE}:(?P<line>\d+): (?P<said>{_SAID})(?::|$) ?(?P<message>.*)$"),
     # Yosys: file.v:3: ERROR: syntax error
@@ -27,7 +42,7 @@ _LINES = [
     # Yosys: Warning: wire '\foo' is assigned in a block at file.v:2.13-2.21.
     re.compile(rf"^(?P<said>ERROR|Warning): (?P<message>.*) at {_FILE}:(?P<line>\d+)\.(?P<col>\d+)-[\d.]+$"),
     # Icarus, as it runs: ERROR: file.v:13: expected 6, got 5
-    re.compile(rf"^(?P<said>ERROR|FATAL|WARNING): {_FILE}:(?P<line>\d+): ?(?P<message>.*)$"),
+    re.compile(rf"^(?P<said>ERROR|FATAL|WARNING)(?P<ran>): {_FILE}:(?P<line>\d+): ?(?P<message>.*)$"),
 ]
 _NO_PLACE = re.compile(r"^(?:[^\s:]*[\\/])?(?:ghdl|iverilog|vvp)?(?:\.exe)?:?(?:error|ERROR): (?P<message>.*)$")
 # nextpnr, of the file that gives the pins: a wrong line, a wrong pin, or a port that has none there
@@ -85,10 +100,13 @@ def read_messages(lines: Iterable[str], root: pathlib.Path, pins: str = "") -> S
 def _fact(match: re.Match, severity: str, root: pathlib.Path, pins: str) -> Fact:
     path = shown(resolve(match.groupdict().get("file") or pins, root), root)
     row = max(int(match["line"]) - 1, 0) if match["line"] else _row_of_pin(root / path, match["message"])
-    column = _editor_column(root / path, row, max(int(match.groupdict().get("col") or 1) - 1, 0))
+    said = match.groupdict()
+    letter = said.get("letter")
+    column = _editor_column(root / path, row, max(int(letter or said.get("col") or 1) - 1, 0), tab=1 if letter else _TAB)
     at = Position(row, column)
-    message = match["message"] or match["said"]
-    return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, message, data={"severity": severity, "notes": [], "column": column})
+    message = ": ".join(filter(None, [match["message"] or match["said"], _ADVICE.get(said.get("kind", ""), "")]))
+    ran = said.get("time") is not None or said.get("ran") is not None
+    return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, message, data={"severity": severity, "notes": [], "column": column, "ran": ran})
 
 
 def _row_of_pin(file: pathlib.Path, message: str) -> int:
@@ -101,8 +119,8 @@ def _row_of_pin(file: pathlib.Path, message: str) -> int:
     return next((row for row, line in enumerate(lines) if word.search(line)), 0)
 
 
-def _editor_column(file: pathlib.Path, row: int, column: int) -> int:
-    """GHDL counts bytes, and a tab up to the next multiple of 8."""
+def _editor_column(file: pathlib.Path, row: int, column: int, tab: int) -> int:
+    """All count bytes; GHDL a tab up to the next multiple of 8."""
     if column == 0 or not file.is_file():
         return column
     lines = file.read_text(encoding="utf-8", errors="replace").split("\n")
@@ -110,7 +128,7 @@ def _editor_column(file: pathlib.Path, row: int, column: int) -> int:
     for index, letter in enumerate(lines[row] if row < len(lines) else ""):
         if at >= column:
             return index
-        at = at // _TAB * _TAB + _TAB if letter == "\t" else at + len(letter.encode())
+        at = at // tab * tab + tab if letter == "\t" else at + len(letter.encode())
     return column if row >= len(lines) else len(lines[row])
 
 

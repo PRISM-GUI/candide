@@ -1596,6 +1596,8 @@ class _Window(prism.Model):
             self._profile.compile_time()
         elif label == "Simulate":
             self._waves.simulate()
+        elif label == "New Test Bench":
+            self._waves.new_bench()
         elif label == "Run Selected Lines":
             self._scripts.act(label)
         elif label == "Run Again":

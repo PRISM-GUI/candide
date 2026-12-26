@@ -181,7 +181,7 @@ The status bar says how much is selected.
 
 ## Building and running
 
-Meson, CMake, Cargo, Go and Node projects build and test from the Build menu,
+Meson, CMake, Cargo, Go and Node projects build and test from the Build menu ([Arduino sketches and FPGA designs](boards.md) too),
 with errors listed in Problems. The first build asks how to set the build folder up, then goes on by itself: the form lists the
 options of the project with their defaults, its cross and native files or its toolchain files, and CMake's presets. When a
 `meson.build` or a `CMakeLists.txt` changes later, one line offers to configure again: a build does it too, but until then C and

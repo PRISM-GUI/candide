@@ -7,8 +7,8 @@ import pathlib
 import re
 import tomllib
 from collections import Counter
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 
 from candide.core.workspace import names_a_project_file
 
@@ -19,6 +19,7 @@ _LANGUAGES = {".vhd": VHDL, ".vhdl": VHDL, ".v": VERILOG, ".sv": VERILOG, ".py":
 _HEADERS = (".vh", ".svh")  # Verilog that other files include: no source of its own
 STOP = "1 ms"  # of simulated time: a test bench in VHDL or Verilog whose clock never stops would fill the disk
 BUILD = "build"  # what Candide makes goes there: none of it is a source
+CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Made by Candide: it can be deleted.\n"  # of a CACHEDIR.TAG
 MOST_FILES = 5_000
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TIME = re.compile(r"(\d{1,12}) ?(fs|ps|ns|us|ms|s)")
@@ -51,6 +52,7 @@ class Project:
     pins: str = ""  # the file that says which pin is which port
     platform: str = ""  # of a design in Python, in place of `pins`: "module:name" of what makes the board's description
     no_top: str = ""  # why there is no top module, of a project without the file
+    needs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # there too: the files of a test bench, by its own; else all of them
 
 
 @dataclass(frozen=True)
@@ -60,13 +62,19 @@ class Bench:
     name: str
     path: str
     line: int  # from 0
+    module: str = ""  # in VHDL and Verilog, when `name` is another: two lessons of a course may each have a "tb"
 
     @property
     def language(self) -> str:
         return language_of(self.path)
 
+    @property
+    def unit(self) -> str:
+        return self.module or self.name
+
 
 def read_project(root: pathlib.Path) -> Project:
+    """What the file says. Without sources there, they are to be found, and so is the top module when it has none either."""
     try:
         said = tomllib.loads((root / FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
@@ -76,7 +84,7 @@ def read_project(root: pathlib.Path) -> Project:
     for name, kind in _KEYS.items():
         if not isinstance(said.get(name, kind()), kind):
             raise ProjectError(f"{FILE}: {name} is a {'text' if kind is str else 'list of texts'}")
-    if not _NAME.fullmatch(said.get("top", "")):
+    if not _NAME.fullmatch(said.get("top", "")) and (said.get("sources") or said.get("top")):
         raise ProjectError(f"{FILE}: top is the name of a module")
     if not _TIME.fullmatch(said.get("stop", STOP)):
         raise ProjectError(f'{FILE}: stop is a time, as "1 ms"')
@@ -89,7 +97,7 @@ def read_project(root: pathlib.Path) -> Project:
     if pins and not names_a_project_file(pins):
         raise ProjectError(f"{FILE}: pins: {pins!r} is not a file of the project")
     return Project(
-        said["top"], _patterns(said, "sources"), _patterns(said, "tests"), said.get("stop", ""),
+        said.get("top", ""), _patterns(said, "sources"), _patterns(said, "tests"), said.get("stop", ""),
         said.get("board", ""), said.get("chip", ""), pins, said.get("platform", ""),
     )
 
@@ -142,7 +150,9 @@ def in_language(paths: Iterable[str], language: str) -> list[str]:
 def benches(root: pathlib.Path, project: Project, read_text: ReadText) -> list[Bench]:
     found = [bench for path in files_of(root, project.tests) for bench in _benches_in(path, read_text(root / path) or "")]
     named = Counter(bench.name for bench in found)
-    return [replace(bench, name=_whole_name(bench.path)) if bench.language == PYTHON and named[bench.name] > 1 else bench for bench in found]
+    # In one design in VHDL or Verilog two modules of a name are a mistake, which the compiler says.
+    apart = lambda bench: named[bench.name] > 1 and (bench.language == PYTHON or project.needs)
+    return [replace(bench, name=_whole_name(bench.path), module=bench.name) if apart(bench) else bench for bench in found]
 
 
 def _whole_name(path: str) -> str:
@@ -151,6 +161,13 @@ def _whole_name(path: str) -> str:
 
 def declares(path: str, text: str, name: str) -> bool:
     return module_at(path, without_comments(path, text), name) is not None
+
+
+def modules_with_ports(path: str, text: str) -> list[str]:
+    """Those of a file in VHDL or Verilog that are no test bench."""
+    code, tests = without_comments(path, text), {bench.name for bench in _benches_in(path, text)}
+    names = [match[1] for match in {VHDL: _ENTITY, VERILOG: _MODULE}[language_of(path)].finditer(code)]
+    return [name for name in names if name not in tests and name.lower() not in tests]
 
 
 def module_at(path: str, code: str, name: str) -> int | None:

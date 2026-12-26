@@ -52,7 +52,8 @@ def core(project):
 
 
 def _asked(project):
-    return (project / "asked").read_text().splitlines()
+    """Without what is checked as a file is saved."""
+    return [line for line in (project / "asked").read_text().splitlines() if "candide-hdl-" not in line]
 
 
 def _changed(core, *paths):

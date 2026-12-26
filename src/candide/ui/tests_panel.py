@@ -36,7 +36,7 @@ _NO_TEST_OF = {
     "cargo": "No test: a function with #[test].",
     "go": "No test: a function TestName in a file _test.go.",
     "node": "No test: package.json has no \u201ctest\u201d script.",
-    "fpga": "No test bench: a module without a port, or a simulation in Python, in the files of tests in fpga.toml.",
+    "fpga": "No test bench yet: Run > New Test Bench writes a first one.",
 }
 _NO_PLACE = "The build does not tell which lines a test is: run it from the Tests panel"
 

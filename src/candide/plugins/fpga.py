@@ -1,4 +1,4 @@
-"""FPGA projects, those with a fpga.toml and those in Python that ask for Amaranth or LiteX: their test benches run by a simulator, through the same jobs, facts and Tests panel as a
+"""FPGA projects, those with a fpga.toml, folders of VHDL or Verilog files, and those in Python that ask for Amaranth or LiteX: their test benches run by a simulator, through the same jobs, facts and Tests panel as a
 Meson or CMake build. A test bench is a test, and leaves its waves."""
 
 from __future__ import annotations
@@ -6,6 +6,7 @@ from __future__ import annotations
 import functools
 import os
 import pathlib
+import re
 import shutil
 import sys
 import time
@@ -15,8 +16,9 @@ from itertools import chain
 
 from candide.core import fpga_tools
 from candide.core.board import Board as ProjectsBoard
-from candide.core.files import is_own_file, read_regular
+from candide.core.files import is_own_file, read_regular, write_atomic
 from candide.core.programs import find
+from candide.core.project_changes import is_ours
 from candide.core.python_env import read_project as read_python_project
 from candide.core.python_packages import packages_of
 from candide.core.setup import Check, FpgaTools, Page, install, package_manager
@@ -29,28 +31,31 @@ from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, Test
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.fpga_boards import (
-    Board, BoardError, Plan, chip_found, detect_step, folder_of, load_steps, options_refused, programs as board_programs, read_board, report_of, report_text,
+    Board, BoardError, Plan, chip_found, detect_step, folder_of, known_boards, load_steps, options_refused, programs as board_programs, read_board, report_of, report_text,
     steps, usb_rights,
 )
+from candide.plugins.fpga_pins import suffix_of, wire, with_said
 from candide.plugins.chip_changes import before_of, changes_text, keep
 from candide.plugins.chip_layout import layout_text
 from candide.plugins.chip_reader import ChipReader
 from candide.plugins.hdl_bench import set_aside
 from candide.plugins.hdl_blocks import blocks_text
+from candide.plugins.hdl_check import SOURCE as CHECK_SOURCE, Group, HdlCheck
 from candide.plugins.hdl_design import HdlDesign, Reading, reading
 from candide.plugins.hdl_netlist import BlocksError
+from candide.plugins.hdl_new_bench import header_of, new_bench
 from candide.plugins.hdl_messages import Moment, Said, read_messages
 from candide.plugins.hdl_project import (
-    FILE, MOST_FILES, PYTHON, STOP, VERILOG, VHDL, Bench, Project, ProjectError, benches, describes_hardware, files_of, in_language, is_header, is_source,
-    language_of, read_project,
+    CACHE_TAG, FILE, MOST_FILES, PYTHON, STOP, VERILOG, VHDL, Bench, Project, ProjectError, benches, declares, describes_hardware, file_of_top, files_of, in_language, is_header, is_source,
+    language_of, modules_with_ports, read_project,
 )
-from candide.plugins.hdl_python import LIBRARIES, PROGRAM, found_in, library_of, makes_a_processor
+from candide.plugins import hdl_found, hdl_python
+from candide.plugins.hdl_python import LIBRARIES, PROGRAM, library_of, makes_a_processor
 from candide.plugins.hdl_signals import Place, places_of, value_names
 from candide.plugins.hdl_simulation import FOLDER, Simulation, simulation
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.waves_text import waves_text
 
-_CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Made by Candide: it can be deleted.\n"
 _MOST_SOURCE_BYTES = 4_000_000
 _TRIED = "build/design"  # where a design without a board is written, to see that it can be
 _STOPPED = ("simulation stopped by --stop-time", "Stopped after ")
@@ -61,21 +66,38 @@ _SIMULATORS = {  # for a language, the program and how it is presented
     VERILOG: ("iverilog", "Icarus Verilog", "Runs the test benches in Verilog"),
 }
 _RISCV_GCC = ("riscv64-unknown-elf-gcc", "riscv64-linux-gnu-gcc", "riscv64-elf-gcc", "riscv32-unknown-elf-gcc", "riscv-none-elf-gcc")
+_FIRST_FILE = "# The board of this project. Its top module, sources and test benches are found in the files, unless they are said here.\n"
+_BUILT_BY_OTHERS = (
+    "meson.build", "CMakeLists.txt", "Cargo.toml", "go.mod", "go.work", "package.json", "pyproject.toml", "setup.py", "sketch.yaml", "platformio.ini",
+)
 _GHDL_PAGE = "https://github.com/ghdl/ghdl/releases"
 
 
 def activate(core):
-    if _is_project(core.workspace.root):
+    if _is_project(core):
         return FpgaPlugin(core).stop
     _add_waves_of_files(core)
     core.tool_checks.append(functools.partial(_converter_checks, core))
     return None
 
 
-def _is_project(root: pathlib.Path) -> bool:
+def _is_project(core) -> bool:
+    root = core.workspace.root
     if any((root / other).is_file() for other in ("meson.build", "CMakeLists.txt")):
         return False
-    return (root / FILE).is_file() or bool(library_of(root, read_python_project(root)))
+    return (root / FILE).is_file() or bool(library_of(root, read_python_project(root))) or _is_a_design(core)
+
+
+def _is_a_design(core) -> bool:
+    """A folder of VHDL or Verilog files that nothing else builds."""
+    root = core.workspace.root
+    if any((root / other).is_file() for other in _BUILT_BY_OTHERS):
+        return False
+    return hdl_found.has_hardware(root, _own_files(core), lambda path: _own_source(root, path.relative_to(root).as_posix()))
+
+
+def _own_files(core) -> list[str]:
+    return [path for path in core.workspace.files() if not is_vendored(path)]
 
 
 class FpgaError(ValueError):
@@ -181,13 +203,16 @@ class FpgaPlugin(BuildPlugin):
         for name, function in (("load", self.load), ("write_flash", self.write_flash)):
             core.commands.command(f"fpga.{name}", always_asks=True)(function)
         self._say_board()
+        self._check = HdlCheck(core, self._groups, lambda: Trust().trusts(self._root))
         self._unwatch = core.workspace.observe(self._files_changed)
+        self._check.all_of_it()
         core.tool_checks.append(self._tool_checks)
         self._design = core.hdl_design = HdlDesign(self._root, core.runner, self._trusted_project, self._program)
         self._chip = core.chip = ChipReader(self._root, self._board_folder, lambda: files_of(self._root, self._read_project().sources))
 
     def stop(self) -> None:
         self._unwatch()
+        self._check.stop()
         self._design.stop()
         super().stop()
 
@@ -223,13 +248,17 @@ class FpgaPlugin(BuildPlugin):
         return [self._core.runner.read_text(self._root / path) or "" for path in files]
 
     def _read_project(self) -> Project:
-        if (self._root / FILE).is_file():
-            return read_project(self._root)
+        said = read_project(self._root) if (self._root / FILE).is_file() else None
+        if said is not None and said.sources:
+            return said
         found = self._found
         if found is None:
-            files = [path for path in self._core.workspace.files() if not is_vendored(path)]
-            found = self._found = found_in(self._root, files, lambda path: _own_source(self._root, path.relative_to(self._root).as_posix()))
-        return found
+            find = hdl_python.found_in if library_of(self._root, read_python_project(self._root)) else hdl_found.found_in
+            found = self._found = find(self._root, _own_files(self._core), lambda path: _own_source(self._root, path.relative_to(self._root).as_posix()), said.top if said else "")
+        if said is None:
+            return found
+        found = replace(found, stop=said.stop, board=said.board, chip=said.chip, pins=said.pins, platform=said.platform)
+        return replace(found, tests=said.tests, needs={}) if said.tests else found
 
     def _board_or_none(self) -> Board | None:
         try:
@@ -256,7 +285,25 @@ class FpgaPlugin(BuildPlugin):
             self._say_board()
             self._design.changed()
             self._chip.changed()
+            self._check.changed(path for path in paths if path != FILE and language_of(path) != PYTHON)
             self._tell()
+
+    def _groups(self) -> list[Group]:
+        """The files that each test bench is compiled with, and those of the design."""
+        try:
+            project = self._read_project()
+            found = benches(self._root, project, self._core.runner.read_text)
+            sources = files_of(self._root, project.sources)
+            if not project.needs:
+                tests = files_of(self._root, project.tests)
+                units = [project.top, *(bench.unit for bench in found if bench.language == VHDL)]
+                return [Group(tuple(dict.fromkeys([*sources, *tests])), tuple(sources), tuple(units))]
+            tests = {bench.path for bench in found}
+            groups = [(files_of(self._root, project.needs[bench.path]), bench.unit) for bench in found if bench.path in project.needs]
+            groups += [(sources, project.top)] if sources else []
+            return [Group(tuple(files), tuple(path for path in files if path not in tests), (unit,) if unit else ()) for files, unit in groups]
+        except ProjectError:
+            return []
 
     def _tell(self) -> None:
         """The window reads the test benches and their results again."""
@@ -280,6 +327,11 @@ class FpgaPlugin(BuildPlugin):
             "read_design": (self.read_design, True),
             "soc": (self.soc, False),
             "chip": (self.chip, False),
+            "new_bench": (self.new_bench, True),
+            "boards": (self.boards, False),
+            "use_board": (self.use_board, True),
+            "pins_file": (self.pins_file, False),
+            "in_python": (self.in_python, False),
             "cancel": (self.cancel, False),
         }
 
@@ -289,6 +341,82 @@ class FpgaPlugin(BuildPlugin):
         tests = tuple(Test(bench.name, path=bench.path, line=bench.line) for bench in found)
         results = tuple(self._results[test.name] for test in tests if test.name in self._results)
         return BuildModel(self._root, tests=tests, results=results)
+
+    def new_bench(self, module: str = "", path: str = "") -> str:
+        """Writes a first test bench for a module in VHDL or Verilog: its clock, its reset, all its ports, and where to say what is
+        expected. `module`: the first one of the file `path`, else the top module, when it is not given. Returns the new file."""
+        project = self._read_project()
+        source, name = self._module_to_test(project, module, path)
+        text = new_bench(source, self._core.runner.read_text(self._root / source) or "", name)
+        there = self._place_of_tests(project, source) / f"{name}_tb.{source.rpartition('.')[2]}"
+        made = there.as_posix()
+        if (self._root / there).exists():
+            raise FpgaError(f"{made} is there already")
+        if not is_ours(self._root, made):
+            raise FpgaError(f"{made} is not a place in the project")
+        (self._root / there.parent).mkdir(parents=True, exist_ok=True)
+        (self._root / there).write_text(text, encoding="utf-8")
+        return made
+
+    def in_python(self) -> bool:
+        """Whether the design is described in Python: its test benches are too."""
+        return any(language_of(path) == PYTHON for path in files_of(self._root, self._read_project().sources))
+
+    def boards(self) -> dict[str, str]:
+        """The boards a design can be for: names for fpga.use_board, and what they are. A board sold with several chips is there with each."""
+        chips = lambda board: list(board.chips) if len(board.chips) > 1 else [""]
+        return {" ".join(filter(None, [board.name, chip])): " ".join(filter(None, [board.title, chip])) for board in known_boards() for chip in chips(board)}
+
+    def pins_file(self) -> str:
+        """The file that says which pin of the board is which port, of a project that has one."""
+        return self._read_project().pins
+
+    def use_board(self, board: str) -> str:
+        """Says in fpga.toml which board the design is for, and writes the file of its pins: the clock, the LEDs, the buttons and the
+        serial port by the names the ports of the top module have. Returns what is left to do there. A file of pins that is there is kept."""
+        name, _, chip = board.partition(" ")
+        chosen, project = read_board(name), self._read_project()
+        chosen.chip(chip)
+        if self.in_python():
+            raise FpgaError("a design in Python describes its board there: see platform in the manual, or New Project > FPGA board")
+        top = file_of_top(self._root, project, files_of(self._root, project.sources), self._core.runner.read_text)
+        pins = f"pins/{name}{suffix_of(chosen.family)}"
+        design = header_of(top, self._core.runner.read_text(self._root / top) or "", project.top)
+        wired = wire(chosen.title, chosen.family, chosen.clock, chosen.pins, design, language_of(top) == VHDL)
+        there = (self._root / pins).exists()
+        if not is_ours(self._root, pins) or not is_ours(self._root, FILE):
+            raise FpgaError(f"{pins} or {FILE} is reached through a link")
+        if not there:
+            self._folder("pins")
+            (self._root / pins).write_text(wired.text, encoding="utf-8")
+        file = self._root / FILE
+        text = file.read_text(encoding="utf-8") if file.is_file() else _FIRST_FILE
+        write_atomic(file, with_said(text, [("board", name), ("chip", chip), ("pins", pins)]))
+        self._files_changed({FILE})
+        if there:
+            return f"{chosen.title}, with the pins {pins} already says"
+        missing = f"; {', '.join(wired.left[:5])}{' and others' if len(wired.left) > 5 else ''} have none yet" if wired.left else ""
+        return f"{chosen.title}: the pins of {project.top} are in {pins}{missing}"
+
+    def _module_to_test(self, project: Project, module: str, path: str) -> tuple[str, str]:
+        """Its file and its name. The top module goes before another of the same file."""
+        text_of = lambda each: self._core.runner.read_text(self._root / each) or ""
+        described = lambda each: is_source(each) and language_of(each) != PYTHON and is_own_file(self._root, each)
+        if not module and described(path) and (there := modules_with_ports(path, text_of(path))):
+            return path, project.top if project.top in there else there[0]
+        if not (module := module or project.top):
+            raise FpgaError(project.no_top or "open the module to test first")
+        for each in filter(described, dict.fromkeys([path, *files_of(self._root, project.sources)])):
+            if declares(each, text_of(each), module):
+                return each, module
+        raise FpgaError(f"no module {module} in VHDL or Verilog in this project")
+
+    def _place_of_tests(self, project: Project, source: str) -> pathlib.PurePosixPath:
+        """Beside the other test benches, else where the project says they are, else beside the module."""
+        if there := [each for each in files_of(self._root, project.tests) if language_of(each) != PYTHON]:
+            return pathlib.PurePosixPath(there[0]).parent
+        said = "" if project.needs or not project.tests else re.split(r"[^/]*[*?\[]", project.tests[0], maxsplit=1)[0]
+        return pathlib.PurePosixPath(said) if said.endswith("/") else pathlib.PurePosixPath(source).parent
 
     def build(self) -> RunResult:
         """Compile every test bench with what it tests, without running it, and make the bitstream when the project names a
@@ -487,7 +615,9 @@ class FpgaPlugin(BuildPlugin):
     def _no_bench(self) -> str:
         if (self._root / FILE).is_file():
             return f"no test bench: the files of tests in {FILE} have no module without a port, and none in Python that simulates"
-        return "no test bench: no file runs a simulation, with Simulator(...) or run_simulation(...)"
+        if library_of(self._root, read_python_project(self._root)):
+            return "no test bench: no file runs a simulation, with Simulator(...) or run_simulation(...)"
+        return "no test bench yet: Run > New Test Bench writes a first one"
 
     def _benches(self) -> list[Bench]:
         try:
@@ -524,7 +654,7 @@ class FpgaPlugin(BuildPlugin):
         return replace(self._result(runs, said), failed_tests=failed)
 
     def _run(self, project: Project, bench: Bench, whole: bool) -> Finished:
-        files = list(dict.fromkeys(files_of(self._root, (*project.sources, *project.tests))))
+        files = list(dict.fromkeys(files_of(self._root, project.needs.get(bench.path) or (*project.sources, *project.tests))))
         try:
             plan = simulation(self._root, bench, files, project.stop, self._program, self._core.runner.read_text)
         except ProjectError as why:  # of this test bench: the others run
@@ -533,7 +663,16 @@ class FpgaPlugin(BuildPlugin):
         finished = self._run_steps(chain(plan.compiled, [plan.run] if whole else []))
         if whole:
             self._keep_waves(bench, project, plan, finished)
-        return finished
+        return self._explained(project, files, finished) if bench.language == VERILOG and not finished.cancelled else finished
+
+    def _explained(self, project: Project, files: list[str], finished: Finished) -> Finished:
+        """With what slang and Verilator say in place of what Icarus says as it compiles, unless Icarus alone finds the error."""
+        ours, tests = in_language(files, VERILOG), files_of(self._root, project.tests)
+        said = self._check.verilog(ours, [path for path in ours if path not in tests])
+        compiled = [line for line in finished.lines if any(not fact.data["ran"] for fact in self._read([line]).facts)]
+        if said is None or (self._read(compiled).count("error") and not self._read(said).count("error")):
+            return finished
+        return replace(finished, lines=(*(line for line in finished.lines if line not in compiled), *said))
 
     def _keep_waves(self, bench: Bench, project: Project, plan: Simulation, finished: Finished) -> None:
         """A run that has none, as one that does not compile, leaves those there were."""
@@ -581,7 +720,7 @@ class FpgaPlugin(BuildPlugin):
 
     def _prepare(self, plan: Simulation, whole: bool) -> None:
         self._folder(plan.folder)
-        (self._root / FOLDER / "CACHEDIR.TAG").write_text(_CACHE_TAG, encoding="utf-8")
+        (self._root / FOLDER / "CACHEDIR.TAG").write_text(CACHE_TAG, encoding="utf-8")
         (self._root / plan.library).unlink(missing_ok=True)
         if whole:
             shutil.rmtree(self._root / plan.each, ignore_errors=True)
@@ -604,6 +743,7 @@ class FpgaPlugin(BuildPlugin):
     def _keep_messages(self, runs: list[Finished], pins: str = "") -> Said:
         said = self._read(dict.fromkeys(line for run in runs for line in run.lines), pins)
         self._replace_facts(BUILD_SOURCE, list(said.facts))
+        self._core.facts.clear(CHECK_SOURCE)  # the build says it too
         return said
 
     def _result(self, runs: list[Finished], said: Said) -> RunResult:

@@ -4,5 +4,13 @@ loader = "tangnano20k"  # its name for openFPGALoader
 clock = 27  # MHz
 usb = "0403:6010"
 
+[pins]
+clock = "4"
+leds = ["15", "16", "17", "18", "19", "20"]
+buttons = ["88", "87"]
+tx = "69"
+rx = "70"
+note = "A LED is lit by a 0."
+
 [chips]
 GW2AR-18 = { synth = "gw2a", device = "GW2AR-LV18QN88C8/I7", part = "GW2A-18C" }

@@ -290,6 +290,7 @@ def test_a_design_reached_through_a_link_is_not_looked_at_when_nothing_names_it(
     outside.write_text(BLINK.replace("Top", "Secret"))
     (root / "linked.py").symlink_to(outside)
     (root / "blink.py").write_text(BLINK)
+    (root / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = ["amaranth"]\n')
     found = fpga.FpgaPlugin(new_core(root))._read_project()
     assert found.top == "Top" and found.sources == ("blink.py",)
 

@@ -2,7 +2,17 @@
 
 ## FPGA modules
 
-A project is an FPGA one when it has a file `fpga.toml`; New Project writes it, and a few lines are enough for a design you already have:
+Open a folder with VHDL or Verilog files: that is enough. Candide finds the test benches (the modules without a port), the top module (the
+one no other uses), and the files each of them needs. In a folder you trust, a mistake is shown in Problems as soon as the file is saved, in
+the words of slang for Verilog and of GHDL for VHDL; Verilator adds what is allowed but seldom meant, as a `=` in a block at a clock's edge.
+
+- "Run > Simulate" (F5) runs the test bench. When there is none yet, one line offers to write it; "Run > New Test Bench" does it for the
+  module of the shown file: its clock, its reset, all its ports, and where to say what you expect.
+- "Build > Board…" asks which board the design is for. It writes the file that says which pin is which port, by the ports' names: `clk`,
+  `led`, `leds[3:0]`, `button`, `reset`, `switch`, `uart_tx`, `uart_rx`. A port it does not know is left there with a question.
+- "Build > Load into the Board" then does the rest.
+
+A file `fpga.toml` says what cannot be found, as a top module when there are several (`top = "counter"`), or everything, which New Project does:
 
 ```toml
 top = "counter"
@@ -73,7 +83,7 @@ clock up to 98 MHz (25 needed, 100 before)".
 
 ### Boards
 
-Three more lines of `fpga.toml` name the board, so "New Project… > FPGA board" writes them:
+Three more lines of `fpga.toml` name the board; "Build > Board…" and "New Project… > FPGA board" write them:
 
 ```toml
 board = "ulx3s"  # or tangnano20k, gatemate_evb
@@ -101,7 +111,8 @@ When the board writes numbers, a "Curves" button draws them as they come: `tempe
 at a time, each name its curve. Lines that say anything else are left out of the drawing.
 
 A board is a file of plain data. For one of your own, copy
-[one of Candide's](../../src/candide/boards) into `boards/` beside your `settings.toml`; `family` is `gowin`, `ecp5` or `gatemate`.
+[one of Candide's](../../src/candide/boards) into `boards/` beside your `settings.toml`; `family` is `gowin`, `ecp5` or `gatemate`, and `pins`
+says which pins are its clock, LEDs, buttons, switches and serial port, so that "Board…" can wire them.
 
 ## Microcontrollers
 

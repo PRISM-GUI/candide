@@ -81,6 +81,11 @@ def _core(root):
     return core
 
 
+def _steps(project):
+    """What GHDL was asked, but for the check as the project opens."""
+    return [line.split()[0] for line in (project / "asked").read_text().splitlines() if "candide-hdl-" not in line]
+
+
 def test_a_folder_without_its_file_or_built_by_another_system_is_left_alone(tmp_path):
     assert fpga.activate(new_core(tmp_path)) is None
     (tmp_path / "fpga.toml").write_text('top = "a"')
@@ -95,7 +100,7 @@ def test_a_test_bench_that_passes_is_a_test_that_passes(project):
     model = core.commands.run("fpga.model")
     assert [(test.name, test.path) for test in model.tests] == [("counter_tb", "test/counter_tb.vhd")]
     assert [result.result for result in model.results] == ["OK"]
-    assert [line.split()[0] for line in (project / "asked").read_text().splitlines()] == ["-i", "-m", "--elab-run"]
+    assert _steps(project) == ["-i", "-m", "--elab-run"]
     assert (project / "build/sim/CACHEDIR.TAG").is_file()
 
 
@@ -126,7 +131,7 @@ def test_build_compiles_every_bench_and_runs_none(project):
     (project / "test/other_tb.vhd").write_text(OTHER)
     result = _core(project).commands.run("fpga.build")
     assert result.exit_code == 0
-    assert [line.split()[0] for line in (project / "asked").read_text().splitlines()] == ["-i", "-m"] * 2
+    assert _steps(project) == ["-i", "-m"] * 2
 
 
 def test_simulate_again_takes_the_last_one(project):
@@ -284,7 +289,7 @@ def test_a_link_or_a_huge_file_is_not_read_for_the_code_of_a_signal(tmp_path, mo
 def test_reading_is_free_and_running_asks(project):
     asks = {info.name: info.mutating for info in _core(project).commands.list() if info.name.startswith("fpga.")}
     assert {name for name, mutating in asks.items() if mutating} == {
-        "fpga.build", "fpga.read_design", "fpga.test", "fpga.test_one", "fpga.simulate", "fpga.load", "fpga.write_flash",
+        "fpga.build", "fpga.read_design", "fpga.test", "fpga.test_one", "fpga.simulate", "fpga.load", "fpga.write_flash", "fpga.new_bench", "fpga.use_board",
     }
 
 

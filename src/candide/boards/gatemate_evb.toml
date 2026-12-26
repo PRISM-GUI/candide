@@ -4,5 +4,13 @@ loader = "olimex_gatemateevb"
 clock = 10
 usb = "1209:c0ca"
 
+[pins]
+clock = "IO_SB_A8"
+leds = ["IO_SB_B6"]
+buttons = ["IO_SB_B7"]
+tx = "IO_SA_B6"
+rx = "IO_SA_A6"
+note = "The LED is lit by a 0, and the button gives a 0 when it is pressed."
+
 [chips]
 CCGM1A1 = { device = "CCGM1A1" }

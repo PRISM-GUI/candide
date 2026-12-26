@@ -114,6 +114,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - A right click on a diagram acts on what is under the pointer, not on what was chosen before.
 - **Arduino, from the first minute.** The first build asks for the board. A missing library or compiler is named, and one click installs it and
   builds again. "Build > Arduino Library…" and "Arduino Examples…" list what there is. Completion stopped after the first change of a file: it does not any more.
+- **FPGA, from the first minute.** A folder of Verilog or VHDL files is a project, without a `fpga.toml`. A mistake shows as the file is saved, once and
+  in plain words: a missing `;` gave twelve errors at the first simulation. "Run > New Test Bench" writes a first one, and "Build > Board…" asks for the
+  board and writes which pin is which port.
 - **What a board says, as curves.** When it writes numbers on its serial port, "Curves" in the Board panel draws them as they come. The serial port
   works on Windows too.
 - **Only the panels of use.** The Python console, the debugger and the symbol graph wait for a project in a language they are for.

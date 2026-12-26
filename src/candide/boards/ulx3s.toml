@@ -4,6 +4,16 @@ loader = "ulx3s"
 clock = 25
 usb = "0403:6015"
 
+[pins]
+clock = "G2"
+leds = ["B2", "C2", "C1", "D2", "D1", "E2", "E1", "H3"]
+buttons = ["R1", "T1", "R18", "V1", "U1", "H16"]
+switches = ["E8", "D8", "D7", "E7"]
+tx = "L4"
+rx = "M1"
+named = { wifi_gpio0 = "L2" }
+note = "If the board restarts by itself, give the design an output wifi_gpio0 that stays at 1: at 0 it stops the ESP32."
+
 # The board is sold with four sizes of chip. `id`: how openFPGALoader names the one it finds.
 [chips]
 85F = { size = "85k", package = "CABGA381", speed = "6", id = "LFE5U-85" }

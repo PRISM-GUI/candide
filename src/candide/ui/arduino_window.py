@@ -37,9 +37,15 @@ class ArduinoSide:
     def choose_board(self, then: Callable[[], object] = lambda: None) -> None:
         def offer(there: dict[str, str]) -> None:
             boards = {f"{title}  {name}": name for name, title in there.items()}
-            self.w._choose(list(boards), lambda row: self._then("arduino.use_board", then, board=boards[row]), "Which board is the sketch for?")
+            self.w._choose(list(boards), lambda row: self._then(f"{system}.use_board", then, board=boards[row]), title)
 
-        self._ask("arduino.boards", offer)
+        system = self.w._meson.system
+        title = "Which board is the sketch for?" if system == SYSTEM else "Which board is the design for?"
+        self._ask(f"{system}.boards", offer)
+
+    def _show_pins(self, said: str) -> None:
+        self.w._open(self.w.core.commands.run("fpga.pins_file"), focus=True)
+        self.w.status.value = said
 
     def choose_library(self) -> None:
         self.w.status.value = "Reading Arduino's catalogue of libraries\u2026"
@@ -85,6 +91,8 @@ class ArduinoSide:
 
         def landed() -> None:
             if not future.cancelled() and future.exception() is None and getattr(future.result(), "exit_code", 0) == 0:
+                if command == "fpga.use_board":
+                    self._show_pins(future.result())
                 then()
 
         if future is not None:

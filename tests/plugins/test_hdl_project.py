@@ -46,7 +46,7 @@ def test_the_benches_are_the_modules_without_a_port(tmp_path):
 
 
 @pytest.mark.parametrize("text", [
-    "", "top = 3", 'top = "a b"', 'top = "$(rm)"', 'top = "a"\nplatform = "os; rm"', "not toml", 'top = "a"\ncommand = "ls"', 'top = "a"\nsources = "x"',
+    'sources = ["a.v"]', "top = 3", 'top = "a b"', 'top = "$(rm)"', 'top = "a"\nplatform = "os; rm"', "not toml", 'top = "a"\ncommand = "ls"', 'top = "a"\nsources = "x"',
     'top = "a"\nsources = ["../secret.v"]', 'top = "a"\nsources = ["/etc/x.v"]', 'top = "a"\nsources = [3]',
     'top = "a"\nstop = "soon"', 'top = "a"\nstop = "1 ms; $system"',
 ])
@@ -170,3 +170,18 @@ def test_what_yosys_and_nextpnr_say_has_its_place(tmp_path, line, place):
 def test_an_error_without_a_place_counts_and_a_warning_does_not(tmp_path):
     said = read_messages(["ERROR: Module `\\x' is not part of the design.", "ghdl:warning: old", "Warning: nothing"], tmp_path)
     assert (said.facts, said.placeless) == ((), ("Module `\\x' is not part of the design.",))
+
+
+def test_slang_and_verilator_say_what_is_wrong_and_what_to_do(tmp_path):
+    (tmp_path / "x.v").write_text("\n\tcount = 1\n")
+    said, facts = _said(
+        tmp_path, "x.v:2:11: error: expected ';'", "x.v:2:2: warning: implicit conversion truncates from 8 to 4 bits [-Wwidth-trunc]",
+        "%Warning-BLKSEQ: x.v:2:8: Blocking assignment '=' in sequential logic process", "%Warning-DECLFILENAME: x.v:1:8: Filename 'x' does not match",
+        "Build failed: 1 error, 1 warning",
+    )
+    assert facts == [
+        ("x.v", 1, 10, "error", "expected ';'"),
+        ("x.v", 1, 1, "warning", "implicit conversion truncates from 8 to 4 bits"),
+        ("x.v", 1, 7, "warning", "Blocking assignment '=' in sequential logic process: the lines after it already read the new value: a register is written with <="),
+    ]
+    assert not any(fact.data["ran"] for fact in said.facts)

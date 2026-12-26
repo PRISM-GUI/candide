@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 
 from candide.core.trust import user_settings
 from candide.plugins.chip_reader import PLACED, REPORT
+from candide.plugins.fpga_pins import Pins, read_pins
 from candide.plugins.hdl_design import YOSYS, Reading
 
 FOLDER = "build/board"
@@ -38,6 +39,7 @@ class Board:
     clock: int  # MHz
     usb: str  # vendor:product
     chips: dict[str, dict[str, str]]  # the first is the usual one
+    pins: Pins = Pins()
 
     def chip(self, name: str) -> dict[str, str]:
         names = list(self.chips)
@@ -246,6 +248,17 @@ def _part_of(use: dict) -> float:
 # The files
 
 
+def known_boards() -> list[Board]:
+    """Those whose file can be read."""
+    found = []
+    for name in _files():
+        try:
+            found.append(read_board(name))
+        except BoardError:
+            continue  # said when a project names it
+    return sorted(found, key=lambda board: board.title)
+
+
 def read_board(name: str) -> Board:
     files = _files()
     if name not in files:
@@ -262,7 +275,7 @@ def _files() -> dict[str, pathlib.Path]:
 
 
 def _board(name: str, said: dict) -> Board:
-    if set(said) != _KEYS:
+    if set(said) - {"pins"} != _KEYS:
         raise ValueError(f"a board has {', '.join(sorted(_KEYS))}")
     if said["family"] not in _FAMILIES:
         raise ValueError(f"family is {_either(list(_FAMILIES))}")
@@ -280,7 +293,7 @@ def _board(name: str, said: dict) -> Board:
     words = [name, said["loader"], *chips, *(value for chip in chips.values() for value in chip.values())]
     if wrong := [word for word in words if not isinstance(word, str) or not _WORD.fullmatch(word)]:
         raise ValueError(f"{wrong[0]!r} is not a plain word")
-    return Board(name, str(said["title"]), said["family"], said["loader"], said["clock"], said["usb"], chips)
+    return Board(name, str(said["title"]), said["family"], said["loader"], said["clock"], said["usb"], chips, read_pins(said.get("pins", {})))
 
 
 def _either(names: list[str]) -> str:

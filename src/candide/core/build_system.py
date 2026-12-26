@@ -13,7 +13,7 @@ WITH_TARGETS = (*COMPILED, "node")  # they have something to run
 WITH_TESTS = (*WITH_TARGETS, "fpga")
 CHECKED = ("cargo", "go")  # with a linter of their own: `<name>.check`
 WIPED = (*SET_UP, "cargo")  # what was built can be deleted, and built again
-NO_BUILD = "Candide builds Meson, CMake, Cargo, Go and Node projects, and this is none of them"
+NO_BUILD = "Candide builds Meson, CMake, Cargo, Go, Node, Arduino and FPGA projects, and this is none of them"
 NO_BUILD_FOLDER = "No build folder: set one up first"
 NO_TARGETS = "The project has no program to run"
 

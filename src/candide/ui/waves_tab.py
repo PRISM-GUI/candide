@@ -17,13 +17,16 @@ from candide.core.wave_files import SUFFIXES
 from candide.core.waves_compare import Compared, summary
 from candide.core.waves_kept import WavesKept
 from candide.core.waves_plot import Line, lines_of, rows_moved
+from candide.core.waves_unknown import unknown_text
 from candide.core.waves_view import (
     RADICES, Row, View, first_signals, names_that_fit, next_radix, next_time_it_is, reordered, selected, shifted, signals_named, values_of, with_look, with_radix,
     with_rows,
 )
+from candide.ui.offers import Offer
 from candide.ui.waves_open import OpenWaves, read_beside
 
 WAVES_KEY = "waves:"  # its tab among the files; no file in the workspace is named so
+_NO_BENCH = "fpga-no-bench"
 NOTHING = "Nothing was simulated yet: Simulate runs the test bench and shows its waves here."
 HOW = "Click: values at that time. Shift and a click: measure from there. Drag or wheel: move or zoom. Drag a name: another place. Right click: more. Left, Right: from change to change. C: go to the code. D: to the next difference, when compared."
 _LOGGER = logging.getLogger(__name__)
@@ -257,9 +260,28 @@ class WavesSide:
 
     def simulate(self) -> None:
         """Runs the shown file's test bench, else the last one, and shows its waves."""
+        if not self.there:
+            self.w.status.value = "Nothing to simulate: no file here describes hardware in VHDL, Verilog, Amaranth or LiteX"
+            return
         before = self._last_run()
         future = self.w._run_command("fpga.simulate", worker=self.w.core.builder, bench=self._bench_shown())
         future.add_done_callback(lambda done: self.w._post(lambda: self._simulated(before, done)))
+
+    def new_bench(self) -> None:
+        """For the module of the shown file, else the top one."""
+        future = self.w._run_command("fpga.new_bench", path=self.w.current_path or "")
+        future.add_done_callback(lambda done: self.w._post(lambda: self._written(done)))
+
+    def _written(self, done) -> None:
+        if done.cancelled() or done.exception() is not None:
+            return
+        self.w._offers.withdraw(_NO_BENCH)
+        self.w._open(done.result(), focus=True)
+        self.w.status.value = f"{done.result()} written: Run > Simulate runs it"
+
+    def _offer_a_bench(self) -> None:
+        text = "There is no test bench to simulate yet: Candide can write a first one, with a clock and every port wired."
+        self.w._offers.make(Offer(_NO_BENCH, text, "Write It", self.new_bench, "Not now", kept=False, first=True))
 
     def refresh(self) -> None:
         """After a run: the last waves of the same test bench."""
@@ -277,6 +299,8 @@ class WavesSide:
         return self.w.core.commands.run("fpga.simulated", bench=bench) if self.there else None
 
     def _simulated(self, before, done) -> None:
+        if not self.w._meson.model().tests and not self.w.core.commands.run("fpga.in_python"):
+            self._offer_a_bench()
         if done.cancelled() or done.exception() is not None or done.result().cancelled:
             return
         run = self._last_run()
@@ -336,7 +360,7 @@ class WavesSide:
             self._take(shown, waves)
         self._bench, self._number, self.beside = shown.bench, shown.number, beside
         self._were_read = _identity(shown), _identity(other)
-        self.w.wv_note.value = "  ".join(filter(None, [why_not, beside and summary(waves, beside), _said(shown), waves.note]))
+        self.w.wv_note.value = "  ".join(filter(None, [why_not, beside and summary(waves, beside), _said(shown), waves.note, unknown_text(waves)]))
         self._say_titles()
         self._rows_changed()
         self._go_to_first_difference("" if beside is None else other.title)
