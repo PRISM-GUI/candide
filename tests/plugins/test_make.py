@@ -1,6 +1,7 @@
 """Projects with a Makefile, with the real make and a real compiler."""
 
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -210,6 +211,19 @@ def test_opened_again_it_is_known_without_asking(opened, tmp_path):
     assert not (tmp_path / "ran").exists()
     core.commands.run("make.build")
     assert (tmp_path / "ran").exists() and core.commands.run("make.outdated") == []
+
+
+@needs_make
+def test_what_is_in_the_project_does_not_say_that_its_makefile_was_read(opened, tmp_path):
+    _looked_at(first := opened(write(tmp_path, DEMO)))
+    first.close()
+    shutil.rmtree(tmp_path / ".candide", ignore_errors=True)
+    old = (tmp_path / "Makefile").stat()
+    (tmp_path / "Makefile").write_text(_runs_when_read("ran"))
+    os.utime(tmp_path / "Makefile", ns=(old.st_atime_ns, old.st_mtime_ns))
+    core = opened(tmp_path)
+    until(lambda: core.commands.run("make.outdated") == ["Makefile"])
+    assert not (tmp_path / "ran").exists()
 
 
 @needs_make

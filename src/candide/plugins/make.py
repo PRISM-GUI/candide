@@ -4,12 +4,12 @@ each file is compiled, for the language server, and which programs there are."""
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import logging
 import os
 import pathlib
 import re
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -19,7 +19,9 @@ from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import build_system
 from candide.core.compile_flags import entry_words, is_compiler, split_command
 from candide.core.facts import Fact
+from candide.core.files import read_regular
 from candide.core.imports import CPP_SUFFIXES
+from candide.core.trust import user_state
 from candide.core.workspace import BuildFolder, CompileCommands, is_vendored, vendored_part
 from candide.plugins import make_goals
 from candide.plugins.clang_tidy_check import ClangTidyCheck
@@ -28,7 +30,6 @@ from candide.plugins.compiler_output import diagnostics, shown
 from candide.plugins.make_dry_run import MOVES, Made, Planned, planned
 from candide.plugins.make_goals import Database, Goal
 from candide.plugins.meson_jobs import RunResult
-from candide.plugins.stale_build import changed_since
 from candide.plugins.toolchain import ToolchainPlugin, ToolError
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,11 +46,24 @@ _CLEAN = "clean"
 _HOST = re.compile(r"(?:gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(?:-[\d.]+)?")
 _NOTHING_DONE = re.compile(r"^\S*make\S*: (?:Nothing to be done for|.* is up to date\.)")
 _GROUPS_OUTPUT = 4  # the first version with --output-sync
+_MOST_OF_A_MAKEFILE = 20_000_000  # bytes
 _PLAIN = {"LC_ALL": "C"}  # what is read is in English
 
 
 def makefile_of(root: pathlib.Path) -> str:
     return next((name for name in FILES if (root / name).is_file()), "")
+
+
+def _kept_for(root: pathlib.Path) -> pathlib.Path:
+    """What is known of a project, out of it: who writes in the project must not say that make was asked about it."""
+    return user_state() / "make" / hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
+
+
+def _digest(file: pathlib.Path) -> str:
+    try:
+        return hashlib.sha256(read_regular(file, _MOST_OF_A_MAKEFILE, allow_symlink=True)).hexdigest()
+    except OSError:
+        return ""
 
 
 def _is_a_makefile(path: str) -> bool:
@@ -107,9 +121,9 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         self._entries: dict[tuple[str, str, str], dict] = {}  # by folder, file and what it gives
         self._making = threading.RLock()  # one make at a time
         self._looked = False
+        self._read_as: dict[str, str] = {}  # each makefile, as it was when make was asked
         self._version = 0
-        self._own = None if core.persist_dir else tempfile.TemporaryDirectory(prefix="candide-make-", ignore_cleanup_errors=True)
-        self._kept = (core.persist_dir or pathlib.Path(self._own.name)) / "make"
+        self._kept = _kept_for(core.workspace.root)
         super().__init__(core, MakeBuild(self._kept))
 
     def _commands(self):
@@ -134,13 +148,16 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         with self._making:
             first, self._looked = not self._looked, True
             if first and not self._read_kept():
-                self._ask_make()
+                self._ask_make()  # it was never asked: the user trusts this folder
 
     def outdated(self) -> list[str]:
         """The makefiles that changed since make was asked what it would run: until it is again, the targets and the flags are the old ones."""
-        there = {name for name in (*self._database.files, self.file, *_CONFIGURED_BY) if _is_a_makefile(name)}
-        kept = self._kept / _KNOWN
-        return changed_since(self._root, there, kept) if kept.is_file() else [self.file] if self._looked and makefile_of(self._root) else []
+        return sorted(name for name, text in self._makefiles().items() if self._read_as.get(name) != text) if self._looked else []
+
+    def _makefiles(self) -> dict[str, str]:
+        """Those there are, with what tells whether they changed."""
+        there = {name for name in (*self._database.files, *FILES, *_CONFIGURED_BY) if _is_a_makefile(name)}
+        return {name: _digest(self._root / name) for name in there if (self._root / name).is_file()}
 
     def reconfigure(self) -> RunResult:
         """Ask make again what it would run, after its Makefile changed. It builds nothing, but runs what the Makefile runs to be read."""
@@ -155,6 +172,7 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         """Whether it could tell all."""
         if not makefile_of(self._root):
             return False
+        before = self._makefiles()  # what is written while make answers was not read
         code, lines = self._answered([self._make(), "--version"], _PLAIN)
         self._version = int(match[1]) if (match := re.match(r"GNU Make (\d+)", lines[0] if lines else "")) else 0
         code, lines = self._answered([self._make(), "-pRrq", ":"], _PLAIN)
@@ -162,6 +180,7 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         read = lambda name: self._core.runner.read_text(self._root / name) or ""  # noqa: E731
         if make_goals.is_of_automake(read(self.file)):
             self._database = self._database.for_people(read("Makefile.am"))
+        self._read_as = {**self._makefiles(), **before}
         return self._plan()
 
     def _plan(self) -> bool:
@@ -193,7 +212,7 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         self._kept.mkdir(parents=True, exist_ok=True)
         if self._entries:
             (self._kept / _COMMANDS).write_text(json.dumps(list(self._entries.values()), indent=1), encoding="utf-8")
-        known = {"version": self._version, **dataclasses.asdict(self._database), "made": [dataclasses.asdict(made) for made in self._made.values()]}
+        known = {"version": self._version, **dataclasses.asdict(self._database), "read_as": self._read_as, "made": [dataclasses.asdict(made) for made in self._made.values()]}
         (self._kept / _KNOWN).write_text(json.dumps(known), encoding="utf-8")
 
     def _arrange(self) -> None:
@@ -202,7 +221,7 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
         self._tell_compilers()
 
     def _read_kept(self) -> bool:
-        """What was known when the project was closed, and what the project has itself: bear, or its Makefile, wrote it."""
+        """What was known when the project was closed, and what the project has itself: bear, or its Makefile, wrote it. Whether make was asked once."""
         read = self._core.runner.read_text
         for file in (self._root / _COMMANDS, self._kept / _COMMANDS):
             for entry in _list_in(read(file)):
@@ -212,9 +231,9 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
             known = json.loads(read(self._kept / _KNOWN) or "")
             self._made = {one["path"]: Made(**{**one, "parts": tuple(one["parts"])}) for one in known["made"]}
             self._database = Database(tuple(Goal(**goal) for goal in known["goals"]), tuple(known["files"]), known["default"])
-            self._version = known["version"]
+            self._version, self._read_as = known["version"], dict(known["read_as"])
         except (ValueError, KeyError, TypeError):
-            return False
+            return (self._kept / _KNOWN).exists()
         self._arrange()
         return True
 
