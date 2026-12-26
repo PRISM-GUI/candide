@@ -3,6 +3,8 @@ values and exception in the editors."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import prism
 
 from candide.core import debug_adapters, processes
@@ -15,9 +17,11 @@ from candide.ui import hints, menus, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.context_menus import selected_text
 from candide.ui.console import History
+from candide.ui.crashes_window import show_crashes
 from candide.ui.debug_panel import open_thread
-from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception
+from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception, with_note
 from candide.ui.editor_lsp import line_of
+from candide.ui.menus import DO_NOT_STOP, SHOW_MEMORY, STOP_ON_CHANGE
 from candide.ui.tests_panel import TestsSide
 
 # The Debug menu items that ask for one field of the breakpoint on the caret's line.
@@ -98,6 +102,8 @@ class DebugSide:
         window.debug_console_input.on_key(self._console_key)
         window.watch_input.on_submit(self._watch_submit)
         window.watches_menu.on_choice(self._watches_chosen)
+        window.watches_menu.on_open(lambda: self._value_menu(self._chosen_watch(), ["Add watch", "Remove watch", "Remove all watches"]))
+        window.debug_vars_menu.on_open(lambda: self._value_menu(window.debug_vars_source.expression(window.debug_vars.selected), ["Add watch", "Copy value"]))
         window.debug_vars_menu.on_choice(self._variable_chosen)
         self._unsubscribers = [
             core.debugger.observe(lambda state: post(lambda: self._apply(state))),
@@ -201,7 +207,13 @@ class DebugSide:
         elif label == "Debug Target\u2026":
             self.show_targets()
         elif label == "Show Value as Table":
-            self.show_table()
+            self.at_caret(self.w._file_pages.open_value)
+        elif label == SHOW_MEMORY:
+            self.at_caret(self.w._file_pages.open_memory)
+        elif label == STOP_ON_CHANGE:
+            self.at_caret(lambda expression: self._stop_on_change(expression, expression not in self.w.core.debugger.stopping_on))
+        elif label == "Open a Crash\u2026":
+            show_crashes(self.w)
         elif label == "Debug Test at Cursor":
             self.w._on_tests(TestsSide.debug_at_caret)
         elif label == "Toggle Breakpoint":
@@ -444,7 +456,9 @@ class DebugSide:
             and frame.id == state.shown.id
             and frame.path == self._paused_path
         )
-        return with_exception(notes, frame.line, state.exception) if raised_in else notes
+        if not raised_in:
+            return notes
+        return with_exception(notes, frame.line, state.exception) if state.exception else with_note(notes, frame.line, state.changed, "info")
 
     def _refresh_frame_values(self, frame) -> None:
         """What depends on the frame's variables, read again: a console line may have changed them."""
@@ -463,8 +477,32 @@ class DebugSide:
     def is_paused_in(self, path: str | None) -> bool:
         return self._shown_frame is not None and self._shown_frame.path == path
 
-    def show_table(self) -> None:
-        """Of the name at the caret, or of the text selected."""
+    def _value_menu(self, expression: str, more: list[str]) -> list[str]:
+        debugger = self.w.core.debugger
+        own = [SHOW_MEMORY, DO_NOT_STOP if expression in debugger.stopping_on else STOP_ON_CHANGE] if expression and debugger.has_memory else []
+        return ["Show as Table", *own, "-", *more]
+
+    def _chosen_watch(self) -> str:
+        return self.w.debug_watches_source.expression(self.w.debug_watches.selected)
+
+    def _on_value(self, label: str, expression: str) -> bool:
+        """The lines that both menus have."""
+        if label == "Show as Table":
+            self.w._file_pages.open_value(expression)
+        elif label == SHOW_MEMORY:
+            self.w._file_pages.open_memory(expression)
+        elif label in (STOP_ON_CHANGE, DO_NOT_STOP):
+            self._stop_on_change(expression, label == STOP_ON_CHANGE)
+        else:
+            return False
+        return True
+
+    def _stop_on_change(self, expression: str, on: bool) -> None:
+        self.w.core.debugger.add_watch(expression)  # where it shows, and can be taken back
+        self.w._run_command("debug.stop_on_change", worker=self.w._installer, expression=expression, on=on)
+
+    def at_caret(self, act: Callable[[str], object]) -> None:
+        """On the name at the caret, or on the text selected."""
         document = self.w._documents.get(self.w._path)
         frame = self._shown_frame
         if document is None or frame is None:
@@ -474,7 +512,7 @@ class DebugSide:
         selected = selected_text(document.text, document.selection).strip()
         expression = selected if selected and "\n" not in selected else name_at(line_of(document.text, line), byte)
         if expression:
-            self.w._file_pages.open_value(expression)
+            act(expression)
         else:
             self.w.status.value = "Put the caret on a name first"
 
@@ -483,8 +521,8 @@ class DebugSide:
         expression = source.expression(node)
         if not expression:
             self.w.status.value = "Choose a variable first"
-        elif label == "Show as Table":
-            self.w._file_pages.open_value(expression)
+        elif self._on_value(label, expression):
+            return
         elif label == "Add watch":
             self.w.core.debugger.add_watch(expression)
         else:
@@ -591,11 +629,9 @@ class DebugSide:
 
     def _watches_chosen(self, label: str) -> None:
         debugger = self.w.core.debugger
-        if label == "Show as Table":
-            source = self.w.debug_watches_source
-            if expression := source.expression(self.w.debug_watches.selected) or self.w.watch_input.value.strip():
-                self.w._file_pages.open_value(expression)
-        elif label == "Add watch":
+        if (expression := self._chosen_watch() or self.w.watch_input.value.strip()) and self._on_value(label, expression):
+            return
+        if label == "Add watch":
             self._watch_submit(self.w.watch_input.value)
         elif label == "Remove watch":
             node = self.w.debug_watches.selected

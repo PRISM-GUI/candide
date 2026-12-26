@@ -3,7 +3,9 @@ adapter, or an executable target once its build succeeds. One session at a time;
 output goes to the Run panel."""
 
 import functools
+import os
 import pathlib
+import shutil
 import time
 from collections.abc import Callable
 
@@ -13,13 +15,15 @@ from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, 
 from candide.core.chip_registers import Chip
 from candide.core.commands import CALLER
 from candide.core.core import Core
+from candide.core.crashes import Crash, core_kept_of, crashes_of, is_core_file
 from candide.core.debugger import DebugState
+from candide.core.hex_dump import hex_dump
 from candide.core.languages import Debugger, Language
 from candide.core.python_env import names_its_needs
 from candide.core.run_options import of_target
 from candide.core.script_env import script_python
-from candide.core.trust import Trust
-from candide.core.workspace import project_python
+from candide.core.trust import Trust, user_state
+from candide.core.workspace import is_network_path, project_python
 from candide.dap.registers import WithRegisters
 from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
@@ -91,9 +95,13 @@ class DebugPlugin:
             ("debug.add_watch", self.add_watch, True),
             ("debug.remove_watch", self.remove_watch, True),
             ("debug.toggle_inline_values", self.toggle_inline_values, False),
+            ("debug.stop_on_change", self.stop_on_change, True),
+            ("debug.memory", self.memory, False),
+            ("debug.crashes", self.crashes, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
         core.commands.command("debug.running", always_asks=True)(self.running)
+        core.commands.command("debug.crash", always_asks=True)(self.crash)
         core.attach_debugger = self.attach
         core.debug_kernel = self.kernel
         core.breakpoints.observe(self._breakpoints_changed)
@@ -218,6 +226,31 @@ class DebugPlugin:
         said = {key: pid if value == "{pid}" else value for key, value in adapter.attach.items()}
         title = f"Debugging {program.name[:_MOST_TITLE]} ({pid})"
         return self._begin(adapter, {"request": "attach", **said}, self._core.workspace.root, title, joined=True, outside=not processes.is_started_here(pid))
+
+    def crashes(self) -> list[Crash]:
+        """The project's programs that crashed and left a core file, the last first."""
+        return crashes_of(self._core.workspace.root)
+
+    def crash(self, path: str = "", pid: int = 0) -> str | None:
+        """Look into a program that crashed: where it was, its call stack and its variables, from its core file (`path`), or from what systemd
+        kept of the process `pid`. Nothing runs."""
+        self._again = None
+        if is_network_path(path):
+            return "That file is on another computer"
+        if not Trust().trusts(self._core.workspace.root):
+            return "A debugger loads the project's programs to read a crash: trust this folder first"
+        try:
+            core = core_kept_of(pid, _crash_folder(), self._core.workspace.root) if pid else self._core.workspace.root / path
+        except OSError as error:
+            return f"The crash cannot be read: {error}"
+        if not is_core_file(core):
+            return f"{core.name} is not the core file of a program"
+        language = self._core.languages.get("cpp")
+        reading = [each for each in language.debuggers if each.helper in ("gdb", "lldb")]
+        if (adapter := next((each for each in reading if debug_adapters.resolve(each) is not None), None)) is None:
+            return not_installed(language.display_name)
+        launch = {"request": "attach", "coreFile": str(core)}
+        return self._begin(adapter, launch, self._core.workspace.root, f"The crash of {path or pid}", joined=True, outside=False)
 
     def kernel(self, title: str, waits: Callable[[int], None], again: Callable[[], None], stop: Callable[[], None], stop_at: tuple[str, int] | None = None) -> str | Callable[[], None]:
         """Debug code of a kernel, which connects to the port `waits` is told. `again`: starts over. `stop`: what Stop does. Returns what ends this session, and
@@ -471,6 +504,22 @@ class DebugPlugin:
         """Stop watching an expression."""
         return "removed" if self._core.debugger.remove_watch(expression) else "not watched"
 
+    def stop_on_change(self, expression: str, on: bool = True) -> str:
+        """Stop the paused program each time a value of the selected frame changes, until it ends: a variable, a member, an element. The processor
+        watches a few at once, of 8 bytes. `on`: False to stop no more for it."""
+        if self._is_closed_to_the_caller():
+            return _NOT_FOR_AGENTS
+        self._core.debugger.stop_on_change(expression, on).result(_EVALUATE_TIMEOUT)
+        return f"stops when {expression} changes" if on else f"no longer stops when {expression} changes"
+
+    def memory(self, expression: str, count: int = 0) -> str:
+        """The bytes of a value of the paused program, or of what a pointer leads to, or at an address (0x20000000), as a hexadecimal dump.
+        `count`: how many bytes; 0 for enough of them."""
+        if self._is_closed_to_the_caller():
+            return _NOT_FOR_AGENTS
+        found = self._core.debugger.memory(expression, count).result(_EVALUATE_TIMEOUT)
+        return "\n".join([f"{found.about or expression}, at {found.address:#x}", *hex_dump(found.address, found.data)])
+
     def toggle_inline_values(self) -> str:
         """Show or hide the variables' values after the lines of the paused function."""
         return "on" if self._core.debugger.toggle_inline_values() else "off"
@@ -559,6 +608,7 @@ class DebugPlugin:
         if state.status == "ended":
             self._core.output.finish(run, state.text, "error" if state.failed else "muted")
             self._core.breakpoints.reset_verification()
+            shutil.rmtree(_crash_folder(), ignore_errors=True)  # a core file is as large as the program was
             if session is self._session:
                 self._core.exception_filters.offer([])
         if session is self._session:
@@ -573,6 +623,11 @@ class DebugPlugin:
         session = self._live()
         if session is not None:
             session.set_breakpoints(path)
+
+
+def _crash_folder() -> pathlib.Path:
+    """Of this Candide: another one may read another crash."""
+    return user_state() / "crash" / str(os.getpid())
 
 
 def _named(language: Language | None, name: str) -> Debugger:

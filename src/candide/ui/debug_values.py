@@ -81,9 +81,11 @@ def inline_notes(
 
 def with_exception(notes: list[tuple[int, str]], line: int, text: str) -> list[tuple[int, str]]:
     """The notes with the exception on `line`, in the error tone (notes of one line are joined)."""
-    if not text:
-        return notes
-    return sorted([*notes, (line, text, "error")], key=lambda note: note[0])
+    return with_note(notes, line, text, "error")
+
+
+def with_note(notes: list[tuple[int, str]], line: int, text: str, tone: str) -> list[tuple[int, str]]:
+    return sorted([*notes, (line, text, tone)], key=lambda note: note[0]) if text else notes
 
 
 def _note(names, values: dict[str, str]) -> str:

@@ -18,7 +18,7 @@ def test_reading(expression):
     "expression",
     [
         "x = 1", "x += 1", "x <<= 1", "x >>= 1", "x ^= 1", "x++", "--x", "x := 1", "a <= b = 1", "$r5 = 9", "f()", "f (1)", "(f)(1)", "(*f)(1)", "table[0](1)",
-        '$_shell("true")', "$_shell ('t')", '"text"', "`true`", "x; y", "a \\ b", "#x", "{int} 3",
+        '$_shell("true")', "$_shell ('t')", '"text"', "`true`", "x; y", "a \\ b", "#x", "{int} 3", "x\nshell ls", "x\rshell ls",
     ],
 )
 def test_anything_else(expression):

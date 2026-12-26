@@ -278,7 +278,7 @@ class WatchesSource(VariablesSource):
         expressions = list(self._debugger.watches)
         self._expressions = expressions
         self._rows = _Rows()
-        self._rows.roots = [self._add(expression, 0, expression) for expression in expressions]
+        self._rows.roots = [self._add(self._said(expression), 0, expression, place=(None, expression)) for expression in expressions]
         self.changed()
         if frame_id is not None:
             for node, expression in zip(self._rows.roots, expressions):
@@ -298,10 +298,14 @@ class WatchesSource(VariablesSource):
 
     def _evaluated(self, node: int, expression: str, result) -> None:
         entry = self._rows.nodes[node]
-        entry.label, entry.ref, entry.value = _row_label(expression, result.value), result.ref, result.value
+        entry.label, entry.ref, entry.value = _row_label(self._said(expression), result.value), result.ref, result.value
 
     def _failed(self, node: int, expression: str, error: Exception) -> None:
-        self._rows.nodes[node].label = f"{expression}: {error}"
+        self._rows.nodes[node].label = f"{self._said(expression)}: {error}"
+
+    def _said(self, expression: str) -> str:
+        """With a dot, as a breakpoint, when the program stops as it changes."""
+        return f"\u25cf {expression}" if expression in self._debugger.stopping_on else expression
 
 
 class ExceptionFiltersSource:

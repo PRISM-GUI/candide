@@ -19,6 +19,7 @@ class FakeDebugger:
         self.asked = []
         self.pending: dict[int, Future] = {}
         self.watches: list[str] = []
+        self.stopping_on: tuple[str, ...] = ()
         self.evaluated = []
         self.answers: dict[str, Future] = {}
 
@@ -571,3 +572,10 @@ def test_ticking_a_row_turns_its_filter_on_and_unticking_turns_it_off():
 
     source.set_checked(row, False)
     assert filters.enabled() == []
+
+
+def test_a_watch_that_stops_the_program_has_the_dot_of_a_breakpoint():
+    source, debugger, _changes = _watches("x")
+    debugger.stopping_on = ("x",)
+    source.show(None)
+    assert source.label(source.root_at(0)) == "\u25cf x" and source.expression_of(source.root_at(0)) == "x"

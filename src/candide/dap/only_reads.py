@@ -14,6 +14,8 @@ _LOGGED = re.compile(r"{(.*?)}")  # as gdb takes them out of a log point's messa
 
 
 def only_reads(expression: str) -> bool:
+    if not expression.replace("\t", " ").isprintable():
+        return False  # what follows a line's end is another command
     tokens = _TOKEN.findall(expression)
     return all(token in _READS or _WORD.fullmatch(token) for token in tokens) and not any(
         after == "(" and (before in (")", "]") or _WORD.fullmatch(before)) for before, after in pairwise(tokens)

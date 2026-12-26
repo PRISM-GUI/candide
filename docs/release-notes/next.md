@@ -9,6 +9,8 @@ Not released yet. It needs prism-gui 0.1.18.
   file, without anything to set up. Tried on Lua, kilo, jq and Redis.
 - **Memory errors, leaks and data races** in C and C++: "Run > Find Memory Errors…" runs the tests with the compiler's checks in a build folder
   of their own, or a program under valgrind. Each error is in Problems, on your line, with where the memory was freed and asked for.
+- **Debugging C and C++**: stop when a value changes, see the memory of a value or behind a pointer with what each step changed, and open what is left of a
+  crash (a core file, or the crashes Linux kept) to see where it was, with its variables.
 - **Check the Code** is there for C and C++ too: clang-tidy reads the files you changed, the open one or the whole project, several at once. Candide installs it in one click.
 - **The Assembly tab shows two more things** of the lines you ask for: the code with its macros replaced, and what the optimizer did or could not do (loops vectorized or not, and why; calls inlined). The assembly of files full of templates, once refused as too long, is shown.
 - **Errors in templates** are on the line of your code that uses the template, not in the library's header, and the hundreds of lines the compiler says about one are

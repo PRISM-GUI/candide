@@ -1981,7 +1981,7 @@ class _Window(prism.Model):
             chip=self.core.chip is not None and self.core.board.now is not None and self._path is not None and is_source(self._path),
             github=self._github is not None and self._path not in self._library,
             latex=self._path is not None and self._path not in self._library and self._papers.takes(self._path),
-            paused=self._debug.is_paused_in(self._path), script=self._scripts.takes(self._path), cells=self._scripts.has_pieces,
+            paused=self._debug.is_paused_in(self._path), memory=self.core.debugger.has_memory, script=self._scripts.takes(self._path), cells=self._scripts.has_pieces,
             test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         )
 
@@ -1989,7 +1989,7 @@ class _Window(prism.Model):
         self._go_chosen(label)
         self._edit_chosen(label)
         self._clipboard_chosen(label)
-        if label in ("Debug Test at Cursor", "Show Value as Table"):
+        if label in ("Debug Test at Cursor", "Show Value as Table", menus.SHOW_MEMORY, menus.STOP_ON_CHANGE):
             self._debug.chosen(label)
         elif label in _TEST_ITEMS or label == "Run Selected Lines":
             self._run_chosen(label)
@@ -3231,8 +3231,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_exceptions = prism.tree_field(exceptions)
         has_exception_filters = prism.field(False)
         watch_input = prism.text_field("", placeholder="Add watch")
-        debug_vars_menu = prism.context_menu(["Show as Table", "Add watch", "Copy value"])
-        watches_menu = prism.context_menu(["Show as Table", "Add watch", "Remove watch", "Remove all watches"])
+        debug_vars_menu = prism.context_menu([])
+        watches_menu = prism.context_menu([])
         debug_console_lines = prism.document()
         debug_console_input = prism.text_field("", placeholder="Evaluate in the selected frame")
         debug_paused = prism.field(False)

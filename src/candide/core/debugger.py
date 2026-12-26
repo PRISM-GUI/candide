@@ -56,6 +56,14 @@ class EvalResult:
 
 
 @dataclass(frozen=True)
+class Memory:
+    address: int
+    size: int  # of the value there, 0 when it is not known
+    about: str  # what is there: its type, or what leads there
+    data: bytes
+
+
+@dataclass(frozen=True)
 class DebugState:
     status: Literal["idle", "starting", "running", "paused", "ended"] = "idle"
     text: str = ""  # the status bar's line
@@ -64,6 +72,7 @@ class DebugState:
     threads: tuple[ThreadInfo, ...] = ()  # every thread of the program while paused
     thread: int | None = None  # the thread `frames` belong to: the one that stopped
     exception: str = ""  # "ValueError: boom" while paused on an exception
+    changed: str = ""  # "total: 2 → 5" while paused because a value changed
     failed: bool = False  # ended with the program's non-zero exit code
     first: int = 0  # the frame to look at first: after an abort, the ones above are the C library's
 
@@ -82,6 +91,18 @@ class VariableSource(Protocol):
     def frames(self, thread: int) -> Future: ...
 
     def write_value(self, expression: str, frame_id: int, path: pathlib.Path) -> str: ...
+
+    @property
+    def has_memory(self) -> bool:
+        """Of a program in machine code: its bytes can be shown, and watched."""
+
+    @property
+    def watched(self) -> tuple[str, ...]:
+        """The values it stops for when they change."""
+
+    def memory(self, expression: str, count: int, frame_id: int) -> Future: ...
+
+    def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future: ...
 
 
 class Debugger:
@@ -184,6 +205,33 @@ class Debugger:
         if source is None or frame is None:
             raise RuntimeError("the program is not paused")
         return source.write_value(expression, frame, path)
+
+    @property
+    def has_memory(self) -> bool:
+        return self.source is not None and self.source.has_memory
+
+    @property
+    def stopping_on(self) -> tuple[str, ...]:
+        """The values the program stops for when they change."""
+        return self.source.watched if self.source is not None and self.state.status not in ("idle", "ended") else ()
+
+    def memory(self, expression: str, count: int = 0) -> Future:
+        """The bytes of a value of the shown frame, or of what a pointer leads to, as Memory; `count`: 0 for enough of them."""
+        return self._in_frame(lambda source, frame: source.memory(expression, count, frame))
+
+    def stop_on_change(self, expression: str, on: bool = True) -> Future:
+        """Stop when this value of the shown frame changes, until the program ends."""
+        asked = self._in_frame(lambda source, frame: source.stop_on_change(expression, on, frame))
+        asked.add_done_callback(lambda _done: self._watches_changed())
+        return asked
+
+    def _in_frame(self, ask: Callable[[VariableSource, int], Future]) -> Future:
+        frame = self._current_frame()
+        if frame is None:
+            failed: Future = Future()
+            failed.set_exception(RuntimeError("the program is not paused"))
+            return failed
+        return self._ask(lambda source: ask(source, frame))
 
     def _ask(self, ask: Callable[[VariableSource], Future]) -> Future:
         source = self.source

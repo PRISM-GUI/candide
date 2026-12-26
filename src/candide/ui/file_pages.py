@@ -13,9 +13,10 @@ from candide.core.files import read_regular
 from candide.ui import pdf_page
 from candide.ui.data_page import DataPage
 from candide.ui.file_page import FilePage
+from candide.ui.memory_page import MemoryPage
 from candide.ui.science_page import SciencePage
 from candide.ui.value_page import PREFIX as VALUE
-from candide.ui.value_page import ValuePage, VariablePage, is_value_key, variable_key
+from candide.ui.value_page import MEMORY, ValuePage, VariablePage, is_value_key, variable_key
 
 PREFIX = "page:"  # and the file's name: the tab's key among the files
 PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg")
@@ -60,12 +61,18 @@ class FilePages:
 
     def open_value(self, expression: str) -> None:
         """Of the paused program."""
-        key = VALUE + expression
+        self._open_page(VALUE + expression, ValuePage, expression)
+
+    def open_memory(self, expression: str) -> None:
+        """Of the paused program."""
+        self._open_page(MEMORY + expression, MemoryPage, expression)
+
+    def _open_page(self, key: str, kind: type[ValuePage | MemoryPage], expression: str) -> None:
         if key in self._pages:
             self._pages[key].read()
         else:
             self._made += 1
-            self._pages[key] = ValuePage(self.w, expression, self._made, self._asking)
+            self._pages[key] = kind(self.w, expression, self._made, self._asking)
         self.w._open_tool_tab(key)
 
     def open_variable(self, path: str, name: str) -> None:
@@ -81,7 +88,7 @@ class FilePages:
     def stopped(self) -> None:
         """The program one debugs is paused, in the frame the window shows."""
         for key, page in self._pages.items():
-            if key.startswith(VALUE):
+            if key.startswith((VALUE, MEMORY)):
                 page.stopped(key == self.w.current_file.value)
 
     def ran(self, path: str) -> None:

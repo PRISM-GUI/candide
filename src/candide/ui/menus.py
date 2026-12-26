@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "of_c" (one that builds C and C++), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch or an FPGA project: its board is chosen), "sketch" (the first), "perf" (such a project on Linux), "simulates" (an FPGA project), "proofs" (one with assertions), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "script" (one in Python is), "cells" (a notebook, or a script with "# %%" lines), "pieces" (such a script), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "of_c" (one that builds C and C++), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch or an FPGA project: its board is chosen), "sketch" (the first), "perf" (such a project on Linux), "simulates" (an FPGA project), "proofs" (one with assertions), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "script" (one in Python is), "cells" (a notebook, or a script with "# %%" lines), "pieces" (such a script), "bookmarks" (there is one), "memory" (a program in machine code is debugged: its bytes can be read), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -22,6 +22,7 @@ class Item(NamedTuple):
 
 
 SEPARATOR = "-"
+SHOW_MEMORY, STOP_ON_CHANGE, DO_NOT_STOP = "Show Memory", "Stop When It Changes", "Do Not Stop When It Changes"  # of a value of the paused program
 _ACROSS = "Ctrl+Alt+" if sys.platform == "darwin" else "Alt+"  # Option+Left moves by word in a Mac's text
 GREYED = frozenset({"file", "code", "bookmarks", "runs", "tests", "debugging"})
 
@@ -260,6 +261,7 @@ DEBUG_MENU = (
     Item("Debug File", "window.debug_file", "Shift+F9", needs="file"),
     Item("Debug Target\u2026", "window.debug_target", needs="programs"),
     Item("Debug a Running Program\u2026", "window.debug_running"),
+    Item("Open a Crash\u2026", "window.open_crash", needs="of_c"),
     Item("Debug Test at Cursor", "window.debug_test_at_cursor", needs="tests"),
     Item("Debug on the Board", "mcu.debug", needs="board_debug"),
     SEPARATOR,
@@ -272,6 +274,8 @@ DEBUG_MENU = (
     Item("Restart", "debug.restart"),
     Item("Stop", needs="debugging"),
     Item("Show Value as Table", "window.show_value", needs="debugging"),
+    Item(SHOW_MEMORY, "window.show_memory", needs="memory"),
+    Item(STOP_ON_CHANGE, "window.stop_on_change", needs="memory"),
     SEPARATOR,
     Item("Toggle Breakpoint", "window.toggle_breakpoint", "Ctrl+F8", needs="file"),
     Item("Edit Breakpoint\u2026", "window.edit_breakpoint", needs="file"),

@@ -231,6 +231,20 @@ Python, gdb or lldb-dap for C, C++, Rust and Fortran, and js-debug for JavaScrip
 While a program is debugged, a bar over the code continues or pauses it, steps over, into and out of a function, restarts and
 stops it. Its buttons name their keys. Drag it by its dots; a double click there puts it back in the middle at the top.
 
+While the program is paused, **Show Value as Table** opens a list, an array, a data frame or a C++ vector in a tab: its rows, and a
+plot of them. An array of many columns is drawn as an image. It is in the Debug menu and on a right click: on a name in the code (or a
+selected expression), on a variable, on a watch. The tab is read again at each stop, so beside the code it shows what each step does.
+A value that is no table says why. Python, C, C++, Rust and Fortran give up to two million rows; Go and JavaScript the first two thousand.
+
+For C, C++, Rust and Fortran, three more, in the same menus:
+
+- **Stop When It Changes**: the program stops each time that value changes, and says from what to what ("total: 2 → 5"). A dot marks it among the
+  watches. The processor watches a few values at once, of 8 bytes each; they are forgotten when the program ends.
+- **Show Memory**: the bytes of a value, or of what a pointer leads to, in a tab, in hexadecimal and as text. What changed since the last stop
+  is marked. An address (`0x20000000`) typed as a watch works too.
+- **Open a Crash…** (Debug menu, in a C or C++ project): the project's programs that crashed, from their core files and from what
+  Linux keeps of crashes (`coredumpctl`). It shows the line, the calls and the variables, as they were. Nothing runs.
+
 ## Profiles
 
 "Run > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where
@@ -348,10 +362,6 @@ them: warnings, compile time per file, time per test, tests that got slower or f
 that change most and have problems, and the project's TODO, FIXME and HACK notes.
 
 More: [Trends](tests-and-runs.md#trends).
-While the program is paused, **Show Value as Table** opens a list, an array, a data frame or a C++ vector in a tab: its rows, and a
-plot of them. An array of many columns is drawn as an image. It is in the Debug menu and on a right click: on a name in the code (or a
-selected expression), on a variable, on a watch. The tab is read again at each stop, so beside the code it shows what each step does.
-A value that is no table says why. Python, C, C++, Rust and Fortran give up to two million rows; Go and JavaScript the first two thousand.
 
 ## A Python console
 

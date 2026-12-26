@@ -336,3 +336,73 @@ def test_a_part_of_an_array_of_fortran_is_its_own_values(tmp_path):
     finally:
         session.stop()
     assert seen == [["1.0", "3.0", "5.0"], ["1.0", "2.0", "3.0", "4.0", "5.0", "6.0"]]
+
+
+CHANGING = """#include <stdlib.h>
+struct item { int id; char name[8]; };
+static int total;
+static void touch(struct item *it) {
+    it->id += 1;
+    total += it->id;
+}
+int main(int argc, char **argv) {
+    struct item one = {1, "first"};
+    char *text = malloc(16);
+    text[0] = 'h'; text[1] = 'i'; text[2] = 0;
+    touch(&one);
+    if (argc > 1) { struct item *none = 0; none->id = 3; }
+    return total;
+}
+"""
+
+
+def _changing(folder):
+    (folder / "main.c").write_text(CHANGING, encoding="utf-8")
+    subprocess.run(["cc", "-g", "-O0", "main.c", "-o", "main"], cwd=folder, check=True)
+    return folder / "main"
+
+
+@pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
+def test_a_program_stops_as_a_value_changes_and_its_bytes_are_read(tmp_path, name):
+    if not _AVAILABLE[name]:
+        pytest.skip(f"{name} is not there, or cannot stop a program")
+    executable, states, breakpoints = _changing(tmp_path), [], Breakpoints()
+    breakpoints.toggle("main.c", 11)
+    session = _session(tmp_path, name, lambda each: debug_adapters.fill(each.launch, {"exe": str(executable), "build": str(tmp_path)}), breakpoints, states)
+    try:
+        session.start()
+        _wait(lambda: states and states[-1].status in ("paused", "ended"))
+        frame = states[-1].frames[0].id
+        assert session.memory("text", 0, frame).result(30).data.startswith(b"hi\0")
+        one = session.memory("one", 0, frame).result(30)
+        assert one.size == 12 and one.data.startswith(b"\1\0\0\0first\0")
+        for value in ("one.id", "total"):
+            session.stop_on_change(value, True, frame).result(30)
+        assert session.watched == ("one.id", "total")
+        session.resume()
+        _wait(lambda: states[-1].changed)
+        assert states[-1].changed == "one.id: 1 \u2192 2" and states[-1].text.startswith("Paused at main.c:6: one.id")
+        session.resume()
+        _wait(lambda: states[-1].changed.startswith("total"))
+        assert states[-1].changed == "total: 0 \u2192 2"
+    finally:
+        session.stop()
+
+
+@pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
+def test_what_is_left_of_a_crash_is_shown_and_does_not_run(tmp_path, name):
+    if not _AVAILABLE[name] or not _AVAILABLE["gdb"]:
+        pytest.skip(f"{name}, or gdb which writes the file, is not there")
+    executable, states = _changing(tmp_path), []
+    subprocess.run(["gdb", "-q", "-batch", "-ex", "run x", "-ex", "gcore core.1", str(executable)], cwd=tmp_path, check=True, capture_output=True)
+    session = _session(tmp_path, name, lambda _each: {"request": "attach", "coreFile": str(tmp_path / "core.1")}, Breakpoints(), states)
+    try:
+        session.start()
+        _wait(lambda: states and states[-1].status in ("paused", "ended"))
+        assert states[-1].text.startswith("Crashed at main.c:13: ") and "SIGSEGV" in states[-1].exception, states[-1].text
+        assert _locals(session, states[-1].shown.id)["argc"] == "2"
+        assert session.resume()
+        _wait(lambda: "nothing runs again" in states[-1].text)
+        assert states[-1].status == "paused"
+    finally:
+        session.stop()

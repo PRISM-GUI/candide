@@ -13,6 +13,7 @@ from tests_helpers_toolchain import write
 
 from candide.core import processes, setup
 from candide.core.ansi import COLOUR_ENV
+from candide.core.trust import Trust
 from candide.core.core import open_workspace
 from candide.core.languages import Debugger
 from candide.core.workspace import BuildFolder
@@ -988,3 +989,16 @@ def test_a_program_is_joined_with_the_debugger_of_what_it_is(tmp_path):
     assert language_of_running(core, processes.Running(1, ["./sensor"], 0.0)).name == "cpp"
     joined = {(each.name, tuple(each.attach)) for language in core.languages.all() for each in language.debuggers if each.name in ("gdb", "lldb-dap", "rust-gdb")}
     assert joined == {("gdb", ("pid",)), ("lldb-dap", ("pid",)), ("rust-gdb", ("pid",))}
+
+
+def test_a_crash_is_read_only_from_a_core_file_of_this_computer(tmp_path):
+    core = open_workspace(tmp_path)
+    try:
+        assert "trust this folder first" in core.commands.run("debug.crash", path="notes")
+        Trust().trust(tmp_path)
+        (tmp_path / "notes").write_text("text")
+        assert core.commands.run("debug.crash", path="notes") == "notes is not the core file of a program"
+        assert core.commands.run("debug.crash", path="//server/share/core") == "That file is on another computer"
+        assert core.commands.run("debug.crash", path="none") == "none is not the core file of a program"
+    finally:
+        core.close()

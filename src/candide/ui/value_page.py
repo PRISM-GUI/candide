@@ -11,6 +11,7 @@ from candide.core.data_file import DataFile
 from candide.ui.data_page import IMAGE, NO_PLOT, DataPage
 
 PREFIX = "value:"  # and the expression: the tab's key among the files
+MEMORY = "memory:"  # and the expression: its bytes
 IN_KERNEL = "variable:"  # and the script or the notebook, and the variable's name
 _QUICK = 0.5  # seconds: what takes longer to read is read again when its tab is chosen
 _LEAST_OF_MATRIX = 9  # columns: fewer are curves, as the x, y and z of points
@@ -18,7 +19,7 @@ _FILE = "read.value"
 
 
 def is_value_key(key: str) -> bool:
-    return key.startswith((PREFIX, IN_KERNEL))
+    return key.startswith((PREFIX, MEMORY, IN_KERNEL))
 
 
 def variable_key(path: str, name: str) -> str:
@@ -28,6 +29,8 @@ def variable_key(path: str, name: str) -> str:
 def value_of(key: str) -> str:
     if key.startswith(IN_KERNEL):
         return key.rpartition(":")[2]
+    if key.startswith(MEMORY):
+        return f"Memory: {key.removeprefix(MEMORY)}"
     return key.removeprefix(PREFIX)
 
 

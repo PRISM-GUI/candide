@@ -31,6 +31,20 @@ class WithRegisters:
     def write_value(self, expression: str, frame_id: int, path: pathlib.Path) -> str:
         return self._session.write_value(expression, frame_id, path)
 
+    @property
+    def has_memory(self) -> bool:
+        return self._session.has_memory
+
+    @property
+    def watched(self) -> tuple[str, ...]:
+        return self._session.watched
+
+    def memory(self, expression: str, count: int, frame_id: int) -> Future:
+        return self._session.memory(expression, count, frame_id)
+
+    def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future:
+        return self._session.stop_on_change(expression, on, frame_id)
+
     def frames(self, thread: int) -> Future:
         return self._session.frames(thread)
 

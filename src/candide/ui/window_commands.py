@@ -7,6 +7,7 @@ import inspect
 
 from candide.core.core import NO_WINDOW, Core, NoWindow
 from candide.ui.git_window import GitSide
+from candide.ui.menus import SHOW_MEMORY, STOP_ON_CHANGE
 from candide.ui.new_project import NewProjectSide
 from candide.ui.notebook_tools import NotebookTools
 from candide.ui.symbol_graph_panel import register_commands
@@ -35,6 +36,9 @@ _MUTATING = frozenset(
         "window.debug_target",
         "window.debug_running",
         "window.show_value",  # it runs what is selected in the paused program
+        "window.show_memory",
+        "window.stop_on_change",
+        "window.open_crash",
         "window.blocks",  # it runs a design in Python
         "window.show_assembly",  # it runs the compiler the project names
         "window.terminal",  # it may start a shell
@@ -185,8 +189,20 @@ _POSTED = {
         "Debugs a program that runs already: picks one. It goes on running afterwards.",
     ),
     "window.show_value": (
-        lambda w: w._debug.show_table(),
+        lambda w: w._debug.chosen("Show Value as Table"),
         "Shows the value of the name at the caret, in the paused program, as a table with a plot.",
+    ),
+    "window.show_memory": (
+        lambda w: w._debug.chosen(SHOW_MEMORY),
+        "Shows the bytes of the name at the caret, in the paused program, or of what it leads to.",
+    ),
+    "window.stop_on_change": (
+        lambda w: w._debug.chosen(STOP_ON_CHANGE),
+        "Stops the paused program each time the value of the name at the caret changes; again to stop no more for it.",
+    ),
+    "window.open_crash": (
+        lambda w: w._debug.chosen("Open a Crash\u2026"),
+        "Shows where a program of the project crashed, from what is left of it: picks one.",
     ),
     "window.update_syntax": (
         lambda w: w._update_syntax(),

@@ -20,6 +20,7 @@ from candide.core.debug_adapters import is_server
 from candide.dap.client import DapClient
 from candide.dap.connection import AdapterEnded, DapError
 from candide.dap import value_table
+from candide.dap.memory import ProgramMemory
 from candide.dap.only_reads import WHY_NOT, breakpoint_only_reads, only_reads
 from candide.dap.server_client import ServerClient
 
@@ -56,6 +57,8 @@ _CLIENT = {
     "linesStartAt1": True,
     "columnsStartAt1": True,
     "pathFormat": "path",
+    "supportsVariableType": True,
+    "supportsMemoryReferences": True,
 }
 
 
@@ -82,6 +85,7 @@ class DebugSession:
         the user types changes anything, whoever wrote it and when."""
         self._argv, self._cwd, self._env = argv, cwd, env
         self._request, self._arguments = _launch_request(launch)
+        self._is_crash = "coreFile" in self._arguments  # what is left of a program that ended: nothing runs again
         self._breakpoints = breakpoints
         self._filters = exception_filters or ExceptionFilters()
         self._root = pathlib.Path(root)
@@ -111,6 +115,7 @@ class DebugSession:
         self._sent: dict[str, dict] = {}  # the last request of each file, to send none twice
         self._asked: dict[int, tuple[str, int]] = {}  # an adapter's breakpoint id -> (file, line)
         self._sent_filters: list[str] | None = None  # the filters the adapter has, to send none twice
+        self._memory = ProgramMemory(self, helper, lambda ability: self._capabilities.get(ability))
         self._temporary = stop_at  # run to cursor's breakpoint: never saved or shown
 
     @property
@@ -140,6 +145,8 @@ class DebugSession:
 
     def set_breakpoints(self, path: str) -> None:
         """Tells the adapter `path`'s breakpoints as they are now."""
+        if self._is_crash:
+            return
         self._submit(self._job, "Breakpoints", self._send_breakpoints, path)
 
     def set_exception_filters(self) -> None:
@@ -226,7 +233,7 @@ class DebugSession:
             lambda body: [
                 Variable(
                     variable["name"],
-                    variable.get("value", ""),
+                    variable.get("value") or variable.get("type", ""),  # gdb gives none for a struct
                     variable.get("type", ""),
                     variable.get("variablesReference", 0),
                     variable.get("evaluateName", ""),
@@ -260,6 +267,26 @@ class DebugSession:
             ),
         )
 
+    @property
+    def has_memory(self) -> bool:
+        return self._helper in ("gdb", "lldb")
+
+    @property
+    def watched(self) -> tuple[str, ...]:
+        return self._memory.watched
+
+    def memory(self, expression: str, count: int, frame_id: int) -> Future:
+        return self._answering(self._memory.read, expression, count, frame_id)
+
+    def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future:
+        return self._answering(self._memory.watch if on else self._memory.unwatch, expression, frame_id)
+
+    def _answering(self, job, *args) -> Future:
+        try:
+            return self._work.submit(job, *args)
+        except RuntimeError:
+            return _failed(RuntimeError("the program has ended"))
+
     def write_value(self, expression: str, frame_id: int, path: pathlib.Path) -> str:
         if self._reads_only and not only_reads(expression):
             raise ValueError(WHY_NOT)
@@ -270,6 +297,10 @@ class DebugSession:
             except value_table.NoHelper:  # an lldb or a gdb made without Python
                 _LOGGER.info("the %s debugger did not run its helper", self._helper, exc_info=True)
         return value_table.listed(self, expression, frame_id, path)
+
+    def ask(self, command: str, arguments: dict) -> Future:
+        """A request of the protocol that has no method here."""
+        return self._ask(command, arguments)
 
     def _ask(self, command: str, arguments: dict) -> Future:
         if self._client is None:
@@ -306,7 +337,7 @@ class DebugSession:
             raise DapError("the debug adapter did not start")
         if launched.done():
             launched.result()
-        for path in dict.fromkeys([*self._breakpoints.paths(), *([self._temporary[0]] if self._temporary else [])]):
+        for path in [] if self._is_crash else dict.fromkeys([*self._breakpoints.paths(), *([self._temporary[0]] if self._temporary else [])]):
             self._send_breakpoints(path)
         self._send_exception_filters()
         self._client.request("configurationDone").result(_TIMEOUT)
@@ -319,7 +350,8 @@ class DebugSession:
     def _launch_answered(self, launched: Future) -> None:
         error = launched.exception()
         if isinstance(error, DapError) and not isinstance(error, AdapterEnded):
-            self._fail(str(error))
+            too_old = self._is_crash and "requires either" in str(error)
+            self._fail("this gdb does not read what is left of a crash: a newer one does, or lldb" if too_old else str(error))
         elif error is None and self._request == "attach" and "target" in self._arguments and not self._program_seen.wait(_TOLD_GRACE):
             # gdb 16 says nothing else of it, and gdb 18 may answer first
             self._fail("the debugger did not reach the program: what serves it ended, or did not answer")
@@ -375,6 +407,7 @@ class DebugSession:
 
     def _restart(self) -> None:
         self._drop_temporary()
+        self._memory.forget()
         previous = self._state
         self._stopped_threads.clear()
         self._program_started, self._program_ended, self._exit_code = False, False, None
@@ -445,6 +478,9 @@ class DebugSession:
         with self._status_lock:
             if self._state.status != "paused" or self._thread is None:
                 return False
+            if self._is_crash:
+                self._note("The program had ended: its variables and its memory are there, but nothing runs again")
+                return True
             previous = self._state
             target = thread if self._may_target(thread) else self._thread
         if command == "continue":
@@ -468,10 +504,8 @@ class DebugSession:
         self._submit(self._job, "Run to cursor", self._drop_temporary)
 
     def _show_again(self, previous: DebugState, text: str) -> None:
-        self._publish(
-            previous.status, text, previous.frames, previous.stop, previous.threads, previous.thread,
-            previous.exception,
-        )
+        kept = {name: value for name, value in vars(previous).items() if name not in ("status", "text")}
+        self._publish(previous.status, text, **kept)
 
     def _pause(self) -> None:
         """The thread that stopped last, if it is still there."""
@@ -549,15 +583,20 @@ class DebugSession:
         except Exception as error:  # the stop still shows, and can be stepped from
             _LOGGER.debug("the stack could not be read", exc_info=True)
             frames, trouble = (), f": the stack could not be read: {error or type(error).__name__}"
-        failed = reason in ("exception", "signal")
+        failed = self._is_crash or reason in ("exception", "signal")
         first = self._first_to_look_at(frames, failed)
         where = f"{frames[first].path}:{frames[first].line + 1}" if frames and frames[first].path else ""
         exception = self._exception_text(body, self._thread) if failed else ""
-        exception = exception or (self._signal_text(frames[0].id) if reason == "signal" and frames else "")
-        detail = f": {exception}" if exception else ""
-        text = f"Paused at {where} ({reason}){detail}" if where else f"Paused ({reason}){detail}{trouble}"
+        exception = exception or (self._signal_text(frames[0].id) if (self._is_crash or reason == "signal") and frames else "")
+        changed = self._memory.changed(frames[0].id) if frames else ""
+        detail = f": {exception or changed}" if exception or changed else ""
+        if self._is_crash:
+            text = f"Crashed at {where or frames[0].name}{detail}" if frames else f"The crash cannot be shown{trouble}"
+        else:
+            reason = "" if changed and not exception else f" ({reason})"
+            text = f"Paused at {where}{reason}{detail}" if where else f"Paused{reason}{detail}{trouble}"
         self._stops += 1
-        self._publish("paused", text, frames, self._stops, threads, self._thread, exception, first=first)
+        self._publish("paused", text, frames, self._stops, threads, self._thread, exception, first=first, changed=changed)
         self._drop_temporary_after_stop()
 
     def _exception_text(self, body: dict, thread: int | None) -> str:

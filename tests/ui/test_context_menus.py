@@ -92,3 +92,8 @@ def test_what_the_status_bar_says_of_a_selection():
     assert selected_words(lines, ((1, 3), (1, 0))) == "2 selected"  # letters, not bytes
     assert selected_words(lines, ((0, 0), (2, 0))) == "2 lines, 8 characters"
     assert selected_words(["x" * 1200], ((0, 0), (0, 1200))) == "1,200 selected"
+
+
+def test_the_memory_of_a_value_is_offered_only_where_it_can_be_read():
+    assert editor_items(paused=True, memory=True)[:4] == ["Show Value as Table", "Show Memory", "Stop When It Changes", "-"]
+    assert editor_items(paused=True)[:2] == ["Show Value as Table", "-"] and "Show Memory" not in editor_items(memory=True)
