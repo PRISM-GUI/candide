@@ -448,6 +448,8 @@ def test_the_projects_python_environment_is_the_one_meson_finds(project):
     core = _core(project)
     assert f"found {project}" not in "\n".join(_lines_of(core, "meson.setup", name="one")), "nothing of a folder that is not trusted"
     Trust().trust(project)
+    core.commands.run("meson.select", name="one")
+    assert f"found {project / '.venv'}" in "\n".join(_lines_of(core, "meson.reconfigure"))
     assert f"found {project / '.venv'}" in "\n".join(_lines_of(core, "meson.setup", name="two"))
 
 

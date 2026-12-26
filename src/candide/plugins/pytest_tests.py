@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.ansi import OWN_COLOURS
+from candide.core.build_system import WITH_TESTS, build_system
 from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.core.trust import Trust
@@ -56,15 +57,17 @@ class TestRun:
     problem: str = ""  # why pytest could not run
     missing: str = ""  # the package it needs, when that is why
     not_found: tuple[str, ...] = ()  # the modules some of the tests failed without
+    elsewhere: str = ""  # when pytest has none: what runs the tests of the build
 
     def __str__(self) -> str:
         """One line for the status bar."""
         if self.problem:
-            return self.problem
+            return ". ".join(filter(None, [self.problem, self.elsewhere]))
         ending = "stopped" if self.cancelled else f"in {self.seconds:.1f} s"
         covered = "" if self.coverage is None else f", {self.coverage:.0f} % of the lines run"
         lacking = f". Not installed: {', '.join(self.not_found)}" if self.not_found else ""
-        return f"{self.summary or 'no tests'}{covered} ({ending}){lacking}"
+        elsewhere = f". {self.elsewhere}" if self.elsewhere else ""
+        return f"{self.summary or 'no tests'}{covered} ({ending}){lacking}{elsewhere}"
 
 
 class PytestPlugin:
@@ -217,7 +220,7 @@ class PytestPlugin:
         missing = _missing(finished, told)
         problem = _NEEDS[missing].format(python) if missing else _problem(finished, told)
         if problem:
-            return TestRun(finished.exit_code, finished.cancelled, finished.seconds, "", problem=problem, missing=missing)
+            return TestRun(finished.exit_code, finished.cancelled, finished.seconds, "", problem=problem, missing=missing, elsewhere=self._elsewhere())
         seen = {id for record in told for id in _ids(record)}
         whole = not finished.cancelled and any(r["kind"] == "end" and not r["stopped"] for r in told)
         before = self.known()
@@ -246,7 +249,14 @@ class PytestPlugin:
         return TestRun(
             finished.exit_code, finished.cancelled, finished.seconds, summary, tuple(map(_told, failed[:_TOLD])),
             coverage=coverage_model.total(lines), not_found=modules_not_found(failed, rust_modules(self._core.workspace.root)),
+            elsewhere="" if shown else self._elsewhere(),
         )
+
+    def _elsewhere(self) -> str:
+        """Said where one who asks for the project's tests, an agent for one, got none of them."""
+        system = build_system(self._core)
+        model = self._core.commands.run(f"{system}.model") if system in WITH_TESTS else None
+        return f"The build has {len(model.tests)} tests: {system}.test runs them" if model is not None and model.tests else ""
 
     def _keep(self, files: set[str], known: dict[str, Test]) -> None:
         """The facts of the tests written in `files`, and every failure."""

@@ -101,6 +101,17 @@ def test_a_test_that_reads_what_a_program_prints_is_not_given_colours_it_did_not
     assert core.commands.run("tests.run").summary == "1 passed"
 
 
+def test_one_who_asks_pytest_for_the_tests_of_a_build_is_told_where_they_are(make):
+    from candide.plugins.build_model import BuildModel
+    from candide.plugins.build_model import Test as OfBuild
+
+    core = make({"a.py": "x = 1\n"})
+    assert "build" not in str(core.commands.run("tests.run"))
+    core.commands.command("meson.model")(lambda: BuildModel(core.workspace.root / "b", tests=(OfBuild("a"), OfBuild("b"))))
+    for command in ("tests.run", "tests.find"):
+        assert str(core.commands.run(command)).endswith(". The build has 2 tests: meson.test runs them")
+
+
 def test_the_tests_are_found_without_running(make):
     core = make()
     answer = core.commands.run("tests.find")
