@@ -10,6 +10,7 @@ from conftest import menu_items
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.ui import targets_tree
 from tests_helpers_cmake import make_project
 
 pytestmark = pytest.mark.skipif(shutil.which("cmake") is None, reason="needs cmake")
@@ -69,5 +70,29 @@ def test_a_folder_made_outside_candide_says_why_it_shows_nothing_yet(tmp_path):
             app.press_keys(["Ctrl+B"])
             app.wait_until(lambda: "show after a build" not in window.meson_folder.value, 40)
             assert window.meson_options_source.row_count() > 0
+    finally:
+        window.close()
+
+
+def test_what_a_target_uses_is_listed_and_leads_to_its_build_file(tmp_path, monkeypatch):
+    make_project(tmp_path)
+    core = open_workspace(tmp_path)
+    core.commands.run("cmake.setup", name="build")
+    window, asked = build_window(core), []
+    try:
+        with prism.headless(window, timeout=60) as app:
+            source = window.meson_targets_source
+            app.wait_until(lambda: any(target.name == "util" for target in source._targets.values()), 10)
+            monkeypatch.setattr(window, "_choose", lambda rows, act, title, none: asked.append((rows, act)))
+            util = next(node for node in map(source.root_at, range(source.root_count())) if source.label(node) == "util")
+            window._post(lambda: setattr(window.meson_targets, "selected", util))
+            app.wait_until(lambda: targets_tree.LINKS in (window._meson._targets_menu_items() or []), 10)
+            window._post(lambda: window._meson._targets_menu_choice(targets_tree.LINKS))
+            app.wait_until(lambda: asked, 20)
+            assert "used by app" in asked[0][0]
+            window._post(lambda: asked[0][1]("used by app"))
+            app.wait_until(lambda: window.current_path == "CMakeLists.txt", 10)
+            line = window._documents["CMakeLists.txt"].caret[0]
+            assert "add_executable(app" in window._documents["CMakeLists.txt"].text.split("\n")[line]
     finally:
         window.close()

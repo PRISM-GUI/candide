@@ -32,6 +32,7 @@ class Target:
     declared: str = ""  # the build file that makes it, in full
     line: int | None = None  # where in it, 0-based; None when only the file is known
     sources: tuple[str, ...] = ()  # in full
+    uses: tuple[str, ...] = ()  # the ids of the targets it needs, where the build system tells them with the rest
     part: str = ""  # the project inside the project it belongs to: a library that was fetched
 
     @property

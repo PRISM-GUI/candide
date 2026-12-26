@@ -26,6 +26,8 @@ _ALSO = {
     "Find Memory Errors\u2026": "asan ubsan tsan sanitizer valgrind memcheck leak use after free data race threads undefined",
     "Prove Assertions": "formal verification sby symbiyosys cover psl property vhdl verilog",
     "New Test Bench": "testbench simulation write vhdl verilog",
+    "Terminal With Its Environment": "meson devenv shell path library",
+    "Compare Build Folders…": "options difference diff",
     "Settings…": "preferences options theme dark light font size indent tab keys keyboard shortcuts",
     "Commit of This Line": "blame annotate author who",
     "Show Value as Table": "debug plot array data frame variable numpy pandas vector",

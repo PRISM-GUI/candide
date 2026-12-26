@@ -10,7 +10,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins import gcov_coverage
 from candide.plugins.meson_jobs import Finished, RunResult
-from candide.plugins.build_model import BuildModel, ReadText, json_list, python_paths
+from candide.plugins.build_model import BuildModel, ReadText, json_list, json_of, python_paths
 from candide.plugins.set_up_plugin import SetUpPlugin
 from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, machine_files, meson_options, options_given
 from candide.plugins.meson_model import files_of_tests, read_model
@@ -22,6 +22,7 @@ from candide.plugins.meson_wraps import (
     restore_keys,
 )
 from candide.plugins.stale_build import changed_since
+from candide.plugins.target_links import uses_in_ninja
 from candide.plugins.test_reports import with_reports
 
 WRAPS_CHANNEL = "wraps"  # in no panel: a wrap command must not clear the output of a running build
@@ -103,6 +104,12 @@ class MesonPlugin(SetUpPlugin):
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
         return with_reports(read_model(folder, self._core.runner.read_text), self._core.workspace.root)
+
+    def _uses(self, model: BuildModel) -> dict[str, set[str]]:
+        text = self._core.runner.read_text(model.folder / "build.ninja")
+        if text is None:
+            raise ValueError("only a folder that ninja builds says which target uses which")
+        return uses_in_ninja(text, model.targets, model.folder)
 
     def _changed_files(self, folder: pathlib.Path) -> list[str]:
         files = json_list(self._core.runner.read_text, folder / "meson-info" / "intro-buildsystem_files.json")
@@ -193,8 +200,14 @@ class MesonPlugin(SetUpPlugin):
     def _clean_argv(self, folder: pathlib.Path) -> list[str]:
         return [*meson_program(), "compile", "-C", str(folder), "--clean"]
 
-    def _install_argv(self, folder: pathlib.Path) -> list[str]:
-        return [*meson_program(), "install", "-C", str(folder), "--no-rebuild"]
+    def _install_argv(self, folder: pathlib.Path, part: str) -> list[str]:
+        return [*meson_program(), "install", "-C", str(folder), "--no-rebuild", *(["--tags", part] if part else [])]
+
+    def _parts_installed(self, folder: pathlib.Path) -> set[str]:
+        """Its tags; what has none is installed only with the whole."""
+        kinds = json_of(self._core.runner.read_text, folder / "meson-info" / "intro-install_plan.json")
+        files = (file for kind in (kinds or {}).values() for file in kind.values())
+        return {file["tag"] for file in files if file.get("tag")}
 
     def _package_argv(self, folder: pathlib.Path) -> list[str]:
         return [*meson_program(), "dist", "-C", str(folder), "--no-tests"]

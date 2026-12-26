@@ -39,9 +39,9 @@ sources, run, debug and go to definition; several options at once, told from the
 package, delete a folder. Left:
 
 - [x] Tests: one suite or label, repeated until one fails, without the time limit. Left: under valgrind
-- [ ] What a target depends on, and what depends on it
-- [ ] Two build folders compared: which options differ
-- [ ] Meson: `devenv` in a terminal, `format` for `meson.build`; CMake: package and workflow presets, components when installing
+- [x] What a target depends on, and what depends on it
+- [x] Two build folders compared: which options differ
+- [x] Meson: `devenv` in a terminal, `format` for `meson.build`; CMake: package and workflow presets, components when installing
 
 ## The module map says how one module uses another
 

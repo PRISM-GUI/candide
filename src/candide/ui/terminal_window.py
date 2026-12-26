@@ -163,6 +163,10 @@ class TerminalSide:
         """None once it is closed."""
         return next((term.busy for shell in self._shells.values() if shell.term is term), None)
 
+    def open_shell_by(self, name: str, starter: list[str]) -> None:
+        """The user's shell, started by `starter`, which gives it an environment."""
+        self.open_program(name, [*starter, *self._own_shell()])
+
     def open_program(self, name: str, argv: list[str]) -> None:
         """A tab that runs `argv`, or the one that does already."""
         for shell in self._shells.values():

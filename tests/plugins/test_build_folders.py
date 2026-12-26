@@ -16,6 +16,7 @@ pytestmark = pytest.mark.timeout(180)
 HELLO = "int main(void) { return 0; }\n"
 MESON = """project('demo', 'c', version: '1.2', default_options: ['warning_level=3'])
 executable('hello', 'hello.c', install: true)
+install_data('notes.txt', install_tag: 'docs')
 """
 OPTIONS = "option('board', type: 'combo', choices: ['f7', 'h7'], value: 'h7', description: 'Which board')\noption('fast', type: 'boolean', value: false)\n"
 CMAKE = """cmake_minimum_required(VERSION 3.20)
@@ -27,6 +28,7 @@ option(FAST "Go fast" OFF)
 set(BOARD h7 CACHE STRING "Which board")
 add_executable(hello hello.c)
 install(TARGETS hello)
+install(FILES notes.txt DESTINATION share COMPONENT docs)
 """
 
 
@@ -42,7 +44,7 @@ def built(request, tmp_path):
         pytest.skip(f"needs {system}")
     root = tmp_path / "demo"
     root.mkdir()
-    texts = {"hello.c": HELLO} | ({"meson.build": MESON, "meson_options.txt": OPTIONS} if system == "meson" else {"CMakeLists.txt": CMAKE})
+    texts = {"hello.c": HELLO, "notes.txt": "n\n"} | ({"meson.build": MESON, "meson_options.txt": OPTIONS} if system == "meson" else {"CMakeLists.txt": CMAKE})
     for name, text in texts.items():
         (root / name).write_text(text)
     _git(root, "init", "-q")
@@ -76,6 +78,15 @@ def test_it_is_installed_below_a_folder(built):
     assert [path.parent.name for path in (built.root / "b/installed").rglob("hello*")] == ["bin"]
     with pytest.raises(ValueError, match="not a folder of the project"):
         built("install", into="../elsewhere")
+
+
+def test_one_part_is_installed_without_the_rest(built):
+    assert built("installed_parts") == (["docs", "runtime"] if built.system == "meson" else ["Unspecified", "docs"])
+    result = built("install", into="b/part", part="docs")
+    assert result.exit_code == 0, result
+    assert [path.name for path in (built.root / "b/part").rglob("*") if path.is_file()] == ["notes.txt"]
+    with pytest.raises(ValueError, match="installs no 'nope'"):
+        built("install", into="b/part", part="nope")
 
 
 def test_an_archive_is_made(built):

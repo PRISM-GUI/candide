@@ -1,7 +1,7 @@
 import pathlib
 
 from candide.plugins.build_model import BuildModel, Target
-from candide.ui.targets_tree import BUILD, COPY, DEBUG, RUN, SHOW, TargetsTree
+from candide.ui.targets_tree import BUILD, COPY, DEBUG, LINKS, RUN, SHOW, TargetsTree
 
 ROOT = pathlib.Path("/p")
 HERE = "/p/meson.build"
@@ -44,7 +44,7 @@ def test_a_target_has_its_sources():
 def test_what_one_does_with_a_target():
     tree, told = _tree()
     app, core = _tops(tree)["app"], _tops(tree)["core"]
-    assert tree.menu(app) == [BUILD, RUN, DEBUG, SHOW, COPY] and tree.menu(core) == [BUILD, SHOW, COPY] and tree.menu(None) is None
+    assert tree.menu(app) == [BUILD, RUN, DEBUG, SHOW, LINKS, COPY] and tree.menu(core) == [BUILD, SHOW, LINKS, COPY] and tree.menu(None) is None
     assert len(tree.actions(app)) == 3 and len(tree.actions(core)) == 1
     tree.activate(core)
     tree.run_action(app, 1)

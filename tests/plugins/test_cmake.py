@@ -271,6 +271,37 @@ def test_build_and_test_presets_use_the_folder_of_their_configure_preset(opened,
         run("cmake.build_preset", name="quick")
 
 
+def _with_a_workflow(project, tests):
+    file = project / "CMakeLists.txt"
+    file.write_text(file.read_text() + "set(CPACK_GENERATOR TGZ)\nset(CPACK_PACKAGE_FILE_NAME all-1)\ninclude(CPack)\ninstall(TARGETS app)\n")
+    steps = [("configure", "dev"), ("build", "app"), ("test", tests), ("package", "archive")]
+    (project / "CMakePresets.json").write_text(json.dumps({
+        "version": 6,
+        "configurePresets": [{"name": "dev", "binaryDir": "${sourceDir}/out"}],
+        "buildPresets": [{"name": "app", "configurePreset": "dev"}],
+        "testPresets": [{"name": "all", "configurePreset": "dev"},
+                        {"name": "good", "configurePreset": "dev", "filter": {"include": {"name": "good"}}}],
+        "packagePresets": [{"name": "archive", "configurePreset": "dev", "generators": ["TGZ"]}],
+        "workflowPresets": [{"name": "release", "steps": [{"type": kind, "name": name} for kind, name in steps]}],
+    }))
+
+
+def test_a_package_preset_and_all_the_steps_of_a_workflow(opened, project):
+    _with_a_workflow(project, "good")
+    run = opened().commands.run
+    assert (run("cmake.presets", kind="package"), run("cmake.presets", kind="workflow")) == (["archive"], ["release"])
+    whole = run("cmake.workflow_preset", name="release")
+    assert whole.exit_code == 0 and whole.note == "all-1.tar.gz", whole
+    assert [result.name for result in run("cmake.model").results] == ["good"]
+    assert run("cmake.package_preset", name="archive").note == "all-1.tar.gz"
+
+
+def test_a_workflow_ends_at_the_step_that_fails(opened, project):
+    _with_a_workflow(project, "all")
+    failed = opened().commands.run("cmake.workflow_preset", name="release")
+    assert failed.exit_code != 0 and failed.note == "" and not list(project.rglob("all-1.tar.gz"))
+
+
 def test_a_failed_test_points_at_the_line_that_failed(opened, project):
     (project / "check.cpp").write_text('#include <cstdio>\nint main() { std::printf("%s:2: ERROR: CHECK( 1 == 2 ) is NOT correct!\\n", __FILE__); return 1; }\n')
     with (project / "CMakeLists.txt").open("a") as file:

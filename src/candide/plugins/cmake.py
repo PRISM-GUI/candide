@@ -20,6 +20,7 @@ from candide.plugins.build_plugin import result_of
 from candide.plugins.cmake_model import (
     FORGET_PYTHON,
     input_files,
+    parts_installed,
     python_of,
     last_reply,
     CONFIGURATION,
@@ -37,11 +38,11 @@ from candide.plugins.cmake_model import (
     source_folder,
 )
 from candide.plugins.cmake_dependencies import Dependency, read_dependencies
-from candide.plugins.cmake_presets import Preset, read_presets
+from candide.plugins.cmake_presets import KINDS, Preset, read_presets
 from candide.plugins.cmake_test_programs import targets_of_tests
 from candide.plugins.meson import ninja_env
 from candide.plugins.meson_jobs import Finished, RunResult
-from candide.plugins.set_up_plugin import SetUpPlugin
+from candide.plugins.set_up_plugin import SetUpPlugin, with_what_it_made
 from candide.plugins.setup_choices import SetupChoices, cmake_options, toolchain_files
 from candide.plugins.stale_build import changed_since
 from candide.plugins.test_reports import with_reports
@@ -126,12 +127,13 @@ class CMakePlugin(SetUpPlugin):
             "dependencies": (self.dependencies, False),
             "python": (self.python, False), "use_environment": (self.use_environment, True),
             "build_preset": (self.build_preset, True), "test_preset": (self.test_preset, True),
+            "package_preset": (self.package_preset, True), "workflow_preset": (self.workflow_preset, True),
         })
 
     def presets(self, kind: str = "configure") -> list[str]:
-        """The project's presets of a kind: "configure", "build" or "test". Hidden ones are left out."""
-        if kind not in ("configure", "build", "test"):
-            raise ValueError('kind is "configure", "build" or "test"')
+        """The project's presets of a kind: "configure", "build", "test", "package" or "workflow". Hidden ones are left out."""
+        if kind not in KINDS:
+            raise ValueError(f"kind is one of {', '.join(KINDS)}")
         return [preset.name for preset in read_presets(self._root) if preset.kind == kind]
 
     def dependencies(self) -> list[Dependency]:
@@ -148,10 +150,11 @@ class CMakePlugin(SetUpPlugin):
         """Build with a build preset, in the folder of its configure preset, which becomes the active one."""
         preset = self._preset("build", name)
         made = self._set_up(preset.configure)
-        if _stopped(made):
-            return made
+        return made if _stopped(made) else self._build_as(preset)
+
+    def _build_as(self, preset: Preset) -> RunResult:
         self._check_asked(preset.asks)
-        return self._built(lambda _folder: [program("cmake"), "--build", "--preset", name], whole=False)
+        return self._built(lambda _folder: [program("cmake"), "--build", "--preset", preset.name], whole=False)
 
     def test_preset(self, name: str) -> RunResult:
         """Build, then run the tests a test preset chooses, in the folder of its configure preset, which becomes the
@@ -159,7 +162,38 @@ class CMakePlugin(SetUpPlugin):
         made = self._set_up(self._preset("test", name).configure)
         if _stopped(made) or _stopped(made := self._compile([])):
             return made
+        return self._test_as(name)
+
+    def _test_as(self, name: str) -> RunResult:
         return self._ctest([name], lambda _folder: ["--preset", name])
+
+    def package_preset(self, name: str) -> RunResult:
+        """Build, then make the packages a package preset chooses, in the folder of its configure preset, which becomes the
+        active one."""
+        made = self._set_up(self._preset("package", name).configure)
+        if _stopped(made) or _stopped(made := self._compile([])):
+            return made
+        return self._package_as(name)
+
+    def _package_as(self, name: str) -> RunResult:
+        return self._on_active(lambda _folder: [program("cpack"), "--preset", name], True, lambda _folder, finished: with_what_it_made(finished))
+
+    def workflow_preset(self, name: str) -> RunResult:
+        """The steps of a workflow preset, until one fails: set up, build, test, package. The folder becomes the active one."""
+        steps = {
+            "configure": self._set_up,
+            "build": lambda step: self._build_as(self._preset("build", step)),
+            "test": self._test_as,
+            "package": self._package_as,
+        }
+        result = RunResult("", 0, False, 0.0)
+        for kind, step in self._preset("workflow", name).steps:
+            if _stopped(result):
+                break
+            if kind not in steps:
+                raise ValueError(f"the workflow preset {name!r} has a step of an unknown kind, {kind!r}")
+            result = steps[kind](step)
+        return result
 
     def _preset(self, kind: str, name: str) -> Preset:
         preset = next((each for each in read_presets(self._root) if (each.kind, each.name) == (kind, name)), None)
@@ -259,8 +293,11 @@ class CMakePlugin(SetUpPlugin):
     def _clean_argv(self, folder: pathlib.Path) -> list[str]:
         return [program("cmake"), "--build", str(folder), *self._config(folder, "--config"), "--target", "clean"]
 
-    def _install_argv(self, folder: pathlib.Path) -> list[str]:
-        return [program("cmake"), "--install", str(folder), *self._config(folder, "--config")]
+    def _install_argv(self, folder: pathlib.Path, part: str) -> list[str]:
+        return [program("cmake"), "--install", str(folder), *self._config(folder, "--config"), *(["--component", part] if part else [])]
+
+    def _parts_installed(self, folder: pathlib.Path) -> set[str]:
+        return parts_installed(folder, self._core.runner.read_text)
 
     def _package_argv(self, folder: pathlib.Path) -> list[str]:
         if not (folder / _PACKING).is_file():

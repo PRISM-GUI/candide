@@ -79,7 +79,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Meson and CMake panels.** The build folder in use and how it is set up are at the top. Programs come first in the targets, with buttons to
   build, run and debug, their source files, and the way to the line that makes them. Several options change at once, and those that
   differ from the project's defaults stand out. The libraries the build found are listed with their versions. New: clean, install,
-  make a package, delete a build folder.
+  make a package, delete a build folder. A right click on a target lists what it uses and what uses it. Two build folders can be compared,
+  one part of a project installed without the rest, CMake's package and workflow presets run, and a terminal opened with Meson's environment.
 - **New build folder**: the form lists the project's own options, its cross, native or toolchain files and its presets. When it does not
   work, Candide says that the build could not be set up, no longer that it failed.
 - **Trends** lists only the charts that fit the project: a project in Python has none of compile times or program sizes.

@@ -195,14 +195,18 @@ C++ files may show old errors.
 The Meson or CMake panel, on the right, begins with the build folder in use, another one a click away, and how it is set up. Below:
 
 - **Targets**: programs first, then libraries, then the rest, and last the libraries kept in the project; each opens on its source files.
-  The buttons of a row build, run and debug it. A right click also goes to the line of the build file that makes it.
+  The buttons of a row build, run and debug it. A right click also goes to the line of the build file that makes it, and lists what it
+  uses (the libraries it is linked with, what is generated for it) and what uses it.
 - **Options**: the project's own first. Change as many as you like, then Apply: the build is configured once. What differs from the
   project's default has a colour, and says that default under the pointer.
 - **Libraries** (Dependencies for CMake): what the build found on the computer, with versions, and what the project downloads.
 - **Wraps** for Meson.
 
-Its "…" menu, and the Build menu, also clean, install (into a folder aside, to look at what it installs, or for good), make a package
-(`meson dist`, `cpack`) and delete a build folder.
+Its "…" menu, and the Build menu, also clean, install (into a folder aside, to look at what it installs, or for good; all of it, or one
+component of CMake, one tag of Meson), make a package (`meson dist`, `cpack`) and delete a build folder. Build > Build Folders > "Compare Build
+Folders…" shows the options that two folders do not have alike. "Terminal With Its Environment", beside it, opens a shell that finds
+what a Meson project built, with its libraries and Python modules (`meson devenv`). Build > "Preset…" sets up, builds, tests or packages
+with one of CMake's presets, or runs all the steps of a workflow.
 
 **A project with only a Makefile**, or a `configure`, needs nothing more. In a folder you trust, Candide asks make what it would do, without
 building. From that it knows the programs, their source files, and how each file is compiled, so that errors, completion and "Go to

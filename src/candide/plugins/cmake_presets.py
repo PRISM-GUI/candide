@@ -9,17 +9,19 @@ from dataclasses import dataclass
 from candide.core.files import read_json
 
 _FILES = ("CMakePresets.json", "CMakeUserPresets.json")
-_KEYS = {"configurePresets": "configure", "buildPresets": "build", "testPresets": "test"}
+_KEYS = {"configurePresets": "configure", "buildPresets": "build", "testPresets": "test", "packagePresets": "package", "workflowPresets": "workflow"}
+KINDS = tuple(_KEYS.values())
 _MAX_BYTES = 1_000_000
 _MOST_FILES = 50
 
 
 @dataclass(frozen=True)
 class Preset:
-    kind: str  # "configure", "build", "test"
+    kind: str  # one of KINDS
     name: str
     configure: str  # the configure preset that says its folder: its own name for one of these
     asks: tuple[str, ...] = ()  # of a build: its targets, its words for the build program, and what it inherits from that is not there
+    steps: tuple[tuple[str, str], ...] = ()  # of a workflow: kinds and names
 
 
 def read_presets(root: pathlib.Path) -> list[Preset]:
@@ -33,10 +35,16 @@ def read_presets(root: pathlib.Path) -> list[Preset]:
     found = []
     for kind, presets in said.items():
         for name, preset in presets.items():
-            configure = name if kind == "configure" else _inherited(presets, name, "configurePreset")
+            steps = tuple((str(step.get("type")), str(step.get("name"))) for step in _dicts(preset.get("steps")))
+            configure = name if kind == "configure" else _first(steps) if kind == "workflow" else _inherited(presets, name, "configurePreset")
             if not preset.get("hidden") and configure in said["configure"]:
-                found.append(Preset(kind, name, configure, _asked(presets, name) if kind == "build" else ()))
+                found.append(Preset(kind, name, configure, _asked(presets, name) if kind == "build" else (), steps))
     return found
+
+
+def _first(steps: tuple[tuple[str, str], ...]) -> str | None:
+    """A workflow starts with a configure preset, that of all its steps."""
+    return steps[0][1] if steps and steps[0][0] == "configure" else None
 
 
 def _files(root: pathlib.Path) -> list[dict]:

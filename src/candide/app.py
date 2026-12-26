@@ -1554,6 +1554,10 @@ class _Window(prism.Model):
             self._meson.install()
         elif label == "Delete a Build Folder\u2026":
             self._meson.delete_folder()
+        elif label == "Compare Build Folders\u2026":
+            self._meson.compare_folders()
+        elif label == "Terminal With Its Environment":
+            self._meson.open_terminal()
         elif label == "Preset\u2026":
             self._meson.choose_preset()
         elif label == "Build Folder\u2026":
@@ -3110,7 +3114,7 @@ _BUILD_COMMANDS = {
 }
 
 
-_NEED_FOLDER = {*_BUILD_COMMANDS, "Check the Code", "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026", "Go Module\u2026", "Install\u2026"}
+_NEED_FOLDER = {*_BUILD_COMMANDS, "Check the Code", "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026", "Go Module\u2026", "Install\u2026", "Compare Build Folders\u2026"}
 
 
 def build_window(core: Core, initial=None) -> prism.Model:

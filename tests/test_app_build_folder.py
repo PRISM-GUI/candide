@@ -1,6 +1,7 @@
 """Building before there is a build folder: the form that makes one opens, and Enter is enough."""
 
 import concurrent.futures
+from types import SimpleNamespace
 
 import prism
 import pytest
@@ -140,3 +141,62 @@ def test_a_build_that_ran_out_of_memory_is_offered_with_fewer_files_at_once(wind
         window.of_yes.value += 1
         app.wait_until(lambda: ran == [0, build_limit.BY_MEMORY] and "done" in window.status.value, 5)
         assert "memory" not in window.of_text.value or not window.of_there.value
+
+
+def _with_folders(window, monkeypatch, tmp_path, **answers):
+    """As if the project had the folders "one" and "two", the second in use."""
+    folder = SimpleNamespace(name="two", path=tmp_path / "two")
+    monkeypatch.setattr(window.core.workspace, "active_build", folder)
+    monkeypatch.setattr(window._meson, "has_folder", lambda _then: True)
+    monkeypatch.setattr(window._meson, "call", lambda _action: ["one", "two"])
+    run = window.core.commands.run
+    monkeypatch.setattr(window.core.commands, "run", lambda name, /, **given: answers["differ"] if name == "meson.compare_folders" else run(name, **given))
+
+
+def test_two_build_folders_are_compared_as_a_diff(window, monkeypatch, tmp_path):
+    chosen = []
+    monkeypatch.setattr(window, "_choose", lambda rows, act, _title, _none: chosen.append(rows) or act(rows[0]))
+    _with_folders(window, monkeypatch, tmp_path, differ=[("buildtype", "debug", "release"), ("b_lto", "false", "true")])
+    shown = []
+    monkeypatch.setattr(window._git, "show_text_diff", lambda name, text: shown.append((name, text)))
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._build_chosen("Compare Build Folders\u2026"))
+        app.wait_until(lambda: shown, 5)
+    assert chosen == [["one"]] and shown[0][0] == "one \u2192 two"
+    assert shown[0][1].splitlines()[2:] == ["@@ -1,2 +1,2 @@", "-buildtype = debug", "+buildtype = release", "-b_lto = false", "+b_lto = true"]
+
+
+def test_build_folders_set_up_alike_say_so(window, monkeypatch, tmp_path):
+    monkeypatch.setattr(window, "_choose", lambda rows, act, _title, _none: act(rows[0]))
+    _with_folders(window, monkeypatch, tmp_path, differ=[])
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._build_chosen("Compare Build Folders\u2026"))
+        app.wait_until(lambda: window.status.value == "one and two are set up alike", 5)
+
+
+def test_a_terminal_with_mesons_environment_waits_for_trust(window, monkeypatch, tmp_path):
+    opened, asked = [], []
+    monkeypatch.setattr(window._terminals, "open_program", lambda name, argv: opened.append((name, argv)))
+    monkeypatch.setattr(window._git, "ask_trust", lambda: asked.append(True))
+    _with_folders(window, monkeypatch, tmp_path, differ=[])
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._build_chosen("Terminal With Its Environment"))
+        assert asked and not opened
+        Trust().trust(tmp_path)
+        _on_logic_thread(window, app, lambda: window._build_chosen("Terminal With Its Environment"))
+    (name, argv), = opened
+    start = argv.index("devenv")
+    assert name == "two" and argv[start:start + 5] == ["devenv", "-C", str(tmp_path / "two"), "-w", str(window.core.workspace.root)]
+    assert len(argv) > start + 5  # the user's shell
+
+
+@pytest.mark.parametrize("parts, asked, given", [(["runtime"], 1, ""), (["devel", "runtime"], 2, "devel")])
+def test_what_to_install_is_asked_when_there_is_a_choice(window, monkeypatch, tmp_path, parts, asked, given):
+    questions, ran = [], []
+    monkeypatch.setattr(window, "_choose", lambda rows, act, title: questions.append(rows) or act(rows[-1 if title.startswith("Build") else 1]))
+    monkeypatch.setattr(window, "_run_command", lambda command, /, worker=None, **args: ran.append((command, args)))
+    monkeypatch.setattr(window._meson, "call", lambda _action: parts)
+    monkeypatch.setattr(window._meson, "model", lambda: SimpleNamespace(options=()))
+    monkeypatch.setattr(window.core.workspace, "active_build", SimpleNamespace(name="b", path=tmp_path / "b"))
+    window._meson.install()
+    assert len(questions) == asked and ran == [("meson.install", {"into": "", "part": given})]

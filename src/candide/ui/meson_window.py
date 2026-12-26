@@ -11,6 +11,7 @@ from collections.abc import Callable
 from candide.core import build_limit
 from candide.core.build_system import NO_BUILD, SET_UP, TITLES, TOOLCHAINS, build_command, build_system
 from candide.core.trust import Trust
+from candide.plugins.meson import meson_program
 from candide.plugins.build_model import Library, Option, option_text, shown_path
 from candide.ui.offers import Offer
 from candide.ui import targets_tree
@@ -36,7 +37,10 @@ _PRESET_KINDS = (
     ("configure", "Set up", "cmake.setup_preset"),
     ("build", "Build", "cmake.build_preset"),
     ("test", "Test", "cmake.test_preset"),
+    ("package", "Package", "cmake.package_preset"),
+    ("workflow", "All the steps of", "cmake.workflow_preset"),
 )
+_ALL_PARTS, _NAMELESS = "All of it", "what has no component"  # CMake: Unspecified
 _NEW_FOLDER = "New Build Folder\u2026"
 _SETS_UP = [
     _NEW_FOLDER, "-", "Check the Code", "-", "Reconfigure", "Clean", "Wipe and Rebuild", "-", "Install\u2026", "Make a Package", "-", "Delete a Build Folder\u2026", "-", "Cancel",
@@ -341,11 +345,46 @@ class MesonSide:
         prefix = next((option_text(option) for option in model.options if option.name in ("prefix", "CMAKE_INSTALL_PREFIX")), "its prefix")
         aside = f"{self.w.core.workspace.active_build.name}/{_ASIDE}"
         where = {f"Into {aside}, to look at what it installs": aside, f"Into {prefix}": ""}
-        self.w._choose(
-            list(where),
-            lambda row: self.w._run_command(self.command("install"), worker=self.w.core.builder, into=where[row]),
-            "Build, then install where?",
-        )
+
+        def go(into: str, part: str) -> None:
+            self.w._run_command(self.command("install"), worker=self.w.core.builder, into=into, part=part)
+
+        def chosen(row: str) -> None:
+            parts = self.call("installed_parts") or []
+            if len(parts) < 2:
+                return go(where[row], "")
+            what = {_ALL_PARTS: "", **{f"Only {_NAMELESS if part == 'Unspecified' else part}": part for part in parts}}
+            self.w._choose(list(what), lambda said: go(where[row], what[said]), "Install what?")
+
+        self.w._choose(list(where), chosen, "Build, then install where?")
+
+    def compare_folders(self) -> None:
+        """The options that two folders do not have alike, as a diff: from the chosen one to the one in use."""
+        w, folders, folder = self.w, self.call("folders") or [], self.w.core.workspace.active_build
+        active = folder.name if folder else ""
+
+        def compare(name: str) -> None:
+            asked = w._runner.submit(w.core.commands.run, self.command("compare_folders"), name=name)
+            asked.add_done_callback(lambda done: w._post(lambda: self._show_compared(name, active, done)))
+
+        w._choose([name for name in folders if name != active], compare, f"Compare {active} with which build folder?", "The project has no other build folder")
+
+    def _show_compared(self, name: str, active: str, done) -> None:
+        if done.exception() is not None:
+            self.w.status.value = f"Not compared: {done.exception()}"
+        elif rows := done.result():
+            self.w._git.show_text_diff(f"{name} \u2192 {active}", _as_diff(name, active, rows))
+            self.w.status.value = f"\u2212 {name}, + {active}"
+        else:
+            self.w.status.value = f"{name} and {active} are set up alike"
+
+    def open_terminal(self) -> None:
+        """A shell that finds what the active folder built, its libraries and Python modules too: `meson devenv`."""
+        w, folder = self.w, self.w.core.workspace.active_build
+        if not Trust().trusts(w.core.workspace.root):
+            w._git.ask_trust()  # Meson runs what the folder holds
+        elif self.has_folder(self.open_terminal) and folder is not None:
+            w._terminals.open_shell_by(folder.name, [*meson_program(), "devenv", "-C", str(folder.path), "-w", str(w.core.workspace.root)])
 
     def delete_folder(self) -> None:
         def ask(name: str) -> None:
@@ -366,6 +405,25 @@ class MesonSide:
             copy_text(target.name)
         elif label == targets_tree.SHOW:
             self._open_source(target.declared, target.line)
+        elif label == targets_tree.LINKS:
+            asked = w._runner.submit(w.core.commands.run, self.command("links"), target=target.name)
+            asked.add_done_callback(lambda done: w._post(lambda: self._show_links(target.name, done)))
+
+    def _show_links(self, name: str, done) -> None:
+        """One target a row; the chosen one goes to its build file."""
+        if done.exception() is not None:
+            self.w.status.value = f"What {name} uses is not known: {done.exception()}"
+            return
+        links = done.result()
+        rows = {f"{said} {other}": other for said, others in (("uses", links.uses), ("used by", links.used_by)) for other in others}
+
+        def go(row: str) -> None:
+            model = self.call("model")
+            there = next((each for each in (model.targets if model else ()) if each.name == rows[row]), None)
+            if there is not None and there.declared:
+                self._open_source(there.declared, there.line)
+
+        self.w._choose(list(rows), go, f"What {name} uses, and what uses it", f"{name} uses no target, and none uses it")
 
     def _open_source(self, path: str, line: int | None = None) -> None:
         shown = shown_path(pathlib.Path(path), self.w.core.workspace.root)
@@ -377,7 +435,8 @@ class MesonSide:
     def _targets_menu_items(self) -> list[str] | None:
         source, node = self.w.meson_targets_source, self.w.meson_targets.selected
         self._menu_target = source.target(node)  # the list may change while the menu is open
-        return source.menu(node)
+        items = source.menu(node)
+        return items if items is None or self.system in SET_UP else [item for item in items if item != targets_tree.LINKS]
 
     def _targets_menu_choice(self, label: str) -> None:
         if self._menu_target is not None:
@@ -411,7 +470,7 @@ class MesonSide:
             command, name = rows[row]
             self.w._run_command(command, worker=self.w.core.builder, name=name)
 
-        self.w._choose(list(rows), chosen, "Configure, build or test with which preset?")
+        self.w._choose(list(rows), chosen, "Which preset?")
 
     def model(self):
         return self.call("model")
@@ -430,3 +489,10 @@ class MesonSide:
 
     def show_setup(self, then: Callable[[], object] | None = None) -> None:
         self.form.show(then)
+
+
+def _as_diff(old: str, new: str, rows: list[tuple[str, str, str]]) -> str:
+    """Each option's two values one under the other."""
+    count = len(rows)
+    lines = (f"-{option} = {before}\n+{option} = {after}\n" for option, before, after in rows)
+    return f"--- a/{old}\n+++ b/{new}\n@@ -1,{count} +1,{count} @@\n{''.join(lines)}"

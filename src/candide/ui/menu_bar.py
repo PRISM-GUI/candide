@@ -101,6 +101,7 @@ class MenuBar:
         return {
             "builds": w._meson.system is not None,
             "build_folders": w._meson.system in SET_UP,
+            "build_terminal": w._meson.system == "meson",
             "targets": w._meson.system in COMPILED,
             "programs": w._meson.system in WITH_TARGETS,
             "of_c": w._meson.system in OF_C,

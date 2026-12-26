@@ -12,7 +12,7 @@ from prism import icons
 from candide.plugins.build_model import GOAL, PROGRAMS_AND_LIBRARIES, BuildModel, Target, shown_path
 from candide.ui import panel_icons
 
-BUILD, RUN, DEBUG, SHOW, COPY = "Build", "Run", "Debug", "Go to Its Build File", "Copy Its Name"
+BUILD, RUN, DEBUG, SHOW, LINKS, COPY = "Build", "Run", "Debug", "Go to Its Build File", "What It Uses and What Uses It\u2026", "Copy Its Name"
 _ON_THE_ROW = {BUILD: icons.tools, RUN: panel_icons.RUN, DEBUG: panel_icons.DEBUG}  # also as buttons, on the row under the pointer
 
 
@@ -69,7 +69,7 @@ class TargetsTree:
         target = self.target(node)
         if target is None:
             return None
-        return [BUILD, *([RUN, DEBUG] if target.runs else []), *([SHOW] if target.declared else []), COPY]
+        return [BUILD, *([RUN, DEBUG] if target.runs else []), *([SHOW, LINKS] if target.declared else []), COPY]
 
     def activate(self, node: int) -> None:
         """A script runs, a program or a library is built, a source file opens."""

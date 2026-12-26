@@ -8,11 +8,13 @@ import tempfile
 
 from candide.core.files import project_text
 from candide.core.memory_checks import sanitizer
+from candide.plugins.build_model import BuildModel, option_text
 from candide.plugins.build_plugin import BuildPlugin
 from candide.plugins.clang_tidy_check import ClangTidyCheck
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.setup_choices import SetupChoices, asks_for
 from candide.plugins.stack_depth import StackDepth
+from candide.plugins.target_links import Links, links_of
 
 _MADE = re.compile(r"^(?:Created |CPack: - package: )(.+?)(?: generated\.)?$")
 
@@ -23,9 +25,12 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
         self._register({
             "setup_choices": (self.setup_choices, False),
             "library_asked": (self.library_asked, False),
+            "links": (self.links, False),
+            "compare_folders": (self.compare_folders, False),
             "configure_all": (self.configure_all, True),
             "clean": (self.clean, True),
             "install": (self.install, True),
+            "installed_parts": (self.installed_parts, False),
             "package": (self.package, True),
             "find_errors": (self.find_errors, True),
             "check": (self.check, True),
@@ -36,8 +41,8 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
     def _clean_argv(self, folder: pathlib.Path) -> list[str]:
         raise NotImplementedError
 
-    def _install_argv(self, folder: pathlib.Path) -> list[str]:
-        """Of what is built already."""
+    def _install_argv(self, folder: pathlib.Path, part: str) -> list[str]:
+        """Of what is built already; `part` "" for all of it."""
         raise NotImplementedError
 
     def _package_argv(self, folder: pathlib.Path) -> list[str]:
@@ -52,6 +57,36 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
         """Where the build files look for a library: a path and a line, 0-based."""
         return asks_for(name, self._core.workspace.files(), self._own_text)
 
+    def links(self, target: str) -> Links:
+        """What a target of the active folder uses (the libraries it is linked with, what is generated for it) and what uses it."""
+        model = self.model()
+        if model is None:
+            raise ValueError("no build folder is set up")
+        return links_of(model.targets, target, self._uses(model))
+
+    def _uses(self, model: BuildModel) -> dict[str, set[str]]:
+        """By the ids of the targets."""
+        return {target.id: set(target.uses) for target in model.targets}
+
+    def compare_folders(self, name: str, other: str = "") -> list[tuple[str, str, str]]:
+        """The options that build folder `name` and `other` (without it, the active one) do not have alike: each with its value
+        in both, "" where it is not there."""
+        ours, theirs = (self._option_values(each) for each in (name, other or self._active_name()))
+        return [(option, ours.get(option, ""), theirs.get(option, "")) for option in {**ours, **theirs} if ours.get(option) != theirs.get(option)]
+
+    def _active_name(self) -> str:
+        active = self._core.workspace.active_build
+        if active is None:
+            raise ValueError("no build folder is set up")
+        return active.name
+
+    def _option_values(self, name: str) -> dict[str, str]:
+        folder = next((each.path for each in self._build.folders() if each.name == name), None)
+        if folder is None:
+            raise ValueError(f"no {self.title} build folder named {name!r}")
+        shown = (option for option in self._read_model(folder).options if option.section != "advanced")
+        return {option.name: option_text(option).replace(str(folder), "(the build folder)") for option in shown}
+
     def configure_all(self, values: dict[str, str]) -> RunResult:
         """Set several options of the active folder at once: {name: value}."""
         raise NotImplementedError
@@ -63,18 +98,30 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
         """Delete what the active folder has built, not how it is set up."""
         return self._on_active(self._clean_argv, True)
 
-    def install(self, into: str = "") -> RunResult:
+    def _parts_installed(self, folder: pathlib.Path) -> set[str]:
+        raise NotImplementedError
+
+    def installed_parts(self) -> list[str]:
+        """What can be installed without the rest: CMake calls it a component ("Unspecified" when it has no name), Meson a tag
+        (runtime, devel, man...)."""
+        folder = self._core.workspace.active_build
+        return [] if folder is None else sorted(self._parts_installed(folder.path))
+
+    def install(self, into: str = "", part: str = "") -> RunResult:
         """Build the active folder, then install it: programs, libraries, headers. `into`, a folder relative to the project, gets
-        them as if it were the root of the disk; else they go where the prefix says (/usr/local)."""
+        them as if it were the root of the disk; else they go where the prefix says (/usr/local). `part`: only that
+        one of installed_parts."""
+        if part and part not in self.installed_parts():
+            raise ValueError(f"the build installs no {part!r}: it has {', '.join(self.installed_parts()) or 'only the whole'}")
         env = {"DESTDIR": str(self._inside(into))} if into else None
         built = self._compile([])
         if built.cancelled or built.exit_code != 0:
             return built
-        return self._on_active(self._install_argv, True, env=env)
+        return self._on_active(lambda folder: self._install_argv(folder, part), True, env=env)
 
     def package(self) -> RunResult:
         """Make the archive one gives away: Meson's has the sources of the last commit, CMake's what the project installs."""
-        return self._on_active(self._package_argv, True, lambda _folder, finished: _with_what_it_made(finished))
+        return self._on_active(self._package_argv, True, lambda _folder, finished: with_what_it_made(finished))
 
     def _checking_options(self, kind: str) -> list[str]:
         """What a folder set up as the active one, but for a check of memory_checks, is given."""
@@ -117,6 +164,6 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
         return path
 
 
-def _with_what_it_made(finished: Finished) -> RunResult:
+def with_what_it_made(finished: Finished) -> RunResult:
     files = [pathlib.PurePath(found.group(1)).name for line in finished.lines if (found := _MADE.match(line.strip()))]
     return RunResult("", finished.exit_code, finished.cancelled, finished.seconds, note=", ".join(files))

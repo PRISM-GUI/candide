@@ -202,9 +202,16 @@ def _targets(folder: pathlib.Path, configuration: dict, root: pathlib.Path, read
             targets.append(Target(
                 str(said["name"]), _TYPES.get(said.get("type"), "custom"), str(said.get("id", "")), files, declared=str(path), line=line,
                 sources=tuple(str(root / each["path"]) for each in said.get("sources", []) if not each.get("isGenerated")),
-                part=_part(made_in, root),
+                part=_part(made_in, root), uses=tuple(str(each.get("id", "")) for each in said.get("dependencies", [])),
             ))
     return targets
+
+
+def parts_installed(folder: pathlib.Path, read_text: ReadText) -> set[str]:
+    """The components of what install() names; what has none is in CMake's own "Unspecified"."""
+    directories = _configuration(_replies(folder, read_text).get("codemodel"), "").get("directories", [])
+    replies = (json_of(read_text, folder / _REPLY / str(entry.get("jsonFile"))) for entry in directories)
+    return {str(each["component"]) for said in replies if isinstance(said, dict) for each in said.get("installers", []) if each.get("component")}
 
 
 def compile_flags(folder: pathlib.Path, read_text: ReadText, chosen: str) -> list[str]:
