@@ -34,6 +34,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - In a window too narrow, a long message is cut with "…" and no longer pushes the rest of the status bar out; the pointer over it shows it whole.
 - A failed test of Meson, CMake, Cargo or Go says why in the Tests panel, and each check that failed is in Problems and on its line, also when Catch2 or doctest
   wrote it to a file (`-r xml -o x.xml`).
+- A Python package that Meson builds (meson-python) no longer fails with "rebuilding the editable package failed" when it is imported: what builds it is kept in
+  its environment. One made before: "Make it again" in the Python panel.
 - Builds use the project's Python environment, as the Terminal panel does: Meson and CMake find the Python that has the project's packages. An older build
   folder keeps the Python it was made with until "Reconfigure".
 - Tests that read what a program prints no longer fail in Candide only: it asked every program for colours, and now asks the tests' runner alone.

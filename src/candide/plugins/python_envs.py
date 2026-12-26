@@ -4,6 +4,7 @@ it (`uv sync` in a terminal too), and the language server follows."""
 from __future__ import annotations
 
 import logging
+import os
 import pathlib
 import re
 import threading
@@ -16,8 +17,8 @@ from candide.core.ansi import strip_ansi
 from candide.core.core import Core
 from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
-    FOLDER, PythonProject, Replacing, creation, installation, is_incomplete, is_making, mark_incomplete, read_project, uv_program,
-    version_of,
+    FOLDER, PythonProject, Replacing, creation, installation, installing_itself, is_incomplete, is_making, mark_incomplete, python_of, read_project,
+    uv_program, version_of,
 )
 from candide.core.python_needs import Installed, changed_at, is_noted, is_outdated, needs_of, read_note, write_note
 from candide.core.python_packages import lacking
@@ -199,7 +200,8 @@ class PythonEnvs:
 
     def install_itself(self) -> None:
         """The project itself in its environment, editable. ValueError says why not."""
-        self.change(lambda python: [installation(python, "-e", ".", uv=uv_program())], "The project is not installed")
+        project = self.project() or PythonProject()
+        self.change(lambda python: installing_itself(python, project, uv=uv_program()), "The project is not installed")
 
     def build_module(self) -> None:
         """The module the project writes in Rust, built into its environment. ValueError says why not."""
@@ -215,7 +217,7 @@ class PythonEnvs:
             raise ValueError("this project has no Python environment")
         folder = folder_of(python)
         with self._alone():
-            finished = self._run(commands_for(python), {"UV_PROJECT_ENVIRONMENT": str(folder), "VIRTUAL_ENV": str(folder)})
+            finished = self._run(commands_for(python), {"UV_PROJECT_ENVIRONMENT": str(folder), "VIRTUAL_ENV": str(folder)}, python.parent)
             if finished.exit_code == 0:
                 if then is not None:
                     then()
@@ -244,9 +246,11 @@ class PythonEnvs:
             self._making.release()
             self._tell()
 
-    def _run(self, commands: list[list[str]], more: dict[str, str] | None = None) -> Finished:
+    def _run(self, commands: list[list[str]], more: dict[str, str] | None = None, programs: pathlib.Path | None = None) -> Finished:
+        """`programs`: of the environment, first on the PATH: a project may be built with the Meson that is in there."""
         # One that is active around Candide, or named by the user's shell, is not this project's.
         env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **(more or {})}
+        env["PATH"] = os.pathsep.join([str(programs or python_of(self.root / FOLDER).parent), os.environ.get("PATH", "")])
         for argv in commands:
             if self._cancelled or self._stopped:
                 return Finished(-1, True, 0.0, ())

@@ -3,7 +3,7 @@ import pathlib
 import pytest
 
 from candide.core import refused
-from candide.core.python_env import creation, read_project, version_of
+from candide.core.python_env import creation, installing_itself, read_project, version_of
 
 PACKAGE = """
 [project]
@@ -53,6 +53,31 @@ def test_the_commands_for_a_package(tmp_path):
     made, installed = creation(tmp_path, found, uv=None, with_=("dev",))
     assert made[1:] == ["-I", "-m", "venv", ".venv"]
     assert pathlib.Path(installed[0]).parts[0] == ".venv" and installed[1:] == ["-I", "-m", "pip", "install", "-e", ".[dev]"]
+
+
+MESON = PACKAGE.replace("requires = []", 'requires = ["meson-python>=0.14", "numpy", "--index-url=x"]').replace("hatchling.build", "mesonpy")
+
+
+def test_a_package_that_builds_itself_again_when_imported_keeps_its_builders(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.core.python_env.shutil.which", lambda name: None)
+    found = _project(tmp_path, MESON)
+    builders = ["meson-python>=0.14", "numpy", "ninja"]
+    kept = ["--no-build-isolation-package", "demo"]
+    into = ["uv", "pip", "install", "--python", ".venv"]
+    assert creation(tmp_path, found, uv="uv", with_=("dev",)) == [["uv", "venv", ".venv"], [*into, *builders], [*into, *kept, "-e", ".[dev]"]]
+    assert len(creation(tmp_path, found, uv="uv", itself=False)) == 2
+    _made, first, then = creation(tmp_path, found, uv=None)
+    assert first[4:] == ["install", *builders] and then[4:] == ["install", "--no-build-isolation", "-e", "."]
+    python = tmp_path / ".venv" / "bin" / "python"
+    into[-1] = str(python)
+    assert installing_itself(python, found, uv="uv") == [[*into, *builders], [*into, *kept, "-e", "."]]
+    assert installing_itself(python, _project(tmp_path, PACKAGE + "\n"), uv="uv") == [[*into, "-e", "."]]
+    (tmp_path / "uv.lock").touch()
+    assert creation(tmp_path, _project(tmp_path, MESON), uv="uv", with_=("dev",)) == [
+        ["uv", "sync", "--extra", "dev", "--no-install-project"],
+        ["uv", "pip", "install", "--python", ".venv", *builders],
+        ["uv", "sync", "--inexact", "--extra", "dev", *kept],
+    ]
 
 
 def test_without_uv_another_python_of_this_computer_makes_it(tmp_path, monkeypatch):

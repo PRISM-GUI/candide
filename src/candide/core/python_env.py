@@ -29,6 +29,8 @@ _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
 _FOR_WORK = ("dev", "test", "tests", "testing")
 # Building one of these compiles the project's C, C++ or Rust: not done without being asked.
 _COMPILES = ("mesonpy", "scikit_build_core", "maturin", "setuptools_rust", "sipbuild", "pybind11")
+_REBUILDS = "mesonpy"
+_REQUIREMENT = re.compile(r"[A-Za-z0-9][^\n]*")  # never an option of the command
 _UV_PLACES = ("~/.local/bin", "~/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin")  # a Mac's Dock gives a short PATH
 
 
@@ -38,6 +40,10 @@ class PythonProject:
     package: bool = False  # it can be installed
     declared: bool = False  # its pyproject.toml has a [project] table
     compiles: bool = False
+    # What builds it, when that must stay in its environment: one of Meson's, installed editable, is built again when it is
+    # imported. https://mesonbuild.com/meson-python/how-to-guides/editable-installs.html
+    builders: tuple[str, ...] = ()
+    name: str = ""
     extras: tuple[str, ...] = ()
     groups: tuple[str, ...] = ()
     files: tuple[str, ...] = ()  # requirements files, without a [project] table
@@ -78,17 +84,29 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
     if not isinstance(table, dict) and not setup and not files:
         return None
     declared = isinstance(table, dict)
-    backend = said.get("build-system")
-    backend = str(backend.get("build-backend", "")) if isinstance(backend, dict) else ""
+    system = said.get("build-system")
+    backend = str(system.get("build-backend", "")) if isinstance(system, dict) else ""
     return PythonProject(
         by_uv=declared and (root / "uv.lock").is_file(),
         package=setup or bool(backend),
         declared=declared,
         compiles=backend.startswith(_COMPILES),
+        builders=_builders(system.get("requires")) if backend == _REBUILDS else (),
+        name=_name(table) if declared else "",
         extras=_names(table.get("optional-dependencies")) if declared else (),
         groups=_names(said.get("dependency-groups")),
         files=() if declared else files,
     )
+
+
+def _builders(requires: object) -> tuple[str, ...]:
+    said = [str(each) for each in requires] if isinstance(requires, list) else []
+    return (*filter(_REQUIREMENT.fullmatch, said), *(["ninja"] if shutil.which("ninja") is None else []))
+
+
+def _name(table: dict) -> str:
+    name = str(table.get("name", ""))
+    return name if _NAME.fullmatch(name) else ""
 
 
 def pyproject_of(root: pathlib.Path) -> dict:
@@ -141,17 +159,24 @@ def creation(
         return _with_pip(root, project, version, extras, groups, files, itself)
     python = ["--python", version] if version else []
     if project.by_uv:
-        only = [] if itself else ["--no-install-project"]
-        return [[uv, "sync", *(["--inexact"] if keep else []), *python, *_each("--extra", extras), *_each("--group", groups), *only]]
+        chosen = [*python, *_each("--extra", extras), *_each("--group", groups)]
+        alone = [uv, "sync", *(["--inexact"] if keep else []), *chosen, "--no-install-project"]
+        if not itself:
+            return [alone]
+        if not project.builders:
+            return [[uv, "sync", *(["--inexact"] if keep else []), *chosen]]
+        builders = [uv, "pip", "install", "--python", FOLDER, *project.builders]
+        return [alone, builders, [uv, "sync", "--inexact", *chosen, *_not_apart(project, uv)]]
     made = [uv, "venv", *(["--clear"] if folder.exists() else []), *python, FOLDER]
     if itself and project.package:
-        wanted = [*_editable(extras), *_each("--group", groups)]
+        wanted = [*_not_apart(project, uv), *_editable(extras), *_each("--group", groups)]
     elif project.declared:
         wanted = ["-r", "pyproject.toml", *_each("--extra", extras), *_each("--group", groups)]
     else:
         wanted = _each("--group", groups)
     wanted += _each("-r", files)
-    return [made, *([[uv, "pip", "install", "--python", FOLDER, *wanted]] if wanted else [])]
+    builders = project.builders if itself and project.package else ()
+    return [made, *([uv, "pip", "install", "--python", FOLDER, *each] for each in (builders, wanted) if each)]
 
 
 def is_making(command: list[str]) -> bool:
@@ -166,14 +191,28 @@ def installation(python: pathlib.Path, *packages: str, uv: str | None) -> list[s
     return [uv, "pip", "install", "--python", str(python), *packages]
 
 
+def installing_itself(python: pathlib.Path, project: PythonProject, *, uv: str | None) -> list[list[str]]:
+    """The commands that add the project itself to its environment, editable."""
+    builders = [installation(python, *project.builders, uv=uv)] if project.builders else []
+    return [*builders, installation(python, *_not_apart(project, uv), "-e", ".", uv=uv)]
+
+
+def _not_apart(project: PythonProject, uv: str | None) -> list[str]:
+    """Built with what is in its environment, not with copies in a folder that goes away."""
+    if not project.builders:
+        return []
+    return ["--no-build-isolation-package", project.name] if uv is not None and project.name else ["--no-build-isolation"]
+
+
 def _with_pip(root, project, version, extras, groups, files, itself) -> list[list[str]]:
     python = _python_named(version) if version else sys.executable
     if project.declared and not (itself and project.package):
         raise ValueError("installing the dependencies alone needs uv: https://docs.astral.sh/uv")
     clear = ["--clear"] if (root / FOLDER).exists() else []
-    wanted = [*(_editable(extras) if itself and project.package else []), *_each("--group", groups), *_each("-r", files)]
-    pip = [str(_python_of(pathlib.Path(FOLDER))), *PIP, "install"]
-    return [[python, "-I", "-m", "venv", *clear, FOLDER], *([[*pip, *wanted]] if wanted else [])]
+    with_itself = itself and project.package
+    wanted = [*([*_not_apart(project, None), *_editable(extras)] if with_itself else []), *_each("--group", groups), *_each("-r", files)]
+    pip = [str(python_of(pathlib.Path(FOLDER))), *PIP, "install"]
+    return [[python, "-I", "-m", "venv", *clear, FOLDER], *([*pip, *each] for each in (project.builders if with_itself else (), wanted) if each)]
 
 
 def _python_named(version: str) -> str:
@@ -191,7 +230,7 @@ def _each(option: str, names: list[str]) -> list[str]:
     return [part for name in names for part in (option, name)]
 
 
-def _python_of(environment: pathlib.Path) -> pathlib.Path:
+def python_of(environment: pathlib.Path) -> pathlib.Path:
     return environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
