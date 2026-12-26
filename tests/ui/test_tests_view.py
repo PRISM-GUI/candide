@@ -1,4 +1,7 @@
+from candide.plugins.build_model import BuildModel
+from candide.plugins.build_model import Test as BuildTest
 from candide.plugins.pytest_model import Test
+from candide.ui.meson_tests import suites_of
 from candide.ui.tests_view import TestsTree, summary
 
 
@@ -80,3 +83,26 @@ def test_flat_names_are_shown_whole_one_row_each():
 def test_the_summary():
     assert summary([], "").startswith("Find") and summary([TESTS[0][1]], "Running") == "Running… 1 passed"
     assert summary([], "Looking for tests") == "Looking for tests…"
+
+
+def test_the_tests_of_a_build_are_under_their_suites_the_others_after():
+    tree, tests = TestsTree(), dict([_test("walk", "FAIL"), _test("add"), _test("run"), _test("zero")])
+    suites = {"walk": "slow", "run": "slow", "zero": "fast/er"}
+    tree.show(tests, flat=True, suites=suites)
+    assert _rows(tree) == {
+        ("fast/er", "", "added"): {("zero", "", "added"): {}},
+        ("slow", "1 failed, 1 passed", "error"): {("run", "", "added"): {}, ("walk", "", "error"): {}},
+        ("add", "", "added"): {},
+    }
+    tree.show(tests, True, flat=True, suites=suites)  # the failed ones alone: a suite still runs whole
+    assert tree.names_of(tree.key_of(tree.root_at(0))) == ["walk", "run"] and tree.names_of("add") == ["add"]
+
+
+def test_suites_are_told_when_they_tell_tests_apart(tmp_path):
+    def of(*tests):
+        return suites_of(BuildModel(tmp_path, tests=tuple(BuildTest(name, suites) for name, suites in tests)))
+
+    assert of(("a", ("net", "slow")), ("b", ())) == {"a": "net"} and of(("a", ("net",)), ("b", ("net",))) == {}
+    (tmp_path / "meson-info").mkdir()  # Meson puts the project before
+    assert of(("a", ("p:net",)), ("b", ("p",))) == {"a": "net"} and of(("a", ("p",)), ("b", ("p",))) == {}
+    assert of(("a", ("p:net",)), ("b", ("sub",))) == {"a": "p: net", "b": "sub"}

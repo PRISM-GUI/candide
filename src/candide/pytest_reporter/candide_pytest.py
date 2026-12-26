@@ -1,15 +1,18 @@
 """Loaded into the project's own pytest (`-p candide_pytest`): writes each test found and each
 result, one JSON object a line, to the file CANDIDE_PYTEST_REPORT names.
 
-Runs in the project's Python, whatever it has: only the standard library here.
+Runs in the project's Python, whatever it has: only the standard library and pytest here.
 """
 
 import json
 import os
 import re
 
+import pytest
+
 REPORT = "CANDIDE_PYTEST_REPORT"
 ONE_PROCESS = "CANDIDE_PYTEST_ONE_PROCESS"  # a debugger follows this process only
+REPEAT = "CANDIDE_PYTEST_REPEAT"  # as many times at most, until a test fails
 _MAX_MESSAGE = 2000
 _COLOURS = re.compile(r"\x1b\[[0-9;]*m")
 _PLACES = (
@@ -19,7 +22,8 @@ _PLACES = (
 
 
 def pytest_load_initial_conftests(early_config, args):
-    if os.environ.get(ONE_PROCESS) and early_config.pluginmanager.hasplugin("xdist"):
+    # The tests repeat in this process too: xdist shares them out once.
+    if (os.environ.get(ONE_PROCESS) or os.environ.get(REPEAT)) and early_config.pluginmanager.hasplugin("xdist"):
         args.append("-n0")
 
 
@@ -28,6 +32,27 @@ def pytest_configure(config):
     # An xdist worker says nothing: the process that started it hears every result.
     if path and not hasattr(config, "workerinput"):
         config.pluginmanager.register(_Reporter(config, path), "candide-reporter")
+        if os.environ.get(REPEAT) and not config.option.collectonly:
+            config.pluginmanager.register(_Repeater(int(os.environ[REPEAT])), "candide-repeater")
+
+
+class _Repeater:
+    """Runs the tests again and again, each time as pytest does: what the fixtures made is taken down in between."""
+
+    def __init__(self, times):
+        self._times = times
+        self._inside = False
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtestloop(self, session):
+        if self._inside:
+            return None  # pytest's own
+        self._inside = True
+        for _ in range(self._times):
+            session.config.hook.pytest_runtestloop(session=session)
+            if session.testsfailed:
+                break
+        return True
 
 
 class _Reporter:

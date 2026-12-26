@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 from prism import icons
 
 from candide.plugins.pytest_model import Test, Tests, counts, parts
 
 RUN = icons.play
+SUITE = "suite:"  # begins the key of a group of a build's tests
 # A result's icon and tone; a group shows its worst.
 _LOOKS = {
     "FAIL": (icons.error, "error"),
@@ -45,13 +46,18 @@ class TestsTree:
         self._ids: dict[str, int] = {}
         self._keys: list[str] = []
         self._levels: Callable[[str], list[str]] = parts
+        self._names: dict[str, list[str]] = {}  # the tests of a suite, by its key
 
-    def show(self, tests: Tests, failed_only: bool = False, *, flat: bool = False) -> None:
-        """`flat`: one row a test, whatever its name (Meson's)."""
-        self._levels = (lambda id: [id]) if flat else parts
+    def show(self, tests: Tests, failed_only: bool = False, *, flat: bool = False, suites: Mapping[str, str] | None = None) -> None:
+        """`flat`: one row a test, whatever its name (Meson's), under its suite if it has one."""
+        suites = suites or {}
+        self._levels = (lambda id: [SUITE + suites[id], id] if id in suites else [id]) if flat else parts
+        self._names = {}
+        for id, suite in suites.items():
+            self._names.setdefault(SUITE + suite, []).append(id)
         shown = {id: test for id, test in tests.items() if test.bad or not failed_only}
         self._tests, self._children, self._under, self._above = shown, {"": []}, {}, {}
-        for test in sorted(shown.values(), key=lambda test: (self._levels(test.id)[0], test.line)):
+        for test in sorted(shown.values(), key=lambda test: (flat and test.id not in suites, self._levels(test.id)[0], test.line)):
             above = ""
             for key in self._levels(test.id):
                 if key not in self._under:
@@ -68,6 +74,10 @@ class TestsTree:
 
     def key_of(self, node: int) -> str:
         return self._keys[node]
+
+    def names_of(self, key: str) -> list[str]:
+        """What to ask the build for, to run the row `key`: a suite is all its tests, shown or not."""
+        return self._names.get(key, [key])
 
     def test_of(self, node: int) -> Test | None:
         """The row's test, or the first one of a group."""
@@ -111,7 +121,7 @@ class TestsTree:
     def label(self, node: int) -> str:
         levels = self._levels(self._keys[node])
         if self._levels is not parts:
-            return levels[0]
+            return levels[-1].removeprefix(SUITE)
         if len(levels) == 1:
             return pathlib.PurePosixPath(levels[0]).name
         return levels[-1].removeprefix(levels[-2]).removeprefix("::")
@@ -122,7 +132,7 @@ class TestsTree:
         if not self._children.get(key):
             (test,) = tests or (None,)
             return "" if test is None else _first_line(test.message) or _seconds(test.seconds)
-        folder = str(pathlib.PurePosixPath(key).parent) if self.is_file(node) else "."
+        folder = str(pathlib.PurePosixPath(key).parent) if self.is_file(node) and self._levels is parts else "."
         said = [counts(tests) if any(test.bad for test in tests) else "", "" if folder == "." else folder]
         return "  ".join(filter(None, said))
 

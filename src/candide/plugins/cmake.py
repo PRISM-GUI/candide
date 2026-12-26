@@ -9,8 +9,10 @@ import pathlib
 import re
 import shutil
 import threading
+from collections import Counter
 
 from candide.core import machine, memory_checks
+from candide.core.ansi import strip_ansi
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, is_vendored
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
@@ -56,6 +58,7 @@ _COUNTED = re.compile(r"--coverage|-fprofile-arcs|-ftest-coverage")
 # An app started from the macOS Dock has a short PATH.
 _MORE_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/Applications/CMake.app/Contents/bin")
 _LISTING_SECONDS = 30.0
+_TEST_STARTS = re.compile(r"\s*Start\s+(\d+): ")
 # What CMake 4 says of a project written for a CMake before 3.5, and the option it then names: the project is built as it was.
 _TOO_OLD = "Compatibility with CMake < 3.5 has been removed"
 _OLD_PROJECT = "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
@@ -277,10 +280,11 @@ class CMakePlugin(SetUpPlugin):
         files = self._own_files()
         return SetupChoices(cmake_options(files, self._own_text), (), toolchain_files(files, self._own_text), tuple(self.presets()))
 
-    def test(self, names: list[str] | None = None) -> RunResult:
+    def test(self, names: list[str] | None = None, repeat: int = 1) -> RunResult:
         """Build the active folder, then run its tests with ctest, or only those of `names`; their results become facts.
-        In a folder built with --coverage, the lines they ran too."""
-        return self._test(names or [])
+        In a folder built with --coverage, the lines they ran too. `repeat`: each up to that many times, until it fails: for a
+        test that fails now and then."""
+        return self._test(names or [], repeat)
 
     def _configured(self, argv_of) -> RunResult:
         folder = self._core.workspace.active_build
@@ -354,17 +358,19 @@ class CMakePlugin(SetUpPlugin):
             self._publish(folder.path)
         return result
 
-    def _test(self, names: list[str]) -> RunResult:
+    def _test(self, names: list[str], repeat: int = 1) -> RunResult:
         built = self._compile(self._targets_of(names))  # ctest runs what is there, be it older than the files
         if _stopped(built):
             return built
         chosen = ["-R", f"^({'|'.join(map(_quoted, names))})$"] if names else []
+        again = ["--repeat", f"until-fail:{repeat}"] if repeat > 1 else []
         return self._ctest(
             names,
             lambda folder: [
                 "--test-dir", str(folder), *self._config(folder, "-C"), "--no-tests=ignore",
-                "--parallel", str(machine.processors()), *chosen,
+                "--parallel", str(machine.processors()), *again, *chosen,
             ],
+            repeat > 1,
         )
 
     def _targets_of(self, names: list[str]) -> list[str]:
@@ -372,14 +378,19 @@ class CMakePlugin(SetUpPlugin):
         model = self.model()
         return targets_of_tests(model, names, self._core.runner.read_text) if names and model is not None else []
 
-    def _ctest(self, names: list[str], asked) -> RunResult:
+    def _times_run(self, _model: BuildModel, finished: Finished) -> int:
+        """ctest's report has only the last run of each."""
+        started = Counter(found[1] for line in finished.lines if (found := _TEST_STARTS.match(strip_ansi(line))))
+        return max(started.values(), default=0)
+
+    def _ctest(self, names: list[str], asked, repeats: bool = False) -> RunResult:
         """`names`: empty when all tests run, for the history."""
 
         def argv(folder: pathlib.Path) -> list[str]:
             (folder / RESULTS_FILE).unlink(missing_ok=True)
             return [program("ctest"), *asked(folder), "--output-on-failure", "--output-junit", str(folder / RESULTS_FILE)]
 
-        return self._run_tests(names, argv)
+        return self._run_tests(names, argv, repeats)
 
     def _activate(self, preferred: str | None) -> str | None:
         name = super()._activate(preferred)

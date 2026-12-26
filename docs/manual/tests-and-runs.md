@@ -14,7 +14,12 @@ CMocka, GoogleTest and TAP.
 
 A test of Meson or CMake is a whole program: each check that failed in it has its line in Problems, as Catch2, doctest, GoogleTest, Qt Test and
 others print it. Candide also reads what Catch2 and doctest write to a file (`args : ['-r', 'xml', '-o', 'x.xml']`, or `junit`) instead of the terminal.
+Its tests are listed by suite (Meson) or by label (CMake), when that tells them apart; the arrow of a suite runs all of it. A test of several is under the first.
 In a folder you trust, builds and their tests use the project's Python environment, as the Terminal panel does.
+
+A test that fails now and then: right-click it, "Run Until It Fails". It runs up to 100 times, one after another, and stops at the first failure, whose
+output is kept; the status bar says at which run. This works for pytest, Meson and CMake, for one test, a file or a suite. Agents have it as `repeat`.
+In a Meson project, a test stopped for being too slow also offers "Run Without Its Time Limit".
 
 Tick "Run on save" and what ran last (all the tests, a file, one test, those that failed) runs again each time you save a file, until
 you take the tick away or close Candide. A page of text does not count.

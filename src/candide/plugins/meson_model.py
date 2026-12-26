@@ -3,6 +3,7 @@ it was set up with and its last test results. Pure: files are read through `read
 
 import ast
 import configparser
+import dataclasses
 import json
 import pathlib
 import re
@@ -170,4 +171,14 @@ def _results(text: str | None) -> tuple[TestResult, ...]:
         results.append(
             TestResult(name, str(item.get("result", "")), float(item.get("duration", 0.0)), _said(item), started=float(item.get("startTime") or 0.0))
         )
-    return tuple(results)
+    named: dict[str, list[TestResult]] = {}
+    for result in results:
+        named.setdefault(result.name, []).append(result)
+    return tuple(map(_as_one, named.values()))
+
+
+def _as_one(runs: list[TestResult]) -> TestResult:
+    """The runs of a repeated test: the one that failed, whatever came after. Meson interrupts the others then."""
+    ended = [run for run in runs if run.result != "INTERRUPT"] or runs
+    told = next((run for run in ended if run.result in FAILED), ended[-1])
+    return dataclasses.replace(told, runs=len(ended))

@@ -503,3 +503,41 @@ def test_the_build_files_changed_since_the_folder_was_made_are_told(project):
     file.write_text(file.read_text().replace("nonsense(\n", "\n"))
     assert core.commands.run("meson.reconfigure").exit_code == 0
     assert core.commands.run("meson.outdated") == []
+
+
+FLAKY = """#include <stdio.h>
+int main(void) {
+    int n = 0;
+    FILE *kept = fopen("runs.txt", "r");
+    if (kept) { fscanf(kept, "%d", &n); fclose(kept); }
+    kept = fopen("runs.txt", "w");
+    fprintf(kept, "%d", n + 1);
+    fclose(kept);
+    return n % 4 == 3;
+}
+"""
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_a_test_runs_again_until_it_fails(project):
+    (project / "flaky.c").write_text(FLAKY)
+    with (project / "meson.build").open("a") as file:
+        file.write("test('flaky', executable('flaky', 'flaky.c'), workdir: meson.project_source_root())\n")
+    core = _built(project)
+    result = core.commands.run("meson.test", names=["flaky"], repeat=50)
+    assert (result.runs, result.failed_tests, (project / "runs.txt").read_text()) == (4, ("flaky",), "4")
+    assert "failed at run 4" in str(result)
+    result = core.commands.run("meson.test", names=["flaky"], repeat=3)
+    assert (result.runs, result.exit_code) == (3, 0) and "3 runs, none failed" in str(result)
+    assert core.commands.run("meson.test", names=["flaky"]).runs == 0
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_a_slow_test_can_run_without_its_time_limit(project):
+    with (project / "meson.build").open("a") as file:
+        file.write("test('slow', find_program('sleep'), args: ['2'], timeout: 1)\n")
+    core = _built(project)
+    assert core.commands.run("meson.test", names=["slow"]).failed_tests == ("slow",)
+    assert core.commands.run("meson.test", names=["slow"], time_limit=False).exit_code == 0

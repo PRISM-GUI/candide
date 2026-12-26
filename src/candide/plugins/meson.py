@@ -161,10 +161,13 @@ class MesonPlugin(SetUpPlugin):
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return relative
 
-    def test(self, names: list[str] | None = None) -> RunResult:
+    def test(self, names: list[str] | None = None, repeat: int = 1, time_limit: bool = True) -> RunResult:
         """Run the active folder's tests, or only those of `names`; their results become facts.
-        In a folder built with b_coverage, the lines they ran too."""
-        return self._test(names or [])
+        In a folder built with b_coverage, the lines they ran too. `repeat`: up to that many times, one after another,
+        until one fails: for a test that fails now and then. Without `time_limit`, a slow one is not stopped."""
+        # One at a time: a test beside itself fails for a file or a port that both use.
+        again = ["--repeat", str(repeat), "--maxfail", "1", "--num-processes", "1"] if repeat > 1 else []
+        return self._test(names or [], [*again, *([] if time_limit else ["--timeout-multiplier", "0"])])
 
     def reconfigure(self) -> RunResult:
         """Run Meson again on the active folder (after a meson.build change)."""
@@ -287,14 +290,16 @@ class MesonPlugin(SetUpPlugin):
         finished = self._wrap_command(parts)
         return finished.exit_code == 0, "\n".join(finished.lines)
 
-    def _test(self, names: list[str]) -> RunResult:
+    def _test(self, names: list[str], how: list[str] | None = None) -> RunResult:
         built = []
         if self._jobs_asked():  # `meson test` builds what it runs, with as many jobs as ninja likes
             compiled = self._built(lambda folder: [*self._build_argv(folder, []), *self._only_for(folder, names)], whole=not names)
             if compiled.cancelled or compiled.exit_code != 0:
                 return compiled
             built = ["--no-rebuild"]
-        return self._run_tests(names, lambda folder: [*meson_program(), "test", "-C", str(folder), *built, "--print-errorlogs", *names])
+        how = how or []
+        argv = [*built, "--print-errorlogs", *how, *names]
+        return self._run_tests(names, lambda folder: [*meson_program(), "test", "-C", str(folder), *argv], "--repeat" in how)
 
     def _only_for(self, folder: pathlib.Path, names: list[str]) -> list[str]:
         """So that a build makes what the tests `names` run, and no more."""

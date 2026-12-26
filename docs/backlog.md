@@ -38,7 +38,7 @@ Done the same day: the form that sets a folder up knows the project's options, m
 sources, run, debug and go to definition; several options at once, told from their defaults; libraries found; clean, install,
 package, delete a folder. Left:
 
-- [ ] Tests: one suite or label, repeated until one fails, under valgrind, with a longer time limit
+- [x] Tests: one suite or label, repeated until one fails, without the time limit. Left: under valgrind
 - [ ] What a target depends on, and what depends on it
 - [ ] Two build folders compared: which options differ
 - [ ] Meson: `devenv` in a terminal, `format` for `meson.build`; CMake: package and workflow presets, components when installing

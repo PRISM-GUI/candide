@@ -20,11 +20,14 @@ from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, sec
 from candide.plugins.pytest_tests import CHANNEL
 from candide.plugins.run import language_of_build
 from candide.ui import panel_icons
-from candide.ui.meson_tests import as_tests
-from candide.ui.tests_view import summary
+from candide.ui.meson_tests import TIMED_OUT, as_tests, suites_of
+from candide.ui.tests_view import SUITE, summary
 
 PANEL = "tests"
-MENU = ["Run", "Debug", "Profile", "Open", "-", "Copy name", "Copy error"]
+UNTIL_IT_FAILS, NO_LIMIT = "Run Until It Fails", "Run Without Its Time Limit"
+_REPEAT = 100  # times at most
+_REPEATED = ("meson", "cmake")  # whose tests can
+MENU = ["Run", UNTIL_IT_FAILS, "Debug", "Profile", "Open", "-", "Copy name", "Copy error"]
 BUILD_MENU = ["Run", "-", "Copy name", "Copy error"]
 ASK = "Ask an agent\u2026"
 _COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}", "fpga": "fpga.simulate {id}"}
@@ -176,7 +179,9 @@ class TestsSide:
             return MENU + ask
         tools = [] if test is None or doc_place(test.id) else ["Debug", "Profile"] if self._system in COMPILED else ["Debug"] if self._system == "node" else []
         place = ["Open"] if test is not None and test.path else []
-        return ["Run", *tools, *place, *BUILD_MENU[1:], *ask]
+        again = [UNTIL_IT_FAILS] if self._system in _REPEATED else []
+        slow = [NO_LIMIT] if self._system == "meson" and test is not None and test.message.startswith(TIMED_OUT) else []
+        return ["Run", *slow, *again, *tools, *place, *BUILD_MENU[1:], *ask]
 
     def _selected_test(self) -> Test | None:
         """None on a row that groups several."""
@@ -214,7 +219,7 @@ class TestsSide:
             self._note_passed(runner)
         w.tests_by_pytest.value = _PYTEST in runners
         w.tests_counted.value = _PYTEST in runners or self._system in COUNT_LINES
-        w.tests_source.show(tests, w.tests_failed_only.value, flat=runners == (_BUILD,) and self._system not in TOOLCHAINS)
+        w.tests_source.show(tests, w.tests_failed_only.value, flat=runners == (_BUILD,) and self._system not in TOOLCHAINS, suites=suites_of(self._model))
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
         if failed - self._unfolded:
@@ -222,22 +227,23 @@ class TestsSide:
         self._unfolded = failed
         w.tests_summary.value = self._summary(tests)
 
-    def run(self, ids: list[str] | None = None) -> None:
-        """`ids`: tests, files or groups of them; all of them without."""
+    def run(self, ids: list[str] | None = None, **how) -> None:
+        """`ids`: tests, files or groups of them; all of them without. `how`: `repeat` or `time_limit`, for who has them."""
         self._last = ids
+        ids = None if ids is None else [name for id in ids for name in self.w.tests_source.names_of(id)]
         for runner in self._runners():
             chosen = None if ids is None else [id for id in ids if self._by_build(id) == (runner == _BUILD)]
             if chosen == []:
                 continue
             coverage = {"coverage": self.w.tests_coverage.value} if runner == _PYTEST or self._system in COUNT_LINES else {}
             if runner == _BUILD:
-                self._run_built(chosen, coverage)
+                self._run_built(chosen, coverage | how)
             else:
-                self._start("tests.run", ids=chosen, **coverage)
+                self._start("tests.run", ids=chosen, **coverage, **how)
 
-    def _run_built(self, names: list[str] | None, coverage: dict[str, bool]) -> None:
-        if self.w._meson.has_folder(lambda: self._run_built(names, coverage)):
-            self._start(f"{self._system}.test", names=names, **coverage)
+    def _run_built(self, names: list[str] | None, how: dict[str, object]) -> None:
+        if self.w._meson.has_folder(lambda: self._run_built(names, how)):
+            self._start(f"{self._system}.test", names=names, **how)
 
     def saved(self, paths: list[str]) -> None:
         """By the user. When the box is ticked, what ran last runs again: after the run that goes on, if one does."""
@@ -330,6 +336,10 @@ class TestsSide:
             return
         if label == "Run":
             self.run([source.key_of(node)])
+        elif label == UNTIL_IT_FAILS:
+            self.run([source.key_of(node)], repeat=_REPEAT)
+        elif label == NO_LIMIT:
+            self.run([source.key_of(node)], time_limit=False)
         elif label == "Debug":
             self._debug(source.key_of(node))
         elif label == "Profile":
@@ -340,7 +350,7 @@ class TestsSide:
         elif label == ASK and (test := self._selected_test()) is not None:
             self._ask_about(test)
         elif label == "Copy name":
-            self._copy(source.key_of(node))
+            self._copy(source.key_of(node).removeprefix(SUITE))
         elif label == "Copy error":
             self._copy(source.message_of(node))
 

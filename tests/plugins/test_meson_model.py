@@ -160,3 +160,11 @@ def test_how_a_test_is_run(tmp_path):
     (folder / "meson-info" / "intro-tests.json").write_text(json.dumps(said))
     quick, old = read_model(folder, lambda path: path.read_text() if path.is_file() else None).tests
     assert (quick.command, quick.folder, quick.environment) == ((f"{folder}/hello", "--fast"), "", (("MODE", "x"),)) and old.command == ()
+
+
+def test_the_runs_of_a_repeated_test_are_one_result_the_failed_one(tmp_path):
+    (tmp_path / "meson-logs").mkdir()
+    runs = [("OK", 1.0), ("FAIL", 2.0), ("INTERRUPT", 3.0), ("INTERRUPT", 4.0)]
+    lines = [json.dumps({"name": "p:now and then", "result": result, "duration": seconds}) for result, seconds in runs]
+    (tmp_path / "meson-logs" / "testlog.json").write_text("\n".join(lines))
+    assert _model(tmp_path).results == (TestResult("now and then", "FAIL", 2.0, runs=2),)

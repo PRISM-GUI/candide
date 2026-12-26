@@ -26,6 +26,10 @@ def _not_started(program: str, error: OSError) -> str:
     return f"cannot run {program}: {error.strerror or error}"
 
 
+def said_of_runs(runs: int, failed: bool) -> str:
+    return f"failed at run {runs}" if failed else f"{runs} runs, none failed"
+
+
 @dataclass(frozen=True)
 class RunResult:
     command: str
@@ -39,6 +43,7 @@ class RunResult:
     note: str = ""  # what else there is to know of what was made
     not_found: tuple[str, ...] = ()  # the Python modules that the build, or some of the tests, failed without
     out_of_memory: bool = False  # a compiler was stopped for lack of it
+    runs: int = 0  # how many times tests that were to repeat did; 0 when they were not
 
     def __str__(self) -> str:
         """One line for the status bar."""
@@ -54,6 +59,8 @@ class RunResult:
         if self.failed_tests:
             more = len(self.failed_tests) - _NAMED
             details.append(f"tests {', '.join(self.failed_tests[:_NAMED])}{f' and {more} more' if more > 0 else ''}")
+        if self.runs:
+            details.append(said_of_runs(self.runs, bool(self.failed_tests)))
         if self.out_of_memory:
             details.append("the memory ran out")
         if self.not_found:

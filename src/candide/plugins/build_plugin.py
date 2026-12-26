@@ -262,7 +262,7 @@ class BuildPlugin:
         )
         return longest(ran, objects, finished.seconds)
 
-    def _run_tests(self, names: list[str], argv_of) -> RunResult:
+    def _run_tests(self, names: list[str], argv_of, repeats: bool = False) -> RunResult:
         """Runs the active folder's tests; their results, and the lines they ran, become facts."""
         started, model, checks = time.time(), self.model(), self._core.memory_checks
         counts_lines = model is not None and self._counts_lines(model)
@@ -273,13 +273,17 @@ class BuildPlugin:
             made = self._read_model(folder)
             if not checks.leaks_refused and any(LEAKS_REFUSED in result.output for result in made.results):
                 checks.leaks_refused = True
-                return self._run_tests(names, argv_of)
+                return self._run_tests(names, argv_of, repeats)
             counted = coverage_model.counted(*self._lines_run(folder, started)) if counts_lines else coverage_model.Counted()
             failed = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, counted.facts)])
             lacking = modules_not_found(result.output for result in made.results if result.result in FAILED)
-            return result_of(finished, failed_tests=failed, coverage=counted.said, not_found=lacking)
+            return result_of(finished, failed_tests=failed, coverage=counted.said, not_found=lacking, runs=self._times_run(made, finished) if repeats else 0)
 
         return self._on_active(argv_of, True, facts, env=OWN_COLOURS | checks.environment(stops=True))
+
+    def _times_run(self, model: BuildModel, _finished: Finished) -> int:
+        """How many times the test that repeated most did."""
+        return max((result.runs for result in model.results), default=0)
 
     def _lines_run(self, folder: pathlib.Path, started: float) -> tuple[list[Fact], str]:
         gcov = gcov_coverage.gcov_of(*self._compiler(folder))

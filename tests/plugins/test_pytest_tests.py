@@ -323,3 +323,42 @@ def test_the_configuration_of_a_python_project_below_the_opened_folder_counts(tm
         assert list(_results(core)) == ["bindings/python/tests/test_a.py::check_this"]
     finally:
         core.close()
+
+
+NOW_AND_THEN = """
+import pathlib
+import pytest
+
+COUNT = pathlib.Path(__file__).with_name("count.txt")
+
+
+@pytest.fixture
+def number():
+    n = int(COUNT.read_text()) if COUNT.exists() else 0
+    yield n
+    COUNT.write_text(str(n + 1))
+
+
+def test_now_and_then(number):
+    assert number % 4 != 3
+
+
+def test_always():
+    pass
+"""
+
+
+def test_tests_run_again_until_one_fails(make, tmp_path):
+    core = make({"test_a.py": NOW_AND_THEN})
+    run = core.commands.run("tests.run", repeat=50)
+    assert (run.runs, (tmp_path / "count.txt").read_text()) == (4, "4") and "1 failed, 1 passed, failed at run 4" in str(run)
+    run = core.commands.run("tests.run", ids=["test_a.py::test_now_and_then"], repeat=3)
+    assert (run.runs, run.exit_code) == (3, 0) and str(run).startswith("1 passed, 3 runs, none failed")
+
+
+def test_tests_that_xdist_shares_out_run_again_in_one_process(make, tmp_path):
+    core = make({"test_a.py": NOW_AND_THEN, "pytest.ini": "[pytest]\naddopts = -n 2\n"})
+    run = core.commands.run("tests.run", repeat=50)
+    if "unrecognized arguments" in run.problem:
+        pytest.skip("needs pytest-xdist")
+    assert run.runs == 4

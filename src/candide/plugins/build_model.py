@@ -71,6 +71,7 @@ class TestResult:
     failed_at: tuple[str, int] | None = None  # the line of the project (from 0), when the tool says it
     written_at: tuple[str, int] | None = None  # the same, of the test itself
     started: float = 0.0  # when, in seconds since 1970; 0 when the tool does not say it
+    runs: int = 1  # how many times it ran, one after another
 
 
 @dataclass(frozen=True)

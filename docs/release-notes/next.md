@@ -46,6 +46,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - **The completions know what is in memory** once a cell of a script or of a notebook has run: the columns of a data frame, the keys of a dictionary. The line
   under a script's results has them too, and takes several lines (Shift+Enter).
 - A completion replaces all of what it stands for: `"./big-f` no longer becomes `"./big-big-file`, nor `d["a-k"]` a key with four quotes.
+- **A test that fails now and then** can be run until it does, up to 100 times: right-click it in the Tests panel (pytest, Meson, CMake).
+- **Tests of Meson and CMake** are listed by suite or label, and a whole suite runs from its row.
 - **Switch Code/Test** (Ctrl+Alt+Shift+T) goes from a file to its tests, and back.
 - **Extract Variable, Extract Function, Inline Variable** (Ctrl+Alt+V, Ctrl+Alt+M, Ctrl+Alt+I), for Python without any tool to install, and for C, C++, Rust, Go and TypeScript
   through their language servers. The new name is selected where it is used too: type a better one.

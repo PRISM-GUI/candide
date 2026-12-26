@@ -475,3 +475,15 @@ def test_a_library_kept_in_the_project_is_told_from_its_own_parts(opened, projec
     assert {target.name: target.part for target in model.targets} == {"app": "", "util": "", "checks": "", "tiny": "tiny"}
     assert ("Threads", "cmake") in [(library.name, library.found_by) for library in model.libraries]
     assert [option.name for option in run("cmake.setup_choices").options] == ["WITH_X", "MODE", "CHECKS_X"]
+
+
+def test_a_test_runs_again_until_it_fails(opened, project):
+    counting = "n = int(open('n.txt').read()) if __import__('os').path.exists('n.txt') else 0\nopen('n.txt', 'w').write(str(n + 1))\nraise SystemExit(n % 4 == 3)\n"
+    (project / "flaky.py").write_text(counting, encoding="utf-8")
+    with (project / "CMakeLists.txt").open("a", encoding="utf-8") as file:
+        file.write(f'\nadd_test(NAME flaky COMMAND "{pathlib.Path(sys.executable).as_posix()}" flaky.py WORKING_DIRECTORY ${{CMAKE_SOURCE_DIR}})\n')
+    run = opened().commands.run
+    run("cmake.setup", name="build")
+    result = run("cmake.test", names=["flaky"], repeat=50)
+    assert (result.runs, result.failed_tests, (project / "n.txt").read_text()) == (4, ("flaky",), "4")
+    assert (result := run("cmake.test", names=["flaky"], repeat=3)).runs == 3 and result.exit_code == 0

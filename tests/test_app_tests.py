@@ -176,7 +176,7 @@ def test_in_a_meson_project_the_panel_lists_and_runs_mesons_tests_not_pytest(mes
     source = window.tests_source
     with prism.headless(window, timeout=60) as app:
         app.wait_until(lambda: window.tests_summary.value == "2 not run", 10)
-        assert [source.label(source.root_at(index)) for index in range(source.root_count())] == ["bad", "good"]
+        assert [source.label(source.root_at(index)) for index in range(source.root_count())] == ["unit", "good"]
         assert not window.tests_by_pytest.value and not window.tests_counted.value  # a build option says it there
         window.layout.auto_open = "tests"
         window._post(lambda: window._run_chosen("Run All Tests"))
@@ -193,7 +193,7 @@ def test_in_a_meson_project_the_panel_lists_and_runs_mesons_tests_not_pytest(mes
         assert asked[0][:2] == ("bad", "meson test -C builddir bad")
         started, bad = [], window.tests_source._id("bad")
         window._post(lambda: setattr(window.tests_rows, "selected", bad))
-        app.wait_until(lambda: window._tests._menu()[:3] == ["Run", "Debug", "Profile"], 5)
+        app.wait_until(lambda: window._tests._menu()[:4] == ["Run", "Run Until It Fails", "Debug", "Profile"], 5)
         window._debug.start = lambda _language, command, args: started.append((command, args))
         window._profile._run = lambda command, **args: started.append((command, args))
         for label in ("Debug", "Profile"):
@@ -245,3 +245,17 @@ def test_the_first_look_at_the_panel_finds_the_tests_of_a_trusted_folder(tmp_pat
                     assert not window.tests_busy.value
         finally:
             window.close()
+
+
+def test_a_suite_runs_whole_and_a_test_until_it_fails(meson_window):
+    window, ran = meson_window, []
+    with prism.headless(window, timeout=60) as app:
+        app.wait_until(lambda: window.tests_summary.value == "2 not run", 10)
+        window._tests._start = lambda command, **arguments: ran.append((command, arguments))
+        unit = window.tests_source.root_at(0)
+        window._post(lambda: setattr(window.tests_rows, "selected", unit))
+        app.wait_until(lambda: window._tests._menu()[:3] == ["Run", "Run Until It Fails", "-"], 5)
+        for label in ("Run", "Run Until It Fails"):
+            window._post(lambda label=label: window._tests._chosen(label))
+        app.wait_until(lambda: len(ran) == 2, 5)
+        assert ran == [("meson.test", {"names": ["bad"]}), ("meson.test", {"names": ["bad"], "repeat": 100})]

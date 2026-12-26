@@ -10,8 +10,9 @@ import re
 import tempfile
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import WITH_TESTS, build_system
@@ -24,7 +25,7 @@ from candide.core.workspace import is_vendored, project_python, vendored_folders
 from candide.plugins import coverage_model
 from candide.plugins.hdl_cocotb import are_tests
 from candide.plugins.hdl_project import VERILOG, VHDL, language_of
-from candide.plugins.meson_jobs import Finished, Jobs
+from candide.plugins.meson_jobs import Finished, Jobs, said_of_runs
 from candide.plugins.maturin import rust_modules
 from candide.plugins.pytest_model import (
     FAILURES, SOURCE, Test, counts, fact_of, file_of, from_facts, modules_not_found, problems, records, reported, without_gone,
@@ -62,6 +63,7 @@ class TestRun:
     missing: str = ""  # the package it needs, when that is why
     not_found: tuple[str, ...] = ()  # the modules some of the tests failed without
     elsewhere: str = ""  # when pytest has none: what runs the tests of the build
+    runs: int = 0  # how many times tests that were to repeat did; 0 when they were not
 
     def __str__(self) -> str:
         """One line for the status bar."""
@@ -71,7 +73,8 @@ class TestRun:
         covered = "" if self.coverage is None else f", {self.coverage:.0f} % of the lines run"
         lacking = f". Not installed: {', '.join(self.not_found)}" if self.not_found else ""
         elsewhere = f". {self.elsewhere}" if self.elsewhere else ""
-        return f"{self.summary or 'no tests'}{covered} ({ending}){lacking}{elsewhere}"
+        runs = f", {said_of_runs(self.runs, bool(self.failures))}" if self.runs else ""
+        return f"{self.summary or 'no tests'}{covered}{runs} ({ending}){lacking}{elsewhere}"
 
 
 class PytestPlugin:
@@ -160,15 +163,16 @@ class PytestPlugin:
         self._keep({test.path for id, test in before.items() if file_of(id) in files}, self.known())
         self._changed()
 
-    def run(self, ids: list[str] | None = None, coverage: bool = False) -> TestRun:
+    def run(self, ids: list[str] | None = None, coverage: bool = False, repeat: int = 1) -> TestRun:
         """Run pytest tests, given as pytest names them: a folder, a file, `file::Class` or
         `file::test`; all of them without `ids`. The failures are in the answer and in Problems.
         `coverage`: also tell which lines they ran (it needs pytest-cov): editors colour their
-        line numbers, and facts of kind "coverage" hold them."""
+        line numbers, and facts of kind "coverage" hold them. `repeat`: up to that many times, one after another, until a
+        test fails: for one that fails now and then."""
         chosen = tuple(ids or ())
         for id in chosen:
             refuse_option(id)
-        return self._pytest([], chosen, CHANNEL, coverage)
+        return self._pytest([], chosen, CHANNEL, coverage, repeat)
 
     def run_failed(self) -> TestRun:
         """Run again the pytest tests that failed last time they ran."""
@@ -182,7 +186,7 @@ class PytestPlugin:
         return "stopped" if self._jobs.cancel_all() else "Nothing is running"
 
     def _pytest(
-        self, options: list[str], chosen: tuple[str, ...], channel: str, coverage: bool = False
+        self, options: list[str], chosen: tuple[str, ...], channel: str, coverage: bool = False, repeat: int = 1
     ) -> TestRun:
         root = self._core.workspace.root
         python = str(project_python(root))
@@ -197,6 +201,8 @@ class PytestPlugin:
             report.touch()
             covered = pathlib.Path(folder) / "coverage.json"
             env = _env(self._core, report)
+            if repeat > 1:
+                env["CANDIDE_PYTEST_REPEAT"] = str(repeat)
             if coverage:
                 argv += ["--cov", f"--cov-report=json:{covered}", "--cov-fail-under=0"]
                 env["COVERAGE_FILE"] = str(pathlib.Path(folder) / "coverage")  # not in the project
@@ -206,7 +212,8 @@ class PytestPlugin:
                     channel, [*argv, *chosen], root, cancellable=True, env=env, channel=channel
                 )
             lines = self._covered(covered, started) if coverage else []
-            return self._ended(finished, following.records, chosen, python, lines, ran=channel == CHANNEL)
+            told = self._ended(finished, following.records, chosen, python, lines, ran=channel == CHANNEL)
+            return replace(told, runs=_times_run(following.records)) if repeat > 1 and not told.problem else told
 
     def _covered(self, report: pathlib.Path, started: float) -> list[Fact]:
         root = self._core.workspace.root
@@ -241,7 +248,8 @@ class PytestPlugin:
         known = self.known()
         changed = seen | (before.keys() - known.keys())
         self._keep({test.path for tests in (before, known) for id, test in tests.items() if id in changed}, known)
-        results = [known[r["id"]] for r in told if r["kind"] in ("result", "broken") and r["id"] in known]
+        ended = dict.fromkeys(r["id"] for r in told if r["kind"] in ("result", "broken"))  # once each, though it repeats
+        results = [known[id] for id in ended if id in known]
         if lines:
             by_file = {fact.location.path: [fact] for fact in lines}
             self._core.facts.replace_source(COVERAGE_SOURCE, by_file)
@@ -277,6 +285,10 @@ class PytestPlugin:
     def _changed(self) -> None:
         for callback in list(self._observers):
             callback()
+
+
+def _times_run(told: list[dict]) -> int:
+    return max(Counter(record["id"] for record in told if record["kind"] == "result").values(), default=0)
 
 
 class _Following:
