@@ -158,7 +158,7 @@ class PlatformioPlugin(BuildPlugin):
     def build(self) -> RunResult:
         """Build the project for the chosen environment; the compiler's errors and warnings become facts."""
         self._check_trusted()
-        argv = [self._program(), "run", *self._for_environment(), "--jobs", str(self._most_at_once or machine.processors())]
+        argv = [self._program(), "run", *self._for_environment(), "--jobs", str(self._most_at_once or machine.processors()), *self._only_build()]
         started = time.monotonic()
         finished = self._jobs.run(_FOLDER, argv, self._root, cancellable=True, env=_NO_ANSI)
         result = self._ran(finished, argv, started)
@@ -175,6 +175,12 @@ class PlatformioPlugin(BuildPlugin):
         with self._core.serial.lent():
             finished = self._jobs.run(_FOLDER, argv, self._root, cancellable=False, env=_NO_ANSI)
         return self._ran(finished, argv, started)
+
+    def _only_build(self) -> list[str]:
+        """What `targets = upload` in platformio.ini would do otherwise: write to the board, which is asked for by load. A
+        program for this computer has no such target, nor a board."""
+        environment = self._current_environment()
+        return [] if environment is not None and environment.platform == "native" else ["--target", "buildprog"]
 
     def _for_environment(self) -> list[str]:
         """`--environment NAME`, when there is one; a name pio cannot be passed is refused."""

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import configparser
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 FILE = "platformio.ini"
@@ -64,23 +64,31 @@ def _read(text: str) -> configparser.ConfigParser | None:
 def _environments(said: configparser.ConfigParser | None) -> list[Environment]:
     if said is None:
         return []
-    common = said["env"] if said.has_section("env") else {}
     return [
         Environment(
             section[4:],
-            platform=_word(said[section], common, "platform"),
-            board=_word(said[section], common, "board"),
-            framework=_word(said[section], common, "framework"),
-            speed=_speed(_word(said[section], common, "monitor_speed")),
+            platform=_word(said, section, "platform"),
+            board=_word(said, section, "board"),
+            framework=_word(said, section, "framework"),
+            speed=_speed(_word(said, section, "monitor_speed")),
         )
         for section in said.sections()
         if section.startswith("env:") and section[4:]
     ]
 
 
-def _word(said: Mapping[str, str], common: Mapping[str, str], name: str) -> str:
-    """What the section says, else what [env] says, else ""."""
-    return said.get(name) or common.get(name) or ""
+def _word(said: configparser.ConfigParser, section: str, name: str) -> str:
+    """What the section says, else those it extends, else [env]; "" for none."""
+    waiting, seen = [section], []
+    while waiting:
+        each = waiting.pop(0)
+        if each in seen or not said.has_section(each):
+            continue
+        if word := said[each].get(name):
+            return word
+        seen.append(each)
+        waiting = [*(part.strip() for part in _SPLIT.split(said[each].get("extends") or "")), *waiting]
+    return said["env"].get(name) or "" if said.has_section("env") else ""
 
 
 def _speed(said: str) -> int:

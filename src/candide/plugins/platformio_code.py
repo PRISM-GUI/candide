@@ -1,8 +1,9 @@
 """How a PlatformIO project's files are compiled, told to clangd: after a build pio says it in a compile_commands.json,
-which is moved into .pio/candide/ so that nothing appears in the project."""
+which is moved out of the project: its compilers are run by clangd, and a project could bring a list of its own."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -11,27 +12,27 @@ import subprocess
 from collections.abc import Callable
 
 from candide.core.compile_flags import entry_words
-from candide.core.files import folder_in, read_regular
+from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.imports import CPP_SUFFIXES
-from candide.core.trust import Trust
+from candide.core.trust import Trust, user_state
 from candide.core.workspace import CompileCommands
 from candide.plugins.platformio_project import FILE
 
 _LOG = logging.getLogger(__name__)
 _COMMANDS = "compile_commands.json"
-_KEPT = pathlib.Path(".pio") / "candide"  # where the list pio writes is moved, out of the project's root
 _SECONDS = 60  # pio takes a second after a build; one that takes longer is stopped
 _MOST_BYTES = 20_000_000  # of compile_commands.json, with the framework's and the libraries' files too
 
 
 class PlatformioCode:
     """Asks pio how the files are compiled after a build that went well, and tells clangd. The list pio writes at the
-    root is moved into .pio/candide/; a compile_commands.json of the user's own is never touched."""
+    root is moved into Candide's own folder; a compile_commands.json of the user's own is never touched."""
 
     def __init__(self, core, compiledb: Callable[[], list[str]]):
         self._core = core
         self._compiledb = compiledb  # pio run --environment NAME --target compiledb
         self._root = core.workspace.root
+        self._kept = user_state() / "platformio" / hashlib.sha256(os.fsencode(self._root)).hexdigest()[:32]
         self._known: tuple[str, list[str]] | None = None  # what the last ask was for
         if Trust().trusts(self._root):
             self._use_kept()
@@ -50,11 +51,10 @@ class PlatformioCode:
         written = self._root / _COMMANDS
         if not written.is_file():
             return  # pio ended well but wrote no list
-        (self._root / _KEPT.parent).mkdir(exist_ok=True)
-        if (folder := folder_in(self._root / _KEPT.parent, _KEPT.name)) is None:
-            return
-        os.replace(written, folder / _COMMANDS)
-        self._tell(folder)
+        self._kept.mkdir(parents=True, exist_ok=True)
+        write_bytes_atomic(self._kept / _COMMANDS, read_regular(written, _MOST_BYTES, allow_symlink=False), 0o600)
+        written.unlink()
+        self._tell(self._kept)
 
     def _files(self) -> list[str]:
         """The project's C and C++ files, as the workspace lists them."""
@@ -78,8 +78,8 @@ class PlatformioCode:
         return True
 
     def _use_kept(self) -> None:
-        """The list a last visit left in .pio/candide/, used at once when the project is opened again."""
-        told = _read_commands(self._root / _KEPT)
+        """The list a last visit left, used at once when the project is opened again."""
+        told = _read_commands(self._kept)
         if told is not None:
             self._core.compile_commands = told
 

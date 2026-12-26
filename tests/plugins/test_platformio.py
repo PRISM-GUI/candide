@@ -100,7 +100,7 @@ def test_a_build_says_how_full_the_chip_is(core, tools):
     result = core.commands.run("platformio.build")
     note = "flash 2.9% (924 of 32256 bytes), RAM 9.2% (188 of 2048 bytes)"
     assert result.exit_code == 0 and result.note == core.board.now.note == note
-    assert _asked(tools) == ["run --environment uno --jobs 4", "run --environment uno --target compiledb"]
+    assert _asked(tools) == ["run --environment uno --jobs 4 --target buildprog", "run --environment uno --target compiledb"]
     assert (tools / "from").read_text().splitlines() == [str(root), str(root)]  # in the project's folder
     assert (tools / "environment").read_text().splitlines() == ["true", ""]  # no ANSI codes to read; the compiledb ask is not shown
 
@@ -134,12 +134,12 @@ def test_the_chosen_environment_is_used_and_kept(tmp_path, tools, monkeypatch):
     assert json.loads((kept / "platformio.json").read_text()) == {"environment": "nano"}
     assert (root / "platformio.ini").read_text() == INI  # the choice is not written into the project's file
     assert core.commands.run("platformio.build").exit_code == 0
-    assert _asked(tools) == ["run --environment nano --jobs 4", "run --environment nano --target compiledb"]
+    assert _asked(tools) == ["run --environment nano --jobs 4 --target buildprog", "run --environment nano --target compiledb"]
     assert (core.board.now.title, core.board.now.speed) == ("nano  (atmelavr, nano)", 115200)
     core.close()
     again = opened(root, kept)  # the choice survives a restart
     assert again.commands.run("platformio.build").exit_code == 0
-    assert _asked(tools)[-2:] == ["run --environment nano --jobs 4", "run --environment nano --target compiledb"]
+    assert _asked(tools)[-2:] == ["run --environment nano --jobs 4 --target buildprog", "run --environment nano --target compiledb"]
     again.close()
 
 
@@ -150,7 +150,7 @@ def test_a_choice_that_no_longer_exists_falls_back_to_the_default(tmp_path, tool
     core.commands.run("platformio.use_board", board="nano")
     (root / "platformio.ini").write_text("[env:uno]\nplatform = atmelavr\nboard = uno\n")
     assert core.commands.run("platformio.build").exit_code == 0
-    assert _asked(tools) == ["run --environment uno --jobs 4", "run --environment uno --target compiledb"]
+    assert _asked(tools) == ["run --environment uno --jobs 4 --target buildprog", "run --environment uno --target compiledb"]
     core.close()
 
 
@@ -239,3 +239,17 @@ def test_who_builds_a_project_that_has_another_build_file_too(tmp_path, tools):
     stop = platformio.activate(new_core(root))
     assert stop is not None
     stop()
+
+
+def test_a_build_never_loads_whatever_the_file_names_as_its_target(tmp_path, tools):
+    core = opened(made(tmp_path, INI.replace("board = uno", "board = uno\ntargets = upload")))
+    core.commands.run("platformio.build")
+    assert _asked(tools)[0].endswith("--target buildprog")
+    core.close()
+
+
+def test_a_program_for_this_computer_has_no_target_of_a_board(tmp_path, tools):
+    core = opened(made(tmp_path, "[base]\nplatform = native\n\n[env:pc]\nextends = base\n"))
+    core.commands.run("platformio.build")
+    assert _asked(tools)[0] == "run --environment pc --jobs 4"
+    core.close()

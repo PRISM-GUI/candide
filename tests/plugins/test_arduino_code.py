@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from candide.core.workspace import CompileCommands
 from candide.core.trust import Trust
 from candide.plugins import arduino
 from candide.plugins.arduino_code import own_commands
@@ -101,6 +102,8 @@ def test_clangd_is_told_how_the_files_themselves_are_compiled_not_their_copies(t
     }
     folder = core.compile_commands.folder
     assert _arguments(core, None) == [f"--compile-commands-dir={folder}", "--query-driver=/tools/avr-g++"]
+    core.compile_commands = CompileCommands(folder, ("/tools/avr-g++", "/tmp/*", "/a,/b"))
+    assert _arguments(core, None) == [f"--compile-commands-dir={folder}", "--query-driver=/tools/avr-g++"]  # it reads them as patterns
     assert not folder.is_relative_to(root) and not (root / "build").exists()
 
 

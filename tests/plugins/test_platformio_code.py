@@ -1,5 +1,6 @@
 """How a PlatformIO project's files are compiled, told to clangd, by a fake pio that answers as the real one."""
 
+import hashlib
 import json
 import os
 import sys
@@ -8,7 +9,7 @@ import pytest
 
 from candide.core import machine
 from candide.core.serial_port import Port
-from candide.core.trust import Trust
+from candide.core.trust import Trust, user_state
 from candide.plugins import platformio
 from conftest import write_program
 from plugins.test_fpga import new_core
@@ -79,8 +80,15 @@ def give(tools, root, *commands):
     (tools / "database").write_text(json.dumps(entries))
 
 
+def folder_of(root):
+    """Candide's own, outside the project: a project cannot bring a list."""
+    folder = user_state() / "platformio" / hashlib.sha256(os.fsencode(root)).hexdigest()[:32]
+    assert not folder.is_relative_to(root)
+    return folder
+
+
 def kept(root):
-    return root / ".pio" / "candide" / "compile_commands.json"
+    return folder_of(root) / "compile_commands.json"
 
 
 def _asked(tools):
@@ -103,7 +111,7 @@ def test_the_list_pio_writes_is_moved_out_of_the_root_and_told(tools, tmp_path):
     assert not (root / "compile_commands.json").exists()  # never left at the root
     assert kept(root).read_bytes() == (tools / "database").read_bytes()  # moved, not rewritten
     said = core.compile_commands
-    assert said is not None and said.folder == root / ".pio" / "candide"
+    assert said is not None and said.folder == folder_of(root)
     assert said.compilers == ("/tools/avr-g++", "/tools/avr-gcc")  # the sorted distinct first words
     assert started == [None]  # clangd starts again: the active build is told
     core.close()
@@ -179,7 +187,7 @@ def test_the_kept_list_is_used_at_once_when_the_project_is_opened_again(tools, t
     core.close()
     again = opened(root)
     said = again.compile_commands
-    assert said is not None and said.folder == root / ".pio" / "candide"
+    assert said is not None and said.folder == folder_of(root)
     assert said.compilers == ("/tools/avr-g++", "/tools/avr-gcc")
     assert len(_compiledb(tools)) == 1  # opening asks pio nothing
     again.close()
@@ -187,7 +195,7 @@ def test_the_kept_list_is_used_at_once_when_the_project_is_opened_again(tools, t
 
 def test_the_kept_list_is_not_used_in_a_folder_that_is_not_trusted(tools, tmp_path):
     root = made(tmp_path, trusted=False)
-    folder = root / ".pio" / "candide"
+    folder = folder_of(root)
     folder.mkdir(parents=True)
     (folder / "compile_commands.json").write_text(
         json.dumps([{"command": "/tools/avr-g++ -c src/main.cpp", "directory": str(root), "file": "src/main.cpp"}])
@@ -200,7 +208,7 @@ def test_the_kept_list_is_not_used_in_a_folder_that_is_not_trusted(tools, tmp_pa
 @pytest.mark.parametrize("text", ["not json", "{}", "[1]", '[{"command": 3}]', "[" * 1000])
 def test_a_broken_kept_list_is_ignored(tools, tmp_path, text):
     root = made(tmp_path)
-    folder = root / ".pio" / "candide"
+    folder = folder_of(root)
     folder.mkdir(parents=True)
     (folder / "compile_commands.json").write_text(text)
     core = opened(root)
@@ -210,7 +218,7 @@ def test_a_broken_kept_list_is_ignored(tools, tmp_path, text):
 
 def test_a_compiler_is_named_only_when_its_path_is_absolute(tools, tmp_path):
     root = made(tmp_path)
-    folder = root / ".pio" / "candide"
+    folder = folder_of(root)
     folder.mkdir(parents=True)
     (folder / "compile_commands.json").write_text(
         json.dumps([

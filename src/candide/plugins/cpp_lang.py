@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import pathlib
+import re
 from collections.abc import Sequence
 from functools import partial
 from typing import TYPE_CHECKING
@@ -75,6 +76,9 @@ def _arguments(core: Core, folder: BuildFolder | None) -> list[str]:
     return _told(folder.path, _compilers(core))
 
 
+_PATTERN = re.compile(r"[,*?\[\]{}]")
+
+
 def _compilers(core: Core) -> Sequence[str]:
     """Those of another processor, which may be run."""
     folder = core.workspace.active_build
@@ -86,7 +90,9 @@ def _compilers(core: Core) -> Sequence[str]:
 
 
 def _told(folder: pathlib.Path, compilers: Sequence[str]) -> list[str]:
-    """clangd asks these compilers where their headers are: it does not know those of another processor."""
+    """clangd asks these compilers where their headers are: it does not know those of another processor. It reads the list as
+    patterns between commas: a name that has some would allow others."""
+    compilers = [each for each in compilers if not _PATTERN.search(each)]
     return [f"--compile-commands-dir={folder}", *([f"--query-driver={','.join(compilers)}"] if compilers else [])]
 
 

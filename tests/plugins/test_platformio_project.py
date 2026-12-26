@@ -69,3 +69,9 @@ def test_how_full_the_chip_is_is_read_from_the_two_lines_pio_prints():
     assert usage([FLASH]) == "flash 2.9% (924 of 32256 bytes)"
     assert usage([]) == ""
     assert usage(["something else entirely"]) == ""
+
+
+def test_what_an_environment_extends_is_followed():
+    text = "[env]\nplatform = native\n[a]\nextends = b, a\nboard = one\n[b]\nframework = arduino\nboard = two\n[env:it]\nextends = a\n"
+    (it,) = environments(text)
+    assert (it.platform, it.board, it.framework) == ("native", "one", "arduino")
