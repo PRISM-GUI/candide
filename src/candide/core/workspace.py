@@ -36,6 +36,11 @@ _VENDORED = {
 }
 
 
+def vendored_folders(root: pathlib.Path) -> list[str]:
+    """Those at the top of the project that hold somebody else's code."""
+    return sorted(folder.name for folder in root.iterdir() if folder.name.lower() in _VENDORED and folder.is_dir())
+
+
 def is_vendored(path: str) -> bool:
     """Whether `path`, relative to the project, is somebody else's code kept in it, by the usual names of such folders."""
     return not _VENDORED.isdisjoint(path.lower().split("/")[:-1])

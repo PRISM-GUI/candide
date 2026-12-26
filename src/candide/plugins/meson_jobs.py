@@ -13,6 +13,7 @@ from candide.core.runner import RunHandle, Runner
 
 _FLUSH_SECONDS = 0.05
 _FLUSH_LINES = 100
+_NAMED = 3  # failed tests, in the sentence
 NOT_INSTALLED = " is not installed: File > Set Up Tools says how to get it"
 
 
@@ -46,7 +47,8 @@ class RunResult:
         if self.warnings:
             details.append(f"{self.warnings} warning{'s' if self.warnings > 1 else ''}")
         if self.failed_tests:
-            details.append("tests " + ", ".join(self.failed_tests))
+            more = len(self.failed_tests) - _NAMED
+            details.append(f"tests {', '.join(self.failed_tests[:_NAMED])}{f' and {more} more' if more > 0 else ''}")
         if self.coverage:
             details.append(self.coverage)
         if self.note:

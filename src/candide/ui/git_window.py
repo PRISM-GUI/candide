@@ -66,8 +66,11 @@ _OFF = "Git is off: activate to trust this folder"
 
 def trust_question(builds: str | None) -> str:
     """`builds`: the build system, which may run what the project brings as soon as it looks at it."""
-    tool = f"\n{TITLES[builds]} runs programs that a project brings.\n" if builds in TOOLCHAINS else " "
-    return f"Trust this folder? Git runs programs that a repository's own settings name.{tool}Trust it only if you know where it came from."
+    first = f" {TITLES[builds]} runs programs that a project brings as soon as it looks at it." if builds in TOOLCHAINS else ""
+    return (
+        "Trust this folder? It turns on git, GitHub, the agents and the language servers. These, builds and tests may run programs that the project names."
+        f"{first} Trust it only if you know where it came from."
+    )
 
 
 def git_of(root) -> Git | None:

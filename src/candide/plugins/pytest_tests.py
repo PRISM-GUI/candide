@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.core.trust import Trust
-from candide.core.workspace import project_python, worktree_owner
+from candide.core.workspace import is_vendored, project_python, vendored_folders, worktree_owner
 from candide.plugins import coverage_model
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.maturin import rust_modules
@@ -179,6 +179,8 @@ class PytestPlugin:
         # --rootdir: else a test's name would depend on the tests asked for.
         going_on = ["--continue-on-collection-errors"]  # one broken file must not hide the others
         argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", *going_on, *options]
+        if not chosen:
+            argv += [f"--ignore={folder}" for folder in vendored_folders(root)]
         with tempfile.TemporaryDirectory(prefix="candide-tests-") as folder:
             report = pathlib.Path(folder) / "report.jsonl"
             report.touch()
@@ -352,7 +354,7 @@ def refuse_option(id: str) -> None:
 
 
 def has_tests(files: list[str]) -> bool:
-    return any(_TEST_FILE.fullmatch(pathlib.PurePosixPath(file).name) for file in files)
+    return any(_TEST_FILE.fullmatch(pathlib.PurePosixPath(file).name) and not is_vendored(file) for file in files)
 
 
 def activate(core: Core):

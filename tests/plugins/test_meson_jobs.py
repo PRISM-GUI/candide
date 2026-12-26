@@ -3,7 +3,7 @@ import threading
 import time
 
 from candide.core.output import Output
-from candide.plugins.meson_jobs import Jobs
+from candide.plugins.meson_jobs import Jobs, RunResult
 
 
 class _Missing:
@@ -241,3 +241,10 @@ def test_a_command_that_waits_for_another_is_said_under_that_one(tmp_path):
     assert [(event.kind, event.title or event.lines) for event in events if event.kind != "finish"] == [
         ("start", "meson setup"), ("lines", ("Next, once this is done: ninja",)), ("start", "ninja"),
     ]
+
+
+def test_a_few_failed_tests_are_named_and_the_others_counted():
+    said = lambda *names: str(RunResult("meson test", 1, False, 2.0, failed_tests=names))
+    assert said("a", "b", "c") == "failed: tests a, b, c (2.0 s)"
+    assert said(*"abcdefg") == "failed: tests a, b, c and 4 more (2.0 s)"
+

@@ -100,6 +100,13 @@ def test_the_tests_are_found_without_running(make):
     assert core.facts.query("select * from runs") == []
 
 
+def test_the_tests_of_code_from_elsewhere_run_only_when_named(make):
+    core = make({"test_a.py": "def test_x(): pass\n", "subprojects/test_lib.py": "import what_the_library_needs\n"})
+    assert core.commands.run("tests.run").not_found == ()
+    assert core.commands.run("tests.list") == ["test_a.py::test_x  OK"]
+    assert core.commands.run("tests.run", ids=["subprojects/test_lib.py"]).not_found == ("what_the_library_needs",)
+
+
 def test_the_failed_ones_run_again_and_their_problems_go(make, tmp_path):
     core = make()
     assert str(core.commands.run("tests.run_failed")) == "No failed test to run again"

@@ -29,6 +29,10 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Plotly's figures** show in notebooks and beside scripts, without a browser: lines, dots, bars, histograms, boxes, heat maps, pictures, pies. An agent is told what is on one.
 - The last value of a script's cell is no longer called unused: it is what the cell shows.
 - A PDF with a password opens: the tab asks for it.
+- The errors a C++ file had before its project was configured go away when it is, instead of staying until the file is edited. So do those of any
+  language whose server starts again.
+- In a window too narrow, a long message is cut with "…" and no longer pushes the rest of the status bar out; the pointer over it shows it whole.
+- "Run All Tests" leaves out the tests of the libraries kept in the project (`subprojects/`, `third_party/`…); one can still be run by its name.
 - **The Variables panel** lists what a script's cells or a notebook have in memory, after each cell; a double click opens an array, a data frame or a list as a table with its plot.
 - **PDF files** open in a tab: chapters, words to find, links, text to select and copy.
 - **"Debug It"** beside a program that failed runs it again and stops where it fails, with its variables.
