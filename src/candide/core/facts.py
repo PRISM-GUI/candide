@@ -183,8 +183,7 @@ class Facts:
             _LOGGER.exception("facts observer failed")
 
     def clear(self, source: str) -> None:
-        with self._lock:
-            self._connection.execute("delete from facts where source = ?", [source])
+        self.replace_source(source, {})
 
     def record(
         self,

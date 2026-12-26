@@ -186,9 +186,12 @@ def test_clear_drops_only_that_sources_facts():
     facts.replace("lsp:python", "a.py", [fact(source="lsp:python")])
     facts.replace("git", "a.py", [fact(source="git")])
 
+    told = []
+    facts.observe(told.append, kinds=("diagnostic",))
     facts.clear("lsp:python")
 
     assert [f.source for f in facts.of("a.py")] == ["git"]
+    assert told == ["a.py"]  # else what was shown would stay
 
 
 def test_replacing_with_no_facts_only_clears_the_file():
