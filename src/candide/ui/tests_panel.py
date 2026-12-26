@@ -7,7 +7,7 @@ from __future__ import annotations
 import shlex
 
 from candide.core.ansi import strip_ansi
-from candide.core.build_system import COMPILED, TOOLCHAINS
+from candide.core.build_system import COMPILED, COUNT_LINES, TOOLCHAINS
 from candide.core.trust import Trust
 from candide.core.wrapping import wraps
 from candide.plugins.build_model import BuildModel
@@ -28,7 +28,7 @@ MENU = ["Run", "Debug", "Profile", "Open", "-", "Copy name", "Copy error"]
 BUILD_MENU = ["Run", "-", "Copy name", "Copy error"]
 ASK = "Ask an agent\u2026"
 _COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}", "fpga": "fpga.simulate {id}"}
-_COMMAND_OF = {"cargo": cargo_tests.command_of, "go": go_tests.command_of, "node": node_tests.command_of}
+_COMMAND_OF = {"cargo": cargo_tests.command_of, "go": go_tests.command_of, "node": node_tests.command_of, "make": lambda _id: "make check"}
 _BUILD, _PYTEST = "build", "pytest"  # who has tests
 NO_TESTS = "This project has no test Candide can run"
 _NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
@@ -36,6 +36,7 @@ _NO_BUILD_TEST = "The build folder has no test."
 _NO_TEST_OF = {
     "cargo": "No test: a function with #[test].",
     "go": "No test: a function TestName in a file _test.go.",
+    "make": "No test: the Makefile has no \u201ccheck\u201d nor \u201ctest\u201d.",
     "node": "No test: package.json has no \u201ctest\u201d script.",
     "fpga": "No test bench yet: Run > New Test Bench writes a first one.",
 }
@@ -212,7 +213,7 @@ class TestsSide:
         for runner in runners:
             self._note_passed(runner)
         w.tests_by_pytest.value = _PYTEST in runners
-        w.tests_counted.value = _PYTEST in runners or self._system in TOOLCHAINS
+        w.tests_counted.value = _PYTEST in runners or self._system in COUNT_LINES
         w.tests_source.show(tests, w.tests_failed_only.value, flat=runners == (_BUILD,) and self._system not in TOOLCHAINS)
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
@@ -228,7 +229,7 @@ class TestsSide:
             chosen = None if ids is None else [id for id in ids if self._by_build(id) == (runner == _BUILD)]
             if chosen == []:
                 continue
-            coverage = {"coverage": self.w.tests_coverage.value} if runner == _PYTEST or self._system in TOOLCHAINS else {}
+            coverage = {"coverage": self.w.tests_coverage.value} if runner == _PYTEST or self._system in COUNT_LINES else {}
             if runner == _BUILD:
                 self._run_built(chosen, coverage)
             else:

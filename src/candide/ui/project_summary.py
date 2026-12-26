@@ -11,7 +11,7 @@ from candide.ui.action_lines import Line
 from candide.ui.meson_panel import profile_said
 
 
-_BUILDS = {"cargo": f"builds {profile_said('{}')}", "go": "build, check and run it", "node": "its scripts"}
+_BUILDS = {"cargo": f"builds {profile_said('{}')}", "go": "build, check and run it", "node": "its scripts", "make": "build and run what its Makefile makes"}
 
 
 class ProjectSummary:

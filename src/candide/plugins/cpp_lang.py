@@ -9,7 +9,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from candide.core import clang_tidy, setup, tools
-from candide.core.build_system import SET_UP, build_system
+from candide.core.build_system import OF_C, build_system
 from candide.core.core import Core
 from candide.core.workspace import BuildFolder
 from candide.plugins.assembly import Assembler
@@ -79,7 +79,9 @@ def _compilers(core: Core) -> Sequence[str]:
     folder = core.workspace.active_build
     if folder is None:
         return core.compile_commands.compilers if core.compile_commands is not None else []
-    return core.firmware.compilers(folder.path) if core.firmware is not None else []
+    if core.firmware is not None:
+        return core.firmware.compilers(folder.path)
+    return core.compile_commands.compilers if core.compile_commands is not None and core.compile_commands.folder == folder.path else []
 
 
 def _told(folder: pathlib.Path, compilers: Sequence[str]) -> list[str]:
@@ -103,7 +105,7 @@ def install_clang_tidy() -> str:
 
 
 def _tool_checks(core: Core) -> list[setup.Check]:
-    if build_system(core) not in SET_UP:
+    if build_system(core) not in OF_C:
         return []
     found = clang_tidy.program(core.workspace.root) or ""
     return [setup.Check("clang-tidy", "Looks for likely mistakes in C and C++", found, fix=setup.OwnCommand("cpp.install_clang_tidy"))]

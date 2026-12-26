@@ -199,6 +199,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Builds and tests
 
+- Projects with a Makefile were tried on Linux only, with GNU make: never with the make 3.81 of a Mac, nor on Windows. The checks of the compiler for memory errors
+  are not offered for them, valgrind is. A program whose link command make does not print is not listed. "Wipe and Rebuild" needs a `clean` command in the Makefile.
+- What the first build of an automake project prints is longer than usual: the flags of each file are read from it.
 - "Check the Code" with clang-tidy was tried on Linux only, and never on firmware: clang may not find the C library of another processor. Its fixes are not offered in Problems
   (clangd offers those of the open file, for the checks that `.clang-tidy` names).
 - "Find Memory Errors" was tried on Linux only, with GCC. On a Mac the compiler's checks are the same but were never run; on Windows only AddressSanitizer exists, and it was

@@ -6,7 +6,7 @@ from __future__ import annotations
 import functools
 
 from candide.core import clang_tidy
-from candide.core.build_system import SET_UP
+from candide.core.build_system import OF_C
 from candide.core.trust import Trust
 from candide.ui.offers import Offer
 
@@ -19,7 +19,7 @@ class CheckSide:
         self.w = window
 
     def choose(self) -> None:
-        if self.w._meson.system not in SET_UP:
+        if self.w._meson.system not in OF_C:
             self._check()
         elif not Trust().trusts(self.w.core.workspace.root):
             self.w._git.ask_trust()

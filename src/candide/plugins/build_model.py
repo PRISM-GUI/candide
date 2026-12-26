@@ -16,6 +16,7 @@ ReadText = Callable[[pathlib.Path], str | None]
 
 
 SCRIPT = "script"  # the type of a target that is a script of package.json
+GOAL = "goal"  # of what a Makefile does that is no program nor library: clean, install
 
 
 @dataclass(frozen=True)

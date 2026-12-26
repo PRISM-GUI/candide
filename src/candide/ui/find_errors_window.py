@@ -8,6 +8,7 @@ import pathlib
 import sys
 
 from candide.core import programs
+from candide.core.build_system import SET_UP
 from candide.core.trust import Trust
 from candide.ui.offers import Offer
 
@@ -25,9 +26,13 @@ class FindErrorsSide:
         if not self.w._meson.has_folder(self.choose):
             return
         kinds = {_MEMORY: "memory"} | ({} if sys.platform == "win32" else {_THREADS: "threads"})
+        kinds = kinds if self.w._meson.system in SET_UP else {}  # they build a second time, with other options
         rows = [(f"{said}  (builds in {_FOLDERS[kind]})", functools.partial(self.check_tests, kind)) for said, kind in kinds.items()]
         if programs.find("valgrind", outside=[self.w.core.workspace.root]):
             rows += [(f"{name}: memory errors, with valgrind", functools.partial(self.check_program, name)) for name in self.w._executables()]
+        if not rows:
+            self.w.status.value = "Memory errors of a Makefile's programs are found with valgrind, once it is installed and they are built"
+            return
         self.w._quick.choose(rows, "What should be watched as it runs?")
 
     def check_tests(self, kind: str) -> None:

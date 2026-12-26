@@ -121,6 +121,8 @@ _PACKAGES = {
     "picotool": {"brew": "picotool"},  # Debian's is older than the SDK asks for
     "arduino-cli": {"pacman": "arduino-cli", "brew": "arduino-cli", "winget": "ArduinoSA.CLI"},
     "eim": {"brew": "espressif/eim/eim"},  # installs ESP-IDF; elsewhere it asks for one more place to install from
+    "make": {"dnf": "make", "apt": "make", "pacman": "make", "brew": "make", "winget": "ezwinports.make"},
+    "autoreconf": {"dnf": "autoconf automake libtool", "apt": "autoconf automake libtool", "pacman": "autoconf automake libtool", "brew": "autoconf automake libtool"},
     "cargo": {"dnf": "cargo", "apt": "cargo", "pacman": "rust", "brew": "rust", "winget": "Rustlang.Rustup"},
     "cargo-llvm-cov": {"pacman": "cargo-llvm-cov", "brew": "cargo-llvm-cov"},
     "llvm": {"dnf": "llvm", "apt": "llvm", "pacman": "llvm", "brew": "llvm"},
@@ -149,6 +151,8 @@ _PAGES = {
     "picotool": "https://github.com/raspberrypi/pico-sdk-tools/releases",
     "arduino-cli": "https://arduino.github.io/arduino-cli/latest/installation/",
     "eim": "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/",
+    "make": "https://www.gnu.org/software/make/",
+    "autoreconf": "https://www.gnu.org/software/autoconf/",
     "cargo": "https://rustup.rs",
     "cargo-llvm-cov": "https://github.com/taiki-e/cargo-llvm-cov",
     "llvm": "https://releases.llvm.org",
@@ -207,6 +211,10 @@ def checks(
     asked = [program("git", "Git", "Changes, history, agents in a copy of the project", found=shutil.which("git"))]
     if build == "cmake":
         asked.append(program("cmake", "CMake", "Builds this project", found=shutil.which("cmake"), needed=True))
+    if build == "make":
+        asked.append(program("make", "Make", "Builds this project", found=find("make") or find("gmake") or find("mingw32-make"), needed=True))
+        if project is not None and not (project / "configure").exists() and (project / "configure.ac").exists():
+            asked.append(program("autoreconf", "Autoconf, Automake and Libtool", "Write the configure of this project", found=find("autoreconf"), needed=True))
     if build == "cargo":
         asked.append(program("cargo", "Cargo", "Builds this project", found=find("cargo"), needed=True))
         asked.append(_rust_coverage(manager))

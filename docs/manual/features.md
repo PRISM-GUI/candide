@@ -187,7 +187,7 @@ The status bar says how much is selected.
 
 ## Building and running
 
-Meson, CMake, Cargo, Go and Node projects build and test from the Build menu ([Arduino sketches and FPGA designs](boards.md) too),
+Meson, CMake, Make, Cargo, Go and Node projects build and test from the Build menu ([Arduino sketches and FPGA designs](boards.md) too),
 with errors listed in Problems. The first build asks how to set the build folder up, then goes on by itself: the form lists the
 options of the project with their defaults, its cross and native files or its toolchain files, and CMake's presets. When a
 `meson.build` or a `CMakeLists.txt` changes later, one line offers to configure again: a build does it too, but until then C and
@@ -203,6 +203,11 @@ The Meson or CMake panel, on the right, begins with the build folder in use, ano
 
 Its "…" menu, and the Build menu, also clean, install (into a folder aside, to look at what it installs, or for good), make a package
 (`meson dist`, `cpack`) and delete a build folder.
+
+**A project with only a Makefile**, or a `configure`, needs nothing more. In a folder you trust, Candide asks make what it would do, without
+building. From that it knows the programs, their source files, and how each file is compiled, so that errors, completion and "Go to
+Definition" are right in C and C++. The Make panel lists the programs, then the other commands of the Makefile (`clean`, `install`). `configure` runs
+before the first build. A Makefile in a project of another build system, or in a Python one, is left alone.
 
 The status bar says how far a build is, "Build… 37 of 120". On a small machine, Settings > "Files compiled at once" limits how much of it a build takes: a number, or "As the free memory allows", which counts 2 GB for each file when a build starts. It is `build_jobs` in the settings' file. When a build runs out of memory, one click builds again with fewer. A build of more than 20 seconds ends with the two files that took the longest; Trends has them all.
 
@@ -314,7 +319,7 @@ More: [Microcontrollers](boards.md#microcontrollers).
 
 ## Tests
 
-The Tests panel lists the project's tests (Meson, CMake, Cargo, Go, vitest, jest, node or pytest, and test benches) with their last results:
+The Tests panel lists the project's tests (Meson, CMake, Make, Cargo, Go, vitest, jest, node or pytest, and test benches) with their last results:
 run all, one, or the failed ones, go to the failing line, debug a test.
 
 More: [Tests](tests-and-runs.md#tests).

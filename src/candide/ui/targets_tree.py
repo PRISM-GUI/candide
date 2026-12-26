@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from prism import icons
 
-from candide.plugins.build_model import PROGRAMS_AND_LIBRARIES, BuildModel, Target, shown_path
+from candide.plugins.build_model import GOAL, PROGRAMS_AND_LIBRARIES, BuildModel, Target, shown_path
 from candide.ui import panel_icons
 
 BUILD, RUN, DEBUG, SHOW, COPY = "Build", "Run", "Debug", "Go to Its Build File", "Copy Its Name"
@@ -126,7 +126,7 @@ class TargetsTree:
             folder = pathlib.PurePath(shown_path(pathlib.Path(key.path), self._root)).parent.as_posix()
             return "" if folder == "." else folder
         target = self._targets.get(key.of)
-        return target.type if target and f"({target.type})" not in target.name else ""
+        return target.type if target and target.type != GOAL and f"({target.type})" not in target.name else ""
 
     def icon(self, node: int) -> str:
         key = self._keys[node]

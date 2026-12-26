@@ -28,7 +28,7 @@ _BUILD_FILES = {
     "meson": ("meson.build", "meson_options.txt", "meson.options", "*.wrap"),
     "cmake": ("CMakeLists.txt", "*.cmake"),
 }
-_WITHOUT_OPTIONS = ("go", "node")
+_WITHOUT_OPTIONS = ("go", "node", "make")
 _WITH_FOLDERS = (*SET_UP, "cargo", "go")  # "folders" of Cargo are its profiles, of Go its modules
 _UNREAD = ": its options and targets show after a build from Candide"  # one made outside it was not asked for them
 _PRESET_KINDS = (
@@ -43,6 +43,7 @@ _SETS_UP = [
 _MORE = {
     "meson": _SETS_UP, "cmake": [_NEW_FOLDER, "Preset\u2026", *_SETS_UP[1:]],
     "cargo": ["Check the Code", "Wipe and Rebuild", "-", "Cancel"], "go": ["Check the Code", "-", "Cancel"],
+    "make": ["Check the Code", "Wipe and Rebuild", "-", "Cancel"],
 }
 _ASIDE = "installed"  # the folder of the build folder that an installation to look at goes to
 
@@ -260,7 +261,7 @@ class MesonSide:
             return f"{TITLES[self.system]} runs programs that the project brings."
         if self.system == "go" and len(self.call("folders") or []) > 1:
             return f"The programs of the module {self.w.core.workspace.active_build.name}"
-        return {"cargo": f"Builds {profile_said(model.folder.name)}", "go": "The project's programs", "node": "The scripts of package.json"}[self.system]
+        return {"cargo": f"Builds {profile_said(model.folder.name)}", "go": "The project's programs", "node": "The scripts of package.json", "make": "The programs and the commands of the Makefile"}[self.system]
 
     @property
     def wants_trust(self) -> bool:

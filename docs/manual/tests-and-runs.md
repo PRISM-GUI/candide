@@ -2,12 +2,15 @@
 
 ## Tests
 
-A project with pytest files has a Tests panel; so has one of Meson, CMake, Cargo, Go or Node, with the tests of its build. "Run all" runs them with the project's own Python
+A project with pytest files has a Tests panel; so has one of Meson, CMake, Make, Cargo, Go or Node, with the tests of its build. "Run all" runs them with the project's own Python
 (its virtualenv, else the one Candide runs on, which needs pytest); results show while they come.
 "Find" lists the tests without running them. The arrow on a row runs a file, a class or one test;
 a double-click goes to the line that failed; a right-click debugs it. "Run > Run Test at Cursor"
 (Ctrl+Alt+T) runs the one you are writing. The failures are in the Problems panel too, and agents
 have the same commands (`tests.run`, `tests.run_failed`, `tests.list`, `debug.test`).
+
+Of a Makefile, the tests are what `make check` or `make test` runs. Once run, each test that the output names has its row: those of automake, Unity, Check,
+CMocka, GoogleTest and TAP.
 
 A test of Meson or CMake is a whole program: each check that failed in it has its line in Problems, as Catch2, doctest, GoogleTest, Qt Test and
 others print it. Candide also reads what Catch2 and doctest write to a file (`args : ['-r', 'xml', '-o', 'x.xml']`, or `junit`) instead of the terminal.

@@ -7,7 +7,7 @@ import sys
 import functools
 from collections.abc import Mapping
 
-from candide.core.build_system import CHECKED, COMPILED, SET_UP, WIPED, WITH_TARGETS
+from candide.core.build_system import CHECKED, COMPILED, OF_C, SET_UP, WIPED, WITH_TARGETS
 from candide.core.new_project import ANSWERS
 from candide.ui import menus
 from candide.ui.window_commands import window_action
@@ -79,6 +79,7 @@ class MenuBar:
             "build_folders": w._meson.system in SET_UP,
             "targets": w._meson.system in COMPILED,
             "programs": w._meson.system in WITH_TARGETS,
+            "of_c": w._meson.system in OF_C,
             "checks": w._meson.system in CHECKED,
             "wipes": w._meson.system in WIPED,
             "boards": w._meson.system in ("arduino", "fpga"),

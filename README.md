@@ -22,7 +22,7 @@ each change. ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/
 - **Languages:** Python, C, C++, Rust, Fortran, JavaScript, TypeScript and Go, from the language server to the debugger;
   Bash, LaTeX, YAML, TOML, JSON and CMake with less.
   ([which tools](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/languages.md))
-- **Builds and tests:** Meson, CMake, Cargo, Go, npm and pytest, with their errors on the lines, coverage, profiles, and
+- **Builds and tests:** Meson, CMake, Makefiles, Cargo, Go, npm and pytest, with their errors on the lines, coverage, profiles, and
   charts of how builds and tests change over time.
   ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/tests-and-runs.md))
 - **Git and GitHub:** parts of a file staged, conflicts, history, issues, pull requests and their review, CI runs.

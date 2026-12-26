@@ -113,6 +113,11 @@ def is_plain(compiler: str, flags: Iterable[str]) -> bool:
     return _COMPILER.fullmatch(pathlib.PurePath(compiler).name) is not None
 
 
+def is_compiler(name: str) -> bool:
+    """One of C or C++, by the name of its program."""
+    return _COMPILER.fullmatch(name) is not None
+
+
 def with_level(flags: list[str], level: str) -> list[str]:
     """`level`: -O2 and the like; empty for the project's own."""
     return [*(flag for flag in flags if _LEVEL.fullmatch(flag) is None), level] if level else flags
