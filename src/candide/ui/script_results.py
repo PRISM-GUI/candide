@@ -165,17 +165,17 @@ class ScriptResults:
 
     def _bring_back(self, script: _Script) -> None:
         """What it gave the last time it was open: `read` finds which part each one is now."""
-        kept = self._kept.of(script.path)
+        kept, was_shown = self._kept.of(script.path)
         script.pieces = [each.piece for each in kept]
         script.runs = {at: self._new_run(each.piece) for at, each in enumerate(kept)}
         for run, each in zip(script.runs.values(), kept):
             run.cell, run.now = each.cell, each.piece
         if kept:
-            script.shown.value = True
+            script.shown.value = was_shown
             self._draw_soon(script)
 
     def _keep(self, script: _Script) -> None:
-        self._kept.keep(script.path, [KeptRun(run.piece, run.cell) for run in script.in_order() if run.piece.is_code and run is not script.lines])
+        self._kept.keep(script.path, [KeptRun(run.piece, run.cell) for run in script.in_order() if run.piece.is_code and run is not script.lines], script.shown.value)
 
     def closed(self, path: str) -> None:
         """Its tab is: what its kernel has in memory is kept, as a notebook's is."""

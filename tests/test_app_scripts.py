@@ -411,6 +411,11 @@ def test_the_results_are_back_when_the_script_is_opened_again(tmp_path):
         shown.until(lambda: shown.results() == [("[1]", "speed = 4", ""), ("[2]", "Twice", "twice 6"), ("[3]", "Show", "6")])
         shown.until(lambda: shown.script.in_order()[0].view.said.value == "changed since")
         assert shown.script.shown.value and not shown.script.session.alive
+        shown.window._post(lambda: shown.window._scripts._hide(shown.script))
+        shown.until(lambda: not shown.script.shown.value)
+    with Shown(tmp_path) as shown:
+        shown.until(lambda: len(shown.results()) == 3)
+        assert not shown.script.shown.value
         shown.choose("Clear All Results")
         shown.until(lambda: shown.results() == [])
     with Shown(tmp_path) as shown:

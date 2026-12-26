@@ -29,8 +29,8 @@ class KeptResults:
     def __init__(self, project: pathlib.Path):
         self._folder = beside(project, _SUFFIX)
 
-    def keep(self, path: str, runs: Sequence[KeptRun]) -> None:
-        """Instead of those kept before; the largest ones are left out when they are too much together."""
+    def keep(self, path: str, runs: Sequence[KeptRun], shown: bool = True) -> None:
+        """Instead of those kept before. `shown`: they were in sight. The largest ones are left out when they are too much together."""
         written = [json.dumps({"piece": run.piece._asdict(), "cell": run.cell}) for run in runs]
         while sum(map(len, written)) > _MOST_BYTES:
             written.remove(max(written, key=len))
@@ -39,14 +39,17 @@ class KeptResults:
             return
         try:
             self._folder.mkdir(mode=0o700, exist_ok=True)
-            write_bytes_atomic(self._file(path), f"[{','.join(written)}]".encode(), 0o600)
+            write_bytes_atomic(self._file(path), f'{{"shown": {json.dumps(shown)}, "runs": [{",".join(written)}]}}'.encode(), 0o600)
             self._forget_oldest()
         except OSError as error:
             _LOGGER.warning("the results of %s are not kept: %s", path, error)
 
-    def of(self, path: str) -> list[KeptRun]:
+    def of(self, path: str) -> tuple[list[KeptRun], bool]:
+        """And whether they were in sight."""
         stored = read_json(self._file(path), 2 * _MOST_BYTES, allow_symlink=False)
-        return [run for each in (stored if isinstance(stored, list) else []) if (run := _read(each)) is not None]
+        runs = stored.get("runs") if isinstance(stored, dict) else None
+        found = [run for each in (runs if isinstance(runs, list) else []) if (run := _read(each)) is not None]
+        return found, bool(found) and stored.get("shown") is True
 
     def forget(self, path: str) -> None:
         self._file(path).unlink(missing_ok=True)
