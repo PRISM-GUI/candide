@@ -164,7 +164,8 @@ said. A source file renamed in a terminal or by an agent is noticed, and one lin
 
 The Outline panel lists what the shown file is made of, its classes and functions, a page's headings or a paper's sections, and follows the caret.
 The symbol graph shows who calls what, around the symbol under the caret.
-The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
+The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. A click on
+a link, or on a number of the matrix, lists where: the lines of the first that import the second, or name something of it. Red links
 close a circle, faint ones repeat what others say, and a click on a box shows its own links;
 click a folder to go inside it. When all the code is in one folder, `src` say, the map opens there. As a matrix, it stays readable when thirty folders all know each other.
 

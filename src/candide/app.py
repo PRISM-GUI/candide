@@ -3058,6 +3058,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     signals = SignalTree()
     matrix = MatrixRows()
     folded = MoreSource()
+    module_uses = HitsTree()
     test_tree = TestsTree()
     herdr_tree = HerdrTree()
     github = GitHubRows()
@@ -3254,6 +3255,11 @@ def build_window(core: Core, initial=None) -> prism.Model:
         mm_more_source = folded
         mm_more = prism.tree_field(folded)
         mm_listed = prism.field(False)
+        mm_uses_source = module_uses
+        mm_uses = prism.tree_field(module_uses)
+        mm_uses_there = prism.field(False)
+        mm_uses_said = prism.label("", wrap=True)
+        mm_uses_close = prism.button("Close", primary=False)
         wv_source = signals
         wv_signals = prism.tree_field(signals)
         wv_menu = prism.context_menu(["Go to Code"])

@@ -10,12 +10,16 @@ from collections.abc import Callable
 from candide.core.core import NoWindow
 from candide.core.location import Location, Position, Range
 from candide.core.module_map import FolderView, Node, dependency_order, normalize_folder, way_in, without_outside
+from candide.core.module_uses import Use, most_named
+from candide.ui.search import Hit
 from candide.ui.symbol_graph_panel import Card, Plan, paint, register_family_colors
 
 MODULES_KEY = "modules:"  # its tab among the files; no file in the workspace is named so
 MATRIX = "Matrix"
 _DIRECTIONS = {"Left to right": "left_to_right", "Top to bottom": "top_to_bottom"}
 VIEWS = [*_DIRECTIONS, MATRIX]
+_MOST_NAMED = 6
+_MOST_UNFOLDED = 200  # lines: with more, the files alone are easier to look through
 _FINE, _CIRCLE, _ITSELF = "#4f8fd6", "#e05555", "#80808050"
 
 
@@ -26,6 +30,10 @@ def _title(node: Node) -> str:
         return node.path
     last = node.path.rsplit("/", 1)[-1]
     return last + "/" if node.kind == "folder" else last
+
+
+def _paths(node: Node) -> tuple[str, ...]:
+    return node.folded or (node.path,)
 
 
 def _tooltip(node: Node) -> str:
@@ -67,6 +75,10 @@ class MatrixRows:
 
     def node(self, row: int) -> Node | None:
         return self._nodes[row] if 0 <= row < len(self._nodes) else None
+
+    def link(self, row: int, col: int) -> tuple[Node, Node] | None:
+        """What uses what, of a cell with a number."""
+        return (self._nodes[row], self._nodes[col - 1]) if (row, col - 1) in self._weights else None
 
     def column_count(self) -> int:
         return len(self._nodes) + 1
@@ -125,11 +137,15 @@ class ModuleMap:
         show_list: Callable[[bool], None],
         more,
         ways: Callable[[bool, bool], None] = lambda _back, _up: None,
+        show_uses: Callable[[str, list[Use]], None] = lambda _title, _uses: None,
         spawn: Callable[[Callable[[], None]], object] | None = None,
     ):
         self._core, self._diagram, self._matrix = core, diagram, matrix
         self._open_at, self._say, self._show_list, self._more = open_at, say, show_list, more
         self._ways = ways  # told whether there is a folder to go back to, and one around
+        self._show_uses = show_uses  # none: hides those of before
+        self._asked: tuple[Node, Node] | None = None  # which uses which, for the list of the uses
+        self._nodes: tuple[Node, ...] = ()
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-modules")
         self._spawn = spawn or self._worker.submit
         self.folder: str | None = None  # None: nothing is shown
@@ -146,6 +162,7 @@ class ModuleMap:
         register_family_colors()
         diagram.on_click(self.clicked)
         diagram.on_activate(self.activated)
+        diagram.on_link_click(self.link_clicked)
 
     def close(self) -> None:
         self._closed = True
@@ -191,6 +208,7 @@ class ModuleMap:
         if self._unsubscribe is None:
             self._unsubscribe = plugin.observe(lambda: self._core.post(self._ask))
         self._show_list(False)
+        self.hide_uses()
         self._say("Reading the imports\u2026")
         self._ask()
 
@@ -232,7 +250,7 @@ class ModuleMap:
         if self._view is None:
             return
         view = self._view if self._outside else without_outside(self._view)
-        self.plan = module_plan(view)
+        self.plan, self._nodes = module_plan(view), view.nodes
         self._matrix.show(view)
         if self._how != MATRIX:
             self._ids = paint(self._diagram, self.plan, _DIRECTIONS[self._how])
@@ -246,15 +264,47 @@ class ModuleMap:
         circles = "; red: closes a circle" if self._how == MATRIX and len(view.links) > 2 else ""  # the diagram has its legend
         partial = "; reading the imports\u2026 the map is not complete" if self._core.module_map.partial else ""
         count = len(view.nodes)
-        return f"{count} module{'' if count == 1 else 's'}{circles}{partial}"
+        hint = f". Click a {'number' if self._how == MATRIX else 'link'} to see where one uses the other" if view.links else ""
+        return f"{count} module{'' if count == 1 else 's'}{circles}{partial}{hint}"
 
     def clicked(self, card_id: int) -> None:
         node = self._targets.get(card_id)
         if node is not None and node.kind == "more":
             self._unfold(node)
 
+    def link_clicked(self, link_id: int) -> None:
+        if self._view is None:  # another folder is being read
+            return
+        for user, used in self.plan.links:
+            if link_id in self._diagram.links_between(self._ids[user], self._ids[used]):
+                self.ask_uses(self._nodes[user], self._nodes[used])
+                return
+
+    def ask_uses(self, user: Node, used: Node) -> None:
+        self._asked = (user, used)
+        self._spawn(lambda: self._read_uses(user, used))
+
+    def hide_uses(self) -> None:
+        self._asked = None
+        self._show_uses("", [])
+
+    def _read_uses(self, user: Node, used: Node) -> None:  # worker thread
+        found = self._core.module_map.places(_paths(user), _paths(used))
+        self._core.post(lambda: self._uses_arrived(user, used, found))
+
+    def _uses_arrived(self, user: Node, used: Node, found: list[Use]) -> None:
+        if self._asked == (user, used) and not self._closed:
+            files = len({use.path for use in found})
+            lines = f"{len(found)} line{'' if len(found) == 1 else 's'} of {files} file{'' if files == 1 else 's'}"
+            most = ", ".join(f"{name} ({count})" for name, count in most_named(found, _MOST_NAMED))
+            self._show_uses(f"{_title(user)} uses {_title(used)} in {lines}" + (f". Most of all: {most}" if most else ""), found)
+
     def activated(self, card_id: int) -> None:
         self._enter(self._targets.get(card_id))
+
+    def cell_clicked(self, row: int, column: int) -> None:
+        if link := self._matrix.link(row, column):
+            self.ask_uses(*link)
 
     def row_activated(self, row: int) -> None:
         self._enter(self._matrix.node(row))
@@ -297,10 +347,15 @@ class ModuleMapSide:
             show_list=lambda shown: setattr(window.mm_listed, "value", shown),
             more=window.mm_more_source,
             ways=self._ways,
+            show_uses=self._show_uses,
         )
+        window.mm_uses_source.open = window._go_to_hit
+        window.mm_uses.observe_activate(window.mm_uses_source.activate)
+        window.mm_uses_close.observe(lambda _clicks: self.map.hide_uses())
         self._menu = window._diagram_menu(lambda: window.mm_diagram, "module map")
         window.mm_more.observe_activate(self.map.more_chosen)
         window.mm_matrix.observe_activate(self.map.row_activated)
+        window.mm_matrix.observe_cell_click(self.map.cell_clicked)
         window.mm_back.observe(lambda _clicks: self.map.back())
         window.mm_up.observe(lambda _clicks: self.map.up())
         window.mm_view.observe(lambda _view: self._look())
@@ -331,9 +386,28 @@ class ModuleMapSide:
                 vb.widget(w.mm_note),
                 vb.visible_if(w.mm_drawn, lambda: (vb.diagram(w.mm_diagram), vb.context_menu(self._menu.menu))),
                 vb.visible_if(w.mm_as_matrix, lambda: vb.table(w.mm_matrix)),
+                vb.visible_if(w.mm_uses_there, lambda: self._build_uses(vb)),
                 vb.visible_if(w.mm_listed, lambda: vb.tree(w.mm_more, detail=False, filter=True)),
             )
         )
+
+    def _build_uses(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.hstack(lambda: (vb.widget(w.mm_uses_said), vb.widget(w.mm_uses_close))),
+                vb.tree(w.mm_uses, detail=False, filter=True),
+            )
+        )
+
+    def _show_uses(self, title: str, uses: list[Use]) -> None:
+        w = self.w
+        w.mm_uses_source.show([Hit(use.path, use.line, use.byte, use.text) for use in uses])
+        w.mm_uses_said.value = title
+        w.mm_uses.refresh()
+        files = w.mm_uses_source.files()
+        w.mm_uses.expand_all(files if len(uses) <= _MOST_UNFOLDED else files[:1])
+        w.mm_uses_there.value = bool(uses)
 
     def _ways(self, back: bool, up: bool) -> None:
         self.w.mm_can_back.value, self.w.mm_can_up.value = back, up

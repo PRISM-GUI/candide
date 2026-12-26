@@ -1,4 +1,4 @@
-"""Scan the workspace's imports into facts, keep them current, and answer graph.modules."""
+"""Scan the workspace's imports into facts, keep them current, and answer graph.modules and graph.uses."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 
 from candide.core.core import Core
 from candide.core.facts import Fact
+from candide.core.files import project_text
 from candide.core.imports import (
     CPP_SUFFIXES,
     PYTHON_SUFFIXES,
@@ -24,10 +25,12 @@ from candide.core.imports import (
 from candide.core.include_folders import IncludeFolders, include_folders
 from candide.core.location import Location, Position, Range
 from candide.core.module_map import FolderView, folder_view, normalize_folder
+from candide.core.module_uses import Use, places
 
 MAX_BYTES = 2 * 1024 * 1024
 _AT_ONCE = 200  # files whose uses are stored in one step
 _FIRST_SCAN_SECONDS = 20.0  # what a command waits for it; its answer says when it is partial
+_MOST_TOLD, _MOST_TOLD_TEXT = 200, 200  # uses, and letters of one, in an answer to an agent
 _STOP = object()
 
 
@@ -66,6 +69,7 @@ class ModuleMapPlugin:
             core.workspace.observe_build(self._build_changed),
         ]
         core.commands.command("graph.modules")(self.modules)
+        core.commands.command("graph.uses")(self.uses_told)
         self._jobs: queue.Queue = queue.Queue()
         self._starting = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -117,6 +121,38 @@ class ModuleMapPlugin:
                 "select path, data from facts where kind = 'uses' and source = 'imports'"
             )
         ]
+
+    def places(self, users: Sequence[str], used: Sequence[str]) -> list[Use]:
+        """Where the files of `users` use those of `used`, which are files or folders."""
+        read = functools.partial(project_text, self._root, self._core.documents.texts())
+        lines: dict[tuple[str, str], list[int]] = {}
+        for row in self._core.facts.query("select path, start_line, data from facts where kind = 'uses' and source = 'imports'"):
+            target = json.loads(row["data"])["target"]
+            if _is_in(row["path"], users) and _is_in(target, used):
+                lines.setdefault((row["path"], target), []).append(row["start_line"])
+        targets = {target: read(target) or "" for _path, target in lines}
+        found: dict[tuple[str, int], Use] = {}
+        for path in sorted({path for path, _target in lines}):
+            text = read(path)
+            if text is None:
+                continue
+            rows = text.split("\n")
+            for target in sorted(target for user, target in lines if user == path):
+                for place in places(path, text, target, targets[target], lines[path, target]):
+                    if place.line < len(rows):
+                        found.setdefault((path, place.line), Use(path, *place, rows[place.line], target))
+        return [found[at] for at in sorted(found)]
+
+    def uses_told(self, user: str, used: str) -> dict:
+        """How and where one part of the project uses another: `user` and `used` are folders or files. {uses: [{path, line
+        (from 1), text, target}]}: each import or #include line, then the lines that name something of the target. Found by
+        name in the text."""
+        user, used = normalize_folder(user), normalize_folder(used)
+        if self.partial and not self._stopping.is_set():
+            self._scanned.wait(_FIRST_SCAN_SECONDS)
+        found = self.places([user], [used])
+        told = [{"path": use.path, "line": use.line + 1, "text": use.text.strip()[:_MOST_TOLD_TEXT], "target": use.target} for use in found[:_MOST_TOLD]]
+        return {"partial": self.partial, "count": len(found), "uses": told}
 
     def view(self, folder: str) -> FolderView:
         return folder_view(self.uses(), self._scannable(), folder)
@@ -323,6 +359,10 @@ class ModuleMapPlugin:
 
     def _compute_include_dirs(self) -> IncludeFolders:
         return include_folders(self._core.workspace.active_build, self._root)
+
+
+def _is_in(path: str, folders: Sequence[str]) -> bool:
+    return any(not folder or path == folder or path.startswith(folder + "/") for folder in folders)
 
 
 def activate(core: Core):

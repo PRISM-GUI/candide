@@ -752,3 +752,18 @@ def test_one_never_asked_stops_and_starts_no_more(tmp_path):
     assert core.commands.run("graph.modules")["partial"] and core.module_map._thread is None
     core.close()
     core.host.close()
+
+
+@pytest.mark.timeout(60)
+def test_graph_uses_says_where_one_part_uses_another(tmp_path):
+    _write(tmp_path, "src/p/core/a.py", "def made(): pass\n")
+    _write(tmp_path, "src/p/ui/b.py", "from p.core.a import made\n\nmade()\n")
+    _write(tmp_path, "src/p/ui/c.py", "x = 1\n")
+    core = _core(tmp_path)
+    module_map.activate(core)
+    told = core.commands.run("graph.uses", user="src/p/ui/", used="src/p/core")
+    assert [(use["path"], use["line"], use["text"], use["target"]) for use in told["uses"]] == [
+        ("src/p/ui/b.py", 1, "from p.core.a import made", "src/p/core/a.py"),
+        ("src/p/ui/b.py", 3, "made()", "src/p/core/a.py"),
+    ]
+    assert core.commands.run("graph.uses", user="src/p/core", used="src/p/ui")["uses"] == []

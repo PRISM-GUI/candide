@@ -120,7 +120,7 @@ def test_show_draws_the_folder_view_and_says_its_status(project):
     env.map.show()
     assert env.titles() == ["a.py", "b.py"]
     assert env.edges() == {("a.py", "b.py")}
-    assert env.said[-1] == "2 modules"
+    assert env.said[-1] == "2 modules. Click a link to see where one uses the other"
 
 
 def test_show_normalises_the_folder(project):
@@ -467,3 +467,38 @@ def test_the_whole_project_opens_where_its_code_is(project):
     env.map.up()
     env.map.up()
     assert (env.map.folder, len(env.titles())) == ("", 2)  # asked for, it stays
+
+
+@pytest.mark.timeout(60)
+def test_a_click_on_a_link_lists_where_one_uses_the_other(tmp_path):
+    (tmp_path / "core").mkdir()
+    (tmp_path / "core" / "b.py").write_text("def made(): pass\n")
+    (tmp_path / "a.py").write_text("import core.b\n\ncore.b.made()\n")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window.core.commands.run("graph.show_modules", folder="")
+            app.wait_until(lambda: "Click a link" in window.mm_note.value, 10)
+            shown = window._modules.map
+
+            def click():
+                (user, used), = shown.plan.links
+                (link,) = window.mm_diagram.links_between(shown.card_id(user), shown.card_id(used))
+                shown.link_clicked(link)
+
+            window._post(click)
+            app.wait_until(lambda: window.mm_uses_there.value, 5)
+            assert window.mm_uses_said.value == "a.py uses core/ in 2 lines of 1 file. Most of all: made (1)"
+            window._post(shown.hide_uses)
+            app.wait_until(lambda: not window.mm_uses_there.value, 5)
+            window._post(lambda: [shown.cell_clicked(row, column) for row in range(2) for column in range(3)])
+            app.wait_until(lambda: window.mm_uses_there.value, 5)
+            source = window.mm_uses_source
+            (file,) = source.files()
+            assert [source.label(source.child_at(file, at)) for at in range(source.child_count(file))] == ["1  import core.b", "3  core.b.made()"]
+            window._post(lambda: source.activate(source.child_at(file, 1)))
+            app.wait_until(lambda: window.current_file.value == "a.py", 5)
+            window._post(lambda: window._modules.show("core"))
+            app.wait_until(lambda: not window.mm_uses_there.value, 5)
+    finally:
+        window.close()
