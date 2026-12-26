@@ -4,6 +4,7 @@ page nor what follows the pointer."""
 from __future__ import annotations
 
 import binascii
+import dataclasses
 import itertools
 import json
 import math
@@ -21,6 +22,7 @@ from candide.core.svg_marks import (
 
 _LINES, _BARS, _CELLS = ("scatter", "scattergl"), ("bar", "histogram"), ("heatmap", "heatmapgl", "contour")
 KINDS = (*_LINES, *_BARS, *_CELLS, "box", "image", "pie")
+_WHITE = dataclasses.replace(LIGHT, background="#ffffff")  # as Plotly and Matplotlib have it
 _HEIGHT = 480.0
 _LEAST = 240.0
 _SLANTED, _TURN = 150.0, 40.0  # the longest name written aslant, and its angle
@@ -28,7 +30,7 @@ _BESIDE = 80.0  # the bar that says what the colours mean
 _MOST_WORDS = 200  # shapes, and as many notes
 
 
-def drawn(text: str, look: Look = LIGHT) -> str:
+def drawn(text: str, look: Look = _WHITE) -> str:
     """ValueError for a figure that is not as Plotly writes one, or of a kind that is not drawn."""
     try:
         return _figure(json.loads(text), look)
@@ -323,7 +325,7 @@ def _make_square(pane: _Pane) -> None:
 def _drawn_pane(pane: _Pane, at: int, axes: _Axes, look: Look) -> str:
     parts = []
     if not pane.y.said.get("overlaying"):
-        parts.append(draw_box(pane.left, pane.top, pane.width, pane.height, "#ffffff" if look is LIGHT else look.background))
+        parts.append(draw_box(pane.left, pane.top, pane.width, pane.height, look.background))
         parts.append(_x_axis(pane, look))
     parts.append(_y_axis(pane, axes, look))
     clip = f'<clipPath id="pane{at}">{draw_box(pane.left, pane.top, pane.width, pane.height)}</clipPath>'
