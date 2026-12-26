@@ -14,7 +14,7 @@ _PARTS = re.compile(r"\\(?:input|include|subfile|subfileinclude)\s*\{\s*([^}]+?)
 _RULES = ("latexmkrc", ".latexmkrc")  # they say themselves how the paper is made
 _ENGINES = {"pdflatex": "-pdf", "xelatex": "-pdfxe", "lualatex": "-pdflua"}
 _SAID_AT = re.compile(r"^(?:(?P<severity>error|warning): )?(?P<file>[^\s:][^:]*):(?P<line>\d+): (?P<message>.+)$")
-_WRITTEN = re.compile(r"Output written on (.+?\.pdf)\b|Writing `(.+?\.pdf)[`']")
+_WRITTEN = re.compile(r"Output written on (.+?\.(?:pdf|xdv))\b|Writing `(.+?\.pdf)[`']|All targets \((.+?\.pdf)\) are up-to-date")
 _HEAD = 2000  # letters of a file where it says how it is made
 
 
@@ -95,5 +95,10 @@ def wrongs(lines: Sequence[str], files: Collection[str]) -> list[Wrong]:
 
 def pdf_of(lines: Sequence[str], paper: str) -> str:
     """As the last run says, else beside the paper."""
-    said = [each for line in lines for each in _WRITTEN.findall(line)]
-    return (said[-1][0] or said[-1][1]) if said else pathlib.PurePath(paper).with_suffix(".pdf").name
+    return written(lines) or pathlib.PurePath(paper).with_suffix(".pdf").name
+
+
+def written(lines: Sequence[str]) -> str:
+    """The PDF this run says it wrote, "" when it wrote none: latexmk does nothing when nothing changed. XeTeX's .xdv becomes one."""
+    said = [found[found.lastindex] for line in lines for found in _WRITTEN.finditer(line)]
+    return str(pathlib.PurePath(said[-1]).with_suffix(".pdf")) if said else ""

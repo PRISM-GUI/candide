@@ -109,7 +109,7 @@ class FailureSide:
             getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or self._said(what)
             getattr(self.w, f"fl_{panel}").value = failed
         if _PANELS[channel] == "run":
-            self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.in_panel is not None
+            self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug
 
     def _said(self, what: str) -> str:
         """The tool's last lines hide the error above them."""

@@ -8,7 +8,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 import prism
 
-from candide.core import data_file, page_pictures, science_file
+from candide.core import data_file, page_pictures, science_file, tables
 from candide.core.files import read_regular
 from candide.ui import pdf_page
 from candide.ui.data_page import DataPage
@@ -46,6 +46,10 @@ class FilePages:
 
     def takes(self, path: str) -> bool:
         return path.lower().endswith((*PICTURES, *data_file.SUFFIXES, *science_file.SUFFIXES, pdf_page.SUFFIX)) and prism.has_markdown
+
+    def is_text(self, path: str) -> bool:
+        """Whatever its name says."""
+        return tables.may_be_text(self.w.core.workspace.root / path)
 
     def open(self, path: str) -> None:
         key = PREFIX + path

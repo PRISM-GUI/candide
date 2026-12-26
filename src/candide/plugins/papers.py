@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import pathlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 from candide.core import latex, pdf_file, programs, setup
@@ -57,20 +57,23 @@ class PapersPlugin:
         argv = latex.command(program, pathlib.PurePosixPath(paper).name, texts.get(paper, ""), os.listdir(folder))
         finished = self._core.programs.run(Program(argv, folder, {"max_print_line": "1000"}))  # else TeX cuts its lines at 79 letters
         errors = self._tell_wrongs(finished.lines, folder, texts)
-        pdf = self._from_root(folder / latex.pdf_of(finished.lines, paper))
-        if ok := finished.exit_code == 0 and not finished.cancelled and is_own_file(self._root, pdf):
+        beside = self._from_root(folder / latex.pdf_of(finished.lines, paper))
+        pdf = beside if latex.written(finished.lines) else self._made.get(paper, beside)
+        if ok := finished.exit_code == 0 and not finished.cancelled and is_own_file(self._root, pdf) and (self._root / pdf).is_file():
             self._made[paper] = pdf
         for told in list(self._observers):
             told(Made(path, paper, pdf, ok))
         if ok:
             return f"{pdf} is made"
+        if finished.exit_code == 0 and not finished.cancelled:
+            return f"{paper} is made, and its PDF was not found"
         return f"{paper}: {errors} {'error' if errors == 1 else 'errors'}" if errors else f"{paper}: {exit_line(finished)}"
 
-    def pdf_of(self, path: str) -> str | None:
-        """The PDF of the paper that `path` is a part of, made or not yet."""
-        if (paper := latex.paper_of(path, self._texts())) is None:
-            return None
-        return self._made.get(paper) or str(pathlib.PurePosixPath(paper).with_suffix(".pdf"))
+    def pdfs_of(self, paths: Iterable[str]) -> dict[str, str]:
+        """The PDF of the paper that each is a part of, made or not yet: its own when it is of none. Reads the papers."""
+        texts = self._texts()
+        papers = {path: latex.paper_of(path, texts) or path for path in paths}
+        return {path: self._made.get(paper) or str(pathlib.PurePosixPath(paper).with_suffix(".pdf")) for path, paper in papers.items()}
 
     def text(self, path: str, first: int = 1, last: int | None = None) -> str:
         """What the pages `first` to `last`, from 1, of a PDF of the project say; at most 20 pages at once."""

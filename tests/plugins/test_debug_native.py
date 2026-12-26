@@ -300,3 +300,39 @@ def test_values_of_cpp_are_written_as_tables(tmp_path, name):
         assert len(session.variables(speeds.ref).result(30)) == MOST_LISTED
     finally:
         session.stop()
+
+
+SECTIONS = """\
+program main
+  real :: a(6) = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  call show(a(::2))
+  call show(a)
+contains
+  subroutine show(x)
+    real, intent(in) :: x(:)
+    print *, x
+  end subroutine
+end program
+"""
+
+
+def test_a_part_of_an_array_of_fortran_is_its_own_values(tmp_path):
+    if not _AVAILABLE["gdb"] or shutil.which("gfortran") is None:
+        pytest.skip("gdb (with DAP) or gfortran is not installed, or ptrace is not permitted")
+    (tmp_path / "main.f90").write_text(SECTIONS)
+    subprocess.run(["gfortran", "-g", "-O0", str(tmp_path / "main.f90"), "-o", str(tmp_path / "main")], check=True)
+    breakpoints, states = Breakpoints(), []
+    breakpoints.toggle("main.f90", 7)
+    session = _session(tmp_path, "gdb", lambda it: debug_adapters.fill(it.launch, {"exe": str(tmp_path / "main"), "build": str(tmp_path)}), breakpoints, states)
+    session.start()
+    out, seen = tmp_path / "out.csv", []
+    try:
+        for stop in (1, 2):
+            _wait(lambda: len([state for state in states if state.status == "paused"]) >= stop and states[-1].status == "paused")
+            session.write_value("x", states[-1].frames[0].id, out)
+            seen.append(out.read_text().split()[1:])
+            if stop == 1:
+                session.resume(states[-1].thread)
+    finally:
+        session.stop()
+    assert seen == [["1.0", "3.0", "5.0"], ["1.0", "2.0", "3.0", "4.0", "5.0", "6.0"]]

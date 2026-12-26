@@ -214,9 +214,11 @@ class DebugSession:
         )
 
     def variables(self, ref: int) -> Future:
-        """At most MOST_LISTED: lldb-dap reads a long array one value at a time, for minutes."""
+        """At most MOST_LISTED: lldb-dap reads a long array one value at a time, for minutes. gdb up to 17.1 fails when it is asked
+        for more than there are."""
+        asked = {"variablesReference": ref}
         return mapped(
-            self._ask("variables", {"variablesReference": ref, "start": 0, "count": MOST_LISTED}),
+            _or_else(self._ask("variables", {**asked, "start": 0, "count": MOST_LISTED}), lambda: self._ask("variables", asked)),
             lambda body: [
                 Variable(
                     variable["name"],
@@ -754,6 +756,26 @@ def _result(line: int, answer: dict) -> tuple[bool, int | None, str]:
     """(verified, the line the adapter put it on when not `line`, its message)."""
     moved_to = answer["line"] - 1 if "line" in answer else line
     return answer.get("verified", True), None if moved_to == line else moved_to, answer.get("message", "")
+
+
+def _or_else(future: Future, again: Callable[[], Future]) -> Future:
+    """What `again` gives when the adapter refuses the first."""
+    either: Future = Future()
+
+    def done(source: Future) -> None:
+        if isinstance(source.exception(), DapError) and not isinstance(source.exception(), AdapterEnded):
+            again().add_done_callback(lambda second: pass_on(second))
+        else:
+            pass_on(source)
+
+    def pass_on(source: Future) -> None:
+        if (error := source.exception()) is not None:
+            either.set_exception(error)
+        else:
+            either.set_result(source.result())
+
+    future.add_done_callback(done)
+    return either
 
 
 def mapped(future: Future, convert: Callable[[dict], object]) -> Future:

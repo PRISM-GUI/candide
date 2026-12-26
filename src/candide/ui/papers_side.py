@@ -53,21 +53,31 @@ class PapersSide:
     def _page(self, path: str) -> PdfPage:
         if path not in self._pages:
             self._count += 1
-            pdf = self.w.core.papers.pdf_of(path) or str(pathlib.PurePosixPath(path).with_suffix(".pdf"))
-            self._pages[path] = PdfPage(self.w, pdf, f"of_{self._count}", self._worker, missing=_NOT_MADE)
+            beside = str(pathlib.PurePosixPath(path).with_suffix(".pdf"))
+            self._pages[path] = PdfPage(self.w, beside, f"of_{self._count}", self._worker, missing=_NOT_MADE)
+            self._follow([path])
         return self._pages[path]
+
+    def _follow(self, paths: list[str], again: str = "") -> None:
+        """The pages show the PDFs these files are parts of; `again`: the one just made, read again where it is shown."""
+        done = lambda found: self.w._post(lambda: self._followed(found.result(), again))
+        self._worker.submit(self.w.core.papers.pdfs_of, paths).add_done_callback(lambda found: None if found.cancelled() else done(found))
+
+    def _followed(self, pdfs: dict[str, str], again: str) -> None:
+        for path, pdf in pdfs.items():
+            if (page := self._pages.get(path)) is None:
+                continue
+            if page.path != pdf:
+                page.show_file(pdf)
+            elif pdf == again:
+                page.read()
 
     def _made(self, made: Made) -> None:
         """The pages stay where they are; what was made anew is read again."""
         if made.ok and made.asked in self._shown:
             self._shown[made.asked].value = True
-        for path, page in list(self._pages.items()):
-            if self.w.core.papers.pdf_of(path) != made.pdf:
-                continue
-            if page.path == made.pdf:
-                page.read()
-            else:
-                page.show_file(made.pdf)
+        if self._pages:
+            self._follow(list(self._pages), again=made.pdf)
         self.w._file_pages.files_changed({made.pdf})
 
     # From the text to the PDF, and back
@@ -79,11 +89,13 @@ class PapersSide:
             return
         self._shown[path].value = True
         page, line = self._page(path), w._documents[path].caret[0]
-        source, pdf = os.path.normpath(self._root / path), self._root / page.path
+        self._worker.submit(self._places, path, line).add_done_callback(lambda done: w._post(lambda: self._show_places(page, done)))
+
+    def _places(self, path: str, line: int) -> list:
+        pdf = self._root / self.w.core.papers.pdfs_of([path])[path]
         if not pdf.is_file():
-            w.status.value = _NOT_MADE
-            return
-        self._worker.submit(lambda: synctex.read(pdf).places(source, line)).add_done_callback(lambda done: w._post(lambda: self._show_places(page, done)))
+            raise FileNotFoundError(_NOT_MADE)
+        return synctex.read(pdf).places(os.path.normpath(self._root / path), line)
 
     def _show_places(self, page: PdfPage, done: Future) -> None:
         if (error := done.exception()) is not None:

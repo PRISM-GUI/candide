@@ -104,6 +104,7 @@ class MenuBar:
             "file_changes": w._changes.can_undo,
             "notebook": w._notebooks.shown() is not None,
             "script": w._scripts.takes(w.current_path),
+            "pieces": w._scripts.has_pieces,
             "cells": w._notebooks.shown() is not None or w._scripts.has_pieces,
             "tests": w._tests is not None,
             "debugging": w.core.debugger.state.status not in ("idle", "ended"),

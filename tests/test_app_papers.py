@@ -87,3 +87,10 @@ def test_a_paper_is_made_beside_its_text_and_followed_both_ways(window):
     app.wait_until(lambda: page.pages.page == 1, 20)
     window._post(lambda: page._clicked(0, 40, 45, True))
     app.wait_until(lambda: window.current_path == "paper.tex" and window._documents["paper.tex"].caret[0] == 2, 20)
+
+
+def test_a_paper_that_failed_is_not_offered_to_a_debugger(window):
+    window._runs.in_panel = "paper.tex"
+    assert not window._runs.can_debug
+    window._runs.in_panel = "a.py"
+    assert window._runs.can_debug

@@ -24,7 +24,9 @@ def write(expression, path, reads_only=False):
     try:
         with contextlib.ExitStack() as locks:
             for name in _READS_ONLY if reads_only else ():
-                locks.enter_context(gdb.with_parameter(name, False))
+                lock = gdb.with_parameter(name, False)
+                lock.__enter__()  # enter_context is not in the Python 3.8 of some makers' gdb
+                locks.push(lock)
             said = _write(_plain(gdb.parse_and_eval(expression)), path)
         print("done " + said)
     except Exception as error:
@@ -33,10 +35,9 @@ def write(expression, path, reads_only=False):
 
 def _write(value, path):
     if (count := _array_length(value)) is not None:
-        first = value[value.type.strip_typedefs().range()[0]] if count else None
-        rows, most = _of_block(first, count), MOST_ROWS
+        lowest = value.type.strip_typedefs().range()[0]
+        rows, most = _of_block(value[lowest], count) if count and _is_whole(value, lowest, count) else None, MOST_ROWS
         if rows is None:
-            lowest = value.type.strip_typedefs().range()[0]
             rows, most = (value[lowest + n] for n in range(count)), MOST_SLOW_ROWS
     else:
         rows, count, most = _of_printer(value)
@@ -76,6 +77,14 @@ def _array_length(value):
         return None
     low, high = kind.range()
     return max(0, high - low + 1)
+
+
+def _is_whole(value, lowest, count):
+    """A part of an array, `a(::2)` in Fortran, has its values further apart than their size."""
+    first = value[lowest]
+    if first.address is None:
+        return False
+    return all(int(value[lowest + n].address) == int(first.address) + n * int(first.type.sizeof) for n in {1, count - 1} if 0 < n < count)
 
 
 def _of_block(first, count):

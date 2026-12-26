@@ -73,7 +73,7 @@ class NotebookTools:
         side = self.w._scripts
         if not path.endswith(".py") or path not in self.w.core.workspace.files():
             raise ValueError(f"no Python script {path} in the project")
-        if self._ask(lambda: side.of(path)) is None:
+        if self._ask(lambda: path not in self.w.open_files.to_list() or side.of(path) is None):
             self._ask(lambda: self.w._open(path, focus=False))
             self._wait(lambda: self._ask(lambda: side.of(path)) is not None, _OPEN_SECONDS)
         self._wait(lambda: self._ask(lambda: self._is_read(path)), _READ_SECONDS)

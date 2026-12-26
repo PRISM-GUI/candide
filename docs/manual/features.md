@@ -300,6 +300,9 @@ The results show beside the script, one under another in its order: text, tables
 and say "changed since" when its code is no longer what ran. A click on a name goes to the cell, and an error has the line numbers of the script.
 What a cell leaves in memory is there for the next ones, until "Restart Kernel".
 
+Cells > "Save as a Notebook" writes the script beside itself as a `.ipynb`, with the results of the cells that did not change since. In a notebook,
+"Save as a Python Script" does the opposite. Neither ever writes over a file.
+
 Without any `# %%`, select lines and press Alt+Shift+E ("Run Selected Lines", also on a right click); with nothing selected, the line of the caret runs.
 It uses the project's own Python with `ipykernel`, as notebooks do, in the script's folder.
 

@@ -30,6 +30,8 @@ _ALSO = {
     "Choose Python Environment…": "interpreter venv conda",
     "Python Environment…": "interpreter venv conda packages pip",
     "Run Cell": "jupyter script interactive",
+    "Save as a Notebook": "export convert ipynb jupyter",
+    "Save as a Python Script": "export convert notebook ipynb py",
     "Run Selected Lines": "jupyter console execute interactive cell",
     "Terminal": "shell bash",
     "New Terminal": "shell bash",

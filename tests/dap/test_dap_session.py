@@ -136,8 +136,9 @@ def test_the_program_output_goes_to_the_output_callback(rig):
     assert r.output == ["hello"]
 
 
-def test_scopes_and_variables_are_fetched_one_level_at_a_time(rig):
-    r = rig()
+@pytest.mark.parametrize("env", [{}, {"FAKE_DAP_COUNTS": "1"}])
+def test_scopes_and_variables_are_fetched_one_level_at_a_time(rig, env):
+    r = rig(env=env)
     r.session.start()
     r.wait_status("paused")
 

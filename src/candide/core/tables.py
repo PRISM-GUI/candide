@@ -19,6 +19,7 @@ from xml.etree import ElementTree
 import duckdb
 
 SUFFIXES = (".sqlite", ".sqlite3", ".db", ".db3", ".gpkg", ".duckdb", ".xlsx", ".xlsm")
+_SAID_OF_ANYTHING = (".db", ".db3")
 _SHEETS = (".xlsx", ".xlsm")
 _NOTHING = "\\N"  # what stands for no value in the text handed to DuckDB
 _MOST_XML = 1 << 30  # bytes of a sheet, unpacked
@@ -35,6 +36,18 @@ _DATE_FORMATS = {*range(14, 23), *range(45, 48)}  # those Excel does not write d
 
 class TablesError(ValueError):
     """The message says why the file cannot be read."""
+
+
+def may_be_text(path: pathlib.Path) -> bool:
+    """A .db file is often no database: a list of a laboratory's records, a zone of a name server..."""
+    if path.suffix.lower() not in _SAID_OF_ANYTHING:
+        return False
+    try:
+        with path.open("rb") as file:
+            head = file.read(4096)
+    except OSError:
+        return False
+    return bool(head) and b"\0" not in head
 
 
 def names(path: pathlib.Path) -> list[str]:

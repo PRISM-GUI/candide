@@ -7,6 +7,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core import notebook as nb
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.ui import notebook_kernels
@@ -220,3 +221,83 @@ def test_an_agent_runs_what_it_just_wrote(tmp_path):
         shown.file.write_text("# %% New\nprint('new')\n")
         answer = _ran(shown, "notebook.run_script", path="a.py")
         assert [run["name"] for run in answer["ran"]] == ["New"]
+
+
+def test_a_script_is_saved_as_a_notebook_with_its_results_and_back(tmp_path):
+    (tmp_path / "a.ipynb").write_text("the user's own")
+    with Shown(tmp_path) as shown:
+        shown.choose("Run All Cells")
+        shown.until(lambda: len(shown.results()) == 3 and not shown.script.session.busy)
+        shown.window._post(lambda: (shown.document.replace((7, 0), (7, 0), "10 * "), shown.window._cells_chosen("Save as a Notebook")))
+        shown.until(lambda: shown.window._path is None and (tmp_path / "a_2.ipynb").exists() and shown.window.current_file.value == "a_2.ipynb")
+
+        assert (tmp_path / "a.ipynb").read_text() == "the user's own"
+        book = nb.read((tmp_path / "a_2.ipynb").read_bytes())
+        assert [nb.source_of(cell) for cell in book.cells][:3] == ["speed = 3", "## Twice", 'speed *= 2\nprint("twice", speed)']
+        assert [len(nb.outputs_of(cell)) for cell in book.cells if cell["cell_type"] == "code"] == [0, 1, 0]
+        assert "1 changed since" in shown.window.status.value
+
+        shown.until(lambda: shown.window._notebooks.frozen("a_2.ipynb") is not None)
+        shown.window._post(lambda: shown.window._cells_chosen("Save as a Python Script"))
+        shown.until(lambda: (tmp_path / "a_2.py").exists() and shown.window._path == "a_2.py")
+        assert "# %% [markdown]\n# ## Twice\n\n# %%\nspeed *= 2" in (tmp_path / "a_2.py").read_text()
+
+
+def _close_tab(shown, path="a.py"):
+    shown.window._post(lambda: shown.window.open_files.replace_all([each for each in shown.window.open_files.to_list() if each != path]))
+    shown.until(lambda: path not in shown.window.open_files.to_list())
+
+
+def test_a_script_opened_again_has_its_cells(tmp_path):
+    with Shown(tmp_path) as shown:
+        shown.until(lambda: shown.window._scripts.has_pieces)
+        _close_tab(shown)
+        shown.until(lambda: "a.py" not in shown.window._scripts._scripts)
+        shown.window._post(lambda: shown.window._open("a.py"))
+        shown.until(lambda: shown.window._scripts.has_pieces and shown.window.cells_menu_there.value)
+
+
+def test_an_agent_runs_a_script_where_the_user_sees_it(tmp_path):
+    with Shown(tmp_path) as shown:
+        shown.choose("Run Cell", line=0)
+        shown.until(lambda: shown.results())
+        _close_tab(shown)
+        _ran(shown, "notebook.run_script", path="a.py", cells=["1"])
+        assert "a.py" in shown.window.open_files.to_list()
+
+
+def test_the_words_above_the_cells_follow_a_new_name(tmp_path):
+    with Shown(tmp_path) as shown:
+        shown.until(lambda: shown.window._scripts.has_pieces)
+        clicks = []
+        side = shown.window._scripts
+        written, side._write_words = side._write_words, lambda path, now: (clicks.append(path), written(path, now))
+        shown.window._post(lambda: shown.window._moves.rename("a.py", "b.py"))
+        shown.until(lambda: "b.py" in side._scripts and "b.py" in clicks)
+
+
+def test_the_script_knows_where_it_is_in_each_kernel(tmp_path):
+    with Shown(tmp_path, "# %%\nprint(__file__.endswith('a.py'))\n") as shown:
+        for turn in range(2):
+            shown.choose("Run Cell", line=1)
+            shown.until(lambda: shown.results() and shown.results()[0][2] == "True" and not shown.script.session.busy)
+            shown.choose("Clear All Results")
+            shown.choose("Restart Kernel")
+            shown.until(lambda: not shown.results() and shown.script.session.ready)
+
+
+def test_a_missing_package_is_offered_once_with_what_was_asked(tmp_path, monkeypatch):
+    offered = []
+    with Shown(tmp_path, SCRIPT) as shown:
+        monkeypatch.setattr(shown.window._python, "offer_package", lambda package, then: offered.append((package, then)))
+        monkeypatch.setattr(notebook_kernels, "kernel_command", lambda root: [sys.executable, "-c", "print('{\"say\": \"missing\", \"package\": \"ipykernel\"}')"])
+        shown.choose("Run Cell", line=0)
+        shown.until(lambda: "has no ipykernel" in shown.script.state.value and not shown.script.session.alive)
+        shown.window._post(lambda: shown.window._scripts._changed(shown.script))
+        looked = []
+        shown.window._post(lambda: looked.append(1))
+        shown.until(lambda: looked)
+        assert [package for package, _ in offered] == ["ipykernel"]
+        monkeypatch.setattr(notebook_kernels, "kernel_command", lambda root: [sys.executable, str(FAKE)])
+        shown.window._post(offered[0][1])
+        shown.until(lambda: shown.results() and shown.results()[0][0] == "[1]")

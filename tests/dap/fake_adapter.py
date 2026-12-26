@@ -8,7 +8,8 @@ Environment: FAKE_DAP_CAPS (capabilities to advertise, comma separated), FAKE_DA
 adapter puts the breakpoint asked on line 3 on line 5), FAKE_DAP_UNVERIFIED (lines it cannot set),
 FAKE_DAP_LATE_VERIFY (every breakpoint is unverified, then a `breakpoint` event verifies it),
 FAKE_DAP_THREADS=2 (a second thread, "Worker"), FAKE_DAP_ONE_STOPPED (only the stopped thread
-stops), FAKE_DAP_CONSOLE (a console output event at the start).
+stops), FAKE_DAP_CONSOLE (a console output event at the start), FAKE_DAP_COUNTS (fails when
+it is asked for more variables than there are, as gdb 14 to 17.1).
 
 Exceptions, restart, run to cursor: FAKE_DAP_FILTERS ("raised:Raised Exceptions:0,uncaught:Uncaught
 Exceptions:1": id:label:default), FAKE_DAP_EXCEPTION (the first stop is an exception; `exceptionInfo`
@@ -268,6 +269,9 @@ class Adapter:
             20: [{"name": "x", "value": "100", "type": "int", "variablesReference": 0}],
         }
         tables[10][0]["value"] = self.x_value()
+        if os.environ.get("FAKE_DAP_COUNTS") and "count" in request["arguments"]:
+            respond(request, success=False, message="list index out of range")
+            return
         respond(request, {"variables": tables.get(request["arguments"]["variablesReference"], [])})
 
     def on_readMemory(self, request):

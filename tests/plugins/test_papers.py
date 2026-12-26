@@ -85,7 +85,7 @@ def test_a_part_makes_its_paper_and_what_is_wrong_goes_to_the_problems(core):
     root = core.workspace.root
     assert core.commands.run("run.file", path="parts/method.tex") == "paper.pdf is made"
     assert (root / "paper.pdf").is_file() and made == [papers.Made("parts/method.tex", "paper.tex", "paper.pdf", True)]
-    assert core.papers.pdf_of("parts/method.tex") == "paper.pdf"
+    assert core.papers.pdfs_of(["parts/method.tex"]) == {"parts/method.tex": "paper.pdf"}
     (root / "parts/method.tex").write_text("A coil.\n\\nosuch\n")
     assert core.commands.run("run.again") == "paper.tex: 1 error"
     assert [tuple(each.values()) for each in _problems(core)] == [("parts/method.tex", 1, "Undefined control sequence")]
@@ -123,3 +123,26 @@ def test_an_agent_reads_a_pdf(core):
     assert said.startswith("Pages 2 to 2 of 2") and "More waves" in said and "Hello" not in said
     with pytest.raises(Exception, match="no file of the project"):
         core.commands.run("pdf.text", path="../bin/made.pdf")
+
+
+ELSEWHERE = """import pathlib, shutil
+out = pathlib.Path("build")
+if out.is_dir():
+    print("Nothing to do")
+else:
+    out.mkdir()
+    shutil.copy(pathlib.Path(__file__).parent / "made.pdf", out / "paper.pdf")
+    print("Output written on build/paper.pdf (2 pages, 1000 bytes).")
+"""
+
+
+def test_a_paper_made_in_another_folder_keeps_its_pdf_when_nothing_is_to_do(core, tools):
+    write_program(tools, "latexmk", ELSEWHERE)
+    for _ in range(2):
+        assert core.commands.run("run.file", path="paper.tex") == "build/paper.pdf is made"
+        assert core.papers.pdfs_of(["paper.tex"]) == {"paper.tex": "build/paper.pdf"}
+
+
+def test_a_paper_whose_pdf_is_nowhere_says_so(core, tools):
+    write_program(tools, "latexmk", "print('All done')")
+    assert "PDF was not found" in core.commands.run("run.file", path="paper.tex")

@@ -81,6 +81,14 @@ class RunSide:
         """Something else was run since."""
         self._in_terminal, self.in_panel = None, None
 
+    @property
+    def can_debug(self) -> bool:
+        """The program of the Run panel: a LaTeX paper has no debugger."""
+        if self.in_panel is None or _target(self.in_panel) is not None:
+            return self.in_panel is not None
+        language = self.w.core.languages.for_path(self.in_panel)
+        return language is not None and bool(language.debuggers)
+
     def debug(self) -> None:
         """The program of the Run panel, again: it stops where it fails."""
         if self.in_panel is not None:

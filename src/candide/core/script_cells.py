@@ -48,6 +48,12 @@ def _piece(lines: list[str], first: int, last: int) -> Piece:
     return Piece(_KIND.sub("", said).strip(), first, last, "\n".join(lines[first : last + 1]), is_code)
 
 
+def own_text(piece: Piece) -> str:
+    """Without its `# %%` line and the blank ones around it."""
+    first, _, rest = piece.text.partition("\n")
+    return (rest if _MARK.match(first) else piece.text).strip("\n")
+
+
 def piece_at(found: Sequence[Piece], line: int) -> int | None:
     return next((at for at, piece in enumerate(found) if piece.first <= line <= piece.last), None)
 

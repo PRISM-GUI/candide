@@ -143,3 +143,10 @@ def test_the_sheets_of_a_workbook(book):
     assert file.columns[0].is_time and file.columns[1].is_number
     assert file.rows(0, 9) == [("2025-01-01 12:00:00", "1.5", "", "true"), ("2025-01-02 00:00:00", "400.0", "", "")]
     assert DataFile(book, "None").count == 0
+
+
+def test_a_text_named_as_a_database_is_known(database, tmp_path):
+    (tmp_path / "motor.db").write_text('record(ao, "motor") {}\n')
+    assert tables.may_be_text(tmp_path / "motor.db") and not tables.may_be_text(tmp_path / "gone.db")
+    database.rename(tmp_path / "real.db")
+    assert not tables.may_be_text(tmp_path / "real.db")

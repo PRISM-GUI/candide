@@ -35,7 +35,7 @@ from candide.core.serial_port import SPEEDS
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
-from candide.ui import breakpoint_marks, hints, menus, panel_icons
+from candide.ui import breakpoint_marks, cell_exports, hints, menus, panel_icons
 from candide.ui.at_caret import AtCaret
 from candide.ui.bookmarks_window import BookmarksSide
 from candide.ui.clipboard import copy_text
@@ -1501,7 +1501,11 @@ class _Window(prism.Model):
             )
 
     def _cells_chosen(self, label: str) -> None:
-        if self._notebooks.shown() is not None:
+        if label == "Save as a Notebook":
+            cell_exports.save_script(self)
+        elif label == "Save as a Python Script":
+            cell_exports.save_notebook(self)
+        elif self._notebooks.shown() is not None:
             self._notebooks.act(label)
         else:
             self._scripts.act(label)
@@ -2342,6 +2346,7 @@ class _Window(prism.Model):
         if key in self.open_files.to_list():
             self.current_file.value = key  # its panel comes to the front
         else:
+            self._scripts.read(key)
             self.open_files.push(key)  # the dock gives it a panel and makes it current
         self._open_paths.add(key)
         if focus:
@@ -2361,7 +2366,7 @@ class _Window(prism.Model):
         elif self._waves.takes(path) and path not in self.open_files.to_list():
             self._waves.open_file(path)
             self._note_recent(path, True)
-        elif self._file_pages.takes(path) and path not in self.open_files.to_list():
+        elif self._file_pages.takes(path) and path not in self.open_files.to_list() and not self._file_pages.is_text(path):
             self._file_pages.open(path)
             self._note_recent(path, True)
         else:

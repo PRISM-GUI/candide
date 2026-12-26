@@ -54,7 +54,8 @@ class _Script:
     runs: dict[int, _Run] = field(default_factory=dict)  # by their place among `pieces`
     lines: _Run | None = None  # chosen lines, the last ones
     last: _Run | None = None  # asked for by the user: brought into sight
-    wanted: Callable[[], None] = lambda: None  # runs again what the kernel lacked a package for
+    wanted: Callable[[], None] | None = None  # runs again what the kernel lacked a package for
+    told: int = 0  # the kernel that knows where the script is
     asked: object = None  # the question the keyboard went to
     drawing: bool = False
     reading: threading.Timer | None = None
@@ -162,6 +163,7 @@ class ScriptResults:
         if (script := self._scripts.pop(old, None)) is not None:
             script.path = new
             self._scripts[new] = script
+            self.read(new)  # the words above its cells know it by its name
 
     def of(self, path: str) -> _Script | None:
         """An open script, read as it is now."""
@@ -332,12 +334,13 @@ class ScriptResults:
             self.w.layout.auto_open = ""  # a panel opened from the side would lie over them
         script.last = chosen[0]
         script.session.run([*self._told_file(script), *(run.cell for run in chosen)])
+        script.told = script.session.turn if "__file__" in self.w._documents[script.path].text else script.told
         chosen[0].view.brought.value += 1
         return chosen
 
     def _told_file(self, script: _Script) -> list[dict]:
         """A script may ask where it is, as it can when it runs as a whole."""
-        if script.session.alive or "__file__" not in self.w._documents[script.path].text:
+        if (script.session.alive and script.told == script.session.turn) or "__file__" not in self.w._documents[script.path].text:
             return []
         return [nb.new_cell(nb.empty(), "code", f"__file__ = {str(self._root / script.path)!r}")]
 
@@ -366,8 +369,8 @@ class ScriptResults:
     def _changed(self, script: _Script) -> None:
         if self._stopped:
             return
-        if script.session.missing and self.w._python is not None:
-            again, script.wanted = script.wanted, lambda: None
+        if script.session.missing and script.wanted is not None and self.w._python is not None:
+            again, script.wanted = script.wanted, None
             self.w._python.offer_package("ipykernel", again)
         if script.session.question is not script.asked:
             script.asked = script.session.question
@@ -396,7 +399,8 @@ class ScriptResults:
             run.view.show(run, "waiting" if waits else "", session.question if run.cell is session.running else None)
         if (names := [run.view.name for run in runs]) != script.names.to_list():
             script.names.replace_all(names)
-        script.state.value = session.trouble or state_of(session, "Python")
+        lacks = f"The project's Python has no {session.missing}, which this needs" if session.missing else ""
+        script.state.value = lacks or session.trouble or state_of(session, "Python")
         if script.last is not None and not session.waits(script.last.cell):
             script.last.view.brought.value += 1  # with all that it gave
             script.last = None

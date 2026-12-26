@@ -77,6 +77,11 @@ class Session:
         return self.running is not None or bool(self.waiting)
 
     @property
+    def turn(self) -> int:
+        """Another number for each kernel."""
+        return self._turn
+
+    @property
     def alive(self) -> bool:
         return self._kernel is not None
 
