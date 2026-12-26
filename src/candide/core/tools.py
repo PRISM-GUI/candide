@@ -3,6 +3,7 @@ language servers it installs live. pip installs into it; nothing else touches it
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -38,13 +39,28 @@ def executable(name: str) -> pathlib.Path:
 
 
 def install(requirement: str, run: Run = subprocess.run) -> None:
-    if not _ready():
-        _create_venv(run)
+    lost = _made_sure(run)
     _pip(run, "install", requirement)
+    for name in lost:
+        if _normal(name) != _normal(re.split(r"[^\w.-]", requirement)[0]):
+            with contextlib.suppress(InstallError):  # what was asked for is there; Set Up Tools offers this one
+                _pip(run, "install", name)
 
 
-def _ready() -> bool:
-    return _marker().exists()
+def _made_sure(run: Run) -> list[str]:
+    """Makes the environment unless it is there and works; the packages the user had in one that was made again."""
+    if _marker().exists() and run([str(executable("python")), "-I", "-c", "import pip"], capture_output=True, check=False).returncode == 0:
+        return []
+    asked_for = _asked_for() if _marker().exists() else []
+    _create_venv(run)
+    return asked_for
+
+
+def _asked_for() -> list[str]:
+    """Read from the disk: once its Python has become another version, the environment does not find them itself, nor pip."""
+    folders = [*tools_dir().glob("lib/python*/site-packages"), tools_dir() / "Lib" / "site-packages"]
+    names = {file.parent.name.partition("-")[0] for folder in folders for file in folder.glob("*.dist-info/REQUESTED")}
+    return sorted(names - {"pip"})
 
 
 def _marker() -> pathlib.Path:
@@ -72,6 +88,8 @@ def _venv_command() -> list[str]:
 
 def upgrade(requirements: list[str], run: Run = subprocess.run) -> list[str]:
     """Upgrades the requirements; returns the ones whose installed version changed."""
+    for name in _made_sure(run):
+        _pip(run, "install", name)
     before = _versions(run)
     _pip(run, "install", "--upgrade", *requirements)
     after = _versions(run)

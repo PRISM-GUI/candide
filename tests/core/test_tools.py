@@ -17,6 +17,7 @@ class _Pip:
 
     def __init__(self, failing=False, listings=()):
         self.calls = []
+        self.has_pip = True
         self._failing = failing
         self._listings = list(listings)
 
@@ -26,6 +27,8 @@ class _Pip:
             tools.executable("python").parent.mkdir(parents=True, exist_ok=True)
             tools.executable("python").touch()
             return _result()
+        if "import pip" in argv:
+            return _result(0 if self.has_pip else 1)
         if "list" in argv:
             return _result(stdout=json.dumps(self._listings.pop(0)))
         if self._failing:
@@ -43,8 +46,43 @@ def test_install_builds_the_venv_once_and_pip_installs_the_requirement():
     assert pip.calls == [
         [sys.executable, "-I", "-m", "venv", "--clear", str(tools.tools_dir())],
         [python, "-I", "-m", "pip", "install", "ty"],
+        [python, "-I", "-c", "import pip"],
         [python, "-I", "-m", "pip", "install", "ty"],
     ]
+
+
+def test_a_venv_whose_python_became_another_version_is_made_again_with_what_the_user_had():
+    """The Python it links to was replaced: it looks in lib/python3.15 and finds nothing, not even pip."""
+    pip = _Pip()
+    tools.install("ty", run=pip)
+    packages = tools.tools_dir() / "lib" / "python3.14" / "site-packages"
+    for name in ("ty-0.1", "ruff-1.0", "pip-26.2"):
+        (packages / f"{name}.dist-info").mkdir(parents=True)
+        (packages / f"{name}.dist-info" / "REQUESTED").touch()
+    (packages / "pygls-2.0.dist-info").mkdir()  # came with another
+    pip.calls.clear()
+    pip.has_pip = False
+
+    tools.install("ty>=0.1", run=pip)
+
+    assert pip.calls[1][1:4] == ["-I", "-m", "venv"]
+    assert [call[4:] for call in pip.calls[2:]] == [["install", "ty>=0.1"], ["install", "ruff"]]
+
+
+def test_a_real_venv_that_lost_its_python_debugs_again(tmp_path):
+    venv = [sys.executable, "-I", "-m", "venv", "--without-pip", str(tools.tools_dir())]
+    subprocess.run(venv, check=True)
+    (tools.tools_dir() / "ready").touch()
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return _result() if "install" in argv else subprocess.run(argv, **kwargs)
+
+    tools.install("debugpy", run=run)
+
+    assert subprocess.run([str(tools.executable("python")), "-I", "-m", "pip", "--version"]).returncode == 0
+    assert calls[-1][-2:] == ["install", "debugpy"]
 
 
 def test_a_half_made_venv_is_rebuilt_on_the_next_install():
