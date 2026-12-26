@@ -278,6 +278,21 @@ def test_nothing_is_looked_at_in_a_folder_not_trusted_or_before_the_tests_were_a
     assert core.tests._look_soon is None
 
 
+def test_a_search_that_runs_ends_with_the_project(make, tmp_path, monkeypatch):
+    core = make({"test_a.py": "def test_x(): pass\n"})
+    Trust().trust(tmp_path)
+    core.commands.run("tests.find")
+    began = tmp_path / "began"
+    (tmp_path / "test_a.py").write_text(f"import pathlib, time\npathlib.Path({str(began)!r}).touch()\ntime.sleep(60)\n")
+    core.tests._files_changed({"test_a.py"})
+    end = core.tests._ended
+    monkeypatch.setattr(core.tests, "_ended", lambda *told, **how: time.sleep(0.5) or end(*told, **how))
+    _until(began.exists)
+    searches = set(core.tests._searches)
+    core.tests.close()
+    assert searches and not any(search.is_alive() for search in searches)
+
+
 COVERED = "def used():\n    return 1\n\n\ndef unused():\n    return 2\n"
 
 

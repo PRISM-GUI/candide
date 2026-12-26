@@ -39,6 +39,7 @@ _REPORTER = pathlib.Path(__file__).parent.parent / "pytest_reporter"
 _TEST_FILE = re.compile(r"(test_.*|.*_test|conftest)\.py")
 _HOLDS_TESTS = re.compile(r"(test_.*|.*_test)\.py")
 _POLL_SECONDS = 0.25
+_ENDS_SECONDS = 3.0  # a search that was cancelled
 _SETTLE_SECONDS = 1.0  # a save, or an agent's edits, before the changed files are looked at
 _MAX_IDS_CHARS = 20_000  # Windows refuses a command line over 32 767 characters
 _TOLD = 20  # failures described in a command's answer
@@ -84,6 +85,7 @@ class PytestPlugin:
         self._lock = threading.Lock()  # around _tests and _stale
         self._stale: set[str] = set()  # test files changed since they were looked at
         self._look_soon: threading.Timer | None = None
+        self._searches: set[threading.Thread] = set()  # that run by themselves
         self._tests = from_facts(core.facts.all("test"))
         self._observers: list[Callable[[], None]] = []
         for name, function, mutating in (
@@ -103,7 +105,10 @@ class PytestPlugin:
             if self._look_soon is not None:
                 self._look_soon.cancel()
             self._stale = set()
+            searches = self._searches - {threading.current_thread()}
         self.stop()
+        for search in searches:
+            search.join(_ENDS_SECONDS)  # what it found is written before the project's facts are closed
 
     def known(self) -> dict[str, Test]:
         with self._lock:
@@ -143,8 +148,17 @@ class PytestPlugin:
             self._look_soon.start()
 
     def _look_again(self) -> None:
+        search = threading.current_thread()
         with self._lock:
             files, self._stale = sorted(self._stale), set()
+            self._searches.add(search)
+        try:
+            self._look_at(files)
+        finally:
+            with self._lock:
+                self._searches.discard(search)
+
+    def _look_at(self, files: list[str]) -> None:
         root = self._core.workspace.root
         not_ours = _of_a_simulator(root, self._core.workspace.files())
         there = [file for file in files if (root / file).is_file() and file not in not_ours]
