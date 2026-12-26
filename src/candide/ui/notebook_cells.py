@@ -14,6 +14,7 @@ from candide.core.conflicts import BOTH, FIRST, SECOND, Conflict, find, take
 from candide.core.code_model import TextEdit
 from candide.core.facts import Fact
 from candide.core.notebook_session import Question
+from candide.core.pasted_pictures import ENDINGS
 from candide.core.wrapping import wraps
 from candide.ui import notebook_page
 from candide.ui.cell_results import Block, Calls, CellResults
@@ -94,6 +95,7 @@ class CellView:
         self.code.set_completion_about(lambda item: acts.about(self, item), markdown=True)
         self.code.set_hover(lambda line, byte: acts.hover(self, line, byte), markdown=True)
         self.code.observe(lambda *_: None if self._loading else acts.typed(self))
+        self.code.set_paste_image(self._picture_pasted)
 
     @property
     def is_text(self) -> bool:
@@ -187,6 +189,10 @@ class CellView:
         elif tag < len(conflicts) and (which := _sides_of(conflicts[tag]).get(word)) is not None:
             with undone_apart(self.code):
                 self.code.replace(*take(self.code.text, conflicts[tag], which))
+
+    def _picture_pasted(self, mime: str, data: bytes) -> None:
+        if self.is_text and mime in ENDINGS:
+            self.code.insert_snippet(f"![${{1:picture}}](attachment:{nb.attach(self.cell, mime, data)})$0")
 
     def _load(self, source: str) -> None:
         self._loading = True

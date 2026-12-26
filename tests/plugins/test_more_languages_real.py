@@ -115,6 +115,40 @@ def test_rusts_errors_come_with_the_check_of_a_save(crate, tmp_path):
     assert _until(lambda: [message for message in _problems(crate, "src/main.rs") if "unused variable" in message])
 
 
+PAPER = r"""\documentclass{article}
+\usepackage{amsmath}
+\begin{document}
+\section{Method}\label{sec:method}
+\begin{equation}\label{eq:speed}
+  v = d / t
+\end{equation}
+As \eqref{eq:speed} says, see \cite{sun
+"""
+
+
+def test_a_paper(opened, tmp_path):
+    (tmp_path / "refs.bib").write_text("@article{sun2020, title={The Sun}, author={A. B.}, year={2020}}\n")
+    core = opened("paper.tex", PAPER.replace("see", "see \\bibliography{refs}"))
+    use = _at("paper.tex", 7, 12)
+    assert _until(lambda: core.code_model.definition_async(use).result(20))[0].range.start.line == 4
+    changes = core.code_model.rename_async(use, "eq:v").result(20)
+    assert sorted((change.range.start.line, change.new_text) for change in changes) == [(4, "eq:v"), (7, "eq:v")]
+    names = [symbol.name for symbol in core.code_model.document_symbols_async("paper.tex").result(20)]
+    assert any("Method" in name for name in names), names
+    end = len(PAPER.replace("see", "see \\bibliography{refs}").split("\n")[7])
+    offered = _until(lambda: core.code_model.completions_async(_at("paper.tex", 7, end)).result(20))
+    assert "sun2020" in [each.label for each in offered], offered[:5]
+
+
+def test_cmakes_files(opened):
+    core = opened("CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(demo)\nadd_library(waves a.cpp)\ntarget_link_libraries(waves m)\nadd_exe\n")
+    offered = _until(lambda: core.code_model.completions_async(_at("CMakeLists.txt", 4, 7)).result(20))
+    assert "add_executable" in [each.label for each in offered], offered[:5]
+    assert "library" in (_until(lambda: core.code_model.hover_async(_at("CMakeLists.txt", 2, 5)).result(20), 10) or "")
+    names = [symbol.name for symbol in core.code_model.document_symbols_async("CMakeLists.txt").result(20)]
+    assert any("waves" in name for name in names), names
+
+
 @pytest.mark.parametrize("path, text, said", [
     ("a.ts", "const x: string = 1\n", "not assignable"),
     ("a.yaml", "a: [1, 2\nb: 3\n", ""),

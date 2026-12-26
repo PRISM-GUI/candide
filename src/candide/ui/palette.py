@@ -46,6 +46,7 @@ _ALSO = {
     "Set Up Tools…": "install",
     "Move Tab to the Other Side": "split editor beside",
     "Compare With…": "diff",
+    "Compare With Clipboard": "diff paste",
     "Review Uncommitted Changes": "diff git",
     "Set changes aside…": "stash",
     "Go to File…": "open file quick open",

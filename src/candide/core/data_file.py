@@ -4,8 +4,10 @@ rows, their order, or the points of a plot. `rows` and `order` are for one threa
 from __future__ import annotations
 
 import array
+import math
 import pathlib
 import sqlite3
+import threading
 import zipfile
 from collections.abc import Sequence
 from typing import NamedTuple
@@ -21,6 +23,7 @@ MOST_CELLS = 2_000_000  # of an image
 _MOST_BYTES = 2 << 30
 _MEMORY = "4GB"
 _LONGEST = 300  # letters of a cell
+_SECONDS = 30.0  # for one question
 _READERS = {
     ".csv": "read_csv(?, sample_size = 50000)",
     ".value": "read_csv(?, sample_size = 50000, header = true)",  # of a paused program (dap/value_table.py)
@@ -117,6 +120,32 @@ class DataFile:
         asked = f"select {cells} from {self._shown} where rowid >= ? and rowid < ? order by rowid"
         return self._pages.execute(asked, [first, first + count]).fetchall()
 
+    def summary(self) -> list[dict]:
+        """Of each column: its type, its least and greatest value, its mean, and how much is missing."""
+        asked = f"select column_name, column_type, min, max, avg, null_percentage from (summarize {self._shown})"
+        heads = ("name", "type", "least", "most", "mean", "missing_percent")
+        found = [dict(zip(heads, (name, type_, *(_short(value) for value in ends), float(missing)))) for name, type_, *ends, missing in self._database.execute(asked).fetchall()]
+        return [{head: value for head, value in each.items() if value is not None} for each in found]
+
+    def ask(self, sql: str, most: int) -> tuple[list[str], list[list], bool]:
+        """The answer to one SELECT about the table `data`: its columns, at most `most` rows, and whether these are all."""
+        stop = threading.Timer(_SECONDS, self._database.interrupt)
+        stop.daemon = True
+        stop.start()
+        try:
+            statements = self._database.extract_statements(sql)
+            if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
+                raise DataError("One SELECT at a time")
+            answer = self._database.execute(statements[0])
+            rows = answer.fetchmany(most + 1)
+            return [name for name, *_ in answer.description], [[_told(value) for value in row] for row in rows[:most]], len(rows) <= most
+        except duckdb.InterruptException as error:
+            raise DataError(f"It was not done in {_SECONDS:.0f} s") from error
+        except duckdb.Error as error:
+            raise DataError(_first_line(error)) from error
+        finally:
+            stop.cancel()
+
     def order(self, column: int, descending: bool) -> list[int]:
         """The rows, by the values of a column; those without one last."""
         way = "desc" if descending else "asc"
@@ -163,6 +192,15 @@ class DataFile:
 
 def _name(column: str) -> str:
     return '"' + column.replace('"', '""') + '"'
+
+
+def _short(value: object) -> str | None:
+    return None if value is None else str(value)[:_LONGEST]
+
+
+def _told(value: object) -> object:
+    """As JSON has it."""
+    return value if value is None or isinstance(value, (bool, int)) or (isinstance(value, float) and math.isfinite(value)) else _short(value)
 
 
 def _first_line(error: Exception) -> str:

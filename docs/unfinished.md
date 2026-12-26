@@ -173,7 +173,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Languages other than C++ and Python
 
-- texlab, neocmakelsp and latexindent were never run from Candide: only their documentation was read. gopls and the TypeScript server were asked
+- latexindent was never run from Candide: only its documentation was read. texlab and neocmakelsp were, on small files. gopls and the TypeScript server were asked
   for the colours of names and for hints only. Nothing of this was tried on
   macOS or Windows.
 - Rust: a breakpoint was never seen to stop (the build machine forbids it): what is started, and with what, is tested. rust-gdb, gdb and

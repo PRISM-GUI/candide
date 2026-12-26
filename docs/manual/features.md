@@ -28,10 +28,19 @@ Issues, pull requests and releases show the pictures GitHub hosts.
 | Organize the imports (the settings can do it at each save) | Shift+Alt+O |
 | Mark a line with a bookmark, go to the next one (Go > Bookmarks… lists them) | Ctrl+Alt+B, Ctrl+Alt+J |
 
+## Writing pages
+
+In a Markdown file, Enter goes on with a list, a task list or a quote, and leaves it when the item is empty; Tab puts an empty item under the
+one above. After `](` the list offers the files of the project (its pictures after `![`), and after `#` the headings of the page. An
+address pasted on selected words makes them a link; `*`, `_`, `` ` `` and `~` typed on them go around. A picture you paste is
+saved beside the page, where its other pictures are or in `images/`, and shown at the caret: type what it shows. It works in LaTeX and
+reStructuredText files too, and in a text cell of a notebook, which keeps the picture itself. "Format Document" aligns the columns of the tables.
+
 ## Two files compared
 
 Right-click a file in the Files panel, "Compare with…", or File > Compare With… for the one shown: the
-difference opens in a tab, what is not saved yet included.
+difference opens in a tab, what is not saved yet included. File > Compare With Clipboard, also on a right click in the text, does it
+with what you copied: against the selected lines, or the whole file when none is.
 
 ## Pictures and data files
 
@@ -146,7 +155,7 @@ said. A source file renamed in a terminal or by an agent is noticed, and one lin
 
 ## Exploring code
 
-The Outline panel lists what the shown file is made of, its classes and functions or a page's headings, and follows the caret.
+The Outline panel lists what the shown file is made of, its classes and functions, a page's headings or a paper's sections, and follows the caret.
 The symbol graph shows who calls what, around the symbol under the caret.
 The module map shows which folders and files use which, at the scale of the whole project, what all the others use last. Red links
 close a circle, faint ones repeat what others say, and a click on a box shows its own links;

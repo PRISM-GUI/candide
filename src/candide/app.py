@@ -15,7 +15,7 @@ import threading
 import prism
 from prism import icons
 
-from candide.core import navigation, server_choice, setup, text_edits, tools
+from candide.core import markdown_tables, navigation, pasted_pictures, server_choice, setup, text_edits, tools
 from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
@@ -73,6 +73,7 @@ from candide.ui.files import FileTree
 from candide.ui.git_view import DIFF_LANGUAGE, FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, OWN_COPY, THIS_COMPUTER, THIS_FOLDER, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
+from candide.ui.names_offered import NamesOffered, opens_after
 from candide.ui.other_places import OtherPlaces
 from candide.ui.peek_side import PeekSide
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
@@ -186,6 +187,8 @@ _EXTENSIONS = {
     ".hpp": "cpp",
     ".toml": "toml",
     ".ini": "toml",
+    ".md": "markdown",
+    ".markdown": "markdown",
 }
 _DIFF_ENDINGS = (".diff", ".patch")
 
@@ -477,6 +480,7 @@ class _Window(prism.Model):
         self._snippets = SnippetsSide(self)
         self._file_pages = FilePages(self)
         self._comparison = FileComparison(self)
+        self._own_names = NamesOffered(self)
         by_pytest = core.tests is not None and has_tests(core.workspace.files())
         if system in WITH_TESTS or by_pytest:
             self._tests = TestsSide(self, copy_text, system if system in WITH_TESTS else None, by_pytest)
@@ -763,6 +767,8 @@ class _Window(prism.Model):
             self._files.new_file()
         elif label == "Compare With\u2026":
             self._comparison.ask(self.current_path)
+        elif label == "Compare With Clipboard":
+            self._comparison.with_clipboard()
         elif label == "Deleted Files\u2026":
             self._kept.show_deleted()
         else:
@@ -1683,7 +1689,7 @@ class _Window(prism.Model):
         follow_settings(self._documents[path], settings, wraps(path, "prose"))
         self._documents[path].set_wrap(self._wrapped.get(path, wraps(path, settings.wrap)))
         language = self.core.languages.for_path(path)
-        self._documents[path].set_completes_after(language.members if language is not None else [])
+        self._documents[path].set_completes_after(opens_after(path) or (language.members if language is not None else []))
         self._set_indent(path)
 
     def _toggle_wrap(self) -> None:
@@ -1802,9 +1808,22 @@ class _Window(prism.Model):
             return
         asked_on = self._documents[path].text
         lines = selected_lines(self._documents[path].selection) if selection else None
+        if _is_markdown(path):
+            self._align_tables(path, lines)
+            return
         self._formatting(path, lines).add_done_callback(
             lambda future: self._post(lambda: self._formatted(path, asked_on, future))
         )
+
+    def _align_tables(self, path: str, lines: tuple[int, int] | None) -> None:
+        text = self._documents[path].text
+        rows = text.split("\n")
+        first, last = lines or (1, len(rows))
+        aligned = markdown_tables.aligned("\n".join(rows[first - 1 : last]))
+        new = "\n".join([*rows[: first - 1], aligned, *rows[last:]])
+        if new != text:
+            self._replace_text(path, new)
+        self.status.value = "Its tables are aligned" if new != text else "Nothing to align in it"
 
     def _formatted(self, path: str, asked_on: str, future) -> None:
         try:
@@ -1947,6 +1966,8 @@ class _Window(prism.Model):
     def _clipboard_chosen(self, label: str) -> None:
         if label == "Paste":
             prism.paste()
+        elif label == "Compare With Clipboard":
+            self._comparison.with_clipboard()
         elif label in ("Cut", "Copy"):
             self._copy_selection(cut=label == "Cut")
 
@@ -2457,10 +2478,27 @@ class _Window(prism.Model):
         source.observe_completing(lambda item: self._completed(name.path, item))
         source.set_completion_about(lambda item: self._lsp.about(name.path, source, item), markdown=True)
         source.set_margin_click(lambda block: self._git.authors.clicked(name.path, block))
+        source.set_paste_image(lambda mime, data: self._picture_pasted(name.path, mime, data))
+
+    def _picture_pasted(self, path: str, mime: str, data: bytes) -> None:
+        if not pasted_pictures.takes(path):
+            self.status.value = "A picture can be pasted in a Markdown, reStructuredText or LaTeX file"
+            return
+        document = self._documents[path]
+        try:
+            kept, snippet = pasted_pictures.keep(self.core.workspace.root, path, document.text, mime, data)
+        except (OSError, ValueError) as error:
+            self.status.value = f"The picture is not kept: {error}"
+            return
+        document.insert_snippet(snippet)
+        self.status.value = f"Saved as {kept}"
 
     def _offered(self, path: str, block: int, byte: int) -> list[tuple]:
         document = self._documents[path]
-        known = [*self._snippets.offered(self._snippets.language_of(path), document, block, byte), *self._lsp.completions(path, document, block, byte)]
+        told = self._lsp.completions(path, document, block, byte)
+        if not told and (names := self._own_names.at(path, block, byte)):
+            return names
+        known = [*self._snippets.offered(self._snippets.language_of(path), document, block, byte), *told]
         return self._scripts.with_kernel_names(path, known, block, byte)
 
     def _completed(self, path: str, item: tuple) -> None:

@@ -6,8 +6,11 @@ import functools
 import pathlib
 from concurrent.futures import Future, ThreadPoolExecutor
 
+import prism
+
 from candide.agents.diffs import unified
 from candide.core.files import read_regular
+from candide.core.text_edits import between
 
 _MOST_BYTES = 2_000_000  # simplify: Python's diff takes minutes on more; git's own reads any size, but no unsaved text
 
@@ -35,9 +38,29 @@ class FileComparison:
 
     def open(self, old: str, new: str) -> None:
         """A tab with what changes from `old` to `new`: their text in the editor, saved or not."""
-        root = self.w.core.workspace.root
-        texts = [self.w._documents[path].text if path in self.w._documents else None for path in (old, new)]
-        future = self._worker.submit(_difference, root, (old, new), texts)
+        self._compare((old, new), [self.w._documents[path].text if path in self.w._documents else None for path in (old, new)])
+
+    def with_clipboard(self) -> None:
+        """What changes from the text on the clipboard to the selection, or to the whole file when nothing is selected."""
+        path = self.w._path
+        document = self.w._documents.get(path)
+        if document is None:
+            self.w.status.value = "Open a file to compare it"
+            return
+        start, end = sorted(document.selection)
+        ours = _whole(document.text if start == end else between(document.text.split("\n"), start, end))
+        name = path if start == end else f"{path}, lines {start[0] + 1} to {end[0] + 1}" if start[0] != end[0] else f"{path}, line {start[0] + 1}"
+        prism.read_clipboard(lambda text: self._against_clipboard(text, name, ours))
+
+    def _against_clipboard(self, text: str, name: str, ours: str) -> None:
+        if not text:
+            self.w.status.value = "There is no text on the clipboard"
+            return
+        self._compare(("the clipboard", name), [_whole(text), ours])
+
+    def _compare(self, names: tuple[str, str], texts: list[str | None]) -> None:
+        old, new = names
+        future = self._worker.submit(_difference, self.w.core.workspace.root, names, texts)
         future.add_done_callback(lambda done: self.w._post(lambda: self._show(old, new, done)))
 
     def _show(self, old: str, new: str, done: Future) -> None:
@@ -55,6 +78,11 @@ class FileComparison:
 def _difference(root: pathlib.Path, paths: tuple[str, str], texts: list[str | None]) -> str:  # worker thread
     old, new = (_text(root / path, path) if text is None else text for path, text in zip(paths, texts))
     return unified(paths[0], old, new, paths[1])
+
+
+def _whole(text: str) -> str:
+    """With an end to its last line, so that this alone is no difference."""
+    return text.replace("\r\n", "\n").rstrip("\n") + "\n"
 
 
 def _text(file: pathlib.Path, path: str) -> str:

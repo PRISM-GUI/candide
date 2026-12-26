@@ -97,6 +97,10 @@ def _converter():
     return converter
 
 
+# Some servers end when one of these is refused. Every change of a file is sent, asked for or not; a question of the server gets no choice.
+_ACCEPTED = ("window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability", "window/showMessageRequest")
+
+
 class _Client(LanguageClient):
     def __init__(self, session: LspSession, generation: int):
         super().__init__("candide", "0.1", converter_factory=_converter)
@@ -926,7 +930,8 @@ class LspSession:
         client.feature("textDocument/publishDiagnostics")(diagnostics)
         client.feature("workspace/configuration")(configuration)
         client.feature("workspace/applyEdit")(lambda params: self._take_edit(params))
-        client.feature("window/workDoneProgress/create")(lambda params: None)
+        for asked in _ACCEPTED:
+            client.feature(asked)(lambda params: None)
         client.feature("$/progress")(lambda params: self._on_progress(params))
         client.feature("window/logMessage")(
             lambda params: _LOGGER.info("%s server: %s", self._language, params.message)

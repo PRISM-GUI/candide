@@ -15,6 +15,7 @@
 | CMake's files | neocmakelsp | gersemi | |
 | Meson's files | none that is still maintained | `meson format` | |
 | XML, SVG | none; the Outline shows the elements | xmllint | |
+| Markdown | none; the Outline shows the headings | Candide aligns the tables | |
 
 "Choose Language Server…" says what the shown file can use. Candide installs those that come from PyPI or npm, once you agree, in its
 own tools environment; for the others (rust-analyzer, gopls, texlab, neocmakelsp) it gives the command to type or the page to go to. The
@@ -24,6 +25,9 @@ servers fetch the schema a file names: they start only in a folder you trust. Th
 [src/candide/languages](../../src/candide/languages).
 
 ## LaTeX
+
+Without texlab too, the list after `\ref{` offers the labels of the project's papers, after `\cite{` the keys of the bibliography with their titles, and
+after `\input{` or `\includegraphics{` the files. The Outline shows the sections.
 
 "Run File" (Ctrl+Shift+F10) on a `.tex` or `.bib` file makes the PDF of its paper, in a folder you trust, and shows it beside the text. "Run Again" makes
 it again; the pages stay where you were. What is wrong is in Problems, on its line.

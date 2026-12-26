@@ -50,6 +50,7 @@ def test_the_editor_offers_its_navigation_and_edit_commands():
         "Cut",
         "Copy",
         "Paste",
+        "Compare With Clipboard",
     ]
 
 

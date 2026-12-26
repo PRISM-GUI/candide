@@ -2,7 +2,7 @@ import time
 
 from candide.core.code_model import Symbol
 from candide.core.location import Location, Position, Range
-from candide.core.outline import at_line, headings, outline
+from candide.core.outline import at_line, headings, outline, sections
 
 
 def _symbol(name, kind, first, last, column=0):
@@ -41,3 +41,15 @@ def test_the_headings_of_a_page():
     entries = outline(headings("a.md", text))
     assert _tree(entries) == [("One", None), ("Two", "One"), ("Three", "Two"), ("Four", "One"), ("Five#", None)]
     assert entries[at_line(entries, 7)].symbol.name == "Three" and entries[at_line(entries, 1)].symbol.name == "One"
+
+
+def test_the_sections_of_a_paper():
+    text = "\n".join([
+        r"\documentclass{article}", r"\section{The \emph{solar} wind} % why", "text", r"  \subsection[Short]{A long title}", r"% \section{no}", r"\begin{verbatim}", r"\section{no}", r"\end{verbatim}",
+        r"\section*{A brace \} in it}", r"\subsection{}", r"\sectionmark{no}", r"\chapter{Last",
+    ])
+    entries = outline(sections("a.tex", text))
+    assert _tree(entries) == [
+        (r"The \emph{solar} wind", None), ("A long title", r"The \emph{solar} wind"), (r"A brace \} in it", None), ("subsection", r"A brace \} in it"), ("Last", None)
+    ]
+    assert entries[at_line(entries, 6)].symbol.name == "A long title"

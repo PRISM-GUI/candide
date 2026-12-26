@@ -7,7 +7,7 @@ from concurrent.futures import Future
 
 from prism import icons
 
-from candide.core.outline import HEADING, Entry, at_line, headings, outline
+from candide.core.outline import HEADING, Entry, at_line, headings, outline, sections
 from candide.core.xml_outline import elements, is_xml
 from candide.ui import panel_icons
 from candide.ui.editor_lsp import answer_of
@@ -144,11 +144,15 @@ class OutlineSide:
         if is_xml(path):
             self._show(outline(elements(path, w._documents[path].text)))
             return
-        w.core.code_model.document_symbols_async(path).add_done_callback(lambda done: w._post(lambda: self._answered(asked, done)))
+        w.core.code_model.document_symbols_async(path).add_done_callback(lambda done: w._post(lambda: self._answered(asked, path, done)))
 
-    def _answered(self, asked: int, done: Future) -> None:
-        if asked == self._asked:
-            self._show(outline(answer_of(done) or []))
+    def _answered(self, asked: int, path: str, done: Future) -> None:
+        if asked != self._asked:
+            return
+        told = answer_of(done) or []
+        if not told and path.endswith(".tex") and path in self.w._documents:  # without texlab
+            told = sections(path, self.w._documents[path].text)
+        self._show(outline(told))
 
     def _show(self, entries: list[Entry]) -> None:
         w = self.w

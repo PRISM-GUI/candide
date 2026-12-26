@@ -4,7 +4,7 @@ The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each 
 process.
 
 Candide gives each session its own tools over MCP: build, test, finding and renaming names, the symbol
-graph, the debugger, diagrams, git, GitHub's issues and failed runs, what you are looking at in the window,
+graph, the debugger, diagrams, git, GitHub's issues and failed runs, what a data file or a PDF holds, what you are looking at in the window,
 and every other Candide command. A preamble tells the agent what they are for and when to use
 them. A command that changes something asks you first, unless auto mode is on.
 

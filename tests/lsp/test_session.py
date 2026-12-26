@@ -2283,3 +2283,34 @@ def test_a_question_reaches_the_server_before_the_change_made_after_it(tmp_path)
         assert told.index("completionItem/resolve") < told.index("textDocument/didChange")
     finally:
         server.stop()
+
+
+ASKING_SERVER = FAKE_SERVER[: FAKE_SERVER.index("while True:\n    message = read_message()")] + """
+ASKED = ("client/registerCapability", {"registrations": [{"id": "a", "method": "workspace/didChangeWatchedFiles"}]}), (
+    "client/unregisterCapability", {"unregisterations": [{"id": "a", "method": "workspace/didChangeWatchedFiles"}]}), (
+    "window/showMessageRequest", {"type": 3, "message": "Which?", "actions": [{"title": "One"}]})
+
+while (message := read_message()) is not None:
+    if message.get("method") == "initialize":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}}})
+    elif message.get("method") == "initialized":
+        for number, (method, params) in enumerate(ASKED):
+            send({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
+    elif "method" not in message:
+        with open(log, "a", encoding="utf-8") as told:
+            told.write(json.dumps(message.get("error", "accepted")) + "\\n")
+"""
+
+
+@pytest.mark.timeout(60)
+def test_what_a_server_asks_for_itself_is_accepted(tmp_path):
+    """neocmakelsp ends when its watch of files is refused."""
+    (tmp_path / "server.py").write_text(ASKING_SERVER, encoding="utf-8")
+    log = tmp_path / "log"
+    server = LspSession([sys.executable, str(tmp_path / "server.py"), str(log)], tmp_path, {}, lambda *_: None, lambda *_: None)
+    server.start()
+    try:
+        assert _wait(lambda: log.exists() and log.read_text().count("\n") == 3)
+        assert log.read_text().splitlines() == ['"accepted"'] * 3
+    finally:
+        server.stop()

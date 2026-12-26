@@ -112,3 +112,31 @@ def test_many_columns_make_a_grid(tmp_path, monkeypatch):
     assert among == 2 and cells.tolist() == [[1, 2], [5, 6]]
     file.where("a > 100")
     assert file.grid(["a", "b"]).cells is None
+
+
+def test_the_columns_are_summed_up(speeds):
+    time_, speed, _b, note = speeds.summary()
+    assert speed == {"name": "speed", "type": "DOUBLE", "least": "400.5", "most": "712.25", "mean": "556.375", "missing_percent": pytest.approx(33.33, abs=0.01)}
+    assert time_["least"].startswith("2025-01-01 00:00") and "mean" not in note
+
+
+def test_a_question_in_sql_has_its_answer(speeds):
+    asked = "select note, speed, time, 1/0 as none from data where speed is not null order by speed desc"
+    columns, rows, is_all = speeds.ask(asked, 1)
+    assert (columns, rows, is_all) == (["note", "speed", "time", "none"], [["fast", 712.25, "2025-01-01 02:00:00", "inf"]], False)
+    assert speeds.ask("select count(*), 'x' || chr(10) from data", 5) == (["count_star()", "('x' || chr(10))"], [[3, "x\n"]], True)
+
+
+@pytest.mark.parametrize("asked", ["", "drop table data", "select 1; select 2", "copy data to 'b.csv'", "select * from 'a.csv'", "select * from read_csv('a.csv')", "selec 1", "attach 'x.db'", "set threads = 1"])
+def test_a_question_is_one_select_about_this_table(speeds, asked, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(DataError):
+        speeds.ask(asked, 5)
+    assert speeds.count == 3 and not (tmp_path / "b.csv").exists() and speeds.ask("select 1", 5)[1] == [[1]]
+
+
+def test_a_question_that_takes_too_long_is_stopped(speeds, monkeypatch):
+    monkeypatch.setattr(data_file, "_SECONDS", 0.2)
+    with pytest.raises(DataError, match="not done in"):
+        speeds.ask("select count(*) from range(1000000000) a, range(1000000000) b where a.range * b.range = 7", 5)
+    assert speeds.ask("select 1", 5)[1] == [[1]]

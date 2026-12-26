@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import itertools
 import json
 import re
 import uuid
 from dataclasses import dataclass
 from typing import NamedTuple
+
+from candide.core.pasted_pictures import ENDINGS
 
 MOST_BYTES = 50_000_000
 KINDS = ("code", "markdown", "raw")
@@ -158,6 +162,16 @@ def lines_of(text: str) -> list[str]:
 
 def source_of(cell: dict) -> str:
     return text_of(cell["source"])
+
+
+def attach(cell: dict, mime: str, data: bytes) -> str:
+    """Keeps a picture in a text cell, as Jupyter does; its name there."""
+    kept = cell.get("attachments")
+    if not isinstance(kept, dict):
+        kept = cell["attachments"] = {}
+    name = next(name for number in itertools.count(1) if (name := f"picture-{number}{ENDINGS[mime]}") not in kept)
+    kept[name] = {mime: base64.b64encode(data).decode()}
+    return name
 
 
 def set_source(cell: dict, text: str) -> None:

@@ -34,6 +34,12 @@ Not released yet. It needs prism-gui 0.1.18.
 - In the Debug panel the variables of the frame are open at the first stop, and what you open stays open from one stop to the next.
 - Opening a very long array in the variables of a C++ program no longer hangs lldb, the debugger of a Mac: the first 2,000 values are listed.
 - A table of many columns can be drawn as an image.
+- **Writing Markdown**: lists go on with Enter, links are completed with the files and headings of the project, an address pasted on words makes
+  them a link, a pasted picture is saved beside the page (in LaTeX too), and "Format Document" aligns the tables.
+- **CMake's language server** (neocmakelsp) works: it ended right after it started.
+- **Compare With Clipboard**: what you copied against the selected lines or the whole file.
+- **LaTeX papers have an outline** without texlab too.
+- **Agents read data files**: what a table or a CDF, HDF5 or FITS file holds, and the answer to a question in SQL about a CSV, Parquet, SQLite or Excel file.
 - **Databases and Excel files** (`.sqlite`, `.db`, `.duckdb`, `.xlsx`) open as tables, with a filter, a sort and a plot, as CSV files do.
 - **LaTeX papers**: "Run File" makes the PDF and shows it beside the text. "Show in the PDF" goes from a line to its place, Ctrl+click in the PDF
   goes back to the line. Errors are in Problems.

@@ -50,7 +50,7 @@ does as well (vLLM, llama.cpp): give the name of the environment variable that h
 The model must be one that fills in the middle of a text, as those made for code do (Qwen Coder, StarCoder, Codestral, DeepSeek Coder); one made to chat answers beside the
 point. About 8,000 letters before the caret and 2,000 after are sent, to that server only. In a notebook, and in the line under a script's
 results, the code above goes with it. Nothing is sent of files that git ignores, of those that hold passwords or keys by their name or their folder (`.env`, `*.pem`,
-`secrets/`, a name with "secret" or "credential"…), nor while [Neovim](#neovim-keys) edits the text. A project's settings cannot name a server, nor turn this on.
+`secrets/`, a name with "secret" or "credential"…), in a git repository that you did not trust, nor while [Neovim](#neovim-keys) edits the text. A project's settings cannot name a server, nor turn this on.
 
 ```toml
 suggestions = true

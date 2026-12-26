@@ -79,6 +79,12 @@ def test_a_server_that_had_nothing_to_say_is_asked_again_once_it_has_read_the_fi
     window.app.wait_until(lambda: len(_rows(window)) == 3, 20)
 
 
+def test_a_paper_shows_its_sections_without_a_language_server(window):
+    (window.core.workspace.root / "paper.tex").write_text("\\section{Method}\n\\subsection{Data}\n")
+    _open(window, "paper.tex")
+    window.app.wait_until(lambda: [row[:2] for row in _rows(window)] == [("Method", 0), ("Data", 1)], 20)
+
+
 def test_an_xml_file_shows_its_elements_while_it_is_written(window):
     (window.core.workspace.root / "menu.xml").write_text('<menu>\n  <item id="open"/>\n</menu>\n')
     _open(window, "menu.xml")

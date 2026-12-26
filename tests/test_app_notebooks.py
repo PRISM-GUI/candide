@@ -1,5 +1,6 @@
 """Notebooks in a headless window, with a kernel that needs no Jupyter."""
 
+import base64
 import concurrent.futures
 import json
 import pathlib
@@ -169,6 +170,21 @@ def test_a_text_is_edited_as_written_and_read_again_when_run(tmp_path):
         assert shown.press("Shift+Enter")
         shown.until(lambda: shown.docs(0)[0].text == "Other" and shown.tab.chosen is shown.cells[1])
         assert not shown.tab.session.alive
+
+
+def test_a_picture_pasted_in_a_text_is_kept_in_the_notebook(tmp_path):
+    with Shown(tmp_path, ("markdown", "See "), ("code", "a = 1")) as shown:
+        shown.click(0, 2)
+        shown.until(lambda: shown.tab.view.editing.value)
+        code = shown.tab.view.code
+        shown.window._post(lambda: (code.set_caret(0, 4), code.focus()))
+        shown.until(lambda: code.caret == (0, 4))
+        prism._set_clipboard_image("image/png", base64.b64decode(PNG))
+        prism.paste()
+        shown.until(lambda: code.text == "See ![picture](attachment:picture-1.png)")
+        assert shown.cells[0]["attachments"] == {"picture-1.png": {"image/png": PNG}}
+        shown.window._post(lambda: shown.window._save())
+        shown.until(lambda: nb.read(shown.file.read_bytes()).cells[0].get("attachments"))
 
 
 def test_a_double_click_edits_a_text_and_only_chooses_a_code(tmp_path):

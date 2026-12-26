@@ -123,6 +123,16 @@ def test_a_file_git_ignores_is_not_sent(make, server, tmp_path):
     assert server.asked == ["total = "]
 
 
+def test_nothing_is_sent_of_a_repository_whose_git_is_not_asked(make, server, tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    user_only().set("suggestion_server", server.named)
+    user_only().set("suggestions", True)
+    window = make()
+    _type(window, "a.txt", " ")
+    window.app.wait_until(lambda: "folder you do not trust" in window.status.value, 20)
+    assert not server.asked
+
+
 def test_a_cell_is_suggested_what_follows_from_those_above(make, server, tmp_path):
     cells = [{"cell_type": "code", "id": str(at), "metadata": {}, "outputs": [], "execution_count": None, "source": text} for at, text in enumerate(("a = 1", "b =", "c = 3"))]
     (tmp_path / "n.ipynb").write_text(json.dumps({"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}))

@@ -73,6 +73,7 @@ def editor_items(
         "Copy",
         *(["Copy GitHub Link"] if github else []),
         "Paste",
+        "Compare With Clipboard",
     ]
 
 

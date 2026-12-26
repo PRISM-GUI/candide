@@ -14,6 +14,7 @@ from candide.core.suggestions import NoAnswer, Place, Server, Suggester, may_be_
 _REST_SECONDS = 0.3  # after the last letter
 _TRIED = Place("def add(a, b):\n    return ", "\n")
 _NO_SERVER = "Name a model server first"
+_NOT_TRUSTED = "git, which says what files are private here, is not asked in a folder you do not trust"
 
 
 class SuggestionsSide:
@@ -74,6 +75,9 @@ class SuggestionsSide:
         if caret is None or not (place := Place.at(text, *caret)).is_open:
             return
         root, git = self.w.core.workspace.root, self.w._git.git
+        if git is None and self.w._git.repository:
+            self._say(NoAnswer(_NOT_TRUSTED))
+            return
         may_send = lambda: may_be_sent(root, path) and not (git is not None and git.ignores(path))
         answer = self._suggester.ask(self._server, place.under(above()), may_send)
         answer.add_done_callback(lambda done: self.w._post(lambda: self._show(document, text, caret, wait, done)))

@@ -46,3 +46,25 @@ def test_what_is_not_saved_is_compared_and_two_same_files_say_so(window):
 def test_a_file_that_is_not_text(window):
     window._post(lambda: window._comparison.open("a.py", "raw.bin"))
     window.app.wait_until(lambda: window.status.value == "Not compared: raw.bin is not a text file", 20)
+
+
+def test_the_clipboard_with_the_file_then_with_the_selected_lines(window):
+    window._post(lambda: window._open("a.py"))
+    window.app.wait_until(lambda: "a.py" in window._documents, 20)
+    prism._set_clipboard_text("one = 1\r\ntwo = 5")  # without an end to its last line
+    window._post(lambda: window._menu_chosen("Compare With Clipboard"))
+    window.app.wait_until(lambda: "diff:the clipboard \u2192 a.py" in window._git.diffs, 20)
+    assert window._git.diffs["diff:the clipboard \u2192 a.py"].text.endswith(" one = 1\n-two = 5\n+two = 2\n")
+
+    def select_second_line():
+        window._open("a.py")
+        window._documents["a.py"].set_caret(1, 0)
+        window._documents["a.py"].set_caret(1, 7, extend=True)
+        window._editor_menu_choice("Compare With Clipboard")
+
+    prism._set_clipboard_text("two = 2\n")
+    window._post(select_second_line)
+    window.app.wait_until(lambda: window.status.value == "the clipboard and a.py, line 2 are the same", 20)
+    prism._set_clipboard_text("")
+    window._post(select_second_line)
+    window.app.wait_until(lambda: window.status.value == "There is no text on the clipboard", 20)
