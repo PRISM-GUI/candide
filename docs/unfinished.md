@@ -70,7 +70,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## PDF files and LaTeX
 
-- No printing. A PDF with a password does not open.
+- No printing. An agent cannot read a PDF that has a password.
 - latexmk was never run, only read about; tectonic was, on a small paper. A paper made in another folder (`$out_dir` of a latexmkrc) is
   found from what LaTeX says once it is made in this window, not before.
 

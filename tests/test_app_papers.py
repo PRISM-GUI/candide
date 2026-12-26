@@ -4,7 +4,7 @@ import sys
 
 import prism
 import pytest
-from pdf_help import small_pdf
+from pdf_help import locked_pdf, small_pdf
 
 from candide.app import build_window
 from candide.core.core import open_workspace
@@ -63,6 +63,25 @@ def test_the_text_of_a_page_is_copied(window, monkeypatch):
     window.app.wait_until(lambda: copied and "Hello waves" in copied[0], 20)
     window._post(lambda: page._copy("Copy"))
     window.app.wait_until(lambda: "Select some text" in window.status.value, 20)
+
+
+def test_a_pdf_with_a_password_asks_for_it(window):
+    app = window.app
+    (window.core.workspace.root / "locked.pdf").write_bytes(locked_pdf("sea"))
+    window._post(lambda: window._file_pages.open("locked.pdf"))
+    app.wait_until(lambda: "page:locked.pdf" in window._file_pages._pages, 20)
+    page = window._file_pages._pages["page:locked.pdf"]
+    app.wait_until(lambda: page.locked.value, 20)
+    assert page.note.value == "Not shown: it asks for a password"
+    for said, answer in (("lake", "Not shown: this is not its password"), ("sea", "Page 1 of 1")):
+        app.type_text(said)
+        app.press_keys(["Enter"])
+        app.wait_until(lambda: page.note.value == answer and page.password.value == "", 20)
+    assert not page.locked.value
+    window._post(page.find.focus)
+    app.type_text("hidden")
+    app.press_keys(["Enter"])
+    app.wait_until(lambda: page.note.value == "1 of 1, page 1 of 1", 20)
 
 
 def test_what_is_no_pdf_says_so(window):

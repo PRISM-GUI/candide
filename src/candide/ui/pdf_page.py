@@ -11,7 +11,7 @@ import prism
 from prism import icons
 
 from candide.core import pdf_file
-from candide.core.pdf_file import Chapter, Contents, Drawing, Found, Link
+from candide.core.pdf_file import Chapter, Contents, Drawing, Found, Link, PdfLocked
 from candide.ui.clipboard import copy_text
 from candide.ui.file_page import FilePage
 from candide.ui.page_links import open_web
@@ -31,6 +31,9 @@ class PdfPage(FilePage):
         self.find = make("find", prism.text_field("", placeholder="Find in the pages", tooltip="Enter: the next one"))
         self.before = make("before", prism.button(icons.chevron_left, flat=True, tooltip="The one before"))
         self.after = make("after", prism.button(icons.chevron_right, flat=True, tooltip="The next one"))
+        self.locked = make("locked", prism.field(False))
+        self.password = make("password", prism.text_field("", placeholder="Its password", password=True, tooltip="Kept while the tab is open, and nowhere else"))
+        self._password = ""
         self.has_chapters = make("has_chapters", prism.field(False))
         self.pages = make("pages", prism.page_view())
         self.menu = make("menu", prism.context_menu([_COPY, _COPY_PAGE]))
@@ -47,6 +50,7 @@ class PdfPage(FilePage):
             self.pages.on_page(lambda _page: self._say()),
             self.menu.on_choice(self._copy),
             self.find.on_submit(lambda _text: self._look()),
+            self.password.on_submit(self._unlock),
             self.chapters_button.observe(lambda _clicks: self._choose_chapter()),
             self.before.observe(lambda _clicks: self._look(-1)),
             self.after.observe(lambda _clicks: self._look()),
@@ -56,6 +60,7 @@ class PdfPage(FilePage):
     def build(self, vb) -> None:
         def head():
             vb.widget(self.note)
+            vb.visible_if(self.locked, lambda: vb.widget(self.password))
             vb.spacer()
             vb.visible_if(self.has_chapters, lambda: vb.widget(self.chapters_button))
             for each in (self.find, self.before, self.after):
@@ -70,14 +75,18 @@ class PdfPage(FilePage):
 
     def show_file(self, path: str) -> None:
         """Another one."""
-        self.path, self._path = path, self.w.core.workspace.root / path
+        self.path, self._path, self._password = path, self.w.core.workspace.root / path, ""
         self.read()
 
     def read(self) -> None:
         if self._missing and not self._path.is_file():
             self.note.value = self._missing
             return
-        self.later(lambda: pdf_file.contents(self._path), self._opened)
+        self.later(lambda: pdf_file.contents(self._path, self._password), self._opened)
+
+    def _unlock(self, password: str) -> None:
+        self._password = password
+        self.read()
 
     def go_to(self, page: int, y: float, boxes: list[pdf_file.Box] = ()) -> None:
         """Shows this place, `boxes` lit."""
@@ -86,7 +95,11 @@ class PdfPage(FilePage):
         self.pages.go_to(page, max(0.0, y - _ABOVE))
 
     def _opened(self, done: Future) -> None:
-        if (error := done.exception()) is not None:
+        error = done.exception()
+        self.locked.value, self.password.value = isinstance(error, PdfLocked), ""
+        if self.locked.value and self.w._file_pages._pages.get(self.w.current_file.value) is self:
+            self.password.focus()
+        if error is not None:
             if not self._contents.sizes:  # else it is being written: the pages read before stay
                 self.note.value = f"Not shown: {error}"
             return
@@ -110,7 +123,7 @@ class PdfPage(FilePage):
                 old.stop()
             if self._closed or not pages:
                 return
-            self._drawing = drawing = Drawing(self._path, pages, scale * _DENSE)
+            self._drawing = drawing = Drawing(self._path, pages, scale * _DENSE, self._password)
         self._pictures.submit(drawing.run, lambda page: self._drawn(drawing, page, scale))
 
     def _drawn(self, drawing: Drawing, page: pdf_file.Page, scale: float) -> None:
@@ -123,7 +136,7 @@ class PdfPage(FilePage):
     def _copy(self, label: str) -> None:
         if label == _COPY_PAGE:
             page = self.pages.page
-            self.later(lambda: pdf_file.text_of(self._path, [page]), lambda done: None if done.exception() else copy_text(done.result()))
+            self.later(lambda: pdf_file.text_of(self._path, [page], self._password), lambda done: None if done.exception() else copy_text(done.result()))
         elif selected := self.pages.selection:
             copy_text(selected)
         else:
@@ -142,7 +155,7 @@ class PdfPage(FilePage):
         if ctrl:
             self.w._papers.show_source(self.path, page, x, y)
             return
-        self.later(lambda: pdf_file.link_at(self._path, page, x, y), self._follow)
+        self.later(lambda: pdf_file.link_at(self._path, page, x, y, self._password), self._follow)
 
     def _follow(self, done: Future) -> None:
         link: Link | None = None if done.exception() else done.result()
@@ -159,7 +172,7 @@ class PdfPage(FilePage):
             self._show_found(self._at + step)
         elif text:
             self.note.value = f"Looking for {text}\u2026"
-            self.later(lambda: (text, pdf_file.find(self._path, text)), self._have_found)
+            self.later(lambda: (text, pdf_file.find(self._path, text, self._password)), self._have_found)
         else:
             self._found, self._looked_for = [], ""
             self.pages.clear_marks()

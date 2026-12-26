@@ -2,10 +2,11 @@
 that holds the user's work. Places are in points, from the left top of the page as it is seen.
 
 `python -m candide.core.pdf_file FILE QUESTION` answers on its output: a line of JSON for each thing found; when it draws, a page's
-line is followed by its pixels."""
+line is followed by its pixels. The file's password, if it has one, comes on its input: other users can read a command line."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import subprocess
@@ -19,6 +20,7 @@ _MOST_PAGES = 20_000
 _MOST_LETTERS = 50_000  # of a page
 _FINE = 100  # PDFium's places on a picture are whole numbers: parts of a point
 _LONGEST = 8192  # of a page's side, in pixels
+_LOCKED = 3  # what the program ends with
 _PAGE_OF_DOCUMENT, _WEB_ADDRESS = 1, 3  # kinds of action (fpdf_doc.h)
 
 Box = tuple[float, float, float, float]  # x, y, width, height
@@ -27,6 +29,10 @@ Letter = tuple[float, float, float, float, str]
 
 class PdfError(ValueError):
     """The message says why the file cannot be read."""
+
+
+class PdfLocked(PdfError):
+    """It asks for a password, or for another one."""
 
 
 class Chapter(NamedTuple):
@@ -62,35 +68,39 @@ class Link(NamedTuple):
     address: str  # else, of the web
 
 
-def contents(path: pathlib.Path) -> Contents:
-    said = _answers(path, {"ask": "contents"})[0]
+def contents(path: pathlib.Path, password: str = "") -> Contents:
+    said = _answers(path, {"ask": "contents"}, password)[0]
     return Contents([(w, h) for w, h in said["sizes"]], [Chapter(*each) for each in said["chapters"]])
 
 
-def find(path: pathlib.Path, text: str) -> list[Found]:
-    return [Found(each["page"], [tuple(box) for box in each["boxes"]]) for each in _answers(path, {"ask": "find", "text": text})]
+def find(path: pathlib.Path, text: str, password: str = "") -> list[Found]:
+    return [Found(each["page"], [tuple(box) for box in each["boxes"]]) for each in _answers(path, {"ask": "find", "text": text}, password)]
 
 
-def text_of(path: pathlib.Path, pages: Sequence[int]) -> str:
-    return "\n\n".join(each["text"] for each in _answers(path, {"ask": "text", "pages": list(pages)}))
+def text_of(path: pathlib.Path, pages: Sequence[int], password: str = "") -> str:
+    return "\n\n".join(each["text"] for each in _answers(path, {"ask": "text", "pages": list(pages)}, password))
 
 
-def link_at(path: pathlib.Path, page: int, x: float, y: float) -> Link | None:
-    said = _answers(path, {"ask": "link", "page": page, "x": x, "y": y})
+def link_at(path: pathlib.Path, page: int, x: float, y: float, password: str = "") -> Link | None:
+    said = _answers(path, {"ask": "link", "page": page, "x": x, "y": y}, password)
     return Link(**said[0]) if said else None
 
 
 class Drawing:
     """Pages being drawn, each told to `drawn` on the thread that runs it, until `stop`."""
 
-    def __init__(self, path: pathlib.Path, pages: Sequence[int], scale: float):
-        self._program = subprocess.Popen(_command(path, {"ask": "draw", "pages": list(pages), "scale": scale}), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_quiet())
+    def __init__(self, path: pathlib.Path, pages: Sequence[int], scale: float, password: str = ""):
+        self._password = password
+        self._program = subprocess.Popen(_command(path, {"ask": "draw", "pages": list(pages), "scale": scale}), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_quiet())
 
     def stop(self) -> None:
         self._program.kill()
 
     def run(self, drawn: Callable[[Page], None]) -> None:
         with self._program as program:
+            with contextlib.suppress(OSError):  # stopped already
+                program.stdin.write(self._password.encode())
+                program.stdin.close()
             while line := program.stdout.readline():
                 number, width, height, letters = json.loads(line)
                 if len(rgba := program.stdout.read(4 * width * height)) == 4 * width * height:
@@ -105,11 +115,13 @@ def _quiet() -> dict:
     return {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
 
 
-def _answers(path: pathlib.Path, question: dict) -> list[dict]:
+def _answers(path: pathlib.Path, question: dict, password: str) -> list[dict]:
     try:
-        done = subprocess.run(_command(path, question), stdin=subprocess.DEVNULL, capture_output=True, timeout=_SECONDS, **_quiet())
+        done = subprocess.run(_command(path, question), input=password.encode(), capture_output=True, timeout=_SECONDS, **_quiet())
     except subprocess.TimeoutExpired:
         raise PdfError("it takes too long to read") from None
+    if done.returncode == _LOCKED:
+        raise PdfLocked("this is not its password" if password else "it asks for a password")
     if done.returncode != 0:
         raise PdfError((done.stderr.decode(errors="replace").strip().splitlines() or ["the reader stopped"])[-1])
     return [json.loads(line) for line in done.stdout.decode().splitlines()]
@@ -244,9 +256,9 @@ def main() -> None:
 
     path, question = sys.argv[1:]
     try:
-        document = pypdfium2.PdfDocument(path)
+        document = pypdfium2.PdfDocument(path, password=sys.stdin.buffer.read().decode() or None)
     except pypdfium2.PdfiumError as error:
-        sys.exit("it asks for a password" if "assword" in str(error) else f"it is not a PDF that can be read ({error})")
+        sys.exit(_LOCKED if "assword" in str(error) else f"it is not a PDF that can be read ({error})")
     _answer(document, json.loads(question), sys.stdout.buffer)
 
 

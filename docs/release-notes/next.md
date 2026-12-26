@@ -28,6 +28,7 @@ Not released yet. It needs prism-gui 0.1.18.
   too. The results are there again when the script is opened the next time. A line under the results tries something without writing it in the script. Text cells (`# %% [markdown]`) read as pages among the results. A script is saved as a notebook, and back. The Notebook menu is the Cells menu now.
 - **Plotly's figures** show in notebooks and beside scripts, without a browser: lines, dots, bars, histograms, boxes, heat maps, pictures, pies. An agent is told what is on one.
 - The last value of a script's cell is no longer called unused: it is what the cell shows.
+- A PDF with a password opens: the tab asks for it.
 - **The Variables panel** lists what a script's cells or a notebook have in memory, after each cell; a double click opens an array, a data frame or a list as a table with its plot.
 - **PDF files** open in a tab: chapters, words to find, links, text to select and copy.
 - **"Debug It"** beside a program that failed runs it again and stops where it fails, with its variables.

@@ -57,6 +57,7 @@ needs `pycdfpp` (CDF), `h5py` (HDF5, NetCDF 4) or `numpy` (NetCDF 3, FITS; `astr
 
 A PDF opens in a tab. The wheel goes through the pages, Ctrl+wheel zooms, "Chapters…" goes to one, and the field at the top finds words.
 Drag over the text to select it, Ctrl+C copies it, as the right-click menu does, for a whole page too. Links are followed, those of the web in the browser. A PDF written again is read again, at the same place. An agent can read its text.
+One with a password asks for it; it is kept while the tab is open, and nowhere else.
 
 A [LaTeX paper](languages.md#latex) has its PDF beside its text.
 
