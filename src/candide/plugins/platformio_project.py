@@ -78,17 +78,17 @@ def _environments(said: configparser.ConfigParser | None) -> list[Environment]:
 
 
 def _word(said: configparser.ConfigParser, section: str, name: str) -> str:
-    """What the section says, else those it extends, else [env]; "" for none."""
-    waiting, seen = [section], []
+    """What the section says, else those it extends, the last named first as pio does, else [env]; "" for none."""
+    waiting, seen = ["env", section], []
     while waiting:
-        each = waiting.pop(0)
+        each = waiting.pop()
         if each in seen or not said.has_section(each):
             continue
         if word := said[each].get(name):
             return word
         seen.append(each)
-        waiting = [*(part.strip() for part in _SPLIT.split(said[each].get("extends") or "")), *waiting]
-    return said["env"].get(name) or "" if said.has_section("env") else ""
+        waiting += [part.strip() for part in _SPLIT.split(said[each].get("extends") or "")]
+    return ""
 
 
 def _speed(said: str) -> int:

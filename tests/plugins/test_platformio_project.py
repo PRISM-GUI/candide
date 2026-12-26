@@ -75,3 +75,5 @@ def test_what_an_environment_extends_is_followed():
     text = "[env]\nplatform = native\n[a]\nextends = b, a\nboard = one\n[b]\nframework = arduino\nboard = two\n[env:it]\nextends = a\n"
     (it,) = environments(text)
     assert (it.platform, it.board, it.framework) == ("native", "one", "arduino")
+    (it,) = environments("[a]\nplatform = native\n[b]\nplatform = atmelavr\n[env:it]\nextends = a, b\n")
+    assert it.platform == "atmelavr"  # as `pio project config` says

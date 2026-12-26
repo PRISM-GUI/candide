@@ -248,8 +248,8 @@ def test_a_build_never_loads_whatever_the_file_names_as_its_target(tmp_path, too
     core.close()
 
 
-def test_a_program_for_this_computer_has_no_target_of_a_board(tmp_path, tools):
-    core = opened(made(tmp_path, "[base]\nplatform = native\n\n[env:pc]\nextends = base\n"))
+def test_a_program_for_this_computer_only_builds_too(tmp_path, tools):
+    core = opened(made(tmp_path, "[base]\nplatform = native\ntargets = upload\n\n[env:pc]\nextends = base\n"))
     core.commands.run("platformio.build")
-    assert _asked(tools)[0] == "run --environment pc --jobs 4"
+    assert _asked(tools)[0] == "run --environment pc --jobs 4 --target checkprogsize"
     core.close()

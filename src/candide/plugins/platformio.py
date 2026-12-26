@@ -177,10 +177,10 @@ class PlatformioPlugin(BuildPlugin):
         return self._ran(finished, argv, started)
 
     def _only_build(self) -> list[str]:
-        """What `targets = upload` in platformio.ini would do otherwise: write to the board, which is asked for by load. A
-        program for this computer has no such target, nor a board."""
+        """Always a target, and one that only builds: without it pio does what `targets` in the project's file names, which
+        may be to write to the board. A program for this computer has no buildprog."""
         environment = self._current_environment()
-        return [] if environment is not None and environment.platform == "native" else ["--target", "buildprog"]
+        return ["--target", "checkprogsize" if environment is not None and environment.platform == "native" else "buildprog"]
 
     def _for_environment(self) -> list[str]:
         """`--environment NAME`, when there is one; a name pio cannot be passed is refused."""
