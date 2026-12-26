@@ -376,7 +376,13 @@ More: [Trends](tests-and-runs.md#trends).
 
 ## A Python console
 
-A Python console (IPython) in the bottom panel.
+The Console panel, at the bottom, runs lines of Python in the project's own environment: `import` finds its packages and the files of the folder.
+Enter runs the line, Shift+Enter goes to a new one, Up and Down bring back the ones before. Results show as in a notebook, with their tables, plots and errors,
+and the Variables panel lists what is in memory. The buttons beside the line interrupt what runs, restart Python and clear the results.
+It needs `ipykernel` in that environment: Candide offers to install it.
+
+A second console, in Candide's own Python, is for scripts that drive Candide itself: View > Panels > Candide Console. There, `run("trends.plot", sql="...")`
+runs a command, as an agent does.
 
 ## Jupyter notebooks
 

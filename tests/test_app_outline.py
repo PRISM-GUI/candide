@@ -93,3 +93,14 @@ def test_an_xml_file_shows_its_elements_while_it_is_written(window):
     window.app.wait_until(lambda: [row[:2] for row in _rows(window)] == [("menu", 0), ("item open", 1)], 20)
     window._post(lambda: window._documents["menu.xml"].set_text('<menu>\n  <item id="open"/>\n  <item id="save"/>\n</menu>\n'))
     window.app.wait_until(lambda: [row[0] for row in _rows(window)] == ["menu", "item open", "item save"], 20)
+
+
+def test_it_says_that_the_language_server_still_reads(window):
+    window.told, model = [], type(window.core.code_model)
+    settles = [True]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(model, "settling", property(lambda _self: settles[0]))
+        _open(window, "a.py")
+        window.app.wait_until(lambda: "reads it" in window.ol_note.value, 20)
+        settles[0] = False
+        window.app.wait_until(lambda: "Nothing to show" in window.ol_note.value, 20)

@@ -12,6 +12,7 @@ from candide.core.kernel_variables import Variable
 from candide.core.notebook_session import Session
 from candide.ui import hints, panel_icons
 from candide.ui.clipboard import copy_text
+from candide.ui.script_results import CONSOLE, name_of
 
 PANEL = "variables"
 _COLUMNS = ("Name", "Type", "Size", "Value")
@@ -75,7 +76,7 @@ class MemorySide:
             return
         if session.alive:
             self.w.let_in_panel(PANEL)
-        if path == self.w.current_file.value or not self._path:
+        if path in (self.w.current_file.value, CONSOLE) or not self._path:
             self._path = path
         if path == self._path:
             self._refresh()
@@ -105,7 +106,7 @@ class MemorySide:
         if (path, listed) != (self._path, self._listed):
             return
         error = done.exception()
-        self._show([] if error else kernel_variables.read(done.result()), f"Not known: {error}" if error else f"In the memory of {path}")
+        self._show([] if error else kernel_variables.read(done.result()), f"Not known: {error}" if error else f"In the memory of {name_of(path)}")
 
     def _show(self, variables: list[Variable], said: str) -> None:
         if variables != self.w.me_source.variables:
@@ -158,7 +159,7 @@ class MemorySide:
     def _ask_written(self, path: str, name: str, out: pathlib.Path, answer: concurrent.futures.Future) -> None:
         session = self.session_of(path)
         if session is None or not session.alive:
-            answer.set_exception(RuntimeError(f"the kernel of {path} has ended"))
+            answer.set_exception(RuntimeError(f"the kernel of {name_of(path)} has ended"))
         elif session.busy:
             answer.set_exception(RuntimeError("a cell runs: it is read once that has ended"))
         else:

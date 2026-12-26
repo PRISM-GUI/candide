@@ -320,6 +320,23 @@ def test_an_old_layout_file_is_ignored(tmp_path):
         window.close()
 
 
+def test_the_panels_below_a_former_candide_kept_low_open_higher_once(tmp_path):
+    import json
+
+    (tmp_path / "a.py").write_text("", encoding="utf-8")
+    build_window(open_workspace(tmp_path)).close()
+    saved = tmp_path / ".candide" / "layout.json"
+    payload = json.loads(saved.read_text(encoding="utf-8"))
+    payload["auto_hidden"] = [{**_side_bar("files", "left"), "size": 240}, {**_side_bar("problems", "bottom"), "size": 220}]
+    for sized, height in ((False, 300), (True, 220)):
+        kept = {key: value for key, value in payload.items() if key != "sized"} | ({"sized": True} if sized else {})
+        saved.write_text(json.dumps(kept), encoding="utf-8")
+        window = build_window(open_workspace(tmp_path))
+        sizes = {entry["name"]: entry["size"] for entry in window.layout.auto_hidden}
+        window.close()
+        assert (sizes["files"], sizes["problems"]) == (240, height)
+
+
 def test_auto_hidden_panels_are_saved_and_restored(tmp_path):
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     core = open_workspace(tmp_path)
@@ -3986,6 +4003,7 @@ def _show_build_panel(window) -> None:
 def test_clicking_a_link_in_the_build_panel_opens_the_file_at_the_line(tmp_path):
     window = _window_with_files(tmp_path, ["hello.c"])
     try:
+        window.let_in_panel("build")
         window._consoles.build_log.write([GCC_LINE])
         _show_build_panel(window)
         prism._click(window, "hello.c:1:3")

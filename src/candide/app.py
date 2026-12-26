@@ -29,7 +29,7 @@ from candide.core.languages import Server
 from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
 from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
-from candide.core.panels import across, holds, panel_names, shown
+from candide.core.panels import BOTTOM_SIZE, across, holds, panel_names, shown
 from candide.core.project_changes import is_ours, touches_files
 from candide.core.recent import RecentFiles, RecentFolders
 from candide.core.serial_port import SPEEDS
@@ -2317,6 +2317,7 @@ class _Window(prism.Model):
         vb.vstack(
             lambda: (
                 vb.tree(self.problems, detail=False, filter=True),
+                vb.when_empty(hints.PROBLEMS),
                 vb.context_menu(self.problems_menu),
             )
         )
@@ -2355,6 +2356,8 @@ class _Window(prism.Model):
                     self.debug_bar.place = _valid_place(payload.get("debug_bar"))
                     self._saved_current = payload.get("current")
                     places, layout, panels = _saved_places(payload), payload["layout"], self.core.panels
+                    for entry in places["auto_hidden"]:  # as high as they were opened, until 0.0.13
+                        entry["size"] = max(entry["size"], BOTTOM_SIZE) if entry["side"] == "bottom" and not payload.get("sized") else entry["size"]
                     if not payload.get("tools_apart"):  # saved when a new panel could land among the files
                         layout = panels.out_of_documents(layout)
                     layout = panels.with_documents(layout, self.core.workspace.files(), _START)
@@ -2388,6 +2391,7 @@ class _Window(prism.Model):
             {
                 "version": _LAYOUT_VERSION,
                 "tools_apart": True,
+                "sized": True,
                 "layout": self.layout.value,
                 "auto_hidden": self.layout.auto_hidden,
                 "closed": [name for name in self.layout.closed if name not in self.core.panels.held_back],
@@ -3890,6 +3894,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
             tooltip="Folders, names or patterns. Files git ignores are searched when a path asks for them: ./build",
         )
         se_summary = prism.label("")
+        se_hint = prism.field(hints.SEARCH)
         se_replacing = prism.button("Replace", checked=False, primary=False, tooltip="Show or hide the replacement")
         se_replace_row = prism.field(False)
         se_replace_with = prism.text_field("", placeholder="Replace with ($1: the first group of a regular expression)")

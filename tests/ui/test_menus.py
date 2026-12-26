@@ -73,6 +73,7 @@ def test_c_and_cpp_projects_alone_switch_to_a_header():
 def test_what_waits_for_a_file_or_a_debugger_is_grey_not_gone():
     assert _enabled(menus.DEBUG_MENU)["Step Over"] is False
     assert _enabled(menus.DEBUG_MENU, "debugging")["Step Over"] is True
+    assert _enabled(menus.DEBUG_MENU)["Restart"] is False and _enabled(menus.DEBUG_MENU, "debugged")["Restart"] is True
     assert [text for text, on in _enabled(menus.EDIT_MENU).items() if on] == ["Find in Files\u2026", "Replace in Files\u2026"]
 
 

@@ -14,8 +14,10 @@ from candide.ui.editor_lsp import answer_of
 
 PANEL = "outline"
 _PAUSE = 0.6  # after the last letter typed
+_WAITS = 1.0  # for a language server that starts, or reads the project
 _NO_FILE = "Open a file to see what it is made of"
 _NOTHING = "Nothing to show: no class, function or heading in it, or its language server does not say"
+_READING = "Its language server reads it\u2026"
 _CLOSED_AT_FIRST = ("function", "method", "constructor")
 _ICONS = {
     "class": icons.symbol_class, "struct": icons.symbol_structure, "interface": icons.symbol_interface,
@@ -120,10 +122,12 @@ class OutlineSide:
         self._ask()
 
     def edited(self, path: str) -> None:
-        if path != self._path:
-            return
+        if path == self._path:
+            self._ask_soon(_PAUSE)
+
+    def _ask_soon(self, seconds: float) -> None:
         self.close()
-        self._soon = threading.Timer(_PAUSE, lambda: self.w._post(self._ask))
+        self._soon = threading.Timer(seconds, lambda: self.w._post(self._ask))
         self._soon.daemon = True
         self._soon.start()
 
@@ -153,6 +157,9 @@ class OutlineSide:
         if not told and path.endswith(".tex") and path in self.w._documents:  # without texlab
             told = sections(path, self.w._documents[path].text)
         self._show(outline(told))
+        if not told and self.w.core.code_model.settling:
+            self.w.ol_note.value = _READING
+            self._ask_soon(_WAITS)
 
     def _show(self, entries: list[Entry]) -> None:
         w = self.w

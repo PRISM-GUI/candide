@@ -14,6 +14,7 @@ OUTLINE = icons.list_tree
 DEBUG = icons.debug_alt
 DEBUG_CONSOLE = icons.debug_console
 CONSOLE = icons.code
+SCRIPTING = icons.wand
 BUILD = icons.symbol_property
 RUN = icons.play
 TERMINAL = icons.terminal

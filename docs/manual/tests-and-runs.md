@@ -183,5 +183,5 @@ sql = "select path, max(seconds) as seconds from compile_times group by path ord
 ```
 
 The tables are `runs`, `fact_history` and `facts` (the latest); `test_results`, `compile_times` and
-`diagnostic_history`, `file_churn`, `hot_spots`, `notes`, `function_sizes` and `usage_history` are easier views on them. From the Python console or an agent:
+`diagnostic_history`, `file_churn`, `hot_spots`, `notes`, `function_sizes` and `usage_history` are easier views on them. From the Candide Console (View > Panels) or an agent:
 `run("trends.plot", sql="...")`.

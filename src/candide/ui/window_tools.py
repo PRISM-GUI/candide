@@ -50,7 +50,7 @@ class WindowTools:
 
     def output(self, panel: str = "run", lines: int = 100) -> str:
         """The last lines of an output panel the user sees: "run" (programs and tests), "build",
-        "console" (the Python console) or "debug_console"."""
+        "console" (the Python console that scripts Candide) or "debug_console"."""
         fields = {"run": "run_lines", "build": "build_lines", "console": "console_lines", "debug_console": "debug_console_lines"}
         if panel not in fields:
             return f"no panel {panel!r}: one of {', '.join(fields)}"

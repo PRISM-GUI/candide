@@ -22,7 +22,7 @@ def window(tmp_path):
     window.close()
 
 
-@pytest.mark.parametrize(("item", "field"), [("Console", "console_input"), ("Search", "se_query")])
+@pytest.mark.parametrize(("item", "field"), [("Candide Console", "console_input"), ("Search", "se_query")])
 def test_a_panel_one_types_in_takes_the_keyboard(window, item, field):
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, lambda: window._open("a.py"))

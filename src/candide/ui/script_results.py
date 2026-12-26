@@ -1,4 +1,5 @@
-"""A Python script run piece by piece in a kernel, the pieces its `# %%` lines make, and their results beside it."""
+"""A Python script run piece by piece in a kernel, the pieces its `# %%` lines make, and their results beside it. The Console panel is one
+more of them, with no file: only lines tried."""
 
 from __future__ import annotations
 
@@ -29,13 +30,15 @@ from candide.ui.script_debug import CellDebugging
 RUN, RUN_ABOVE, DEBUG = "Run Cell", "Run Above", "Debug Cell"  # the words above a piece
 _SOON = 0.12  # seconds: what comes within them is drawn once
 _AFTER_TYPING = 0.4
-_MOST_TRIES = 30  # lines tried, whose results stay in sight
+CONSOLE = "console:"  # the Console panel's path; no file in the workspace is named so
+_MOST_TRIES = 60  # lines tried, whose results stay in sight
 _NO_PIECES = "Write a line \"# %%\" above a part of the script to run it alone, or select lines and run them"
+_HIDE = "Hide"
 _TOOLS = (
     ("Interrupt", panel_icons.STOP, "Stop what runs"),
     ("Restart Kernel", icons.debug_restart, "Start again with nothing in memory"),
     ("Clear All Results", icons.clear_all, "Clear the results"),
-    ("Hide", icons.close, "Hide the results: running a cell shows them again"),
+    (_HIDE, icons.close, "Hide the results: running a cell shows them again"),
 )
 
 
@@ -113,6 +116,11 @@ class _RunView:
         self.results.show(nb.outputs_of(run.cell), question)
 
 
+def name_of(path: str) -> str:
+    """A script, as the user knows it."""
+    return "the console" if path == CONSOLE else path
+
+
 class ScriptResults:
     """Held by the window, `w`. Its thread only."""
 
@@ -138,7 +146,7 @@ class ScriptResults:
             "Interrupt": lambda script: script.session.interrupt(),
             "Restart Kernel": self._restart,
             "Clear All Results": self._clear,
-            "Hide": self._hide,
+            _HIDE: self._hide,
         }
 
     # Its tab
@@ -150,16 +158,29 @@ class ScriptResults:
         script = self._script(path)
         vb.code_editor(document, preview=lambda beside: self._build_results(beside, script), preview_shown=script.shown, preview_button="")
 
+    def build_console(self, vb) -> None:
+        """No row of tools above: a panel at the bottom is low."""
+        script = self._script(CONSOLE)
+        tools = [script.tools[act] for act, _icon, _words in _TOOLS if act != _HIDE]
+        line = lambda: (vb.code_editor(script.line, minimap=False, grows=True, tinted=True, line_numbers=False), vb.when_empty("A line of Python, with the project's packages and files"))
+        vb.vstack(lambda: (self._build_runs(vb, script), vb.hstack(lambda: (*line(), vb.widget(script.state), *(vb.widget(tool) for tool in tools)))))
+
+    def focus_console(self) -> None:
+        self._script(CONSOLE).line.focus()
+
     def _build_results(self, vb, script: _Script) -> None:
-        cells = lambda: vb.each(script.names, lambda part, name: self._views[name].build(part))
         vb.vstack(
             lambda: (
                 vb.hstack(lambda: (vb.widget(script.state), vb.spacer(), *(vb.widget(tool) for tool in script.tools.values()))),
-                vb.vstack(lambda: vb.scroll(cells, scrollbar="always")),
+                self._build_runs(vb, script),
                 vb.code_editor(script.line, minimap=False, grows=True, tinted=True),
                 vb.when_empty("Try a line with what is in memory"),
             )
         )
+
+    def _build_runs(self, vb, script: _Script) -> None:
+        cells = lambda: vb.each(script.names, lambda part, name: self._views[name].build(part))
+        vb.vstack(lambda: vb.scroll(cells, scrollbar="always"))
 
     def _script(self, path: str) -> _Script:
         if path not in self._scripts:
@@ -171,14 +192,21 @@ class ScriptResults:
             line.set_language("python")
             line.set_completes_after(["."])
             line.set_completer(lambda at, byte: self.w._kernel_names.with_those_of(session, [], line, line.text, at, byte))
-            line.observe(lambda *_: self.w._suggestions.typed(path, line, lambda: self.w._documents[path].text if path in self.w._documents else ""))
+            line.observe(lambda *_: self.w._suggestions.typed(path, line, lambda: self._text(self._scripts[path]) if path in self._scripts else ""))
             line.set_key_handler(lambda kind, value: kind == "key" and self._pressed_in_line(script, value))
             script = _Script(path, make("shown", prism.field(False)), make("state", prism.label("")), make("cells", prism.list_field([])), tools, session, line)
             for act, tool in tools.items():
                 tool.observe(lambda _clicks, act=act: self._actions[act](script))
             self._scripts[path] = script
-            self._bring_back(script)
+            if path != CONSOLE:
+                self._bring_back(script)
         return self._scripts[path]
+
+    def _text(self, script: _Script) -> str:
+        """Its code: of the console, the lines it was given."""
+        if script.path == CONSOLE:
+            return "\n".join(run.piece.text for run in script.tries)
+        return self.w._documents[script.path].text if script.path in self.w._documents else ""
 
     def _bring_back(self, script: _Script) -> None:
         """What it gave the last time it was open: `read` finds which part each one is now."""
@@ -192,6 +220,8 @@ class ScriptResults:
             self._draw_soon(script)
 
     def _keep(self, script: _Script) -> None:
+        if script.path == CONSOLE:
+            return
         self._kept.keep(script.path, [KeptRun(run.piece, run.cell) for _at, run in sorted(script.runs.items()) if run.piece.is_code], script.shown.value)
 
     def closed(self, path: str) -> None:
@@ -227,10 +257,10 @@ class ScriptResults:
         return self._scripts[path].session if path in self._scripts else None
 
     def paths(self) -> list[str]:
-        return list(self._scripts)
+        return [path for path in self._scripts if path != CONSOLE]
 
     def running(self) -> list[str]:
-        return [path for path, script in self._scripts.items() if script.session.busy]
+        return [name_of(path) for path, script in self._scripts.items() if script.session.busy]
 
     def close(self) -> None:
         self._stopped = True
@@ -491,13 +521,13 @@ class ScriptResults:
         chosen = runs()
         if not chosen:
             return []
-        if not script.shown.value:
+        if script.path != CONSOLE and not script.shown.value:
             script.shown.value = True
             self.w.layout.auto_open = ""  # a panel opened from the side would lie over them
         self._add_texts(script)
         script.last = chosen[0]
         script.session.run([*self._told_file(script), *(run.cell for run in chosen if apart is None)])
-        script.told = script.session.turn if "__file__" in self.w._documents[script.path].text else script.told
+        script.told = script.session.turn if "__file__" in self._text(script) else script.told
         chosen[0].view.brought.value += 1
         if apart is not None:
             apart(chosen[0])
@@ -505,7 +535,8 @@ class ScriptResults:
 
     def _told_file(self, script: _Script) -> list[dict]:
         """A script may ask where it is, as it can when it runs as a whole."""
-        if (script.session.alive and script.told == script.session.turn) or "__file__" not in self.w._documents[script.path].text:
+        told = script.session.alive and script.told == script.session.turn
+        if script.path == CONSOLE or told or "__file__" not in self._text(script):
             return []
         return [nb.new_cell(nb.empty(), "code", f"__file__ = {str(self._root / script.path)!r}")]
 

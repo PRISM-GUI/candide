@@ -9,7 +9,7 @@ import logging
 import threading
 import time
 
-from candide.ui import panel_icons
+from candide.ui import hints, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.context_menus import selected_text
 from candide.ui.editor_keys import undone_apart
@@ -82,6 +82,7 @@ class SearchSide:
                     ))
                 ),
                 vb.tree(w.se_rows, detail=False),
+                vb.when_empty(w.se_hint),
                 vb.context_menu(w.se_menu),
             )
         )
@@ -128,6 +129,7 @@ class SearchSide:
         self._stop.set()  # a newer search takes its place
         wanted = Wanted(w.se_query.value, bool(w.se_case.checked), bool(w.se_words.checked), bool(w.se_regex.checked))
         self._found_with = None
+        w.se_hint.value = "" if w.se_query.value or self._given else hints.SEARCH
         try:
             pattern = pattern_of(wanted)
         except BadPattern as error:

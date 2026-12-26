@@ -514,3 +514,48 @@ def test_the_line_to_try_has_completions_and_several_lines(tmp_path):
         shown.until(lambda: shown.results()[-1][2] == "7" and line.text == "")
         shown.app.press_keys(["Up"])
         shown.until(lambda: line.text == "table.price\n7" and line.caret == (1, 1))
+
+
+def _console(shown):
+    return shown.window._scripts._scripts[script_results.CONSOLE]
+
+
+def _given(shown):
+    """What each line of the console gave."""
+    pages = lambda run: "\n".join(text for _kind, text in (("", nb.text_of(out.get("text") or out.get("data", {}).get("text/plain", ""))) for out in nb.outputs_of(run.cell)))
+    return [(run.piece.text, pages(run)) for run in _console(shown).tries]
+
+
+def test_the_console_runs_lines_in_the_projects_python_with_no_script(tmp_path):
+    with Shown(tmp_path) as shown:
+        shown.window._post(lambda: shown.window._menu_bar._view_chosen("Console"))
+        shown.until(lambda: shown.window.layout.auto_open == "console")
+        shown.app.type_text("speed = 21")
+        shown.app.press_keys(["Enter"])
+        shown.until(lambda: _console(shown).session.ready and not _console(shown).session.busy)
+        shown.app.type_text("speed * 2")
+        shown.app.press_keys(["Enter"])
+        shown.until(lambda: _given(shown) == [("speed = 21", ""), ("speed * 2", "42")])
+        assert shown.window.layout.auto_open == "console"  # its results show in it
+        assert not shown.script.session.alive and shown.document.text == SCRIPT
+        assert shown.window._scripts.paths() == ["a.py"]  # no file to move, nor to keep
+
+
+def test_the_variables_of_the_console_are_listed_and_it_is_named_when_one_quits(tmp_path):
+    with Shown(tmp_path) as shown:
+        side = shown.window._scripts
+        shown.window._post(lambda: side._try(side._script(script_results.CONSOLE), "speed = 21"))
+        shown.until(lambda: "variables" not in shown.window.core.panels.held_back)
+        shown.until(lambda: shown.window.me_said.value == "In the memory of the console")
+        shown.window._post(lambda: side._try(_console(shown), "import time; time.sleep(3)"))
+        shown.until(lambda: side.running() == ["the console"])
+        shown.window._post(lambda: side._actions["Interrupt"](_console(shown)))
+        shown.until(lambda: side.running() == [])
+
+
+def test_the_console_waits_for_a_trusted_folder(tmp_path):
+    with Shown(tmp_path, trusted=False) as shown:
+        side = shown.window._scripts
+        shown.window._post(lambda: side._try(side._script(script_results.CONSOLE), "1"))
+        shown.until(lambda: "trust" in shown.window.status.value)
+        assert _given(shown) == []

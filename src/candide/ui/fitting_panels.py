@@ -30,7 +30,7 @@ class FittingPanels:
 def _wanted_by(core: Core) -> dict[str, Collection[str]]:
     """Panel -> the languages it is for."""
     debugged = {language.name for language in core.languages.all() if language.debuggers}
-    return {"console": _PYTHON, "debug": debugged, "debug_console": debugged, "symbol_graph": _CALLS}
+    return {"console": _PYTHON, "debug": debugged, "symbol_graph": _CALLS}
 
 
 def _without_use(core: Core) -> set[str]:

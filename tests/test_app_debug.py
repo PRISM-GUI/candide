@@ -1152,7 +1152,7 @@ def test_the_debug_console_and_watch_commands_are_in_the_registry(tmp_path):
         assert {
             "debug.evaluate", "debug.add_watch", "debug.remove_watch", "debug.toggle_inline_values"
         } <= names
-        assert ("debug_console", "Debug Console") in [(name, title) for name, title, _ in core.panels.entries()]
+        assert ("debug_console", "Debug Console") in [(name, title) for name, title, *_ in core.panels.dock_panels()]
     finally:
         window.close()
 

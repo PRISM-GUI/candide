@@ -12,7 +12,7 @@ from candide.core.new_project import ANSWERS
 from candide.ui import menus
 from candide.ui.window_commands import window_action
 
-_TYPED_IN = {"agents": "ag_prompt", "console": "console_input", "debug_console": "debug_console_input", "search": "se_query"}
+_TYPED_IN = {"agents": "ag_prompt", "debug_console": "debug_console_input", "search": "se_query"}
 # Items that act with those of another menu than the one they are in.
 _ACTS_IN = {
     "window.go_to_file": "file_menu",
@@ -142,6 +142,7 @@ class MenuBar:
             "tests": w._tests is not None,
             "memory": w.core.debugger.has_memory and w.core.debugger.state.status not in ("idle", "ended"),
             "debugging": w.core.debugger.state.status not in ("idle", "ended"),
+            "debugged": w.core.debugger.state.status != "idle",
         }
 
     def actions(self) -> list[tuple[str, object]]:
@@ -188,6 +189,7 @@ class MenuBar:
             "Block Diagram": self.w._blocks.show,
             "Chip": self.w._chip.show,
             "Profile": self.w._profile.show,
+            "Candide Console": self.w._consoles.show_scripting,
             "Reset Layout": self.w._reset_layout,
             "Show or Hide the Last Panel": self.w._toggle_panel,
             "Move Tab to the Other Side": lambda: self.w._move_tab(self.w.current_file.value),
@@ -197,5 +199,7 @@ class MenuBar:
         else:
             panel = self._titles[label]
             self.w._reveal_panel(panel)
-            if panel in _TYPED_IN:
+            if panel == "console":
+                self.w._scripts.focus_console()
+            elif panel in _TYPED_IN:
                 getattr(self.w, _TYPED_IN[panel]).focus()

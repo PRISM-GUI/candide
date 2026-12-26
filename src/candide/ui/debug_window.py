@@ -87,6 +87,7 @@ class DebugSide:
         self._selecting = False
         core.panels.add("debug", "Debug", self.build_panel, area="bottom", icon=panel_icons.DEBUG)
         core.panels.add("debug_console", "Debug Console", self.build_console, area="bottom", icon=panel_icons.DEBUG_CONSOLE)
+        core.panels.hold_back("debug_console")  # until a program is debugged
         for field, name, _paused in _STEPS:
             getattr(window, field).observe(lambda _clicks, name=name: self.chosen(name))
         self.set_keys(window._keys)
@@ -348,6 +349,8 @@ class DebugSide:
         still_shown = same_stop and self._shown_frame is not None
         self.w._menu_bar.refresh()
         self._hint.show(state.status in ("idle", "ended"))
+        if state.status not in ("idle", "ended"):
+            self.w.let_in_panel("debug_console")
         self._stopped_before = self._stopped_before and state.status in ("running", "paused")
         self._variables_opened = self._variables_opened and state.status in ("running", "paused")
         stack = self.w.debug_stack_source

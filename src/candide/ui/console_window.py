@@ -1,4 +1,5 @@
-"""What programs and the kernel print: the Build, Run and Console panels, and the kernel's prompt."""
+"""What programs print: the Build and Run panels. And the Candide Console, a prompt that scripts Candide itself, there once asked for: the
+project's own console is in script_results.py."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import os
 import pathlib
 
 from candide.core.build_progress import how_far
-from candide.core.build_system import build_system
+from candide.core.build_system import WITH_TARGETS, build_system
 from candide.plugins.meson import WRAPS_CHANNEL
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.pytest_tests import FIND_CHANNEL
@@ -21,6 +22,7 @@ from candide.ui.console_log import ConsoleLog
 from candide.ui.context_menus import selected_text
 
 _LOGGER = logging.getLogger(__name__)
+SCRIPTING = "scripting"  # the Candide Console's panel
 _RUN_CHANNELS = (RUN_CHANNEL, TESTS_CHANNEL)  # shown in the Run panel
 
 
@@ -34,8 +36,9 @@ class ConsoleSide:
         # Its own worker: a slow cell must not hold up the palette's commands.
         self._runner = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-console")
         self._run_cwd: pathlib.Path | None = None
-        builds = build_system(window.core) is not None
-        self._hints = {"build": hints.BUILD if builds else hints.OUTPUT, "run": hints.RUN}
+        system = build_system(window.core)
+        builds = system is not None
+        self._hints = {"build": hints.BUILD if builds else hints.OUTPUT, "run": hints.RUN_TARGET if system in WITH_TARGETS else hints.RUN}
         self.build_log = self.log_for(window.build_lines, self._build_bases, window.build_output_menu)
         self.wraps_log = self.log_for(window.wraps_lines, self._build_bases)
         self.run_log = self.log_for(window.run_lines, self.run_bases, window.run_output_menu)
@@ -43,10 +46,18 @@ class ConsoleSide:
         window.console_input.on_submit(self.submit)
         window.console_input.on_key(self.key)
         panels = window.core.panels
-        panels.add("console", "Console", self._build_console, area="bottom", icon=panel_icons.CONSOLE)
+        panels.add("console", "Console", lambda vb: window._scripts.build_console(vb), area="bottom", icon=panel_icons.CONSOLE)
+        panels.add(SCRIPTING, "Candide Console", self._build_console, area="bottom", icon=panel_icons.SCRIPTING)
+        panels.hold_back(SCRIPTING)
         # Without a build it holds what the tools print: a server's install, a new project's setup.
         panels.add("build", "Build" if builds else "Output", self._output_panel("build", window.build_lines, window.build_output_menu), area="bottom", icon=panel_icons.BUILD)
+        if not builds:
+            panels.hold_back("build")  # until one of them prints
         panels.add("run", "Run", self._output_panel("run", window.run_lines, window.run_output_menu), area="bottom", icon=panel_icons.RUN)
+
+    def show_scripting(self) -> None:
+        self.w._reveal_panel(SCRIPTING)
+        self.w.console_input.focus()
 
     @property
     def kernel_started(self) -> bool:
@@ -86,6 +97,8 @@ class ConsoleSide:
             self._run_cwd = event.cwd
         if event.channel != FIND_CHANNEL:
             self._log_of_channel(event.channel).apply(event)
+            if event.channel not in _RUN_CHANNELS:
+                self.w._post(lambda: self.w.let_in_panel("build"))
 
     def _log_of_channel(self, channel: str) -> ConsoleLog:
         logs = {RUN_CHANNEL: self.run_log, TESTS_CHANNEL: self.run_log, WRAPS_CHANNEL: self.wraps_log}
@@ -101,6 +114,7 @@ class ConsoleSide:
         """The panel in front, unless that folds away the one in use: the Tests panel that started
         the run, an agent's session, the Problems of the build before."""
         layout, name = self.w.layout, "run" if event.channel in _RUN_CHANNELS else "build"
+        self.w.let_in_panel(name)
         sides = {entry["name"]: entry["side"] for entry in layout.auto_hidden}
         if event.by_agent:
             gives_way = {"build", "run"}
@@ -132,7 +146,7 @@ class ConsoleSide:
         vb.vstack(
             lambda: (
                 vb.log_view(self.w.console_lines),
-                vb.when_empty(hints.CONSOLE),
+                vb.when_empty(hints.SCRIPTING),
                 vb.widget(self.w.console_input),
                 vb.context_menu(self.w.console_menu),
             )

@@ -7,7 +7,7 @@ _AREAS = ("left", "center", "right", "bottom")
 # 1 : 4 : 1.5 and 3 : 1 ratios are expressed on a 240 px base.
 _SIDE_SIZES = {"left": 240.0, "center": 960.0, "right": 360.0}
 _TOP_SIZE = 640.0
-_BOTTOM_SIZE = 220.0
+BOTTOM_SIZE = 300.0
 
 
 @dataclass(frozen=True)
@@ -111,7 +111,7 @@ class Panels:
     def _folded(self, panel: _Panel) -> dict:
         """Docked again, it joins the others of its area."""
         mates = [other.name for other in self._panels.values() if other.area == panel.area and other is not panel]
-        size = _BOTTOM_SIZE if panel.area == "bottom" else _SIDE_SIZES[panel.area]
+        size = BOTTOM_SIZE if panel.area == "bottom" else _SIDE_SIZES[panel.area]
         return {"name": panel.name, "side": panel.area, "size": size, "mates": mates, "beside": ""}
 
 
@@ -148,7 +148,7 @@ def _at_side(layout: dict, name: str, area: str) -> dict:
 
     group = prism.dock_group(name)
     if area == "bottom":
-        return prism.dock_split(layout, group, vertical=True, sizes=[_TOP_SIZE, _BOTTOM_SIZE])
+        return prism.dock_split(layout, group, vertical=True, sizes=[_TOP_SIZE, BOTTOM_SIZE])
     sizes = [_SIDE_SIZES["center"], _SIDE_SIZES[area]]
     if area == "left":
         return prism.dock_split(group, layout, sizes=sizes[::-1])
