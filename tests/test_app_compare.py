@@ -68,3 +68,15 @@ def test_the_clipboard_with_the_file_then_with_the_selected_lines(window):
     prism._set_clipboard_text("")
     window._post(select_second_line)
     window.app.wait_until(lambda: window.status.value == "There is no text on the clipboard", 20)
+
+
+def test_a_line_the_selection_only_reaches_is_not_named(window):
+    def select_first_line():
+        window._open("a.py")
+        window._documents["a.py"].set_caret(0, 0)
+        window._documents["a.py"].set_caret(1, 0, extend=True)
+        window._menu_chosen("Compare With Clipboard")
+
+    prism._set_clipboard_text("one = 1")
+    window._post(select_first_line)
+    window.app.wait_until(lambda: window.status.value == "the clipboard and a.py, line 1 are the same", 20)

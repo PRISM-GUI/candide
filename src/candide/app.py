@@ -3157,7 +3157,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_ai_try = prism.button("Save and Try")
         st_ai_hint = prism.label(
             "llama.cpp, Ollama, vLLM or another server that speaks as OpenAI's, with a model made for code. The text around the caret is sent there "
-            "and nowhere else; that of files such as .env and keys, never. A model of 1 to 7 billion parameters on this machine is quick enough.",
+            "and nowhere else; that of keys, of files such as .env and of what git ignores, never. A model of 1 to 7 billion parameters on this machine is quick enough.",
             wrap=True,
         )
         st_close = prism.button("Close")

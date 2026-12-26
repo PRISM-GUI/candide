@@ -65,16 +65,20 @@ def test_typed_on_while_it_thinks_it_is_asked_once_more_and_no_more(kernel, list
     assert listed("pri") == ["price"] and [code for code, _at, _future in kernel.asked] == ["p", "pri"]
 
 
-def test_it_is_not_asked_while_it_runs_and_a_refusal_adds_nothing(kernel, listed):
+def test_it_is_not_asked_while_it_runs_and_again_after_a_refusal(kernel, listed):
+    """It refuses while it answers another question, as that of the Variables panel after a run."""
     kernel.busy = True
     assert listed("p") == [] and kernel.asked == []
     kernel.busy = False
     listed("p")
     kernel.asked[0][2].set_exception(RuntimeError("the kernel is busy"))
-    assert listed("p") == [] and listed.document.refreshed == 0
+    assert listed.document.refreshed == 0  # or it would be asked without end
+    assert listed("p") == [] and len(kernel.asked) == 2
+    kernel.answer("price")
+    assert listed("p") == ["price"] and len(kernel.asked) == 2
     kernel.gave += 1  # a cell has run
     listed("p")
-    assert len(kernel.asked) == 2
+    assert len(kernel.asked) == 3
 
 
 def test_commands_and_files_are_listed_where_they_are_meant(kernel, listed):

@@ -49,7 +49,7 @@ class FileComparison:
             return
         start, end = sorted(document.selection)
         ours = _whole(document.text if start == end else between(document.text.split("\n"), start, end))
-        name = path if start == end else f"{path}, lines {start[0] + 1} to {end[0] + 1}" if start[0] != end[0] else f"{path}, line {start[0] + 1}"
+        name = path if start == end else f"{path}, {_lines(start, end)}"
         prism.read_clipboard(lambda text: self._against_clipboard(text, name, ours))
 
     def _against_clipboard(self, text: str, name: str, ours: str) -> None:
@@ -78,6 +78,12 @@ class FileComparison:
 def _difference(root: pathlib.Path, paths: tuple[str, str], texts: list[str | None]) -> str:  # worker thread
     old, new = (_text(root / path, path) if text is None else text for path, text in zip(paths, texts))
     return unified(paths[0], old, new, paths[1])
+
+
+def _lines(start: tuple[int, int], end: tuple[int, int]) -> str:
+    """Without the line whose start is all that the selection reaches."""
+    first, last = start[0] + 1, max(start[0] + 1, end[0] + (end[1] > 0))
+    return f"lines {first} to {last}" if last > first else f"line {first}"
 
 
 def _whole(text: str) -> str:

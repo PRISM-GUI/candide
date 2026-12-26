@@ -41,11 +41,12 @@ class KernelNames:
 
     def _came(self, place: tuple, future, document) -> None:
         self._asking = False
-        if place != self._place:  # typed on since: the list asks again, for where the caret is now
+        typed_on, refused = place != self._place, future.exception() is not None
+        if typed_on or refused:  # asked again when the list is made next, for where the caret is then
             self._place = None
-        elif future.exception() is None:
+        else:
             self._found = read(future.result(), place[2], _caret_in(place))
-        if self._place is None or self._found:
+        if typed_on or self._found:
             document.refresh_completion()
 
 
