@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import itertools
 import re
+from collections.abc import Iterable
 from typing import NamedTuple
 
 Place = tuple[int, int]  # the line and the byte in it, from 0
@@ -38,12 +39,18 @@ def span_of(node: ast.AST) -> tuple[Place, Place]:
     return (node.lineno - 1, node.col_offset), (node.end_lineno - 1, node.end_col_offset)
 
 
-def _parsed(text: str) -> ast.Module:
+def parsed(text: str) -> ast.Module:
     """A script's `%matplotlib inline` and `!ls` are read as comments of as many letters."""
     try:
         return ast.parse(text)
     except SyntaxError:
         return ast.parse(re.sub(r"(?m)^(\s*)[%!]", r"\1#", text))
+
+
+def inside_texts(nodes: Iterable[ast.AST]) -> set[int]:
+    """The lines that begin inside a string: what is before their words is the string's."""
+    texts = [node for each in nodes for node in ast.walk(each) if isinstance(node, (ast.Constant, ast.JoinedStr)) and node.end_lineno > node.lineno]
+    return {line for text in texts for line in range(text.lineno, text.end_lineno)}
 
 
 class Source:
@@ -52,7 +59,7 @@ class Source:
     def __init__(self, text: str):
         self.lines = [line.encode() for line in text.split("\n")]
         try:
-            self.tree = _parsed(text)
+            self.tree = parsed(text)
         except (SyntaxError, ValueError, RecursionError) as error:
             raise CannotChange(f"Python cannot read this file: {getattr(error, 'msg', error)}, line {getattr(error, 'lineno', '?')}") from None
 

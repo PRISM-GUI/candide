@@ -3,11 +3,14 @@ kernel. No window here."""
 
 from __future__ import annotations
 
+import itertools
 import re
 import textwrap
 from collections.abc import Callable, Sequence
 from difflib import SequenceMatcher
 from typing import NamedTuple
+
+from candide.core.python_source import inside_texts, parsed
 
 _MARK = re.compile(r"^#\s*(?:%%+|In\s*\[[ \d*]*\]\s*:?)(?P<title>.*)$")  # the second as nbconvert writes it
 _KIND = re.compile(r"\[(?P<kind>\w+)\]")
@@ -33,11 +36,28 @@ def pieces(text: str) -> list[Piece]:
     """In their order; none in a script without a `# %%` line. What is above the first one is a piece of its own."""
     lines = text.split("\n")
     marks = [at for at, line in enumerate(lines) if _MARK.match(line)]
+    if marks and _may_be_in_a_string(lines, marks):
+        marks = _outside_of_strings(text, marks)
     if not marks:
         return []
     starts = marks if marks[0] == 0 or not any(line.strip() for line in lines[: marks[0]]) else [0, *marks]
     ends = [*(start - 1 for start in starts[1:]), len(lines) - 1]
     return [_piece(lines, first, last) for first, last in zip(starts, ends)]
+
+
+def _may_be_in_a_string(lines: Sequence[str], marks: Sequence[int]) -> bool:
+    """Whether as many triple quotes were opened as closed above each: to read the whole script takes its time."""
+    opened = {quotes: list(itertools.accumulate((line.count(quotes) for line in lines[: marks[-1]]), initial=0)) for quotes in ('"""', "'''")}
+    return any(counts[at] % 2 for counts in opened.values() for at in marks)
+
+
+def _outside_of_strings(text: str, marks: list[int]) -> list[int]:
+    """All of them while Python cannot read the script: a string one has just begun would hide the cells below it."""
+    try:
+        inside = inside_texts([parsed(text)])
+    except (SyntaxError, ValueError, RecursionError):
+        return marks
+    return [at for at in marks if at not in inside]
 
 
 def _piece(lines: list[str], first: int, last: int) -> Piece:

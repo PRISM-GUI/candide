@@ -75,3 +75,12 @@ def test_a_chosen_part_of_a_block_is_sent_as_code_of_its_own():
 
 def test_a_magic_of_a_whole_cell_comes_first():
     assert as_sent("# %% slow\n\n%%time\nwork()", 4) == ("%%time\nwork()", 6)
+
+
+def test_a_mark_inside_a_string_begins_no_piece():
+    text = '# %% One\ntext = """\n# %% not a cell\n"""\n# %% Two\n%matplotlib inline\n'
+    assert [piece.title for piece in pieces(text)] == ["One", "Two"]
+
+
+def test_a_string_one_has_just_begun_hides_no_piece():
+    assert [piece.title for piece in pieces('# %% One\ntext = """\n# %% Two\n')] == ["One", "Two"]

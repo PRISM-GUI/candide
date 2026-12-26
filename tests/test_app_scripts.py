@@ -401,3 +401,29 @@ def test_the_texts_of_a_script_read_among_its_results(tmp_path):
         shown.until(lambda: "Now bold" in shown.results()[1][2])
         shown.choose("Clear All Results")
         shown.until(lambda: shown.results() == [])
+
+
+def test_the_results_are_back_when_the_script_is_opened_again(tmp_path):
+    with Shown(tmp_path) as shown:
+        shown.choose("Run All Cells")
+        shown.until(lambda: [text for _count, _name, text in shown.results()] == ["", "twice 6", "6"])
+    with Shown(tmp_path, SCRIPT.replace("# %% Twice", "# %% More\n\n# %% Twice").replace("speed = 3", "speed = 4")) as shown:
+        shown.until(lambda: shown.results() == [("[1]", "speed = 4", ""), ("[2]", "Twice", "twice 6"), ("[3]", "Show", "6")])
+        shown.until(lambda: shown.script.in_order()[0].view.said.value == "changed since")
+        assert shown.script.shown.value and not shown.script.session.alive
+        shown.choose("Clear All Results")
+        shown.until(lambda: shown.results() == [])
+    with Shown(tmp_path) as shown:
+        assert shown.results() == [] and not shown.script.shown.value
+
+
+def test_the_results_are_back_when_its_tab_is(tmp_path):
+    with Shown(tmp_path) as shown:
+        shown.choose("Run Cell", line=0)
+        shown.until(lambda: [count for count, _name, _text in shown.results()] == ["[1]"])
+        shown.window._post(lambda: shown.script.session.stop())
+        shown.until(lambda: not shown.script.session.alive)
+        shown.window._post(lambda: shown.window._tabs.close_shown())
+        shown.until(lambda: "a.py" not in shown.window._scripts._scripts)
+        shown.window._post(lambda: shown.window._open("a.py"))
+        shown.until(lambda: "a.py" in shown.window._scripts._scripts and [count for count, _name, _text in shown.results()] == ["[1]"])

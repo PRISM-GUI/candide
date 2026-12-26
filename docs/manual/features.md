@@ -312,6 +312,7 @@ A line `# %%` in a Python file begins a cell, as in Spyder and VS Code; what fol
 The results show beside the script, one under another in its order: text, tables, plots, errors. They stay with their cell while you edit,
 and say "changed since" when its code is no longer what ran. A click on a name goes to the cell, and an error has the line numbers of the script.
 A text cell (`# %% [markdown]`, its lines written as comments) reads as a page among them. What a cell leaves in memory is there for the next ones, until "Restart Kernel". The edited files are saved before a cell runs.
+The results are back when the script is opened again, on this computer only and outside the project; "Clear All Results" forgets them.
 
 "Debug Cell" runs one cell under the debugger, with all that the cells before it left in memory. It stops at the breakpoints of the cell, or at its first
 line when it has none, and also in a function that another cell made. Debug > Stop ends the cell; the kernel and its memory stay. A cell that begins with

@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 from candide.core.python_flow import always_leaves, flow_of, needed_after, sure_before
 from candide.core.python_names_used import Function, arguments_of, bodies_of, names_of, own_expressions, own_statements
-from candide.core.python_source import CannotChange, Change, Place, Source, span_of
+from candide.core.python_source import CannotChange, Change, Place, Source, inside_texts, span_of
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _LOOPS = (ast.For, ast.AsyncFor, ast.While)
@@ -387,14 +387,8 @@ def _code(source: Source, chosen, region: tuple[int, int], made: _Made, spaces: 
     head = [f"{spaces}{each}" for each in (_decorators(scope) if made.owner else [])]
     takes = ", ".join(([made.owner] if made.owner else []) + made.takes)
     head.append(f"{spaces}{'async ' if made.waits else ''}def {made.name}({takes}):")
-    fixed = _inside_texts(chosen)
+    fixed = inside_texts(chosen)
     margin = source.margin(chosen[0])
     lines = [source.lines[at].decode() for at in range(region[0], region[1] + 1)]
     moved = [line if at in fixed else f"{inner}{line.removeprefix(margin)}" if line.strip() else "" for at, line in enumerate(lines, region[0])]
     return "\n".join([*head, *moved, *([f"{inner}return {', '.join(made.gives)}"] if made.gives else [])])
-
-
-def _inside_texts(chosen: Sequence[ast.stmt]) -> set[int]:
-    """The lines that begin inside a string: what is before their words is the string's."""
-    texts = [node for each in chosen for node in ast.walk(each) if isinstance(node, (ast.Constant, ast.JoinedStr)) and node.end_lineno > node.lineno]
-    return {line for text in texts for line in range(text.lineno, text.end_lineno)}

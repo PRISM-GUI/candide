@@ -12,6 +12,7 @@ import prism
 from prism import icons
 
 from candide.core import notebook as nb
+from candide.core.kept_results import KeptResults, KeptRun
 from candide.core.notebook_session import Session
 from candide.core.script_notebook import page_of
 from candide.core.script_cells import Piece, Sent, as_sent, piece_at, pieces, same_pieces
@@ -110,6 +111,7 @@ class ScriptResults:
         self.w = window
         self._root = window.core.workspace.root
         self._scripts: dict[str, _Script] = {}
+        self._kept = KeptResults(self._root)
         self._pictures = BlockPictures(window)
         self._views: dict[str, _RunView] = {}
         self._spare: list[_RunView] = []
@@ -158,7 +160,22 @@ class ScriptResults:
             for act, tool in tools.items():
                 tool.observe(lambda _clicks, act=act: self._actions[act](script))
             self._scripts[path] = script
+            self._bring_back(script)
         return self._scripts[path]
+
+    def _bring_back(self, script: _Script) -> None:
+        """What it gave the last time it was open: `read` finds which part each one is now."""
+        kept = self._kept.of(script.path)
+        script.pieces = [each.piece for each in kept]
+        script.runs = {at: self._new_run(each.piece) for at, each in enumerate(kept)}
+        for run, each in zip(script.runs.values(), kept):
+            run.cell, run.now = each.cell, each.piece
+        if kept:
+            script.shown.value = True
+            self._draw_soon(script)
+
+    def _keep(self, script: _Script) -> None:
+        self._kept.keep(script.path, [KeptRun(run.piece, run.cell) for run in script.in_order() if run.piece.is_code and run is not script.lines])
 
     def closed(self, path: str) -> None:
         """Its tab is: what its kernel has in memory is kept, as a notebook's is."""
@@ -168,6 +185,7 @@ class ScriptResults:
         if script.session.alive:
             self.w._post(lambda: setattr(self.w.status, "value", f"{path} is closed with a kernel: open it again to find it"))
             return
+        self._keep(script)
         del self._scripts[path]
         for run in script.in_order():
             self._leave(script, run)
@@ -175,6 +193,7 @@ class ScriptResults:
 
     def moved(self, old: str, new: str) -> None:
         if (script := self._scripts.pop(old, None)) is not None:
+            self._kept.forget(old)
             script.path = new
             self._scripts[new] = script
             self.read(new)  # the words above its cells know it by its name
@@ -198,6 +217,7 @@ class ScriptResults:
         for script in self._scripts.values():
             if script.reading is not None:
                 script.reading.cancel()
+            self._keep(script)
             script.session.stop()
         self._pictures.close()
 
