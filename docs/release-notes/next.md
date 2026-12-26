@@ -19,6 +19,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A compiler or a program that prints hundreds of megabytes no longer holds the build, nor fills the memory; colours are read five times faster.
 - **Microcontrollers that crash**: the debugger stops on the line that did it and says why, the tasks of FreeRTOS are listed with the stack each never used, and the
   addresses an ESP32 or another board writes on its serial port as it crashes are followed by their functions and lines.
+- **What fills a program, and how deep its stack goes**: two items of the Run menu show, in the Profile tab, the bytes of each section, folder, file and
+  function, for the flash and the RAM of a microcontroller, and the deepest calls of `main`, of each task and interrupt.
 - **Manual Page**: what `man` says of the C function at the caret, in a tab.
 - **Check the Code** is there for C and C++ too: clang-tidy reads the files you changed, the open one or the whole project, several at once. Candide installs it in one click.
 - **The Assembly tab shows two more things** of the lines you ask for: the code with its macros replaced, and what the optimizer did or could not do (loops vectorized or not, and why; calls inlined). The assembly of files full of templates, once refused as too long, is shown.

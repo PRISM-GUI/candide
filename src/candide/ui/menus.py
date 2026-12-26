@@ -158,6 +158,8 @@ RUN_MENU = (
     Item("Profile Target\u2026", "window.profile_target", needs="perf"),
     Item("Profile a Running Program\u2026", "window.profile_running"),
     Item("Profile Compile Time", "window.profile_compile_time", needs="cpp"),
+    Item("What Fills a Program\u2026", "window.program_sizes", needs="targets"),
+    Item("Stack of a Program\u2026", "window.program_stack", needs="of_c"),
     Item("Simulate", "window.simulate", "F5", needs="simulates"),
     Item("Find Memory Errors\u2026", "window.find_memory_errors", needs="of_c"),
     Item("Prove Assertions", "window.prove", needs="proofs"),
@@ -326,7 +328,7 @@ def id_of(menu: str, text: str) -> str:
 
 
 _BUILDERS = ("meson.", "cmake.", "cargo.", "go.", "node.", "fpga.", "mcu.", "arduino.")
-_SAID_AS = {"load": "fpga.load", "simulate": "window.simulate", "test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target", "check": "window.check_code"}
+_SAID_AS = {"load": "fpga.load", "simulate": "window.simulate", "test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target", "check": "window.check_code", "stack": "window.program_stack"}
 
 
 _ITEM_OF = {
@@ -395,6 +397,7 @@ _NOT_IN_MENUS = {
     "run.profile_target": "Profiling a target",
     "run.profile_running": "Profiling a running program",
     "run.profile_compiling": "Timing the compiler",
+    "run.sizes": "Reading what fills a program",
     "run.open_profile": "Reading the profile",
 }
 

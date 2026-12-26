@@ -12,11 +12,12 @@ from candide.plugins.build_plugin import BuildPlugin
 from candide.plugins.clang_tidy_check import ClangTidyCheck
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.setup_choices import SetupChoices, asks_for
+from candide.plugins.stack_depth import StackDepth
 
 _MADE = re.compile(r"^(?:Created |CPack: - package: )(.+?)(?: generated\.)?$")
 
 
-class SetUpPlugin(ClangTidyCheck, BuildPlugin):
+class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
     def __init__(self, core, system):
         super().__init__(core, system)
         self._register({
@@ -28,6 +29,7 @@ class SetUpPlugin(ClangTidyCheck, BuildPlugin):
             "package": (self.package, True),
             "find_errors": (self.find_errors, True),
             "check": (self.check, True),
+            "stack": (self.stack, True),
             "delete_folder": (self.delete_folder, True),
         })
 

@@ -109,6 +109,17 @@ is, so one of the project's C++ files must have been opened. "Ask an agent…" h
 "Run > Profile Compile Time" compiles the shown C or C++ file with clang, by the project's own command, and shows where the compiler's time
 goes: each header it reads, each template it makes. GCC cannot say it: a GCC project is timed with clang when that is installed.
 
+"Run > What Fills a Program…" shows the bytes of a program in the same tab: its sections, and in each one the code by folder, file and function,
+the constants and the variables. For a microcontroller this is what fills the flash (`.text`, `.rodata`, `.data`) and the RAM (`.data`, `.bss`, a heap or a
+stack that the linker script keeps). A double click on a function goes to its code. It reads ELF programs, which are those of Linux and of
+microcontrollers. Trends keeps the sizes from one build to the next.
+
+"Run > Stack of a Program…" says how deep the stack goes, to choose the size of a task's stack: the project's files are compiled again, aside and with
+the project's own commands, for the compiler to say what each function takes and what it calls. A box is as wide as the stack from there down, and the
+table has every function, with its own bytes ("Own") and those with its deepest calls ("Total"). A "+" means at least that much: it calls
+through a pointer, a library that is not compiled here, or itself. An interrupt adds its own on top. With clang, or GCC before 10, each function is counted alone,
+for they do not say what calls what. Agents use `run.sizes`, `meson.stack`, `cmake.stack` and `make.stack`, once you agree, and read `run.hottest`.
+
 Recordings in Chrome's trace format (a `.json`) open as profiles too: what PRISM's `prism-trace`, clang's `-ftime-trace` and viztracer
 write; "When each step ran" shows them along time, a row for each level. A `.folded` or `.collapsed` file opens as a profile from the Files panel: what `py-spy record --format raw` and the stackcollapse scripts
 write. The last ten profiles are kept in `.candide/profiles`. Agents measure with `run.profile_file` and `run.profile_target`, once you agree,

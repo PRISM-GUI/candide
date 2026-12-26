@@ -1,5 +1,7 @@
-import json
 """The window's Profile tab, on a real run of a small program."""
+
+import concurrent.futures
+import json
 
 import prism
 import pytest
@@ -8,6 +10,7 @@ from candide.app import build_window
 from candide.core.code_model import Symbol
 from candide.core.core import open_workspace
 from candide.core.location import Location, Position, Range
+from candide.core.stack_use import Frame, stack_profile
 from candide.core.trust import Trust
 from candide.ui.profile_tab import PROFILE_KEY
 
@@ -131,3 +134,29 @@ def test_a_recording_opens_as_a_profile_and_another_json_as_text(window, tmp_pat
     window.app.wait_until(lambda: window.pf_has_when.value and not window.pf_by_time.value, 20)
     _on_ui(window, lambda: window._see("p.json"))
     window.app.wait_until(lambda: window.current_file.value == "p.json", 20)
+
+
+def test_the_bytes_of_a_program_are_asked_for_and_shown(window, monkeypatch):
+    ran = []
+
+    def run(command, /, worker=None, **given):
+        ran.append((command, given))
+        window.core.profiler.show(profile)
+        done = concurrent.futures.Future()
+        done.set_result("done")
+        return done
+
+    frames = {name: Frame(name, name, "", 0, own, calls=frozenset(calls)) for name, own, calls in (("main", 8, ["deep"]), ("deep", 20480, ["puts"]))}
+    profile = stack_profile("The stack of app", frames)
+    monkeypatch.setattr(window, "_run_command", run)
+    monkeypatch.setattr(window._meson, "has_folder", lambda _again: True)
+    monkeypatch.setattr(window._meson, "command", lambda name: f"meson.{name}")
+    monkeypatch.setattr(window, "_executables", lambda: ["app"])
+    for label, asked in (("Stack of a Program\u2026", "meson.stack"), ("What Fills a Program\u2026", "run.sizes")):
+        _on_ui(window, lambda label=label: window._run_chosen(label))
+        window.app.wait_until(lambda: window.quick_open.open, 20)
+        _on_ui(window, lambda: window._quick.open_row(0))
+        window.app.wait_until(lambda asked=asked: (asked, {"target": "app"}) in ran and window.current_file.value == PROFILE_KEY, 20)
+    source = window.pf_rows_source
+    assert _labels(window) == ["main", "deep"] and [source.cell_text(row, 2) for row in (0, 1)] == ["20488+", "20480+"]
+    assert window.pf_title.value == "The stack of app: 20.0 KB"

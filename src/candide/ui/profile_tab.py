@@ -1,12 +1,12 @@
-"""The Profile tab: where the time of a run went, as a flame graph and as a list of its functions. The programs are run,
-and the profiles read, by plugins/profiling.py; this shows the last one."""
+"""The Profile tab: where the time of a run went, what fills a program or how deep its stack goes, as a flame graph and as a list of its
+functions. The programs are run, and the profiles read, by plugins/profiling.py; this shows the last one."""
 
 from __future__ import annotations
 
 import pathlib
 from concurrent.futures import Future
 
-from candide.agents.issue_prompt import profile_task
+from candide.agents.issue_prompt import profile_task, size_task
 from candide.core import profiles, trace_events
 from candide.core.build_system import NO_TARGETS
 from candide.core.code_model import Symbol
@@ -17,7 +17,7 @@ from candide.ui.debug_window import choose_running
 
 PROFILE_KEY = "profile:"  # its tab among the files; no file in the workspace is named so
 HOW = (
-    "Each box is a function, as wide as the time it took with what it calls, which is under it. "
+    "Each box is a function, as wide as the time it took with what it calls, which is under it; or as its bytes, in a program or on the stack. "
     "A click on one goes in and names it above the list: \"Open its code\" there, or a double click on a row, goes to it"
 )
 _EMPTY = "Run > Profile File runs the shown Python file and shows here where its time went"
@@ -38,7 +38,7 @@ class FunctionRows:
     def show(self, profile: Profile, root: pathlib.Path) -> None:
         self.functions = [row.function for row in profile.rows]
         self._cells = [
-            (row.label, one_unit(row.own, profile), one_unit(row.total, profile), f"{row.share:.1%}", profiles.place(row.function, root))
+            (row.label, one_unit(row.own, profile), one_unit(row.total, profile) + ("+" if row.is_least else ""), f"{row.share:.1%}", profiles.place(row.function, root))
             for row in profile.rows
         ]
 
@@ -147,6 +147,16 @@ class ProfileSide:
                 self.w._executables(), lambda name: self._run("run.profile_target", target=name), "Build and profile which program?", NO_TARGETS
             )
 
+    def choose_sizes(self) -> None:
+        self._choose_built("What fills which program?", lambda name: self._run("run.sizes", target=name))
+
+    def choose_stack(self) -> None:
+        self._choose_built("The stack of which program? Its files are compiled again, aside", lambda name: self._run(self.w._meson.command("stack"), target=name))
+
+    def _choose_built(self, title: str, act) -> None:
+        if self.w._meson.has_folder(lambda: self._choose_built(title, act)):
+            self.w._choose(self.w._executables(), act, title, NO_TARGETS)
+
     def choose_program(self) -> None:
         choose_running(self.w, lambda program: self.profile_running(program.pid), "Profile which program? For ten seconds, while it runs")
 
@@ -217,13 +227,14 @@ class ProfileSide:
         if by_time:
             w.pf_plot.set_timeline(list(profile.timeline), unit="s")
         else:
-            w.pf_plot.set_flame_graph(list(profile.stacks), unit=profile.unit)
+            stacks, unit = profiles.drawn(profile)
+            w.pf_plot.set_flame_graph(stacks, unit=unit)
         w.pf_plot.reset_view()
 
     def ask(self) -> None:
         if self._profile is not None and self.w.core.agents is not None:
             said = profiles.hottest(self._profile, self.w.core.workspace.root, _FOR_AGENTS)
-            self.w._agents.start_for(profile_task(self._profile.title, said), "folder", may_continue=True)
+            self.w._agents.start_for((size_task if self._profile.unit == "bytes" else profile_task)(self._profile.title, said), "folder", may_continue=True)
 
     # Going to the code
 

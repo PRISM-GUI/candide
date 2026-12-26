@@ -210,7 +210,7 @@ _INSTALLED = {_INSTALL_SERVER: "The language server is installed", "debug.instal
 # Posted window commands that run code, build, debug or download: an agent must ask first.
 _BUILDS = (".build", ".build_target", ".wipe_rebuild")
 _RUN_COMMANDS = (
-    "run.file", "run.target", "run.own", "run.again", "run.profile_file", "run.profile_target", "run.profile_compiling", "run.open_profile", "python.create_environment", "window.stop",
+    "run.file", "run.target", "run.own", "run.again", "run.profile_file", "run.profile_target", "run.profile_compiling", "run.sizes", "run.open_profile", "python.create_environment", "window.stop",
     "tests.run", "tests.run_failed", "tests.find", "tests.stop",
 )
 # a debug command's answer is a problem to show; a start or a step shows through the debug state
@@ -1605,6 +1605,10 @@ class _Window(prism.Model):
             self._profile.choose_target()
         elif label == "Profile Compile Time":
             self._profile.compile_time()
+        elif label == "What Fills a Program\u2026":
+            self._profile.choose_sizes()
+        elif label == "Stack of a Program\u2026":
+            self._profile.choose_stack()
         elif label == "Simulate":
             self._waves.simulate()
         elif label == "Find Memory Errors\u2026":

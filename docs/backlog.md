@@ -17,7 +17,9 @@ that make sense to that person) and for what the UI and UX can do better. Make C
       optimizer's reasons beside the code
 - [x] A C expert: projects with only a Makefile or a `configure`, stopping when a value changes, memory, crashes, `man` pages. Left: stepping by
       instruction, how a structure is laid out
-- [ ] An embedded expert
+- [x] An embedded expert: crash addresses with their lines, why an ARM chip faulted, FreeRTOS tasks, what the linker says at the project's line, STM32CubeMX
+      projects, a board by its chip, what fills the flash and the RAM, how deep the stack goes. Left: logs through the probe (RTT, SWO), stepping by
+      instruction, PlatformIO and Zephyr projects, the chip's register file (SVD) found and fetched
 - [ ] A C++ developer who knows PRISM well
 - [ ] A hard-core software optimizer
 - [x] Hide what has nothing to do with the project: no plot of compiled or embedded programs in Trends for a project in pure Python

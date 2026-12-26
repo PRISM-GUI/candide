@@ -33,13 +33,16 @@ def read_entries(core: Core) -> dict[str, dict]:
     """Each compiled file of the project with its command; of a file that several targets compile, the first. ValueError
     when there is no such list."""
     root = core.workspace.root
+    return {whole.relative_to(root).as_posix(): entry for whole, entry in read_all_entries(core).items() if whole.is_relative_to(root)}
+
+
+def read_all_entries(core: Core) -> dict[pathlib.Path, dict]:
+    """With the files outside the project, as those of an SDK, by their real path."""
     listed = json.loads(core.runner.read_text(commands_file(core)) or "")
-    entries: dict[str, dict] = {}
+    entries: dict[pathlib.Path, dict] = {}
     for entry in listed if isinstance(listed, list) else []:
         if isinstance(entry, dict) and isinstance(entry.get("file"), str) and isinstance(entry.get("directory"), str):
-            whole = pathlib.Path(os.path.realpath(os.path.join(entry["directory"], entry["file"])))
-            if whole.is_relative_to(root):
-                entries.setdefault(whole.relative_to(root).as_posix(), entry)
+            entries.setdefault(pathlib.Path(os.path.realpath(os.path.join(entry["directory"], entry["file"]))), entry)
     return entries
 
 

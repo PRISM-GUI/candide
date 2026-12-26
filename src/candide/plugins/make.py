@@ -30,6 +30,7 @@ from candide.plugins.compiler_output import diagnostics, shown
 from candide.plugins.make_dry_run import MOVES, Made, Planned, planned
 from candide.plugins.make_goals import Database, Goal
 from candide.plugins.meson_jobs import RunResult
+from candide.plugins.stack_depth import StackDepth
 from candide.plugins.toolchain import ToolchainPlugin, ToolError
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,7 +112,7 @@ class MakeMessages:
         return [fact for folder, lines in self._said for fact in diagnostics(lines, folder, self._root)]
 
 
-class MakePlugin(ClangTidyCheck, ToolchainPlugin):
+class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
     title = "Make"
 
     def __init__(self, core):
@@ -128,7 +129,7 @@ class MakePlugin(ClangTidyCheck, ToolchainPlugin):
 
     def _commands(self):
         return {**super()._commands(), "wipe_rebuild": (self.wipe_rebuild, True), "configure": (self.configure, True), "reconfigure": (self.reconfigure, True),
-                "outdated": (self.outdated, False), "check": (self.check, True)}
+                "outdated": (self.outdated, False), "check": (self.check, True), "stack": (self.stack, True)}
 
     @property
     def file(self) -> str:

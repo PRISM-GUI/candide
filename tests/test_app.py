@@ -3810,6 +3810,8 @@ def test_the_run_menu_lists_its_entries():
         "Profile Target…",
         "Profile a Running Program…",
         "Profile Compile Time",
+        "What Fills a Program…",
+        "Stack of a Program…",
         "Simulate",
         "Find Memory Errors\u2026",
         "Prove Assertions",

@@ -28,6 +28,8 @@ _MUTATING = frozenset(
         "window.profile_file",
         "window.profile_target",
         "window.profile_running",
+        "window.program_sizes",
+        "window.program_stack",
         "window.simulate",
         "window.find_memory_errors",
         "window.prove",
@@ -145,6 +147,14 @@ _POSTED = {
     "window.profile_running": (
         lambda w: w._profile.choose_program(),
         "Notes for ten seconds where the time of a program that runs already goes: picks one.",
+    ),
+    "window.program_sizes": (
+        lambda w: w._profile.choose_sizes(),
+        "Builds a program of the build folder and shows what fills it, by file and by name: picks one.",
+    ),
+    "window.program_stack": (
+        lambda w: w._profile.choose_stack(),
+        "Builds a program of the build folder and shows how deep its stack goes: picks one.",
     ),
     "window.profile": (lambda w: w._profile.show(), "Shows the last profile: where a program's time went."),
     "window.run_test_at_cursor": (

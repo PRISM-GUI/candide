@@ -143,7 +143,8 @@ says which pins are its clock, LEDs, buttons, switches and serial port, so that 
 ## Microcontrollers
 
 "New Project… > Microcontroller board" asks for the board and the language. Ctrl+B sets the build folder up the first time, builds,
-and says how much of the flash and the RAM is used; errors go to Problems. "Build > Load into the Board" builds, then writes the program to
+and says how much of the flash and the RAM is used; "Run > What Fills a Program…" says by what, and "Run > Stack of a Program…" how large a
+task's stack must be ([Profiles](tests-and-runs.md#profiles)). Errors go to Problems. "Build > Load into the Board" builds, then writes the program to
 the board's flash, where it takes the place of the one before, and starts it. An agent's request to load always waits for your yes.
 "File > Set Up Tools…" says what is missing and how to get it. The FPGA tools it downloads are one copy for all projects,
 in `~/.local/share/candide/oss-cad-suite` on Linux and macOS: several of them do not run in a folder with a space in its name.

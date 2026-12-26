@@ -13,7 +13,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import replace
 
-from candide.core import perf, processes, profiles, setup, trace_events
+from candide.core import perf, processes, profiles, program_map, setup, trace_events
 from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import COMPILED, build_system
 from candide.core.commands import CALLER
@@ -25,9 +25,11 @@ from candide.core.programs import find
 from candide.core.python_env import names_its_needs
 from candide.core.run_options import of_target
 from candide.core.script_env import script_python
+from candide.core.trust import Trust
 from candide.core.workspace import project_python
 from candide.plugins.assembly import NoAssembly
 from candide.plugins.meson_jobs import Finished
+from candide.plugins.program_sizes import read_sizes
 from candide.plugins.pytest_tests import refuse_option, reporter_env
 from candide.plugins.run import Program, RunPlugin, exit_line, kind_of, python_env
 
@@ -59,6 +61,7 @@ class Profiler:
             ("run.profile_test", self.test, True),
             ("run.profile_build_test", self.build_test, True),
             ("run.profile_compiling", self.compiling, True),
+            ("run.sizes", self.sizes, True),
             ("run.open_profile", self.open, False),
             ("run.hottest", self.hottest, False),
         ):
@@ -137,6 +140,24 @@ class Profiler:
         self._show(profile, asked=False)
         return f"Compiled in {profiles.amount(profile.total, 's')}, {len(profile.rows)} steps, headers and templates"
 
+    def sizes(self, target: str) -> str:
+        """Build an executable target of the active build folder and note what fills it, in bytes: its code, constants and variables, by file
+        and by name; run.hottest then says it, and the user's Profile tab shows it. For a microcontroller, what fills the flash and the RAM."""
+        if not Trust().trusts(self._root):
+            return "The tools of the project's compiler read the program: trust this folder first"
+        built = self._run.built(target)
+        if isinstance(built, str):
+            return built
+        try:
+            profile = read_sizes(self._core, target, built.executable)
+        except (program_map.NoMap, RuntimeError) as error:
+            return f"unavailable: {error}"
+        self.show(profile)
+        return f"{profiles.amount(profile.total, profile.unit)}, {len(profile.rows)} names"
+
+    def show(self, profile: Profile) -> None:
+        self._show(profile, asked=False)
+
     def for_cell(self) -> pathlib.Path:
         """Where a notebook's kernel is to write the profile of a cell."""
         return self._new_file()
@@ -173,7 +194,7 @@ class Profiler:
         return f"{len(profile.rows)} functions"
 
     def hottest(self, limit: int = 20) -> str:
-        """The functions the last profile gives the most time to, each with its file and line when they are known."""
+        """The functions the last profile gives the most time to, or bytes, each with its file and line when they are known."""
         if self.latest is None:
             return NOTHING
         if self.latest.outside and CALLER.get() is not None:

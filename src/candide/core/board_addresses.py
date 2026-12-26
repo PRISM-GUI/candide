@@ -49,7 +49,7 @@ class BoardAddresses:
             self._known, self._read = {}, built
         places = code_places(file)
         asked = [address for address in addresses if address not in self._known and any(first <= address < last for first, last in places)]
-        if asked and (tool := _addr2line(compilers, self._root)):
+        if asked and (tool := addr2line(compilers, self._root)):
             said = subprocess.run(
                 [tool, "-a", "-f", "-i", "-C", "-e", str(file), *map(hex, asked)], capture_output=True, encoding="utf-8", errors="replace",
                 stdin=subprocess.DEVNULL, cwd=pathlib.Path.home(), timeout=_SECONDS, check=True,
@@ -68,7 +68,7 @@ def code_places(program: pathlib.Path) -> list[tuple[int, int]]:
     return [(address, address + length) for kind, _offset, address, _kept, _stored, length, flags, _align in rows if kind == _LOADED and flags & _RUNS]
 
 
-def _addr2line(compilers: Iterable[str], root: pathlib.Path) -> str | None:
+def addr2line(compilers: Iterable[str], root: pathlib.Path) -> str | None:
     """The one beside the compiler: that of this computer knows neither the ESP32 nor the names of an ARM."""
     beside = (_COMPILER.sub(lambda name: ("llvm-" if "clang" in name[1] else "") + "addr2line" + (name[3] or ""), path) for path in compilers)
     return next((path for path in beside if pathlib.PurePath(path).name.find("addr2line") >= 0 and pathlib.Path(path).is_file()), None) or programs.find(

@@ -17,6 +17,7 @@ MOST_BYTES = 32 * 1024 * 1024
 MOST_STACKS = 100_000
 _DEEPEST = 1000
 _LONGEST_NAME = 160
+_MANY_BYTES = 10 * 1024  # from there on, as KB
 _CELL = re.compile(r"In\[(\d{1,9})\]")
 _COMPILERS_OWN = re.compile(r" ?\[clone |\.(?:isra|part|constprop|cold|lto_priv|llvm)\b")
 
@@ -36,6 +37,7 @@ class Row:
     own: float
     total: float  # with what it called; a function that calls itself counts once
     share: float  # of the whole, from 0 to 1
+    is_least: bool = False  # `total` may be more: not all that it calls is known
 
 
 class Step(NamedTuple):
@@ -50,7 +52,7 @@ class Step(NamedTuple):
 @dataclass(frozen=True)
 class Profile:
     title: str
-    unit: str  # "s", or "samples" when what one stands for is not known
+    unit: str  # "s", "bytes", or "samples" when what one stands for is not known
     stacks: tuple[tuple[tuple[str, ...], float], ...]  # labels, for PRISM's set_flame_graph
     functions: dict[str, Function]  # by label
     rows: tuple[Row, ...]  # the most own time first
@@ -90,8 +92,12 @@ def read(
             weights[stack] += weight / per_unit
         else:
             left_out += 1
+    return of_weights(weights, title, unit, "; ".join(filter(None, [note, f"{left_out} stacks more are not counted" if left_out else ""])))
+
+
+def of_weights(weights: dict[tuple[Function, ...], float], title: str, unit: str, note: str = "") -> Profile:
     stacks = _with_first_lines(weights)
-    labels = _labels(dict.fromkeys(function for stack in stacks for function in stack))
+    labels = labels_of(dict.fromkeys(function for stack in stacks for function in stack))
     return Profile(
         title,
         unit,
@@ -99,7 +105,7 @@ def read(
         {label: function for function, label in labels.items()},
         _rows(stacks, labels),
         sum(stacks.values()),
-        "; ".join(filter(None, [note, f"{left_out} stacks more are not counted" if left_out else ""])),
+        note,
     )
 
 
@@ -165,7 +171,7 @@ def _rows(stacks: dict[tuple[Function, ...], float], labels: dict[Function, str]
 # Short names
 
 
-def _labels(functions: Iterable[Function]) -> dict[Function, str]:
+def labels_of(functions: Iterable[Function]) -> dict[Function, str]:
     """The short name of each, with its file, then its line, where two would have the same."""
     labels: dict[Function, str] = {}
     taken: set[str] = set()
@@ -184,7 +190,7 @@ def _labels(functions: Iterable[Function]) -> dict[Function, str]:
 def _short(function: Function) -> str:
     if function.name == "<module>" and function.path:
         name = _file_name(function)
-    elif function.path:
+    elif function.path and "(" not in function.name:
         name = function.name.replace(".<locals>", "")
     else:
         name = short_cpp(function.name)
@@ -227,7 +233,16 @@ def short_cpp(name: str) -> str:
 # What is said of one
 
 
+def drawn(profile: Profile) -> tuple[list[tuple[tuple[str, ...], float]], str]:
+    """The stacks and their unit, for an axis one can read."""
+    if profile.unit != "bytes" or profile.total < _MANY_BYTES:
+        return list(profile.stacks), profile.unit
+    return [(stack, weight / 1024) for stack, weight in profile.stacks], "KB"
+
+
 def amount(value: float, unit: str) -> str:
+    if unit == "bytes" and value >= _MANY_BYTES:
+        return f"{value / 1024:.1f} KB"
     if unit != "s":
         return f"{value:.0f} {unit}"
     return f"{value:.2f} s" if value >= 1 else f"{value * 1000:.1f} ms"
@@ -259,8 +274,8 @@ def hottest(profile: Profile, root: pathlib.Path, limit: int) -> str:
     """The functions with the most time of their own, a line each."""
     said = f"{profile.title}: {amount(profile.total, profile.unit)} in all{f' ({profile.note})' if profile.note else ''}"
     lines = [
-        f"{amount(row.own, profile.unit)} own ({row.own / profile.total:.0%}), {amount(row.total, profile.unit)} with what it "
-        f"calls ({row.share:.0%}): {row.label}{_at(place(row.function, root))}"
+        f"{amount(row.own, profile.unit)} own ({row.own / profile.total:.0%}), {'at least ' if row.is_least else ''}{amount(row.total, profile.unit)} "
+        f"with what {'is under it' if profile.unit == 'bytes' else 'it calls'} ({row.share:.0%}): {row.label}{_at(place(row.function, root))}"
         for row in profile.rows[: max(limit, 1)]
     ]
     return "\n".join([said, *lines])

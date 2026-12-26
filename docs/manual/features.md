@@ -253,6 +253,9 @@ For C, C++, Rust and Fortran, three more, in the same menus:
 the time went: a flame graph, and the functions with their own and total time. An agent can be asked how to make
 it faster. A `.folded` file, as py-spy writes, opens the same way.
 
+"What Fills a Program…" shows its bytes in the same way: what is in the flash and the RAM of a microcontroller, by file and function. "Stack of a
+Program…" shows how deep its stack goes, and through which calls.
+
 More: [Profiles](tests-and-runs.md#profiles).
 
 ## History

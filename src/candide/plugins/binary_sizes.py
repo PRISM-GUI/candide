@@ -97,19 +97,23 @@ class BinarySizes:
         return {f"{folder.name}/{file.relative_to(folder).as_posix()}": file for file in largest}
 
     def _sizes(self, file: pathlib.Path) -> dict[str, int]:
-        root = self._core.workspace.root
-        nm = programs.find("nm", outside=[root]) or programs.find("llvm-nm", outside=[root])
-        if nm is None:
-            raise RuntimeError("nm is not installed: it comes with binutils or LLVM")
-        argv = [nm, "--print-size", "--defined-only", "--demangle", "--radix=d", str(file)]
-        lines: list[str] = []
-        handle = self._core.runner.run(argv, root, lines.append)
-        try:
-            handle.wait(_SECONDS)
-        except subprocess.TimeoutExpired:
-            handle.cancel(0)
-            raise RuntimeError(f"nm took more than {_SECONDS:g} s for {file.name}") from None
-        return function_bytes(lines)
+        return function_bytes(nm_lines(self._core.runner, self._core.workspace.root, file))
+
+
+def nm_lines(runner, root: pathlib.Path, file: pathlib.Path, *, demangled: bool = True) -> list[str]:
+    """The names in a program, each with its address and size in decimal. RuntimeError says why there are none."""
+    nm = programs.find("nm", outside=[root]) or programs.find("llvm-nm", outside=[root])
+    if nm is None:
+        raise RuntimeError("nm is not installed: it comes with binutils or LLVM")
+    argv = [nm, "--print-size", "--defined-only", *(["--demangle"] if demangled else []), "--radix=d", str(file)]
+    lines: list[str] = []
+    handle = runner.run(argv, root, lines.append)
+    try:
+        handle.wait(_SECONDS)
+    except subprocess.TimeoutExpired:
+        handle.cancel(0)
+        raise RuntimeError(f"nm took more than {_SECONDS:g} s for {file.name}") from None
+    return lines
 
 
 def _stamp(file: pathlib.Path) -> list[int]:

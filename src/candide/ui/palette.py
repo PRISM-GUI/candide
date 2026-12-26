@@ -83,6 +83,8 @@ _ALSO = {
     "Zoom Out": "font smaller",
     "Find References": "usages uses callers",
     "Profile File": "performance slow",
+    "What Fills a Program\u2026": "size flash ram memory map bloat",
+    "Stack of a Program\u2026": "depth overflow task",
     "Problems": "errors warnings diagnostics",
 }
 _SHORTCUT = re.compile(r"  \([^()]*\)$")
