@@ -3,7 +3,6 @@ folder. For the window's Assembly tab and, as text, for agents."""
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import pathlib
@@ -24,6 +23,7 @@ from candide.core.core import Core
 from candide.core.files import read_regular
 from candide.core.imports import CPP_SUFFIXES
 from candide.core.trust import Trust
+from candide.plugins.compile_commands import nearest_compiled, read_entries, users_of
 
 Level = Literal["", "-O0", "-O1", "-O2", "-O3", "-Os", "-Og"]
 SECONDS = 60.0  # to compile one file
@@ -221,38 +221,17 @@ class Assembler:
         return pathlib.Path(entry["directory"]), entry_words(entry), source
 
     def _entries(self) -> dict[str, dict]:
-        """Each compiled file of the project with its command; of a file that several targets compile, the first."""
-        build = self._core.workspace.active_build
-        file = (build and build.compile_commands) or self._root / "compile_commands.json"
         try:
-            listed = json.loads(self._core.runner.read_text(file) or "")
+            return read_entries(self._core)
         except ValueError:
             raise NoAssembly("no compile commands: set up a build folder first (Build menu)") from None
-        entries: dict[str, dict] = {}
-        for entry in listed if isinstance(listed, list) else []:
-            if isinstance(entry, dict) and isinstance(entry.get("file"), str) and isinstance(entry.get("directory"), str):
-                whole = pathlib.Path(os.path.realpath(os.path.join(entry["directory"], entry["file"])))
-                if whole.is_relative_to(self._root):
-                    entries.setdefault(whole.relative_to(self._root).as_posix(), entry)
-        return entries
 
     def _build_name(self) -> str:
         build = self._core.workspace.active_build
         return build.name if build is not None else "compile_commands.json"
 
     def _including(self, path: str, entries: dict[str, dict]) -> str | None:
-        """The nearest compiled file that includes `path`; one of the same name first."""
-        users: dict[str, list[str]] = {}
-        for user, used in self._core.module_map.uses() if self._core.module_map is not None else ():
-            users.setdefault(used, []).append(user)
-        seen, level = {path}, [path]
-        while level:
-            if compiled := sorted(one for one in level if one in entries):
-                stem = pathlib.PurePath(path).stem
-                return next((one for one in compiled if pathlib.PurePath(one).stem == stem), compiled[0])
-            level = [user for user in dict.fromkeys(user for one in level for user in users.get(one, ())) if user not in seen]
-            seen.update(level)
-        return None
+        return nearest_compiled(path, entries, users_of(self._core.module_map.uses() if self._core.module_map is not None else ()))
 
     def _program(self, compiler: str, folder: pathlib.Path) -> str:
         if not compiler:

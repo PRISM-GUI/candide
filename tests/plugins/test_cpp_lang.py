@@ -14,6 +14,7 @@ from candide.core.languages import Language, Languages, Server
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import BuildFolder, Workspace
+from candide.plugins import module_map
 from candide.plugins.cpp_lang import activate
 
 needs_clangd = pytest.mark.skipif(shutil.which("clangd") is None, reason="no clangd")
@@ -181,3 +182,29 @@ def test_options_of_another_compiler_are_no_problem_of_the_file(core, tmp_path):
     core.documents.open("a.cpp", text)
     found = _wait(lambda: core.facts.of("a.cpp", "diagnostic"))
     assert [fact.message for fact in found] == ["Use of undeclared identifier 'undefined_name'"]
+
+
+@needs_clangd
+@pytest.mark.timeout(90)
+def test_a_header_is_read_with_the_command_of_a_file_that_includes_it(tmp_path):
+    """By itself clangd borrows the command of the file whose name is nearest: another target's here."""
+    (tmp_path / "part.hpp").write_text("#ifndef FROM_THE_BUILD\n#error no such define\n#endif\nint part();\n")
+    (tmp_path / "part_tool.cpp").write_text("int tool;\n")
+    (tmp_path / "zz.cpp").write_text('#include "part.hpp"\nint part() { return FROM_THE_BUILD; }\n')
+    commands = [{"directory": str(tmp_path), "file": name, "arguments": ["c++", *flags, "-c", name]} for name, flags in (("part_tool.cpp", []), ("zz.cpp", ["-DFROM_THE_BUILD=1"]))]
+    (tmp_path / "compile_commands.json").write_text(json.dumps(commands))
+    core = _core(tmp_path)
+    stop_map, stop = module_map.activate(core), activate(core)
+    core.settled.set()
+    try:
+        core.documents.open("part.hpp")
+        assert _wait(lambda: core.facts.of("part.hpp", "symbol") or core.module_map._scanned.is_set())
+        _wait(lambda: False, 4)
+        assert core.facts.of("part.hpp", "diagnostic") == []
+        core.documents.close("part.hpp")
+        core.documents.open("part.hpp")  # told already
+        _wait(lambda: False, 3)
+        assert core.facts.of("part.hpp", "diagnostic") == []
+    finally:
+        stop()
+        stop_map()

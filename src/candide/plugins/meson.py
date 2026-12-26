@@ -109,6 +109,21 @@ class MesonPlugin(BuildPlugin):
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
         return [*meson_program(), "compile", "-C", str(folder), *self._jobs_asked(), *targets]
 
+    def _on_active(self, argv_of, *how, **more) -> RunResult:
+        """A run may configure the folder again, and the commands of the files change with it."""
+        before = self._commands_made()
+        result = super()._on_active(argv_of, *how, **more)
+        if self._commands_made() != before:
+            self._core.post(self._core.workspace.tell_model)
+        return result
+
+    def _commands_made(self) -> int:
+        folder = self._core.workspace.active_build
+        try:
+            return 0 if folder is None else os.stat(folder.path / "compile_commands.json").st_mtime_ns
+        except OSError:
+            return 0
+
     def _jobs_asked(self) -> list[str]:
         return ["-j", str(most)] if (most := self._most_at_once) else []
 

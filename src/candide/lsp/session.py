@@ -179,6 +179,7 @@ class LspSession:
         self._root = pathlib.Path(root).resolve()
         self._path = _Places(self._root)
         self._settings = dict(settings)
+        self._configured: dict[str, dict] = {}
         self._language = language
         self._on_diagnostics = on_diagnostics
         self._on_status = on_status
@@ -302,6 +303,13 @@ class LspSession:
             changes=[types.FileEvent(uri=self._uri(path), type=types.FileChangeType[kind]) for path, kind in kinds.items()]
         )
         self._notify(lambda client: client.workspace_did_change_watched_files(params))
+
+    def configure(self, settings: dict[str, dict]) -> None:
+        """Settings the server learns while it runs, added to those of before; one that starts anew is told them all."""
+        with self._documents_lock:
+            for name, value in settings.items():
+                self._configured[name] = {**self._configured.get(name, {}), **value}
+        self._notify(lambda client: client.workspace_did_change_configuration(types.DidChangeConfigurationParams(settings=settings)))
 
     def saved(self, path: str) -> None:
         """Some servers look for more once a file is saved: rust-analyzer runs cargo check."""
@@ -971,7 +979,9 @@ class LspSession:
 
     def _send_every_open(self, client: _Client) -> None:
         with self._documents_lock:
-            documents = list(self._documents.items())
+            documents, configured = list(self._documents.items()), dict(self._configured)
+        if configured:
+            client.workspace_did_change_configuration(types.DidChangeConfigurationParams(settings=configured))
         for path, (language, text, version) in documents:
             self._send_open(client, path, language, text, version)
 

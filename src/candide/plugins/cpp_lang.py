@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import pathlib
 from collections.abc import Sequence
 from functools import partial
@@ -11,10 +12,14 @@ from candide.core.core import Core
 from candide.core.workspace import BuildFolder
 from candide.plugins.assembly import Assembler
 from candide.plugins.binary_sizes import BinarySizes
+from candide.plugins.compile_commands import HeaderCommands, commands_file
 from candide.plugins.lsp_language import LspLanguage, Spec
 
 if TYPE_CHECKING:
-    from candide.lsp.session import Diagnostic
+    from candide.core.documents import Document
+    from candide.lsp.session import Diagnostic, LspSession
+
+_COMMANDS = "compilationDatabaseChanges"  # clangd's own: https://clangd.llvm.org/extensions#compilation-commands
 
 # Of the command that compiles the file, on its first line: options of GCC or of another version, which clangd does not
 # know. The compiler that builds the project is the one to say whether they are right.
@@ -22,6 +27,38 @@ _OF_THE_COMMAND = ("drv_unknown_argument", "drv_unsupported_opt", "-Wunknown-war
 
 
 class CppLanguage(LspLanguage):
+    def __init__(self, core: Core, spec: Spec):
+        self._headers = HeaderCommands(core, self._tell_commands)
+        self._told: LspSession | None = None  # the newest session, also while it starts
+        super().__init__(core, spec)
+
+    def stop(self) -> None:
+        self._headers.stop()
+        super().stop()
+
+    def _document_event(self, event: str, document: Document | None) -> None:
+        if document is not None and document.language == self._spec.language and self._core.documents.is_file(document.path):
+            if event == "open":
+                self._headers.opened(document.path)  # before the server reads it
+            elif event == "close":
+                self._headers.closed(document.path)
+        super()._document_event(event, document)
+
+    def _start_session(self) -> LspSession | None:
+        session = super()._start_session()
+        if session is not None:
+            self._told = session
+            self._tell_commands(self._headers.of_open())
+        return session
+
+    def _read_of_build(self) -> str:
+        """clangd looks at the commands again only when a file is edited."""
+        return hashlib.sha256((self._core.runner.read_text(commands_file(self._core)) or "").encode()).hexdigest()
+
+    def _tell_commands(self, commands: dict[str, dict]) -> None:
+        if commands and self._told is not None:
+            self._told.configure({_COMMANDS: commands})
+
     def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
         super()._publish_diagnostics(path, version, [item for item in items if not item.code.startswith(_OF_THE_COMMAND)])
 
