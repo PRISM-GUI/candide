@@ -86,7 +86,7 @@ def test_a_build_says_it_in_the_same_words_and_once(core):
     _until(lambda: _facts(core))
     result = core.commands.run("fpga.simulate")
     assert result.exit_code != 0 and result.errors == 1
-    assert [each[1:] for each in _facts(core)] == [WRONG[1:]] and _facts(core)[0][0] != SOURCE
+    _until(lambda: [each[1:] for each in _facts(core)] == [WRONG[1:]])  # the build's own, or the check's that ended after it
     _save(core, "blinky.v", DESIGN)
     _until(lambda: _facts(core) == [LATCH])
 

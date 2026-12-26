@@ -439,8 +439,9 @@ _PYTESTS_OWN = re.compile(r"[\\/](?:site|dist)-packages[\\/](?:_pytest|pytest|pl
 
 
 def without_pytest(folded: str) -> str:
-    """Its frames and pluggy's, about thirty round each test, as one."""
-    return "\n".join(map(_one_pytest, folded.splitlines()))
+    """Its frames and pluggy's, about thirty round each test, as one; no line of theirs is among the slowest."""
+    stacks, lines = hot_lines.split(folded)
+    return "\n".join([*map(_one_pytest, stacks.splitlines()), *(line for line in lines.splitlines() if not _PYTESTS_OWN.search(line))])
 
 
 def _one_pytest(line: str) -> str:

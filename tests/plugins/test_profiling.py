@@ -115,6 +115,8 @@ def test_pytests_frames_become_one():
     own = "x (/v/site-packages/_pytest/main.py:3);y (C:\\v\\site-packages\\pluggy\\_callers.py:9)"
     text = f"MainThread;{own};test_a (test_a.py:1);b (pytest/x.py:2) 12\nMainThread;{own} 3"
     assert profiling.without_pytest(text) == "MainThread;pytest;test_a (test_a.py:1);b (pytest/x.py:2) 12\nMainThread;pytest 3"
+    lines = "# line test_a.py:2 12\n# line /v/pytest_reporter/reporter.py:3 3"
+    assert profiling.without_pytest(f"MainThread;{own} 3\n{lines}") == "MainThread;pytest 3\n# line test_a.py:2 12"
 
 
 def test_what_cannot_be_profiled_is_said(core, monkeypatch):
