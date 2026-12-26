@@ -244,8 +244,8 @@ class DebugSession:
     def write_value(self, expression: str, frame_id: int, path: pathlib.Path) -> str:
         if self._reads_only and not only_reads(expression):
             raise ValueError(WHY_NOT)
-        if self._helper:
-            command = value_table.command(self._helper, expression, path)
+        if self._helper == "gdb" or (self._helper and not self._reads_only):
+            command = value_table.command(self._helper, expression, path, self._reads_only)
             try:
                 return value_table.answer(self.evaluate(command, frame_id, "repl").result(value_table.PATIENCE).value)
             except value_table.NoHelper:  # an lldb or a gdb made without Python

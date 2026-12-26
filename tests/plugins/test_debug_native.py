@@ -212,6 +212,27 @@ int main() {
 """
 
 
+@pytest.mark.skipif(not _AVAILABLE["gdb"], reason="needs gdb")
+def test_gdb_changes_nothing_for_a_value_that_is_only_read(tmp_path, monkeypatch):
+    executable = _built(tmp_path)
+    breakpoints, states = Breakpoints(), []
+    breakpoints.toggle("main.c", BREAK_LINE)
+    session = _session(tmp_path, "gdb", lambda it: debug_adapters.fill(it.launch, {"exe": str(executable), "build": str(tmp_path)}), breakpoints, states, reads_only=True)
+    session.start()
+    try:
+        _wait(lambda: states and states[-1].status == "paused")
+        frame = states[-1].frames[0].id
+        with pytest.raises(ValueError):
+            session.write_value("answer = 7", frame, tmp_path / "out.csv")
+        monkeypatch.setattr("candide.dap.session.only_reads", lambda _expression: True)  # were it to miss one, gdb refuses
+        for changes in ("answer = 7", "(int)getpid()"):
+            with pytest.raises(ValueError, match="not permitted|not allowed|disabled|may-"):
+                session.write_value(changes, frame, tmp_path / "out.csv")
+        assert session.evaluate("answer", frame, "watch").result(30).value == "42"
+    finally:
+        session.stop()
+
+
 @pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
 def test_values_of_cpp_are_written_as_tables(tmp_path, name):
     if not _AVAILABLE[name] or shutil.which("c++") is None:

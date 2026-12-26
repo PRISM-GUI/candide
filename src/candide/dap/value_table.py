@@ -24,11 +24,11 @@ class NoHelper(Exception):
     """The debugger has no Python."""
 
 
-def command(helper: str, expression: str, path: pathlib.Path) -> str:
-    """What the debugger's console is told."""
+def command(helper: str, expression: str, path: pathlib.Path, reads_only: bool = False) -> str:
+    """What the debugger's console is told. `reads_only`: gdb's, for a board."""
     write = f"run_path({str(_HELPERS / f'{helper}_value.py')!r})['write']"
     if helper in _CONSOLES:
-        return f"{_CONSOLES[helper]} import runpy; runpy.{write}({expression!r}, {str(path)!r})"
+        return f"{_CONSOLES[helper]} import runpy; runpy.{write}({expression!r}, {str(path)!r}{', True' if reads_only else ''})"
     return f"__import__('runpy').{write}(({expression}), {str(path)!r})"
 
 

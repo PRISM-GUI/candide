@@ -1,6 +1,7 @@
 """Run inside gdb, by its own Python and with none of Candide's code: writes a value of the paused program as rows and columns, for
 Candide to show. `write` never raises: what it prints begins with "done" or "error"."""
 
+import contextlib
 import csv
 import itertools
 import struct
@@ -15,9 +16,17 @@ _INTEGERS = {1: "b", 2: "h", 4: "i", 8: "q"}
 _AT_ONCE = 1 << 20  # bytes
 
 
-def write(expression, path):
+_READS_ONLY = ("may-write-registers", "may-write-memory", "may-call-functions")
+
+
+def write(expression, path, reads_only=False):
+    """`reads_only`: gdb itself refuses to change anything, as it does for what is under the pointer."""
     try:
-        print("done " + _write(_plain(gdb.parse_and_eval(expression)), path))
+        with contextlib.ExitStack() as locks:
+            for name in _READS_ONLY if reads_only else ():
+                locks.enter_context(gdb.with_parameter(name, False))
+            said = _write(_plain(gdb.parse_and_eval(expression)), path)
+        print("done " + said)
     except Exception as error:
         print(f"error {error}")
 
