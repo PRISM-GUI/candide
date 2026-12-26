@@ -90,8 +90,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Another kernel (R, Julia) needs `jupyter_client` in the project's Python, and gets no completions, hover or problems. Tried with a
   bash kernel only. One that is inside the project must be chosen again in each window.
 - Widgets and plots in JavaScript do not show. Formulas are not numbered.
-- A script run part by part (`# %%`): a part cannot be profiled alone, a text part (`# %% [markdown]`) is not shown among the
-  results, and the results are not kept when Candide closes. The parts are found line by line: a `# %%` that begins a
+- A script run part by part (`# %%`): the results are not kept when Candide closes. The parts are found line by line: a `# %%` that begins a
   line inside a long string cuts it. The Console panel is another Python: it does not see what the parts left in memory.
 - A name renamed in a cell (F2) stays in the lines only IPython reads (`%time f()`), and the status bar says so. The problems of a notebook are
   known while it is open only.

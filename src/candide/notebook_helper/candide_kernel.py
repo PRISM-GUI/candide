@@ -31,6 +31,7 @@ __import__("sys").modules["candide_sampler"].start_here(%(out)r)
 # pauses in the lines below, else it would do so at once where an interrupt has just ended a pause.
 _OURS = "# Candide's\n"
 _IN_FILE = "get_ipython().compile.cache = lambda code, *_, **__: '<frozen candide>' if code.startswith(%r) else %r\n"
+_IN_NO_FILE = "get_ipython().compile.__dict__.pop('cache', None)\n"
 _DEBUGGED = _OURS + '__import__("debugpy").connect(("127.0.0.1", %d))'  # returns once the debugger has the breakpoints
 # Else a second debugger never connects, takes the thread for one that is still paused, and a cell that runs again, whose code is equal to
 # the last one's, for one it watches already. It leaves no name in the notebook.
@@ -125,7 +126,7 @@ class _Conversation:
         self._can_note = can_note  # the kernel is a Python
         self._manager, self._client, self._asked, self._say = manager, client, asked, say
         self._waits_for_answer = False
-        self._file = None
+        self._file = ""
         self._runs = {}  # the message that asked for each -> its number
         self._ran = 0
 
@@ -151,9 +152,9 @@ class _Conversation:
 
     def _run(self, code, profile=None, file=None, debug=None):
         """False when the kernel ends first."""
-        if self._can_note and file and file != self._file:
-            self._aside(_IN_FILE % (_OURS, file))
-            self._file = file
+        if self._can_note and (file or "") != self._file:
+            self._aside(_IN_FILE % (_OURS, file) if file else _IN_NO_FILE)
+            self._file = file or ""
         if debug and (why := self._aside(_DEBUGGED % debug) if self._can_note else "only a Python can be debugged"):
             self._say("undebugged", why=why)
             self._say("done")

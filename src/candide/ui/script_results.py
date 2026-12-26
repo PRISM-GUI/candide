@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import concurrent.futures
+import pathlib
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -11,6 +13,7 @@ from prism import icons
 
 from candide.core import notebook as nb
 from candide.core.notebook_session import Session
+from candide.core.script_notebook import page_of
 from candide.core.script_cells import Piece, Sent, as_sent, piece_at, pieces, same_pieces
 from candide.core.trust import Trust
 from candide.ui import notebook_kernels, notebook_page, panel_icons
@@ -55,6 +58,7 @@ class _Script:
     runs: dict[int, _Run] = field(default_factory=dict)  # by their place among `pieces`
     lines: _Run | None = None  # chosen lines, the last ones
     last: _Run | None = None  # asked for by the user: brought into sight
+    profiled: tuple[_Run, pathlib.Path] | None = None  # what is being profiled, and where the kernel writes it
     wanted: Callable[[], None] | None = None  # runs again what the kernel lacked a package for
     told: int = 0  # the kernel that knows where the script is
     asked: object = None  # the question the keyboard went to
@@ -75,17 +79,23 @@ class _RunView:
         self.said = make("said", prism.label(""))
         self.count = make("count", prism.label(""))
         self.brought = make("brought", prism.field(0))
+        self.has_head = make("has_head", prism.field(True))
         self.results = CellResults(window, name, calls)
         self.title.observe(lambda _clicks: go_to(self))
 
     def build(self, vb) -> None:
         def content() -> None:
-            vb.hstack(lambda: (vb.widget(self.count), vb.widget(self.title), vb.widget(self.said), vb.spacer()))
+            head = lambda: vb.hstack(lambda: (vb.widget(self.count), vb.widget(self.title), vb.widget(self.said), vb.spacer()))
+            vb.visible_if(self.has_head, head)
             self.results.build(vb)
 
         vb.part(content, reveal=self.brought)
 
     def show(self, run: _Run, state: str, question) -> None:
+        self.has_head.value = run.piece.is_code
+        if not run.piece.is_code:
+            self.results.show_text(notebook_page.text_page(run.cell, ""))
+            return
         name = run.piece.name if run.now is None else run.now.name
         self.title.text = name or "Cell"
         self.said.value = "changed since" if run.now is not None and run.now.text != run.piece.text else ""
@@ -113,6 +123,7 @@ class ScriptResults:
             "Run All Cells": lambda script: self._run(script, range(len(script.pieces))),
             "Run Selected Lines": self._run_lines,
             "Debug Cell": lambda script: self._debug(script, piece_at(script.pieces, self._line(script))),
+            "Profile Cell": lambda script: self._profile(script, piece_at(script.pieces, self._line(script))),
             "Interrupt": lambda script: script.session.interrupt(),
             "Restart Kernel": self._restart,
             "Clear All Results": self._clear,
@@ -223,10 +234,21 @@ class ScriptResults:
             script.pieces, script.runs = now, runs
             for at, run in runs.items():
                 run.now = now[at]
+            self._add_texts(script)
             self._draw_soon(script)
             if bool(before) != bool(now):
                 self.w._menu_bar.refresh()
         self._write_words(path, now)
+
+    def _add_texts(self, script: _Script) -> None:
+        """The text pieces read among the results, once there are some."""
+        if not any(run.piece.is_code for run in script.runs.values()):
+            return
+        for at, piece in enumerate(script.pieces):
+            if not piece.is_code and (page := page_of(piece)):
+                run = script.runs[at] = script.runs.get(at) or self._new_run(piece)
+                run.piece = run.now = piece
+                run.cell = nb.new_cell(nb.empty(), "markdown", page)
 
     def _write_words(self, path: str, now: Sequence[Piece]) -> None:
         if self.w._git.has_conflict(path):
@@ -317,7 +339,38 @@ class ScriptResults:
         elif script.session.busy:
             self.w.status.value = "Something runs in this kernel: debug the cell once it has ended"
         else:
-            self._start(script, lambda: [self._run_of(script, at)] if at < len(script.pieces) else [], debug=True)
+            self._start(script, lambda: [self._run_of(script, at)] if at < len(script.pieces) else [], lambda run: self._debugging.start(script, run))
+
+    def _profile(self, script: _Script, at: int | None) -> None:
+        """Runs the cell and shows where its time went."""
+        if at is None or not script.pieces[at].is_code:
+            self.w.status.value = "There is no code to profile" if script.pieces else _NO_PIECES
+        elif script.session.busy or script.profiled is not None:
+            self.w.status.value = "Something runs in this kernel: profile the cell once it has ended"
+        else:
+            self._on_the_side(self.w.core.profiler.for_cell, lambda done: self._run_profiled(script, at, done))
+
+    def _on_the_side(self, does: Callable, then: Callable[[concurrent.futures.Future], None]) -> None:
+        self.w._runner.submit(does).add_done_callback(lambda done: self.w._post(lambda: then(done)))
+
+    def _run_profiled(self, script: _Script, at: int, done: concurrent.futures.Future) -> None:
+        if done.exception() is not None:
+            self.w.status.value = f"Not profiled: {done.exception()}"
+        else:
+            self._start(script, lambda: [self._run_of(script, at)] if at < len(script.pieces) else [], lambda run: self._give_profiled(script, run, done.result()))
+
+    def _give_profiled(self, script: _Script, run: _Run, out: pathlib.Path) -> None:
+        script.profiled = (run, out)
+        script.session.profile(run.cell, str(out))
+
+    def _read_profile(self, script: _Script) -> None:
+        """Once the cell has run, however it ended."""
+        run, out = script.profiled
+        if script.session.waits(run.cell):
+            return
+        script.profiled = None
+        title = f"{run.piece.name or 'Cell'}, {script.path}"
+        self._on_the_side(lambda: self.w.core.profiler.cell(out, title, script.path), lambda done: setattr(self.w.status, "value", str(done.exception() or done.result())))
 
     def _file_of(self, script: _Script, cell: dict) -> str:
         """What Python calls the cell by, for its errors and breakpoints; "" for one whose lines are not the script's."""
@@ -343,7 +396,8 @@ class ScriptResults:
         run.piece, run.sent = piece, as_sent(piece.text, piece.first)
         nb.set_source(run.cell, run.sent.code)
 
-    def _start(self, script: _Script, runs: Callable[[], list[_Run]], debug: bool = False) -> list[_Run]:
+    def _start(self, script: _Script, runs: Callable[[], list[_Run]], apart: Callable[[_Run], None] | None = None) -> list[_Run]:
+        """`apart`: gives the kernel the only one of them, for a debugger or a profile."""
         if not Trust().trusts(self._root):
             self.w._git.ask_trust()
             self.w.status.value = "This runs a program: trust this folder first"
@@ -354,19 +408,20 @@ class ScriptResults:
             self.w.status.value = str(error)
             return []
         self.read(script.path)
-        script.wanted = lambda: self._start(script, runs, debug)
+        script.wanted = lambda: self._start(script, runs, apart)
         chosen = runs()
         if not chosen:
             return []
         if not script.shown.value:
             script.shown.value = True
             self.w.layout.auto_open = ""  # a panel opened from the side would lie over them
+        self._add_texts(script)
         script.last = chosen[0]
-        script.session.run([*self._told_file(script), *(run.cell for run in chosen if not debug)])
+        script.session.run([*self._told_file(script), *(run.cell for run in chosen if apart is None)])
         script.told = script.session.turn if "__file__" in self.w._documents[script.path].text else script.told
         chosen[0].view.brought.value += 1
-        if debug:
-            self._debugging.start(script, chosen[0])
+        if apart is not None:
+            apart(chosen[0])
         return chosen
 
     def _told_file(self, script: _Script) -> list[dict]:
@@ -401,6 +456,8 @@ class ScriptResults:
         if self._stopped:
             return
         self._debugging.kernel_changed(script)
+        if script.profiled is not None:
+            self._read_profile(script)
         if script.session.missing and script.wanted is not None and self.w._python is not None:
             again, script.wanted = script.wanted, None
             self.w._python.offer_package("ipykernel", again)

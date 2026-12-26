@@ -359,6 +359,24 @@ def test_a_cell_is_debugged_in_its_real_kernel(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(REAL is None, reason="needs a Python with ipykernel: CANDIDE_KERNEL_PYTHON")
+def test_a_cell_is_profiled_in_its_real_kernel(tmp_path, monkeypatch):
+    monkeypatch.setattr(notebook_kernels, "kernel_command", lambda root: [REAL, "-I", str(HELPER)])
+    text = "import time\n\ndef slow():\n    end = time.monotonic() + 1\n    while time.monotonic() < end:\n        pass\n\n# %% Slow\nslow()\n\n# %% Magic\n%%capture\n1 / 0\n"
+    with Shown(tmp_path, text, seconds=170) as shown:
+        shown.choose("Run Cell", line=0)
+        shown.app.wait_until(lambda: shown.script.runs and not shown.script.session.busy, 60)
+        shown.choose("Profile Cell", line=8)
+        shown.app.wait_until(lambda: shown.window.status.value.startswith("Profiled: "), 60)
+        assert shown.window.pf_title.value.startswith("Slow, a.py: ")
+        shown.window._post(lambda: shown.window._profile.open_label("slow"))
+        shown.until(lambda: shown.window._path == "a.py" and shown.document.caret[0] == 2)
+
+        shown.choose("Run Cell", line=12)  # its first line is its own: the others are numbered from there
+        shown.app.wait_until(lambda: not shown.script.session.busy and "ZeroDivisionError" in shown.results()[-1][2], 60)
+        assert "Cell In[" in shown.results()[-1][2] and "a.py" not in shown.results()[-1][2]
+
+
+@pytest.mark.skipif(REAL is None, reason="needs a Python with ipykernel: CANDIDE_KERNEL_PYTHON")
 def test_a_kernel_without_a_debugger_says_so(tmp_path, monkeypatch):
     pytest.importorskip("debugpy")
     monkeypatch.setattr(notebook_kernels, "kernel_command", lambda root: [REAL, "-I", str(HELPER)])
@@ -368,3 +386,18 @@ def test_a_kernel_without_a_debugger_says_so(tmp_path, monkeypatch):
         shown.choose("Debug Cell", line=5)
         shown.app.wait_until(lambda: "Not debugged" in shown.window.status.value and "debugpy" in shown.window.status.value, 60)
         shown.app.wait_until(lambda: shown.window.core.debugger.state.status == "ended", 30)
+
+
+def test_the_texts_of_a_script_read_among_its_results(tmp_path):
+    with Shown(tmp_path, "x = 1\n\n# %% [markdown] Twice\n# So **bold**\n\n# %% Show\nx\n") as shown:
+        shown.until(lambda: shown.window._scripts.has_pieces)
+        assert shown.results() == []
+        shown.choose("Run All Cells")
+        shown.until(lambda: [text.split("\n") for _count, _name, text in shown.results()] == [[""], ["Twice", "So bold"], ["1"]])
+        views = [run.view.has_head.value for run in shown.script.in_order()]
+        assert views == [True, False, True]
+
+        shown.window._post(lambda: shown.document.replace((3, 0), (3, 5), "# Now "))
+        shown.until(lambda: "Now bold" in shown.results()[1][2])
+        shown.choose("Clear All Results")
+        shown.until(lambda: shown.results() == [])

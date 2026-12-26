@@ -18,8 +18,9 @@ def save_script(window) -> None:
     script = window._scripts.shown()
     if script is None or not script.pieces:
         return
-    same = {at: run.cell for at, run in script.runs.items() if run.piece.text == script.pieces[at].text and not script.session.waits(run.cell)}
-    left = len(script.runs) - len(same)
+    ran = {at: run for at, run in script.runs.items() if run.piece.is_code}
+    same = {at: run.cell for at, run in ran.items() if run.piece.text == script.pieces[at].text and not script.session.waits(run.cell)}
+    left = len(ran) - len(same)
     book = as_notebook(script.pieces, {at: dict(cell) for at, cell in same.items()})
     _save(window, script.path, ".ipynb", lambda: nb.write(book), f": {left} changed since they ran, their results are left out" if left else "")
 

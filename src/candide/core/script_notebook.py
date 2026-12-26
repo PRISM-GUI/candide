@@ -24,15 +24,20 @@ def as_notebook(pieces: Sequence[Piece], ran: Mapping[int, dict]) -> nb.Notebook
         text = own_text(piece)
         if not text:
             continue
-        cell = nb.new_cell(book, "code" if piece.is_code else "markdown", _MAGIC_ASIDE.sub("", text) if piece.is_code else _page_of(text))
+        cell = nb.new_cell(book, "code" if piece.is_code else "markdown", _MAGIC_ASIDE.sub("", text) if piece.is_code else _uncommented(text))
         if piece.is_code and at in ran:
             cell |= {"execution_count": ran[at].get("execution_count"), "outputs": nb.outputs_of(ran[at])}
         book.cells.append(cell)
     return book
 
 
-def _page_of(text: str) -> str:
-    """What a text piece says, written as comments or as one long string."""
+def page_of(piece: Piece) -> str:
+    """What a text piece says, under its title."""
+    return "\n\n".join(filter(None, [f"## {piece.title}" if piece.title else "", _uncommented(own_text(piece))]))
+
+
+def _uncommented(text: str) -> str:
+    """Written as comments, or as one long string."""
     for quotes in _QUOTES:
         if text.startswith(quotes) and text.endswith(quotes) and len(text) >= 2 * len(quotes):
             return text[len(quotes) : -len(quotes)].strip("\n")

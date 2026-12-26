@@ -298,11 +298,12 @@ A line `# %%` in a Python file begins a cell, as in Spyder and VS Code; what fol
 "Run Cell", "Run Above" and "Debug Cell" are written over each. Ctrl+Enter runs the cell of the caret, Ctrl+Shift+Enter goes on to the next one; the Cells menu has the rest.
 The results show beside the script, one under another in its order: text, tables, plots, errors. They stay with their cell while you edit,
 and say "changed since" when its code is no longer what ran. A click on a name goes to the cell, and an error has the line numbers of the script.
-What a cell leaves in memory is there for the next ones, until "Restart Kernel". The edited files are saved before a cell runs.
+A text cell (`# %% [markdown]`, its lines written as comments) reads as a page among them. What a cell leaves in memory is there for the next ones, until "Restart Kernel". The edited files are saved before a cell runs.
 
 "Debug Cell" runs one cell under the debugger, with all that the cells before it left in memory. It stops at the breakpoints of the cell, or at its first
 line when it has none, and also in a function that another cell made. Debug > Stop ends the cell; the kernel and its memory stay. A cell that begins with
 `%%` cannot be debugged. It needs `debugpy` in the project's Python.
+Cells > "Profile Cell" runs one and shows where its time went, in the Profile tab.
 
 Cells > "Save as a Notebook" writes the script beside itself as a `.ipynb`, with the results of the cells that did not change since. In a notebook,
 "Save as a Python Script" does the opposite. Neither ever writes over a file.
