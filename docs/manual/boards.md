@@ -95,7 +95,10 @@ the Build console shows the lines to run.
 The Board panel, on the right, is there in a project that has a board: which one, whether it is plugged in (on Linux, which tells it), Build, Load
 and Write to Flash, how full the chip was at the last build, and its serial port. "Open" shows what the board writes there; the port of the board is
 chosen for you, and its speed is 115200 unless you pick another. What you type below is sent with Enter; the button beside it says what follows the line (CR, LF, both or nothing), and a click takes the next one. The port is given up while the board is
-loaded, and opened again when it comes back. Agents read what came with `board.serial`; they cannot open the port. There is no serial monitor on Windows yet.
+loaded, and opened again when it comes back. Agents read what came with `board.serial`; they cannot open the port.
+
+When the board writes numbers, a "Curves" button draws them as they come: `temperature:21.3,humidity:40`, `21.3 40` or `temperature: 21.3 °C`, a line
+at a time, each name its curve. Lines that say anything else are left out of the drawing.
 
 A board is a file of plain data. For one of your own, copy
 [one of Candide's](../../src/candide/boards) into `boards/` beside your `settings.toml`; `family` is `gowin`, `ecp5` or `gatemate`.

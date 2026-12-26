@@ -33,10 +33,11 @@ dependencies = [
   "regex",  # find in files: a time limit re does not have
   "agent-client-protocol>=1.1",
   "nodejs-wheel-binaries",
+  "pyserial>=3.5; sys_platform == 'win32'",  # the boards' serial ports, which the standard library opens elsewhere
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-cov", "pytest-timeout", "pytest-xdist", "pycdfpp", "h5py"]
+test = ["pytest", "pytest-cov", "pytest-timeout", "pytest-xdist", "pycdfpp", "h5py", "pyserial"]
 
 [project.scripts]
 candide = "candide.__main__:main"

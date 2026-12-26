@@ -21,6 +21,7 @@ pytestmark = pytest.mark.timeout(60)
     "channel, command, what",
     [
         ("build", "ninja -C build", "The build failed"),
+        ("build", "/opt/bin/arduino-cli compile --fqbn arduino:avr:uno .", "The build failed"),
         ("build", "/usr/bin/cmake --build b", "The build failed"),
         ("build", "meson test -C build", "The tests failed"),
         ("build", "/opt/bin/ctest --output-junit x", "The tests failed"),

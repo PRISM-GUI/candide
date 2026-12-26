@@ -7,7 +7,8 @@ import threading
 
 from candide.core.ansi import strip_ansi
 from candide.core.board import Board
-from candide.core.serial_port import ENDINGS, THERE, Port, is_plugged, port_of, ports
+from candide.core.serial_curves import Curves
+from candide.core.serial_port import ENDINGS, Port, is_plugged, port_of, ports
 from candide.ui import panel_icons
 
 PANEL = "board"
@@ -25,6 +26,7 @@ class BoardSide:
         self._picked = ""  # the device the user chose; else the board's own is taken
         self._came: list[list[str]] = []  # not shown yet
         self._adding = threading.Lock()
+        self._curves = Curves()
         self._closed = threading.Event()
         self._looker: threading.Thread | None = None
         w = window
@@ -35,18 +37,19 @@ class BoardSide:
         w.bo_menu.on_choice(self._menu_chosen)
         w.bo_build.observe(lambda _clicks: self._run("build"))
         w.bo_load.observe(lambda _clicks: self.load())
+        w.bo_choose.observe(lambda _clicks: w._arduino.choose_board())
         w.bo_flash.observe(lambda _clicks: self.write_flash())
         w.bo_listen.observe(lambda _clicks: self._serial.close() if self._serial.device else self._open())
+        w.bo_curves.observe(lambda _clicks: self._draw_or_not(bool(w.bo_curves.checked)))
         w.bo_port.observe(self._port_picked)
         w.bo_speed.observe(lambda _speed: self._open_again())
         w.bo_ending.observe(lambda _clicks: self._next_ending())
         self._show_ending()
         w.bo_line.on_submit(self._send)
-        w.bo_serial.value = THERE
         self._stops = [w.core.board.observe(lambda: w._post(self.refresh)), self._serial.observe(self._said)]
 
     def start(self) -> None:
-        self.log.write(list(self._serial.lines))  # of before this window
+        self._write(list(self._serial.lines))  # of before this window
         self.refresh()
         self._show_serial()
 
@@ -65,17 +68,19 @@ class BoardSide:
                         vb.widget(w.bo_build),
                         vb.visible_if(w.bo_loads, lambda: vb.widget(w.bo_load)),
                         vb.visible_if(w.bo_flashes, lambda: vb.widget(w.bo_flash)),
+                        vb.visible_if(w.bo_choice, lambda: vb.widget(w.bo_choose)),
                     )
                 ),
                 vb.widget(w.bo_note),
-                vb.visible_if(w.bo_serial, lambda: vb.vstack(lambda: self._build_serial(vb))),
+                vb.vstack(lambda: self._build_serial(vb)),
             )
         )
 
     def _build_serial(self, vb) -> None:
         w = self.w
         vb.widget(w.bo_port)
-        vb.hstack(lambda: (vb.widget(w.bo_speed), vb.widget(w.bo_listen)))
+        vb.hstack(lambda: (vb.widget(w.bo_speed), vb.widget(w.bo_listen), vb.visible_if(w.bo_numbers, lambda: vb.widget(w.bo_curves))))
+        vb.visible_if(w.bo_drawn, lambda: vb.canvas(w.bo_plot))
         vb.log_view(w.bo_lines)
         vb.context_menu(w.bo_menu)
         vb.widget(w.bo_state)
@@ -91,6 +96,7 @@ class BoardSide:
         """Logic thread: the project has a board, another one, or none any more; or it was built."""
         w, board = self.w, self._board
         w._menu_bar.refresh()
+        w.bo_choice.value = w._menu_bar.needs()["boards"]
         if board is None:
             w.bo_title.value, w.bo_note.value = "This project names no board", ""
             w.bo_loads.value = w.bo_flashes.value = False
@@ -161,12 +167,14 @@ class BoardSide:
         if not (device := self._device()):
             self.w.bo_state.value = "No serial port is there: plug the board in, or choose another port"
             return
+        self._curves.begin()
         self._serial.open(device, int(self.w.bo_speed.value))
 
     def _open_again(self) -> None:
         """Another port or speed was chosen while one is open."""
         device, speed = self._device(), int(self.w.bo_speed.value)
         if self._serial.device and device and (device, speed) != (self._serial.device, self._serial.speed):
+            self._curves.begin()
             self._serial.open(device, speed)
 
     def _next_ending(self) -> None:
@@ -197,8 +205,22 @@ class BoardSide:
             came, self._came = self._came, []
         if self.w._closed:
             return
-        self.log.write([line for lines in came for line in lines])
+        self._write([line for lines in came for line in lines])
         self._show_serial()
+
+    def _write(self, lines: list[str]) -> None:
+        self.log.write(lines)
+        if self._curves.add(strip_ansi(line) for line in lines):
+            self.w.bo_numbers.value = True
+            self._draw()
+
+    def _draw_or_not(self, wanted: bool) -> None:
+        self.w.bo_drawn.value = wanted
+        self._draw()
+
+    def _draw(self) -> None:
+        if self.w.bo_drawn.value:
+            self.w.bo_plot.replace_series([(places, values, None, name) for name, places, values in self._curves.series()])
 
     def _show_serial(self) -> None:
         w = self.w
@@ -209,4 +231,6 @@ class BoardSide:
     def _menu_chosen(self, label: str) -> None:
         if label == "Clear":
             self._serial.clear()
+            self._curves.clear()
+            self._draw()
         self.w._consoles.menu_choice(self.w.bo_lines, self.log, label)

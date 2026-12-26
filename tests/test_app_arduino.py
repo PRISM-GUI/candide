@@ -36,6 +36,10 @@ def test_a_sketch_is_built_and_its_board_changed(window):
     assert "Arduino Mega 2560  arduino:avr:mega" in rows
     window._post(dict(window._quick.choices)["Arduino Mega 2560  arduino:avr:mega"])
     app.wait_until(lambda: window.bo_title.value == "Arduino Mega 2560", 20)
+    assert window.bo_choice.value
+    window._post(window._arduino.choose_board)
+    _chosen(window, "Arduino Nano  ")
+    app.wait_until(lambda: window.bo_title.value == "Arduino Nano", 20)
 
 
 def test_a_sketch_is_coloured_as_cpp(window):

@@ -9,7 +9,7 @@ Ideas the user asked to keep, not yet designed. Each needs a short design before
 Asked by the user, 2026-12-26: use Candide as each of these people would, look for what is missing (not the common features, but those
 that make sense to that person) and for what the UI and UX can do better. Make Candide a cozy place for a developer.
 
-- [ ] An Arduino beginner
+- [x] An Arduino beginner: the board asked for, libraries and compilers in one click, curves, serial port on Windows, fewer panels
 - [ ] An FPGA beginner
 - [ ] An FPGA expert
 - [ ] A C++ expert

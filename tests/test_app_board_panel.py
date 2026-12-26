@@ -13,7 +13,7 @@ from candide.core.serial_port import Port
 from candide.ui import board_window
 from plugins.test_fpga_load import _asked, project  # noqa: F401  (a fixture)
 
-pytestmark = pytest.mark.skipif(not serial_port.THERE, reason="no termios there")
+pytestmark = pytest.mark.skipif(not serial_port._POSIX, reason="no termios there")
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def test_a_project_without_a_board_has_no_board_panel(tmp_path, opened):
     assert "board" in window.core.panels.held_back and "panel.board" not in window._menu_bar._there()
     window._post(lambda: window.core.board.show(Board("Mine", load="mine.load")))
     window.app.wait_until(lambda: "panel.board" in window._menu_bar._there(), 10)
-    assert window.bo_title.value == "Mine" and window.bo_loads.value and not window.bo_flashes.value
+    assert window.bo_title.value == "Mine" and window.bo_loads.value and not window.bo_flashes.value and not window.bo_choice.value
     assert "board" in window._menu_bar._there() and "flash" not in window._menu_bar._there()
 
 
@@ -116,3 +116,21 @@ def test_without_a_port_it_says_so(project, opened, plugged):  # noqa: F811
     window._post(window._board._open)
     window.app.wait_until(lambda: "No serial port is there" in window.bo_state.value, 10)
     assert not window.core.serial.device
+
+
+def test_the_numbers_the_board_writes_are_drawn(project, opened, end):  # noqa: F811
+    window = opened(project)
+    window.app.wait_until(lambda: window.bo_port.value.endswith("ULX3S"), 10)
+    window._post(window._board._open)
+    window.app.wait_until(lambda: window.bo_listen.text == "Close" and not window.bo_state.value, 10)
+    os.write(end, b"perature:2\r\nready\r\n")
+    window.app.wait_until(lambda: "ready" in window.bo_lines.text, 10)
+    assert not window.bo_numbers.value
+    os.write(end, b"temperature:21.5,humidity:40\r\ntemperature:22,humidity:41\r\n")
+    window.app.wait_until(lambda: window.bo_numbers.value, 10)
+    window._post(lambda: window._board._draw_or_not(True))
+    window.app.wait_until(lambda: window.bo_drawn.value and window.bo_plot.series_count() == 2, 10)
+    os.write(end, b"temperature:23,humidity:42\r\n")
+    window.app.wait_until(lambda: window.bo_plot.series_len(0) == 3, 10)
+    window._post(lambda: window._board._menu_chosen("Clear"))
+    window.app.wait_until(lambda: window.bo_plot.series_count() == 0, 10)

@@ -1,5 +1,5 @@
 """The serial ports of this computer, and a monitor on one of them: what a board writes there, line by line. With the standard library
-alone, so on Linux and macOS only."""
+alone on Linux and macOS; Windows is in `serial_windows`."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ try:
 except ImportError:  # Windows
     termios = None
 
-THERE = termios is not None
+_POSIX = termios is not None
 SPEEDS = (9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
 # What follows a line that is sent, by its name in the settings: how it is shown, and the bytes. A terminal sends a carriage return.
 ENDINGS = {"return": ("CR", b"\r"), "newline": ("LF", b"\n"), "both": ("CR LF", b"\r\n"), "none": ("No ending", b"")}
@@ -47,6 +47,10 @@ class Port:
 
 def ports(system: str = sys.platform, devices: pathlib.Path = _DEVICES, sys_folder: pathlib.Path = _SYS) -> list[Port]:
     """Those on USB. macOS says no more than their names."""
+    if system == "win32":
+        from candide.core import serial_windows
+
+        return serial_windows.ports()
     if system == "darwin":
         return [Port(str(path)) for path in sorted(devices.glob("cu.usb*"))]
     if not system.startswith("linux"):
@@ -65,7 +69,9 @@ def _port(device: pathlib.Path, there: pathlib.Path) -> Port:
 
 
 def is_plugged(usb: tuple[str, ...], system: str = sys.platform, sys_folder: pathlib.Path = _SYS) -> bool | None:
-    """None where the system does not say without a program."""
+    """None where the system does not say without a program: Windows shows only the boards that have a serial port."""
+    if system == "win32":
+        return True if any(port.usb in usb for port in ports(system)) else None
     if not system.startswith("linux") or not usb:
         return None
     return any(_usb_of(folder) in usb for folder in (sys_folder / "bus/usb/devices").glob("*") if (folder / "idVendor").is_file())
@@ -119,7 +125,7 @@ class SerialMonitor:
     def __init__(self) -> None:
         self._observers: list[Callable[[list[str]], None]] = []
         self._changing = threading.RLock()
-        self._reader: _Reader | None = None
+        self._reader: Reader | None = None
         self._lent = 0
         self.device, self.speed = "", 0  # of the port that is wanted, "" for none
         self.lines: deque[str] = deque(maxlen=KEPT_LINES)
@@ -182,7 +188,7 @@ class SerialMonitor:
 
     def _start(self) -> None:
         if self.device and not self._lent and self._reader is None:
-            self._reader = _Reader(self.device, self.speed, self._came)
+            self._reader = _reader(self.device, self.speed, self._came)
 
     def _stop(self) -> None:
         if self._reader is not None:
@@ -198,39 +204,60 @@ class SerialMonitor:
             told(lines)
 
 
-class _Reader:
-    """Opens a port, reads it until it is told to stop, and opens it again when it went away."""
+def _reader(device: str, speed: int, came: Callable[[list[str]], None]) -> Reader:
+    if _POSIX:
+        return PosixReader(device, speed, came)
+    from candide.core.serial_windows import SerialReader
+
+    return SerialReader(device, speed, came)
+
+
+class Reader:
+    """Opens a port, reads it until it is told to stop, and opens it again when it went away. How is said by the class of the system."""
 
     def __init__(self, device: str, speed: int, came: Callable[[list[str]], None]):
         self._device, self._speed, self._came = device, speed, came
         self.text = Lines()
         self.problem = "opening"
         self._stopped = threading.Event()
-        self._port: int | None = None
+        self._port = None
         self._using = threading.Lock()
-        self._wake, self._waker = os.pipe()
         self._thread = threading.Thread(target=self._run, name="candide-serial", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stopped.set()
-        os.write(self._waker, b"x")
         self._thread.join()
-        os.close(self._wake)
-        os.close(self._waker)
+
+    def _open(self):
+        """The port, or OSError."""
+        raise NotImplementedError
+
+    def _bytes(self, port) -> bytes | None:
+        """What came, after a wait; None once the port is gone. `stop` ends the wait, or it is short."""
+        raise NotImplementedError
+
+    def _write(self, port, data: bytes) -> None:
+        raise NotImplementedError
+
+    def _close(self, port) -> None:
+        raise NotImplementedError
+
+    def _why(self, error: OSError) -> str:
+        raise NotImplementedError
 
     def write(self, data: bytes) -> None:
         with self._using:
             if self._port is None:
                 raise OSError(self.problem or "the port is closed")
-            os.write(self._port, data)
+            self._write(self._port, data)
 
     def _run(self) -> None:
         while not self._stopped.is_set():
             try:
-                port = open_port(self._device, self._speed)
+                port = self._open()
             except OSError as error:
-                self._say(_reason(self._device, error))
+                self._say(self._why(error))
                 self._stopped.wait(_AGAIN)
                 continue
             self._use(port)
@@ -241,19 +268,15 @@ class _Reader:
                 pass  # the board went away
             finally:
                 self._use(None)
-                close_port(port)
+                self._close(port)
 
-    def _use(self, port: int | None) -> None:
+    def _use(self, port) -> None:
         with self._using:
             self._port = port
 
-    def _read(self, port: int) -> None:
-        while not self._stopped.is_set():
-            ready, _, _ = select.select([port, self._wake], [], [])
-            if port in ready:
-                data = os.read(port, _BLOCK)
-                if not data:
-                    return
+    def _read(self, port) -> None:
+        while not self._stopped.is_set() and (data := self._bytes(port)) is not None:
+            if data:
                 self._came(self.text.feed(data))
 
     def _say(self, problem: str) -> None:
@@ -261,6 +284,37 @@ class _Reader:
             self.problem = problem
             if not self._stopped.is_set():
                 self._came([])
+
+
+class PosixReader(Reader):
+    def __init__(self, device: str, speed: int, came: Callable[[list[str]], None]):
+        self._wake, self._waker = os.pipe()
+        super().__init__(device, speed, came)
+
+    def stop(self) -> None:
+        self._stopped.set()
+        os.write(self._waker, b"x")
+        super().stop()
+        os.close(self._wake)
+        os.close(self._waker)
+
+    def _open(self) -> int:
+        return open_port(self._device, self._speed)
+
+    def _bytes(self, port: int) -> bytes | None:
+        ready, _, _ = select.select([port, self._wake], [], [])
+        if port not in ready:
+            return b""
+        return os.read(port, _BLOCK) or None
+
+    def _write(self, port: int, data: bytes) -> None:
+        os.write(port, data)
+
+    def _close(self, port: int) -> None:
+        close_port(port)
+
+    def _why(self, error: OSError) -> str:
+        return _reason(self._device, error)
 
 
 def open_port(device: str, speed: int) -> int:

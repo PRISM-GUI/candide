@@ -8,7 +8,7 @@ import pytest
 from candide.core import serial_port
 from candide.core.serial_port import Lines, Port, SerialMonitor, is_plugged, port_of, ports
 
-posix = pytest.mark.skipif(not serial_port.THERE, reason="no termios there")
+posix = pytest.mark.skipif(not serial_port._POSIX, reason="no termios there")
 
 
 def _device(sys_folder, usb, tty, vendor, product, title, interface):
@@ -61,7 +61,6 @@ def test_a_mac_says_the_names_only(tmp_path):
     there = ports("darwin", tmp_path)
     assert [port.device for port in there] == [str(tmp_path / "cu.usbserial-1")]
     assert port_of(("0403:6010",), there) == there[0]
-    assert ports("win32", tmp_path) == []
 
 
 def test_bytes_become_lines_as_they_come():
@@ -106,8 +105,14 @@ def board(tmp_path):
     return _Board(tmp_path / "ttyUSB1")
 
 
-@pytest.fixture
-def monitor():
+@pytest.fixture(params=["posix", "windows"])
+def monitor(request, monkeypatch):
+    """Windows' reader works here too."""
+    if request.param == "windows":
+        pytest.importorskip("serial")
+        from candide.core.serial_windows import SerialReader
+
+        monkeypatch.setattr(serial_port, "_reader", SerialReader)
     monitor = SerialMonitor()
     yield monitor
     monitor.close()
@@ -157,11 +162,49 @@ def test_the_port_is_given_up_while_the_board_is_written(board, monitor):
 
 
 @posix
-def test_a_port_that_may_not_be_opened_says_who_may(monkeypatch, board, monitor):
+def test_a_port_that_may_not_be_opened_says_who_may(monkeypatch, board):
     def refuse(*_args):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(serial_port, "open_port", refuse)
+    monitor = SerialMonitor()
     monitor.open(str(board.path), 115200)
-    _wait_for(lambda: "you may not open" in monitor.state)
-    assert "sudo usermod -aG" in monitor.state
+    try:
+        _wait_for(lambda: "you may not open" in monitor.state)
+        assert "sudo usermod -aG" in monitor.state
+    finally:
+        monitor.close()
+
+
+def test_on_windows_the_ports_and_what_is_plugged_in_come_from_pyserial(monkeypatch):
+    list_ports = pytest.importorskip("serial.tools.list_ports")
+    from serial.tools.list_ports_common import ListPortInfo
+
+    def port(device, vid=None, pid=None, description="n/a"):
+        info = ListPortInfo(device)
+        info.vid, info.pid, info.description = vid, pid, description
+        return info
+
+    monkeypatch.setattr(list_ports, "comports", lambda: [port("COM10", 0x0403, 0x6010, "USB Serial Port (COM10)"), port("COM1"), port("COM3", 0x2341, 0x43, "Arduino Uno (COM3)")])
+    there = ports("win32")
+    assert there == [Port("COM3", "2341:0043", "Arduino Uno"), Port("COM10", "0403:6010", "USB Serial Port")]
+    assert is_plugged(("2341:0043",), "win32") is True and is_plugged(("1234:0001",), "win32") is None
+
+
+@pytest.mark.parametrize("said, shown", [
+    ("could not open port 'COM3': PermissionError(13, 'Access is denied.', None, 5)", "another program has COM3 open"),
+    ("could not open port 'COM3': FileNotFoundError(2, 'The system cannot find the file specified.', None, 2)", "COM3 is not there: waiting for it"),
+])  # fmt: skip
+def test_why_a_port_of_windows_does_not_open(monkeypatch, said, shown):
+    serial = pytest.importorskip("serial")
+    from candide.core.serial_windows import SerialReader
+
+    def refuse(*_args, **_named):
+        raise serial.SerialException(said)
+
+    monkeypatch.setattr(serial, "Serial", refuse)
+    reader = SerialReader("COM3", 9600, lambda _lines: None)
+    try:
+        _wait_for(lambda: reader.problem.startswith(shown))
+    finally:
+        reader.stop()
