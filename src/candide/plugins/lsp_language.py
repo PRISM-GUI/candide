@@ -251,12 +251,20 @@ class LspLanguage:
         project's files may still have to be listed."""
         with self._waking:
             if self._never_needed() and (path := self._first_file()) is not None:
+                self._kept_open = path
                 try:
                     self._core.documents.open(path, lease=True)
-                    self._kept_open = path
                 except (OSError, ValueError):
+                    self._kept_open = ""
                     self._ensure_session()
+                if self._came_alone(path):
+                    self._core.documents.release(path)  # so that it counts as opened when the user does it
+                    self._kept_open = ""
             self._woken = True
+
+    def _came_alone(self, path: str) -> bool:
+        """No server came with the file: there is none, or the folder is not trusted."""
+        return self._kept_open == path and self._running is None and self._core.settled.is_set()
 
     def _never_needed(self) -> bool:
         return not self._woken and not self._open and self._running is None
@@ -575,6 +583,8 @@ class LspLanguage:
         return not program.trusted_only or Trust().trusts(self._core.workspace.root)
 
     def _say_why_not(self, reason: str) -> None:
+        if self._open.keys() == {self._kept_open}:
+            return  # asked for by a search over the whole project: the user looks at no such file
         bundle = self._core.languages.get(self._spec.language)
         if self._why_not != reason and not (bundle is not None and bundle.aside):
             self._why_not = reason

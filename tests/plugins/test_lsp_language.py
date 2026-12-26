@@ -506,6 +506,22 @@ def test_a_missing_default_says_how_to_install(tmp_path):
         plugin.stop()
 
 
+def test_a_missing_server_is_told_of_the_files_one_looks_at_only(tmp_path):
+    fake = Language("fake", ["*.fake"], "", servers=[Server("missing", ["no-such-server-xyz"], install="missing")])
+    core = _core(tmp_path, Languages([fake]))
+    statuses = []
+    core.set_status = statuses.append
+    (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        plugin.wake()  # a search over the whole project
+        assert statuses == [] and core.documents.get("a.fake") is None
+        core.documents.open("a.fake")
+        assert statuses == ["missing not found \u2014 run Install Language Server"]
+    finally:
+        plugin.stop()
+
+
 def test_the_language_forwards_every_code_provider_request():
     from candide.core.code_model import CodeProvider
 
