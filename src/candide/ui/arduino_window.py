@@ -11,6 +11,9 @@ from candide.ui.offers import Offer
 
 LACKS = "arduino.lacks"
 SYSTEM = "arduino"
+_WHICH = {
+    SYSTEM: "Which board is the sketch for?", "fpga": "Which board is the design for?", "platformio": "Which environment is built from now on?",
+}
 _BUILDS = ("arduino.build", "arduino.load")
 _NO_LIBRARY = "Arduino's catalogue has no library for it"
 
@@ -27,7 +30,7 @@ class ArduinoSide:
             return False
         self.w._offers.withdraw(LACKS)
         if isinstance(future.exception(), NoBoard):
-            self.w.status.value = "Which board is the sketch for?"
+            self.w.status.value = _WHICH[SYSTEM]
             self.choose_board(again)
             return True
         if future.exception() is None and future.result().exit_code not in (0, None) and not future.result().cancelled:
@@ -40,7 +43,7 @@ class ArduinoSide:
             self.w._choose(list(boards), lambda row: self._then(f"{system}.use_board", then, board=boards[row]), title)
 
         system = self.w._meson.system
-        title = "Which board is the sketch for?" if system == SYSTEM else "Which board is the design for?"
+        title = _WHICH[system]
         self._ask(f"{system}.boards", offer)
 
     def _show_pins(self, said: str) -> None:

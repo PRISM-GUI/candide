@@ -145,6 +145,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A right click on a diagram acts on what is under the pointer, not on what was chosen before.
 - **Arduino, from the first minute.** The first build asks for the board. A missing library or compiler is named, and one click installs it and
   builds again. "Build > Arduino Library…" and "Arduino Examples…" list what there is. Completion stopped after the first change of a file: it does not any more.
+- **PlatformIO projects.** A folder with a `platformio.ini` is built and loaded with `pio`: Ctrl+B builds, "Build > Board…" picks the environment, errors
+  go to Problems, the board's messages show in the Board panel, and completion knows the framework after the first build.
 - **FPGA, from the first minute.** A folder of Verilog or VHDL files is a project, without a `fpga.toml`. A mistake shows as the file is saved, once and
   in plain words: a missing `;` gave twelve errors at the first simulation. "Run > New Test Bench" writes a first one, and "Build > Board…" asks for the
   board and writes which pin is which port.
@@ -171,6 +173,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Quitting** while a page's diagram was being drawn could end in a crash report.
 - **Empty lists** say why: no change in the Git pane, no wrap, nothing downloaded by CMake, nothing in the outline; "Nothing matches" when a filter hides every row.
 - **Diagrams** can be read while their boxes are not checked, or when no language server answers: they were veiled. Such a box says "unchecked".
+- **Building with make, Go or Node saves the files being edited first**, as with the others: the build used what was on the disk.
 - **Set Up Tools** no longer shows, for an instant, a list from before its last look.
 - **After Homebrew updates Python**, what Candide installed for itself (language servers, debuggers, the spelling checker) starts again: it is offered,
   installed anew in one click, and the next update no longer breaks it. It ended in "No such file or directory: …/candide/tools/bin/python".

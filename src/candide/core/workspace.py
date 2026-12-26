@@ -13,7 +13,7 @@ from candide.core.python_choice import chosen, python_in
 from candide.core.python_folder import python_folder
 
 _LOGGER = logging.getLogger(__name__)
-_SKIPPED = {".git", "__pycache__", ".venv", ".candide", "node_modules"}
+_SKIPPED = {".git", "__pycache__", ".venv", ".candide", "node_modules", ".pio"}
 _VENV_PYTHONS = ("bin/python", "Scripts/python.exe")
 _PACKAGE_FOLDERS = {"site-packages", "dist-packages"}
 

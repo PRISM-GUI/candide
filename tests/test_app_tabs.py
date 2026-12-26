@@ -5,6 +5,8 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.build_system import TITLES
+from candide.ui.menus import said
 from candide.ui.tabs import reads_files
 from test_app_agents import _on_logic_thread
 
@@ -161,3 +163,8 @@ def test_nothing_runs_with_a_file_that_cannot_be_saved(window, monkeypatch):
 )
 def test_which_commands_read_the_files(command, reads):
     assert reads_files(command) is reads
+
+
+@pytest.mark.parametrize("system", TITLES)
+def test_every_build_reads_the_files_and_is_said_in_plain_words(system):
+    assert reads_files(f"{system}.build") and said(f"{system}.build") == "Build"

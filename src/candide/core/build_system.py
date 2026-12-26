@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 # The first one a project has is its own.
-TITLES = {"meson": "Meson", "cmake": "CMake", "cargo": "Cargo", "go": "Go", "fpga": "FPGA", "node": "Node", "arduino": "Arduino", "make": "Make"}
+TITLES = {"platformio": "PlatformIO", "meson": "Meson", "cmake": "CMake", "cargo": "Cargo", "go": "Go", "fpga": "FPGA", "node": "Node", "arduino": "Arduino", "make": "Make"}
+COMMANDS = (*(f"{name}." for name in TITLES), "mcu.")  # what the names of their commands start with
 SET_UP = ("meson", "cmake")  # the user sets up their build folders
 OF_C = (*SET_UP, "make")  # they compile C and C++: clang-tidy reads it, valgrind runs it
 COMPILED = (*SET_UP, "cargo", "go", "make")  # they have programs to build, run, debug and profile
@@ -15,7 +16,7 @@ WITH_TARGETS = (*COMPILED, "node")  # they have something to run
 WITH_TESTS = (*WITH_TARGETS, "fpga")
 CHECKED = ("cargo", "go", *OF_C)  # with a linter: `<name>.check`
 WIPED = (*SET_UP, "cargo", "make")  # what was built can be deleted, and built again
-NO_BUILD = "Candide builds Meson, CMake, Cargo, Go, Node, Arduino and FPGA projects, and those with a Makefile for C or C++, and this is none of them"
+NO_BUILD = "Candide builds Meson, CMake, Cargo, Go, Node, Arduino, PlatformIO and FPGA projects, and those with a Makefile for C or C++, and this is none of them"
 NO_BUILD_FOLDER = "No build folder: set one up first"
 NO_TARGETS = "The project has no program to run"
 

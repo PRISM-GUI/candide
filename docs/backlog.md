@@ -19,7 +19,7 @@ that make sense to that person) and for what the UI and UX can do better. Make C
       instruction, how a structure is laid out
 - [x] An embedded expert: crash addresses with their lines, why an ARM chip faulted, FreeRTOS tasks, what the linker says at the project's line, STM32CubeMX
       projects, a board by its chip, what fills the flash and the RAM, how deep the stack goes. Left: logs through the probe (RTT, SWO), stepping by
-      instruction, PlatformIO and Zephyr projects, the chip's register file (SVD) found and fetched
+      instruction, Zephyr projects, the tests of a PlatformIO project (`pio test`), the chip's register file (SVD) found and fetched
 - [x] A C++ developer who knows PRISM well: the window of the program beside its code, drawn again after each save, also for an agent. Left: a click on a
       widget of the picture that goes to its code, the picture at another size or with the light theme, the tree of widgets
 - [x] A hard-core software optimizer: the time of each line beside the code, what the processor counted (instructions a cycle, branches, caches), the change since the profile before.
@@ -118,6 +118,9 @@ What people reach for without thinking and Candide lacked on 2026-12-25 (looked 
 
 - What a call takes, shown while it is typed, and the other uses of the name under the caret, lit: done 2026-12-25.
 - Long lines wrapped: done the same day (View menu, Alt+Z).
+
+- [ ] A preview of reStructuredText (`.rst`) beside its text, as Markdown has: Sphinx's directives and roles too, links between the pages. Asked for on
+      2026-12-27; Speasy's documentation (`speasy/docs`, 142 files) to try it on.
 
 ## A Herdr client
 

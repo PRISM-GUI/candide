@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from candide.core import build_system
 from candide.ui.quit_window import listed
 
 _KEPT_CLOSED = 50
@@ -15,13 +16,12 @@ _READERS = frozenset(
         "run.window_picture",
     }
 )
-_BUILDERS = ("meson.", "cmake.", "cargo.", "fpga.", "mcu.", "arduino.")
 _NOT_READING = ("cancel", "select", "use_board", "lacking", "libraries", "install_library", "install_compiler", "examples", "setup_choices", "clean", "delete_folder")
 
 
 def reads_files(command: str) -> bool:
     """Whether `command` runs, tests, debugs or builds what is on the disk."""
-    return command in _READERS or (command.startswith(_BUILDERS) and command.partition(".")[2] not in _NOT_READING)
+    return command in _READERS or (command.startswith(build_system.COMMANDS) and command.partition(".")[2] not in _NOT_READING)
 
 
 def question(unsaved: list[str]) -> str:

@@ -107,7 +107,7 @@ class MenuBar:
             "of_c": w._meson.system in OF_C,
             "checks": w._meson.system in CHECKED,
             "wipes": w._meson.system in WIPED,
-            "boards": w._meson.system in ("arduino", "fpga"),
+            "boards": w._meson.system in ("arduino", "platformio", "fpga"),
             "sketch": w._meson.system == "arduino",
             "profiles": w._meson.system == "cargo",
             "modules": w._meson.system == "go" and len(w._meson.call("folders") or []) > 1,

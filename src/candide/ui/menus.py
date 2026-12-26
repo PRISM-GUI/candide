@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "of_c" (one that builds C and C++), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "build_terminal" (Meson's: it says what its programs need), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch or an FPGA project: its board is chosen), "sketch" (the first), "perf" (such a project on Linux), "simulates" (an FPGA project), "proofs" (one with assertions), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "prism" (its programs have windows made with PRISM, or the Python file that is shown does), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "script" (one in Python is), "cells" (a notebook, or a script with "# %%" lines), "pieces" (such a script), "bookmarks" (there is one), "debugged" (a program is or was), "memory" (a program in machine code is debugged: its bytes can be read), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "of_c" (one that builds C and C++), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "build_terminal" (Meson's: it says what its programs need), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch, a PlatformIO or an FPGA project: its board is chosen), "sketch" (the first), "perf" (such a project on Linux), "simulates" (an FPGA project), "proofs" (one with assertions), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "prism" (its programs have windows made with PRISM, or the Python file that is shown does), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "script" (one in Python is), "cells" (a notebook, or a script with "# %%" lines), "pieces" (such a script), "bookmarks" (there is one), "debugged" (a program is or was), "memory" (a program in machine code is debugged: its bytes can be read), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -12,6 +12,8 @@ import re
 import sys
 from collections.abc import Collection, Iterable, Mapping
 from typing import NamedTuple
+
+from candide.core import build_system
 
 
 class Item(NamedTuple):
@@ -419,7 +421,6 @@ def id_of(menu: str, text: str) -> str:
     return next((item.id for item in flat(BAR[menu]) if item.text.replace("&", "") == text), "")
 
 
-_BUILDERS = ("meson.", "cmake.", "cargo.", "go.", "node.", "fpga.", "mcu.", "arduino.")
 _SAID_AS = {"load": "fpga.load", "simulate": "window.simulate", "test": "tests.run", "test_one": "window.run_test", "build_target": "window.build_target", "check": "window.check_code", "stack": "window.program_stack"}
 
 
@@ -450,6 +451,7 @@ _NOT_IN_MENUS = {
     "meson.select": "Choosing the build folder",
     "arduino.use_board": "Choosing the board",
     "fpga.use_board": "Choosing the board",
+    "platformio.use_board": "Choosing the environment",
     "fpga.new_bench": "Writing a test bench",
     "fpga.prove": "Proving the assertions",
     "meson.find_errors": "Running the tests with the compiler's checks",
@@ -499,8 +501,8 @@ _NOT_IN_MENUS = {
 def said(name: str) -> str:
     """The command `name` in the user's words: its menu item, or the name itself."""
     # The ids are Meson's, whatever builds the project: the users' key files name them.
-    by_meson = re.sub(r"^(cmake|cargo|go|node|fpga|arduino)\.", "meson.", name)
-    menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(_BUILDERS) else "", _ITEM_OF.get(name, by_meson))
+    by_meson = re.sub(rf"^({'|'.join(build_system.TITLES)})\.", "meson.", name)
+    menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(build_system.COMMANDS) else "", _ITEM_OF.get(name, by_meson))
     return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id in (name, menu_id)), _NOT_IN_MENUS.get(name) or _NOT_IN_MENUS.get(by_meson, name))
 
 

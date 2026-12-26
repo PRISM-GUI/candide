@@ -189,6 +189,13 @@ Board panel. They are those of the program as last built: load it again after a 
   With [arduino-language-server](https://github.com/arduino/arduino-language-server/releases) and `clangd` on your `PATH`, a sketch has
   completion, errors while you type and jumps to definitions, for the board the sketch names, once the folder is trusted. The `.cpp` and `.h` files
   beside it need only `clangd`.
+- **PlatformIO**: any folder with a `platformio.ini`, built and loaded by [pio](https://platformio.org/install). "Build > Board…" lists the
+  environments of the file and keeps the one you pick for the project, without writing it in `platformio.ini`; `default_envs` chooses when none
+  is picked. Ctrl+B builds that environment and says how full the flash and the RAM are; errors go to Problems, but not the warnings of the
+  libraries below `.pio`. "Build > Load into the Board" writes the program to the board's flash, through the port open in the Board panel, else
+  the only one plugged in. The Board panel listens at the speed of the environment's `monitor_speed`. With `clangd` on your `PATH`, the C and C++ files
+have completion and errors while you type after the first build. Nothing runs in a folder you have not
+  trusted: a `platformio.ini` may run Python scripts. Set Up Tools looks for `pio` on your `PATH` and says how to get it.
 
 `board.toml` makes a Meson or CMake project one for a board:
 
