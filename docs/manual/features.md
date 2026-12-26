@@ -191,7 +191,8 @@ Meson, CMake, Make, Cargo, Go and Node projects build and test from the Build me
 with errors listed in Problems. The first build asks how to set the build folder up, then goes on by itself: the form lists the
 options of the project with their defaults, its cross and native files or its toolchain files, and CMake's presets. When a
 `meson.build` or a `CMakeLists.txt` changes later, one line offers to configure again: a build does it too, but until then C and
-C++ files may show old errors.
+C++ files may show old errors. One line also says when the C or C++ file you look at is not compiled by the build folder in use: Candide
+then reads it as it does a neighbour, and some of its errors may not be real.
 The Meson or CMake panel, on the right, begins with the build folder in use, another one a click away, and how it is set up. Below:
 
 - **Targets**: programs first, then libraries, then the rest, and last the libraries kept in the project; each opens on its source files.

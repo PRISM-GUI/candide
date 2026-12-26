@@ -7,7 +7,7 @@ from __future__ import annotations
 import shlex
 
 from candide.core.ansi import strip_ansi
-from candide.core.build_system import COMPILED, COUNT_LINES, TOOLCHAINS
+from candide.core.build_system import COMPILED, COUNT_LINES, SET_UP, TOOLCHAINS
 from candide.core.trust import Trust
 from candide.core.wrapping import wraps
 from candide.plugins.build_model import BuildModel
@@ -177,11 +177,12 @@ class TestsSide:
         ask = ["-", ASK] if test is not None and test.bad and self.w._failures.can_ask else []
         if not self._by_build(self.w.tests_source.key_of(self.w.tests_rows.selected)):
             return MENU + ask
-        tools = [] if test is None or doc_place(test.id) else ["Debug", "Profile", *([WATCHED] if self.w._watched_runs.has_valgrind() else [])] if self._system in COMPILED else ["Debug"] if self._system == "node" else []
+        tools = [] if test is None or doc_place(test.id) else ["Debug", "Profile"] if self._system in COMPILED else ["Debug"] if self._system == "node" else []
+        watched = [WATCHED] if tools and self._system in SET_UP and self.w._watched_runs.has_valgrind() else []
         place = ["Open"] if test is not None and test.path else []
         again = [UNTIL_IT_FAILS] if self._system in _REPEATED else []
         slow = [NO_LIMIT] if self._system == "meson" and test is not None and test.message.startswith(TIMED_OUT) else []
-        return ["Run", *slow, *again, *tools, *place, *BUILD_MENU[1:], *ask]
+        return ["Run", *slow, *again, *tools, *watched, *place, *BUILD_MENU[1:], *ask]
 
     def _selected_test(self) -> Test | None:
         """None on a row that groups several."""

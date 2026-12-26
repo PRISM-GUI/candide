@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 Users = Mapping[str, list[str]]  # file -> those that include it
 _ASK_SECONDS = 10.0
 _FEATURE = re.compile(r"^#define (_(?:POSIX|UNIX98|XOPEN|GNU|BSD|REENT)\w*) (\w*)$", re.MULTILINE)
-_SOURCES = (".c", ".cc", ".cpp", ".cxx", ".c++")
+SOURCES = (".c", ".cc", ".cpp", ".cxx", ".c++")
 
 
 def commands_file(core: Core) -> pathlib.Path:
@@ -79,7 +79,7 @@ def for_header(root: pathlib.Path, header: str, entry: dict) -> dict:
     if is_msvc(compiler):
         language = ["/TC" if is_c else "/TP"]
     else:
-        language = ["-x", ("c" if is_c else "c++") + ("" if header.endswith(_SOURCES) else "-header")]
+        language = ["-x", ("c" if is_c else "c++") + ("" if header.endswith(SOURCES) else "-header")]
     return {"workingDirectory": folder, "compilationCommand": [compiler, *kept, *language, str(root / header)]}
 
 

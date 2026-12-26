@@ -75,7 +75,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - In a container, "As the free memory allows" and the Monitor count the memory and the processors the container has, not the whole machine's.
 - CMake with Makefiles no longer compiles every file at the same time: as many as there are processors.
 - A build that fails because a Python package is missing offers to install it, or to use the project's environment when CMake was set up with another Python.
-- When a `meson.build` or `CMakeLists.txt` changes after the build was set up (you edited it, or pulled), one line offers to configure again. Until then C and C++ files may show old errors. A build does it too.
+- When a `meson.build` or `CMakeLists.txt` changes after the build was set up (you edited it, or pulled), one line offers to configure again. Until then C and C++ files may show old errors. A build does it too. A file that the build does not compile says so, when it has errors.
 - **Meson and CMake panels.** The build folder in use and how it is set up are at the top. Programs come first in the targets, with buttons to
   build, run and debug, their source files, and the way to the line that makes them. Several options change at once, and those that
   differ from the project's defaults stand out. The libraries the build found are listed with their versions. New: clean, install,

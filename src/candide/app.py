@@ -127,6 +127,7 @@ from candide.ui.papers_side import PapersSide
 from candide.ui.profile_tab import BY_FUNCTION, BY_LINE, COUNTED as PROFILE_COUNTED, HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
 from candide.ui.own_commands_window import OwnCommandsSide
 from candide.ui.run_window import RunSide
+from candide.ui.unbuilt_file import UnbuiltFile
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
 from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tab import COMMAND as _WINDOW_PICTURE, WINDOW_KEY, WindowSide
@@ -547,6 +548,7 @@ class _Window(prism.Model):
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
         self._fitting = FittingPanels(self)
+        self._unbuilt = UnbuiltFile(self)
         self.layout.value, places = self._initial_layout()
         places["closed"] = self._closed_with_held_back(self.layout.value, places)
         for part, value in places.items():
@@ -1511,6 +1513,7 @@ class _Window(prism.Model):
 
     def _build_folder_changed(self) -> None:
         self._meson.refresh()
+        self._unbuilt.build_changed()
         self._start.project.refresh()
 
     def _build_chosen(self, label: str) -> None:
@@ -2649,6 +2652,7 @@ class _Window(prism.Model):
         self._look_again(self._path, after=0.0)
         self._git.shown(self._path)
         self._outline.shown(self._path)
+        self._unbuilt.look()
         self._reveal_file(path if self._notebooks.has(path) else self._path)
         self._file_pages.chosen(path)
         self._memory.shown(path)
@@ -2895,6 +2899,7 @@ class _Window(prism.Model):
         self.problems_source.set_files(found)
         self._news.problems_changed(before, self.problems_source.errors(paths), self._path)
         self._show_problems()
+        self._unbuilt.look()
         ran = self.core.facts.of_files(paths, coverage_model.KIND)
         if any([self.tree_source.set_coverage(path, coverage_model.counts(facts)) for path, facts in ran.items()]):
             self.files.refresh()
