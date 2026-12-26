@@ -10,6 +10,7 @@ from dataclasses import replace
 
 import psutil
 
+from candide.core import machine as limits
 from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
@@ -192,8 +193,7 @@ def _mb(memory: int) -> int:
 
 
 def machine() -> Machine:
-    memory = psutil.virtual_memory()
-    return Machine(psutil.cpu_count() or 1, memory.total, memory.available)
+    return Machine(limits.processors(), *limits.memory())
 
 
 def read_processes() -> list[Reading]:

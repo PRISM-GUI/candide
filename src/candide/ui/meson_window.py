@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 import prism
 
+from candide.core import build_limit
 from candide.core.build_system import NO_BUILD, SET_UP, TITLES, TOOLCHAINS, build_command, build_system
 from candide.core.trust import Trust
 from candide.ui.offers import Offer
@@ -21,6 +22,7 @@ _PACKAGES = "node.packages"  # the offer to install them
 _BUILD = "build.setup"  # the offer to set the build up
 _NOT_SET_UP = "The build is not set up yet: until it is, C and C++ files may show errors that are not real."
 _OUTDATED = "build.outdated"
+_MEMORY = "build.memory"
 _BUILD_FILES = {
     "meson": ("meson.build", "meson_options.txt", "meson.options", "*.wrap"),
     "cmake": ("CMakeLists.txt", "*.cmake"),
@@ -164,6 +166,8 @@ class MesonSide:
             self._read_dependencies()
         if self.w._tests is not None:
             self.w._tests.build_changed(model)
+        if self.w._python is not None:
+            self.w._python.check_build()
 
     def _offer_setup(self) -> None:
         if self.w.core.workspace.active_build is not None:
@@ -187,6 +191,20 @@ class MesonSide:
             lambda: self.w._run_command(self.command("reconfigure"), worker=self.w.core.builder),
             "Not now", kept=False, refuse=lambda: setattr(self, "_left_old", frozenset(changed)), first=True,
         ))
+
+    def lacked_memory(self, again: Callable[[], object]) -> None:
+        """After a build that ran out of memory; `again` starts it once more."""
+        settings = self.w.core.settings
+        if (fewer := build_limit.fewer(settings.current.build_jobs)) is None:
+            return
+
+        def build() -> None:
+            settings.set("build_jobs", fewer)
+            again()
+
+        text = "The memory ran out while compiling: fewer files at once need less. Settings > \"Files compiled at once\" keeps it so."
+        button = f"Build again, {build_limit.files_at_once(fewer)} at once"
+        self.w._offers.make(Offer(_MEMORY, text, button, build, "Not now", kept=False, first=True))
 
     def _offer_packages(self) -> None:
         if not (command := self.w.core.commands.run("node.lacks")):

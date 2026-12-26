@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import pathlib
+import re
 import xml.etree.ElementTree as ElementTree
 
 from candide.plugins.build_model import (
@@ -28,6 +29,8 @@ RESULTS_FILE = pathlib.PurePath(".cmake/candide-results.xml")  # what `ctest --o
 CONFIGURATION = "configuration"
 COVERAGE = "--coverage"  # the option that puts this flag among the compilers' own
 FLAGS = ("CMAKE_CXX_FLAGS", "CMAKE_C_FLAGS")
+_PYTHON = re.compile(r"^(_Python3?_EXECUTABLE|PYTHON_EXECUTABLE):\w+=(.*)$", re.MULTILINE)
+FORGET_PYTHON = ("-U", "_Python*", "-U", "Python*_EXECUTABLE", "-U", "PYTHON_EXECUTABLE")  # CMake looks for one once, then keeps it
 _REPLY = pathlib.PurePath(".cmake/api/v1/reply")
 
 # In Meson's words, which the window and the run commands know.
@@ -56,6 +59,12 @@ def read_model(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText, co
         results=tuple(_results(read_text(folder / RESULTS_FILE))),
         options=tuple(_made_options(replies.get("codemodel"), configuration) + _options(replies.get("cache"))),
     )
+
+
+def python_of(cache: str | None) -> str:
+    """The Python that the project's CMake files found, or were given; "" when they look for none."""
+    found = {name: value for name, value in _PYTHON.findall(cache or "") if value and not value.endswith("-NOTFOUND")}
+    return next((found[name] for name in ("_Python_EXECUTABLE", "_Python3_EXECUTABLE", "PYTHON_EXECUTABLE") if name in found), "")
 
 
 def source_folder(cache: str | None) -> str | None:
@@ -202,6 +211,7 @@ def _tests(said: object, root: pathlib.Path) -> list[Test]:
             command=tuple(map(str, test.get("command", []))),
             folder=str(_property(test, "WORKING_DIRECTORY") or ""),
             environment=tuple((name, value) for name, _, value in (str(each).partition("=") for each in _property(test, "ENVIRONMENT") or [])),
+            brings_others=bool(_property(test, "FIXTURES_REQUIRED")),
         )
         for test in said.get("tests", [])
     ]

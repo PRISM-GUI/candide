@@ -117,3 +117,26 @@ def test_configuring_again_is_offered_when_a_build_file_changed(tmp_path, monkey
             assert not told("meson.build")
     finally:
         window.close()
+
+
+def test_a_build_that_ran_out_of_memory_is_offered_with_fewer_files_at_once(window, monkeypatch):
+    from candide.core import build_limit
+    from candide.plugins.meson_jobs import RunResult
+
+    monkeypatch.setattr(build_limit.machine, "memory", lambda: (1 << 40, 7 << 30))
+    monkeypatch.setattr(build_limit.machine, "processors", lambda: 8)
+    results = [RunResult("ninja", 1, False, 2.0, out_of_memory=True), RunResult("ninja", 0, False, 2.0)]
+    ran = []
+    run = window.core.commands.run
+
+    def stand_in(name, /, **given):
+        return (ran.append(window.core.settings.current.build_jobs) or results.pop(0)) if name == "meson.build" else run(name, **given)
+
+    monkeypatch.setattr(window.core.commands, "run", stand_in)
+    with prism.headless(window, timeout=20) as app:
+        window._post(lambda: window._run_command("meson.build", worker=window.core.builder))
+        app.wait_until(lambda: window.of_there.value and "memory ran out" in window.of_text.value, 5)
+        assert window.of_yes.text == "Build again, 3 at once" and "the memory ran out" in window.status.value
+        window.of_yes.value += 1
+        app.wait_until(lambda: ran == [0, build_limit.BY_MEMORY] and "done" in window.status.value, 5)
+        assert "memory" not in window.of_text.value or not window.of_there.value

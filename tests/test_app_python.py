@@ -10,6 +10,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.refused import is_refused
 from candide.core.trust import Trust
+from candide.plugins.meson_jobs import RunResult
 from candide.ui.offers import Offer
 from candide.core.workspace import project_python
 from candide.plugins.python_envs import Environment
@@ -153,7 +154,7 @@ def test_tests_without_pytest_offer_to_install_it_then_run(tmp_path, monkeypatch
 
 
 def _offers_for(window, app, modules):
-    window._post(lambda: window._python.tests_lack(modules, lambda: None))
+    window._post(lambda: window._python.lacks("The tests need", modules, lambda: None))
     app.wait_until(lambda: modules[0] in window.of_text.value and window.of_there.value, 10)
     return window.of_yes.text
 
@@ -174,7 +175,7 @@ def test_tests_that_do_not_find_the_project_offer_to_install_it(tmp_path, monkey
     window = build_window(open_workspace(tmp_path))
     try:
         with prism.headless(window, timeout=30) as app:
-            window._post(lambda: window._python.tests_lack(("numpy",), lambda: None))  # its package may have another name
+            window._post(lambda: window._python.lacks("The tests need", ("numpy",), lambda: None))  # its package may have another name
             assert _offers_for(window, app, ("demo", "numpy")) == "Install it"
             window.of_yes.value += 1
             app.wait_until(lambda: window.status.value == "The project is installed", 10)
@@ -345,5 +346,40 @@ def test_the_module_written_in_rust_is_built_when_the_tests_need_it(tmp_path, mo
             window.of_yes.value += 1
             app.wait_until(lambda: window.status.value == "The Rust module is installed", 10)
             assert (tmp_path / "built").read_text().startswith(f"develop in {tmp_path}/.venv") if there else "-e ." in (bin / "asked").read_text()
+    finally:
+        window.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
+def test_a_cmake_build_with_another_python_is_offered_the_environment(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\ndependencies = ["numpy"]\n')
+    (tmp_path / "CMakeLists.txt").write_text("project(demo NONE)\n")
+    _fake_environment(tmp_path, _NO_PYTEST)
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    ran, used = [], ["/usr/bin/python3.15"]
+    run = window.core.commands.run
+
+    def stand_in(name, /, **given):
+        if name == "cmake.python":
+            return used[0]
+        if name == "cmake.build":
+            ran.append(name)
+            return RunResult("cmake", 1, False, 1.0, not_found=("numpy",)) if len(ran) == 1 else RunResult("cmake", 0, False, 1.0)
+        if name == "cmake.use_environment":
+            ran.append(name)
+            used[0] = str(tmp_path / ".venv/bin/python3")
+            return RunResult("cmake", 0, False, 1.0)
+        return run(name, **given)
+
+    monkeypatch.setattr(window.core.commands, "run", stand_in)
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._run_command("cmake.build", worker=window.core.builder))
+            app.wait_until(lambda: window.of_there.value and window.of_text.value.startswith("The build needs numpy. The build uses /usr/bin/python3.15, not"), 10)
+            window.of_yes.value += 1
+            app.wait_until(lambda: ran == ["cmake.build", "cmake.use_environment", "cmake.build"], 10)
+            window._post(window._python.check_build)
+            app.wait_until(lambda: "/usr/bin/python3.15" not in window.of_text.value or not window.of_there.value, 10)
     finally:
         window.close()

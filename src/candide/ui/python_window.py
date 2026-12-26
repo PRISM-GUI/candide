@@ -27,7 +27,8 @@ _CREATE = "python.create_environment"
 _OUTDATED = "python.dependencies"
 _ITSELF = "python.itself"
 _RUST = "python.rust_module"
-_LACKING = "python.tests_lack"
+_LACKING = "python.lacks"
+_OF_BUILD = "python.of_build"
 _ANOTHER = "Another folder\u2026"
 _AUTOMATIC = "The one in the project's folder"
 
@@ -63,6 +64,7 @@ class PythonSide:
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-python")
         self._unsubscribe = envs.observe(lambda: window._post(self.refresh))
         self._project = None
+        self._build_switched = False
         self._packages = PackagesSide(window, envs, self)
         if not self.there:
             window.core.panels.hold_back(PANEL)
@@ -109,6 +111,35 @@ class PythonSide:
             w._offers.make(Offer(_OUTDATED, _outdated_text(now), "Install them", self._update))
         else:
             w._offers.withdraw(_OUTDATED)
+        self.check_build()
+
+    def check_build(self) -> None:
+        """CMake keeps the Python it found when the build was set up, before there was an environment say."""
+        used = self._python_of_build()
+        if not used:
+            self.w._offers.withdraw(_OF_BUILD)
+        elif not self._build_switched:
+            self.w._offers.make(Offer(_OF_BUILD, self._other_python(used), "Use the environment", self._switch_build))
+
+    def _python_of_build(self) -> str:
+        """The Python of the build, when it is not the project's; else ""."""
+        now, root = self._envs.current.python, self._envs.root
+        if now is None or self._envs.making or self.w._meson.system != "cmake" or not Trust().trusts(root):
+            return ""
+        used = self.w.core.commands.run("cmake.python")
+        return used if used and pathlib.PurePath(used).parent != now.parent else ""  # by name: an environment's Python is a link
+
+    def _other_python(self, used: str) -> str:
+        return f"The build uses {used}, not the project's Python environment ({self._envs.current.folder})."
+
+    def _switch_build(self, then: Callable[[], None] = lambda: None) -> None:
+        self._build_switched = True  # a project may name its Python itself: not offered again and again
+
+        def switched(done: Future) -> None:
+            if not done.exception() and done.result().exit_code == 0:
+                self.w._post(then)
+
+        self.w._run_command("cmake.use_environment", worker=self.w.core.builder).add_done_callback(switched)
 
     def submit(self, work: Callable[..., object], *args: object) -> Future:
         """One change of the environment at a time."""
@@ -132,25 +163,28 @@ class PythonSide:
         text = f"This needs {package}, which is not in the project's Python environment: {self._command(package)}"
         self.w._offers.make(Offer(key, text, "Install it", lambda: self._install(package, then=then), first=True))
 
-    def tests_lack(self, modules: tuple[str, ...], again: Callable[[], None]) -> None:
-        """Some tests failed without `modules`. What the project declares and lacks has its own offer; the name of a
+    def lacks(self, who_needs: str, modules: tuple[str, ...], again: Callable[[], object]) -> None:
+        """`who_needs`: "The tests need" or "The build needs"; it failed without `modules`. What the project declares and lacks has its own offer; the name of a
         module does not tell which package to install, unless the project says it."""
         now, project = self._envs.current, self._envs.project()
         named = ", ".join(modules[:_NAMED])
         if project is None:
             return
         if now.python is None:
-            text = f"The tests need {named}, and the project has no Python environment: Candide can make one and install what it needs."
+            text = f"{who_needs} {named}, and the project has no Python environment: Candide can make one and install what it needs."
             self.w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show, first=True))
+        elif (used := self._python_of_build()) and not self._build_switched:
+            text = f"{who_needs} {named}. {self._other_python(used)}"
+            self.w._offers.make(Offer(_OF_BUILD, text, "Use the environment", lambda: self._switch_build(again), first=True))
         elif rust := rust_modules(self._envs.folder).intersection(modules):
             how = "maturin develop" if building(now.python)[-1] == "develop" else "pip install -e ."
-            text = f"The tests need {', '.join(rust)}, which this project writes in Rust and has not built: {how}"
+            text = f"{who_needs} {', '.join(rust)}, which this project writes in Rust and has not built: {how}"
             self.w._offers.make(Offer(_RUST, text, "Build it", lambda: self._build_module(again), first=True))
         elif project.package and any(_holds(self._envs.folder, module) for module in modules):
-            text = f"The tests do not find {named}: the project itself is not installed in its Python environment ({now.folder})."
+            text = f"{who_needs} {named}: the project itself is not installed in its Python environment ({now.folder})."
             self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(again), first=True))
         elif packages := packages_for(self._envs.root, self._envs.folder, project, modules):
-            text = f"The tests need {', '.join(packages)}, not in the project's Python environment: {self._command(*packages.values())}"
+            text = f"{who_needs} {', '.join(packages)}, not in the project's Python environment: {self._command(*packages.values())}"
             self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*packages.values(), then=again), first=True))
 
     def _install_itself(self, then: Callable[[], None]) -> None:

@@ -4,13 +4,17 @@ import json
 import pathlib
 import shutil
 import subprocess
+import sys
 import time
 
 import pytest
 
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
-from candide.plugins.cmake_model import read_model
+from candide.plugins import cmake
+from candide.plugins.build_model import BuildModel, Target, Test
+from candide.plugins.cmake_model import python_of, read_model
+from candide.plugins.cmake_test_programs import targets_of_tests
 from tests_helpers_cmake import make_project
 
 pytestmark = pytest.mark.skipif(shutil.which("cmake") is None, reason="needs cmake")
@@ -333,3 +337,108 @@ def test_the_build_files_changed_since_the_folder_was_made_are_told(opened, proj
     file.write_text(file.read_text().replace("FATAL_ERROR no", "STATUS yes"))
     assert run("cmake.reconfigure").exit_code == 0
     assert run("cmake.outdated") == []
+
+
+def _model(*tests):
+    targets = (Target("t1", "executable", "1", ("tests/t1",)), Target("t2", "executable", "2", ("/elsewhere/t2",)), Target("lib", "shared library", "3", ("lib.so",)))
+    return BuildModel(pathlib.Path("/p/b"), targets=targets, tests=tests)
+
+
+def _nothing(_path):
+    return None
+
+
+def test_what_a_test_runs_is_enough_to_build():
+    one, two = Test("one", command=("/p/b/tests/t1", "--x")), Test("two (1)", command=("/elsewhere/t2",))
+    assert targets_of_tests(_model(one, two), ["one"], _nothing) == ["t1"]
+    assert targets_of_tests(_model(one, two), ["one", "two (1)"], _nothing) == ["t1", "t2"]
+
+
+def test_the_program_may_be_started_by_another():
+    wrapped = Test("w", command=("/usr/bin/sh", "/p/out.sh", "./t1"), folder="/p/b/tests")
+    elsewhere = Test("e", command=("mpirun", "-n", "2", "./t1"), folder="/p/b")
+    assert targets_of_tests(_model(wrapped), ["w"], _nothing) == ["t1"]
+    assert targets_of_tests(_model(elsewhere, wrapped), ["w", "e"], _nothing) == []
+    files = {"/p/b/CTestTestfile.cmake": 'add_test([=[w]=] "sh" "/p/out.sh" "./t1")\n'}
+    assert targets_of_tests(_model(Test("w", folder="/p/b/tests")), ["w"], lambda path: files.get(path.as_posix())) == ["t1"]
+
+
+def test_a_test_that_may_need_more_builds_everything():
+    others = [Test("py", command=("/usr/bin/python3", "x.py")), Test("fixed", command=("/p/b/tests/t1",), brings_others=True), Test("unknown")]
+    for test in others:
+        assert targets_of_tests(_model(test, Test("one", command=("/p/b/tests/t1",))), [test.name, "one"], _nothing) == []
+    assert targets_of_tests(_model(), ["gone"], _nothing) == []
+
+
+def test_the_program_of_a_test_never_built_is_read_from_what_cmake_wrote():
+    files = {
+        "/p/b/CTestTestfile.cmake": 'subdirs("tests")\nsubdirs("../../etc")\nsubdirs("/etc")\n',
+        "/p/b/tests/CTestTestfile.cmake": 'add_test([=[a (1)]=] "/p/b/tests/t1" "--x")\nset_tests_properties([=[a (1)]=] PROPERTIES A "b")\nadd_test(old "/elsewhere/t2")\nadd_test(py "/usr/bin/python3" "x")\nsubdirs("../tests")\n',
+    }
+    asked = []
+
+    def read(path):
+        asked.append(path.as_posix())
+        return files.get(path.as_posix())
+
+    model = _model(Test("a (1)"), Test("old"), Test("py"))
+    assert targets_of_tests(model, ["a (1)", "old"], read) == ["t1", "t2"]
+    assert targets_of_tests(model, ["py"], read) == []
+    assert set(asked) == set(files)
+
+
+def test_running_one_test_builds_only_its_program(opened, project):
+    core = opened()
+    run = core.commands.run
+    run("cmake.setup", name="build")
+    file = project / "CMakeLists.txt"
+    file.write_text(file.read_text() + "add_executable(broken broken.cpp)\n")
+    (project / "broken.cpp").write_text("no\n")
+    assert run("cmake.build").exit_code != 0
+    result = run("cmake.test_one", name="good")
+    assert result.exit_code == 0 and not result.failed_tests, result
+    assert run("cmake.test").exit_code != 0  # all of them need all of it
+
+
+def test_make_is_told_how_many(opened, project, monkeypatch):
+    core = opened()
+    (project / "b").mkdir()
+    plugin = core.commands._commands["cmake.build"].function.__self__
+    monkeypatch.setattr(cmake.machine, "processors", lambda: 7)
+    assert plugin._build_argv(project / "b", [])[-2:] == ["--parallel", "7"]
+    (project / "b" / "build.ninja").touch()
+    assert "--parallel" not in plugin._build_argv(project / "b", [])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="an environment's folders are named otherwise")
+def test_the_project_s_environment_takes_the_place_of_the_python_found_first(opened, project):
+    Trust().trust(project)
+    file = project / "CMakeLists.txt"
+    run = opened().commands.run
+    run("cmake.setup", name="build")
+    assert run("cmake.python") == ""
+    file.write_text(file.read_text() + "find_package(Python3 REQUIRED COMPONENTS Interpreter)\n")
+    run("cmake.reconfigure")
+    first = run("cmake.python")
+    assert first and str(project) not in first
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", project / ".venv"], check=True)
+    run("cmake.reconfigure")
+    assert run("cmake.python") == first  # CMake keeps it
+    assert run("cmake.use_environment").exit_code == 0
+    assert pathlib.Path(run("cmake.python")).parent == project / ".venv/bin"
+
+
+def test_the_python_of_a_build_is_read_in_the_cache():
+    assert python_of(None) == python_of("A:STRING=x\n_Python_EXECUTABLE:INTERNAL=\n") == python_of("PYTHON_EXECUTABLE:FILEPATH=PYTHON_EXECUTABLE-NOTFOUND\n") == ""
+    assert python_of("PYTHON_EXECUTABLE:FILEPATH=/old/python\n_Python3_EXECUTABLE:INTERNAL=/usr/bin/python3\n") == "/usr/bin/python3"
+    assert python_of("X_PYTHON_EXECUTABLE:FILEPATH=/no\nPYTHON_EXECUTABLE:FILEPATH=/old/python\n") == "/old/python"
+
+
+def test_a_build_says_the_module_its_script_lacked(opened, project):
+    run = opened().commands.run
+    (project / "make.py").write_text("import surely_not_there\n")
+    file = project / "CMakeLists.txt"
+    file.write_text(file.read_text() + f'add_custom_target(data ALL COMMAND "{sys.executable}" ${{CMAKE_SOURCE_DIR}}/make.py)\n')
+    run("cmake.setup", name="build")
+    result = run("cmake.build")
+    assert result.not_found == ("surely_not_there",) and "not installed: surely_not_there" in str(result)

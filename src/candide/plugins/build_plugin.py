@@ -171,7 +171,8 @@ class BuildPlugin:
             errors, warnings = ([fact for fact in found if fact.data["severity"] == severity] for severity in ("error", "warning"))
             own = sum(not is_vendored(fact.location.path) for fact in warnings)
             others = f"{len(warnings) - own}{'' if own else ' warnings'} in its libraries" if len(warnings) > own else ""
-            return result_of(finished, errors=len(errors), warnings=own, note=", ".join(filter(None, [others, took, self._note(folder, finished)])))
+            lacking = modules_not_found(finished.lines) if finished.exit_code else ()  # scripts of the build
+            return result_of(finished, not_found=lacking, errors=len(errors), warnings=own, note=", ".join(filter(None, [others, took, self._note(folder, finished)])))
 
         return self._on_active(argv_of, True, facts)
 
@@ -342,7 +343,8 @@ class BuildPlugin:
 
 
 def result_of(finished: Finished, command: str = "", **counts) -> RunResult:
-    return RunResult(command, finished.exit_code, finished.cancelled, finished.seconds, **counts)
+    lacked = finished.exit_code != 0 and build_limit.ran_out(finished.lines)
+    return RunResult(command, finished.exit_code, finished.cancelled, finished.seconds, out_of_memory=lacked, **counts)
 
 
 def _failure(test: str, place: tuple[str, int], said: str) -> Fact:

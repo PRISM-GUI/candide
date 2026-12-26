@@ -11,6 +11,7 @@ import pathlib
 import queue
 import re
 import threading
+from collections.abc import Callable
 
 import prism
 from prism import icons
@@ -200,6 +201,7 @@ _UPDATE_SERVERS = "language.update_servers"
 _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
+_BUILDS = (".build", ".build_target", ".wipe_rebuild")
 _RUN_COMMANDS = (
     "run.file", "run.target", "run.own", "run.again", "run.profile_file", "run.profile_target", "run.profile_compiling", "run.open_profile", "python.create_environment", "window.stop",
     "tests.run", "tests.run_failed", "tests.find", "tests.stop",
@@ -879,7 +881,7 @@ class _Window(prism.Model):
         self._busy = self.status.value = f"{menus.said(name)}\u2026"
         future = self._submitted(name, worker or self._runner, args)
         future.add_done_callback(
-            lambda future: self._post(lambda: self._command_done(name, future))
+            lambda future: self._post(lambda: self._command_done(name, future, functools.partial(self._run_command, name, worker=worker, **args)))
         )
         return future
 
@@ -899,7 +901,7 @@ class _Window(prism.Model):
         if self._busy and self.status.value.startswith(self._busy):
             self.status.value = f"{self._busy} {said}"
 
-    def _command_done(self, name: str, future) -> None:
+    def _command_done(self, name: str, future, again: Callable[[], object] = lambda: None) -> None:
         self._busy = ""
         try:
             result = future.result()
@@ -910,6 +912,10 @@ class _Window(prism.Model):
             _LOGGER.exception("command %s failed", name)
             self.status.value = f"{menus.said(name)} failed: {error}"
             return
+        if getattr(result, "out_of_memory", False):
+            self._meson.lacked_memory(again)
+        if self._python is not None and name.endswith(_BUILDS) and (modules := getattr(result, "not_found", ())):
+            self._python.lacks("The build needs", modules, again)
         if name in _RUN_COMMANDS:
             self.status.value = summary(result)
         elif name == "project.update":

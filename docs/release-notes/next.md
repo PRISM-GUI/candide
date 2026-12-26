@@ -42,10 +42,15 @@ Not released yet. It needs prism-gui 0.1.18.
   `pip install` lines of its CI. This works for the Python tests of Meson and CMake projects too.
 - The Python part of a library in another language is found: when the opened folder is no Python project and one folder below it is (`python/`, `crates/demo-py`), its
   environment, packages and pytest settings are the project's.
+- Running one CMake test builds only the program it runs, not the whole project; also when `mpirun`, `valgrind` or a script starts it.
+- A build that runs out of memory says so, and one click builds again with fewer files at once.
+- In a container, "As the free memory allows" and the Monitor count the memory and the processors the container has, not the whole machine's.
+- CMake with Makefiles no longer compiles every file at the same time: as many as there are processors.
+- A build that fails because a Python package is missing offers to install it, or to use the project's environment when CMake was set up with another Python.
 - When a `meson.build` or `CMakeLists.txt` changes after the build was set up (you edited it, or pulled), one line offers to configure again. Until then C and C++ files may show old errors. A build does it too.
 - C and C++ files of a project built with GCC no longer show "Unknown argument" on their first line: options that only the project's own compiler knows are its business.
 - Builds use the project's Python environment, as the Terminal panel does: Meson and CMake find the Python that has the project's packages. An older build
-  folder keeps the Python it was made with until "Reconfigure".
+  folder keeps the Python it was made with until "Reconfigure"; for CMake, which would keep it even then, one line offers the switch.
 - Tests that read what a program prints no longer fail in Candide only: it asked every program for colours, and now asks the tests' runner alone.
 - "Run All Tests" leaves out the tests of the libraries kept in the project (`subprojects/`, `third_party/`…); one can still be run by its name.
 - The colours of the languages, fetched when Candide starts the first time, come in a few seconds, and go on at the next start when the window was closed meanwhile:

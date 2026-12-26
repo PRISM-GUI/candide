@@ -10,12 +10,15 @@ import re
 import shutil
 import threading
 
+from candide.core import machine
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.cmake_model import (
+    FORGET_PYTHON,
     input_files,
+    python_of,
     last_reply,
     CONFIGURATION,
     COVERAGE,
@@ -33,6 +36,7 @@ from candide.plugins.cmake_model import (
 )
 from candide.plugins.cmake_dependencies import Dependency, read_dependencies
 from candide.plugins.cmake_presets import Preset, read_presets
+from candide.plugins.cmake_test_programs import targets_of_tests
 from candide.plugins.meson import ninja_env
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.stale_build import changed_since
@@ -110,6 +114,7 @@ class CMakePlugin(BuildPlugin):
         self._register({
             "presets": (self.presets, False), "setup_preset": (self.setup_preset, True),
             "dependencies": (self.dependencies, False),
+            "python": (self.python, False), "use_environment": (self.use_environment, True),
             "build_preset": (self.build_preset, True), "test_preset": (self.test_preset, True),
         })
 
@@ -199,6 +204,15 @@ class CMakePlugin(BuildPlugin):
         """Run CMake again on the active folder (after a CMakeLists.txt change)."""
         return self._configured(lambda folder: [program("cmake"), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", str(folder)])
 
+    def python(self) -> str:
+        """The Python the active folder was set up with, "" when the project asks CMake for none."""
+        folder = self._core.workspace.active_build
+        return "" if folder is None else python_of(self._core.runner.read_text(folder.path / "CMakeCache.txt"))
+
+    def use_environment(self) -> RunResult:
+        """Run CMake again on the active folder, to use the project's Python environment instead of the Python it found first."""
+        return self._configured(lambda folder: [program("cmake"), *FORGET_PYTHON, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", str(folder)])
+
     def wipe_rebuild(self) -> RunResult:
         """Set the active folder up again from nothing (`cmake --fresh`, which forgets the options
         set in it), then build everything again."""
@@ -271,7 +285,7 @@ class CMakePlugin(BuildPlugin):
         return changed_since(self._root, input_files(folder, self._core.runner.read_text), last_reply(folder))
 
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
-        jobs = [] if (folder / "build.ninja").is_file() else ["--parallel", *([str(most)] if (most := self._most_at_once) else [])]  # make builds one at a time else
+        jobs = [] if (folder / "build.ninja").is_file() else ["--parallel", str(self._most_at_once or machine.processors())]  # make builds one at a time else, and as many as it can without a number
         return [program("cmake"), "--build", str(folder), *self._config(folder, "--config"), *jobs, *(["--target", *targets] if targets else [])]
 
     def _compile(self, targets: list[str]) -> RunResult:
@@ -291,7 +305,7 @@ class CMakePlugin(BuildPlugin):
         return result
 
     def _test(self, names: list[str]) -> RunResult:
-        built = self._compile([])  # ctest runs what is there, be it older than the files
+        built = self._compile(self._targets_of(names))  # ctest runs what is there, be it older than the files
         if _stopped(built):
             return built
         chosen = ["-R", f"^({'|'.join(map(_quoted, names))})$"] if names else []
@@ -299,9 +313,14 @@ class CMakePlugin(BuildPlugin):
             names,
             lambda folder: [
                 "--test-dir", str(folder), *self._config(folder, "-C"), "--no-tests=ignore",
-                "--parallel", str(os.cpu_count() or 1), *chosen,
+                "--parallel", str(machine.processors()), *chosen,
             ],
         )
+
+    def _targets_of(self, names: list[str]) -> list[str]:
+        """What to build to run these tests: their programs, or everything when it is not known to be enough."""
+        model = self.model()
+        return targets_of_tests(model, names, self._core.runner.read_text) if names and model is not None else []
 
     def _ctest(self, names: list[str], asked) -> RunResult:
         """`names`: empty when all tests run, for the history."""
