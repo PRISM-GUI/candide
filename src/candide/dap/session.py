@@ -79,10 +79,11 @@ class DebugSession:
         helper: str = "",
         waits: Callable[[int], None] | None = None,
         stop_at: tuple[str, int] | None = None,
+        registers_at: Callable[[int, int], str] = lambda _address, _size: "",
     ):
         """`waits`: told the port of this machine where the adapter waits for the program to connect. `stop_at`: a line to stop at once, as well as
         at the breakpoints. `in_terminal`: starts the program for an adapter that was asked to have it there. `reads_only`: no expression but what
-        the user types changes anything, whoever wrote it and when."""
+        the user types changes anything, whoever wrote it and when. `registers_at`: what of a board's chip has registers among these bytes."""
         self._argv, self._cwd, self._env = argv, cwd, env
         self._request, self._arguments = _launch_request(launch)
         self._is_crash = "coreFile" in self._arguments  # what is left of a program that ended: nothing runs again
@@ -115,7 +116,7 @@ class DebugSession:
         self._sent: dict[str, dict] = {}  # the last request of each file, to send none twice
         self._asked: dict[int, tuple[str, int]] = {}  # an adapter's breakpoint id -> (file, line)
         self._sent_filters: list[str] | None = None  # the filters the adapter has, to send none twice
-        self._memory = ProgramMemory(self, helper, lambda ability: self._capabilities.get(ability))
+        self._memory = ProgramMemory(self, helper, lambda ability: self._capabilities.get(ability), registers_at)
         self._temporary = stop_at  # run to cursor's breakpoint: never saved or shown
 
     @property

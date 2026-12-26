@@ -188,6 +188,10 @@ _POSTED = {
         lambda w: w._debug.show_running(),
         "Debugs a program that runs already: picks one. It goes on running afterwards.",
     ),
+    "window.manual_page": (
+        lambda w: w._go_chosen("Manual Page"),
+        "Shows what `man` says of the function of C at the caret.",
+    ),
     "window.show_value": (
         lambda w: w._debug.chosen("Show Value as Table"),
         "Shows the value of the name at the caret, in the paused program, as a table with a plot.",

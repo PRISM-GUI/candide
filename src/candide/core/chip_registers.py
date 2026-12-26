@@ -85,6 +85,25 @@ class Chip:
     peripherals: tuple[Peripheral, ...]
 
 
+# Where the chips Candide loads have their registers: Arm Cortex-M (with what the processor itself has there), ESP32 and RP2040.
+_USUAL_PLACES = ((0x3FF00000, 0x3FF80000), (0x40000000, 0x61000000), (0xD0000000, 0xD1000000), (0xE0000000, 0x100000000))
+_OF_THE_PROCESSOR = _USUAL_PLACES[-1]  # its maker's file leaves those out
+
+
+def registers_at(chip: Chip | str | None, address: int, size: int) -> str:
+    """What has registers among these bytes, "" for nothing: to read one may act on the chip. `chip`: a text or None when its own are not known."""
+    end = address + size
+    if any(address < last and end > first for first, last in ((_OF_THE_PROCESSOR,) if isinstance(chip, Chip) else _USUAL_PLACES)):
+        return "the chip"
+    if not isinstance(chip, Chip):
+        return ""
+    return next((each.name for each in chip.peripherals if each.base < end and _reaches(each, address, end)), "")
+
+
+def _reaches(peripheral: Peripheral, address: int, end: int) -> bool:
+    return any(register.address < end and register.address + register.size > address for register in peripheral.registers())
+
+
 def file_for(chip: str, paths: Iterable[str]) -> str:
     """The SVD file of a chip among these: its maker's name for a whole line of them, "STM32F7x6" for the STM32F746NG. "" for none."""
     return max((path for path in paths if _is_of(pathlib.PurePosixPath(path), chip)), key=_how_exact, default="")

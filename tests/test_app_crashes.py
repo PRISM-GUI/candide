@@ -94,3 +94,15 @@ def test_memory_that_cannot_be_read_says_why(window, monkeypatch):
     with prism.headless(window, timeout=40) as app:
         _on_logic_thread(window, app, lambda: window._file_pages.open_memory("none"))
         app.wait_until(lambda: window._file_pages._pages["memory:none"].note.value == "the program has no memory at 0x0", 10)
+
+
+def test_the_manual_page_of_the_name_at_the_caret_is_a_tab(window, monkeypatch):
+    monkeypatch.setattr("candide.ui.manual_tab.manual_page", lambda name, _root: f"{name}(3)\n\nNAME")
+    with prism.headless(window, timeout=40) as app:
+        _on_logic_thread(window, app, lambda: window._open("main.c"))
+        app.wait_until(lambda: "main.c" in window._documents, 10)
+        window._documents["main.c"].set_caret(0, 5)
+        app.wait_until(lambda: window._documents["main.c"].caret == (0, 5), 5)
+        _on_logic_thread(window, app, lambda: window._go_chosen("Manual Page"))
+        app.wait_until(lambda: window._file_pages._pages["manual:main"].document.text.startswith("main(3)"), 10)
+        assert window.current_file.value == "manual:main"

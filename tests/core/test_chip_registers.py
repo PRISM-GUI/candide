@@ -83,3 +83,14 @@ def test_a_deep_or_empty_file_is_refused():
     for data in (b"", b"<device/>", b"\xff\xfe\x00", b"<device><peripherals/></device>"):
         with pytest.raises(RegistersError):
             read_chip(data)
+
+
+def test_the_bytes_that_are_registers_are_known():
+    from candide.core.chip_registers import registers_at
+
+    chip = _read(_peripheral(_register("CR") + _register("DR", offset="0x20"), "UART", "0x20001000") + _peripheral(_register("X"), "FAR", "0x90000000"))
+    assert registers_at(chip, 0x20000F00, 0x101) == "UART" and registers_at(chip, 0x20001020, 1) == "UART" and registers_at(chip, 0x90000000, 4) == "FAR"
+    assert registers_at(chip, 0x20000F00, 0x100) == registers_at(chip, 0x20001004, 0x1C) == registers_at(chip, 0x40011000, 64) == ""
+    assert registers_at(chip, 0xE000E010, 4) == "the chip"  # the processor's own, which the file leaves out
+    for unknown in (None, "no SVD file"):
+        assert registers_at(unknown, 0x40011000, 4) == "the chip" and registers_at(unknown, 0x20000000, 256) == registers_at(unknown, 0x08000000, 256) == ""

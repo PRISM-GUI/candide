@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from candide.core import clang_tidy, setup, tools
 from candide.core.build_system import OF_C, build_system
 from candide.core.core import Core
+from candide.core.manual_pages import manual_page
 from candide.core.workspace import BuildFolder
 from candide.plugins.assembly import Assembler
 from candide.plugins.binary_sizes import BinarySizes
@@ -94,6 +95,12 @@ def activate(core: Core):
     core.assembler = Assembler(core)
     BinarySizes(core)
     core.commands.command("cpp.install_clang_tidy", mutating=True)(install_clang_tidy)
+
+    @core.commands.command("cpp.manual_page")
+    def _manual_page(name: str) -> str:
+        """What `man` says of a function of the C library or of the system, on this computer."""
+        return manual_page(name, core.workspace.root)
+
     core.tool_checks.append(partial(_tool_checks, core))
     return plugin.stop
 

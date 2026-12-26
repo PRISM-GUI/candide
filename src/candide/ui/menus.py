@@ -98,6 +98,7 @@ GO_MENU = (
     Item("Go to Implementation", "window.go_to_implementation", "Ctrl+Alt+F12", needs="code"),
     Item("Go to Type Definition", "window.go_to_type_definition", needs="code"),
     Item("Find References", "window.find_references", "Shift+F12", needs="code"),
+    Item("Manual Page", "window.manual_page", needs="cpp"),
     Item("Switch Header/Source", "window.switch_header_source", "Alt+O", needs="cpp"),
     Item("Switch Code/Test", "window.switch_code_test", "Ctrl+Alt+Shift+T", needs="file"),
     Item("Show Assembly", "window.show_assembly", needs="cpp"),
@@ -337,6 +338,7 @@ _ITEM_OF = {
 }
 _NOT_IN_MENUS = {
     "debug.test": "Debugging the test",
+    "debug.memory": "Reading the memory",
     "debug.install_adapter": "Installing the debugger",
     "language.install_server": "Installing the language server",
     "language.choose_server": "Choosing the language server",

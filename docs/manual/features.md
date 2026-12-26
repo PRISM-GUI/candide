@@ -245,6 +245,8 @@ For C, C++, Rust and Fortran, three more, in the same menus:
 - **Open a Crash…** (Debug menu, in a C or C++ project): the project's programs that crashed, from their core files and from what
   Linux keeps of crashes (`coredumpctl`). It shows the line, the calls and the variables, as they were. Nothing runs.
 
+**Manual Page** (Go menu, or a right click in a C or C++ file) opens what `man` says of the function at the caret, in a tab.
+
 ## Profiles
 
 "Run > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where

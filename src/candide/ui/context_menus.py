@@ -60,7 +60,7 @@ def editor_items(
         "History of this file",
         "History of these lines",
         *(["Show diagram"] if markdown else []),
-        *(["Show Assembly"] if cpp else []),
+        *(["Manual Page", "Show Assembly"] if cpp else []),
         *(["Show in the PDF"] if latex else []),
         *(["Show in Waves"] if waves else []),
         *(["Show in Block Diagram"] if blocks else []),

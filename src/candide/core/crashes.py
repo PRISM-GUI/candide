@@ -14,6 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from candide.core import programs
+from candide.core.files import is_own_file
 
 _CORE_NAME = re.compile(r"core|core[.-][\w.%-]*|[\w.-]+\.core|vgcore\.\d+")
 _HEAD = 18  # bytes of an ELF file, up to its kind
@@ -47,6 +48,10 @@ def is_core_file(path: pathlib.Path) -> bool:
 def crashes_of(root: pathlib.Path) -> list[Crash]:
     """Those of the project's programs, the last first."""
     return sorted([*_in_folder(root), *_of_systemd(root)], key=lambda crash: -crash.when)[:_MOST]
+
+
+def is_of_project(root: pathlib.Path, path: str, pid: int) -> bool:
+    return any(crash.pid == pid for crash in _of_systemd(root)) if pid else is_own_file(root, path)
 
 
 def _in_folder(root: pathlib.Path) -> Iterable[Crash]:

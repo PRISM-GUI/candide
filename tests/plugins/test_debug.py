@@ -991,7 +991,7 @@ def test_a_program_is_joined_with_the_debugger_of_what_it_is(tmp_path):
     assert joined == {("gdb", ("pid",)), ("lldb-dap", ("pid",)), ("rust-gdb", ("pid",))}
 
 
-def test_a_crash_is_read_only_from_a_core_file_of_this_computer(tmp_path):
+def test_a_crash_is_read_only_from_a_core_file_of_this_computer(tmp_path, as_agent):
     core = open_workspace(tmp_path)
     try:
         assert "trust this folder first" in core.commands.run("debug.crash", path="notes")
@@ -1000,5 +1000,7 @@ def test_a_crash_is_read_only_from_a_core_file_of_this_computer(tmp_path):
         assert core.commands.run("debug.crash", path="notes") == "notes is not the core file of a program"
         assert core.commands.run("debug.crash", path="//server/share/core") == "That file is on another computer"
         assert core.commands.run("debug.crash", path="none") == "none is not the core file of a program"
+        for given in ({"path": str(tmp_path.parent / "core")}, {"path": "../core"}, {"pid": 2**31 - 2}):
+            assert "only the user opens it" in as_agent(core, "debug.crash", **given)
     finally:
         core.close()

@@ -950,6 +950,7 @@ class _Window(prism.Model):
             "Go to Declaration": self._go_to_declaration,
             **{label: functools.partial(self._other_places.act, label) for label in ("Go to Implementation", "Go to Type Definition")},
             "Show Definition Here": self._peek.ask,
+            "Manual Page": self._show_manual_page,
             "Last Edit": self._go_to_last_edit,
             "Find References": self._find_references,
             "Switch Header/Source": self._switch_header_source,
@@ -1765,6 +1766,12 @@ class _Window(prism.Model):
             return None
         start, end = (location_at(here.path, self._open_text(here.path), *at) for at in self._documents[here.path].selection)
         return Location(here.path, Range(start.range.start, end.range.end))
+
+    def _show_manual_page(self) -> None:
+        if name := self._word_at_caret():
+            self._file_pages.open_manual(name)
+        else:
+            self.status.value = "Put the caret on the name of a function first"
 
     def _at_caret(self, act) -> None:
         document = self._documents.get(self._path)

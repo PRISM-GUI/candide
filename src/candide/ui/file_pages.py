@@ -13,10 +13,11 @@ from candide.core.files import read_regular
 from candide.ui import pdf_page
 from candide.ui.data_page import DataPage
 from candide.ui.file_page import FilePage
+from candide.ui.manual_tab import ManualPage
 from candide.ui.memory_page import MemoryPage
 from candide.ui.science_page import SciencePage
 from candide.ui.value_page import PREFIX as VALUE
-from candide.ui.value_page import MEMORY, ValuePage, VariablePage, is_value_key, variable_key
+from candide.ui.value_page import MANUAL, MEMORY, ValuePage, VariablePage, is_value_key, variable_key
 
 PREFIX = "page:"  # and the file's name: the tab's key among the files
 PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg")
@@ -67,12 +68,16 @@ class FilePages:
         """Of the paused program."""
         self._open_page(MEMORY + expression, MemoryPage, expression)
 
-    def _open_page(self, key: str, kind: type[ValuePage | MemoryPage], expression: str) -> None:
+    def open_manual(self, name: str) -> None:
+        """What `man` says of it."""
+        self._open_page(MANUAL + name, ManualPage, name, self._worker)
+
+    def _open_page(self, key: str, kind: type[FilePage], expression: str, worker: ThreadPoolExecutor | None = None) -> None:
         if key in self._pages:
             self._pages[key].read()
         else:
             self._made += 1
-            self._pages[key] = kind(self.w, expression, self._made, self._asking)
+            self._pages[key] = kind(self.w, expression, self._made, worker or self._asking)
         self.w._open_tool_tab(key)
 
     def open_variable(self, path: str, name: str) -> None:

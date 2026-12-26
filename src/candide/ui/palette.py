@@ -29,6 +29,7 @@ _ALSO = {
     "Settings…": "preferences options theme dark light font size indent tab keys keyboard shortcuts",
     "Commit of This Line": "blame annotate author who",
     "Show Value as Table": "debug plot array data frame variable numpy pandas vector",
+    "Manual Page": "man documentation libc posix system call",
     "Show Memory": "debug hexadecimal bytes dump raw pointer",
     "Stop When It Changes": "debug watchpoint data breakpoint variable modified",
     "Open a Crash…": "debug core dump coredump segfault segmentation fault post mortem",

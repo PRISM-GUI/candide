@@ -12,10 +12,10 @@ from collections.abc import Callable
 from candide.core import debug_adapters, processes
 from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
-from candide.core.chip_registers import Chip
+from candide.core.chip_registers import Chip, registers_at
 from candide.core.commands import CALLER
 from candide.core.core import Core
-from candide.core.crashes import Crash, core_kept_of, crashes_of, is_core_file
+from candide.core.crashes import Crash, core_kept_of, crashes_of, is_core_file, is_of_project
 from candide.core.debugger import DebugState
 from candide.core.hex_dump import hex_dump
 from candide.core.languages import Debugger, Language
@@ -96,7 +96,7 @@ class DebugPlugin:
             ("debug.remove_watch", self.remove_watch, True),
             ("debug.toggle_inline_values", self.toggle_inline_values, False),
             ("debug.stop_on_change", self.stop_on_change, True),
-            ("debug.memory", self.memory, False),
+            ("debug.memory", self.memory, True),
             ("debug.crashes", self.crashes, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
@@ -233,12 +233,15 @@ class DebugPlugin:
 
     def crash(self, path: str = "", pid: int = 0) -> str | None:
         """Look into a program that crashed: where it was, its call stack and its variables, from its core file (`path`), or from what systemd
-        kept of the process `pid`. Nothing runs."""
+        kept of the process `pid`. Nothing runs. An agent can only read those of the project's programs."""
         self._again = None
         if is_network_path(path):
             return "That file is on another computer"
         if not Trust().trusts(self._core.workspace.root):
             return "A debugger loads the project's programs to read a crash: trust this folder first"
+        is_outside = not is_of_project(self._core.workspace.root, path, pid)
+        if is_outside and CALLER.get() is not None:
+            return "That crash is not of a program of this project: only the user opens it"
         try:
             core = core_kept_of(pid, _crash_folder(), self._core.workspace.root) if pid else self._core.workspace.root / path
         except OSError as error:
@@ -250,7 +253,7 @@ class DebugPlugin:
         if (adapter := next((each for each in reading if debug_adapters.resolve(each) is not None), None)) is None:
             return not_installed(language.display_name)
         launch = {"request": "attach", "coreFile": str(core)}
-        return self._begin(adapter, launch, self._core.workspace.root, f"The crash of {path or pid}", joined=True, outside=False)
+        return self._begin(adapter, launch, self._core.workspace.root, f"The crash of {path or pid}", joined=True, outside=is_outside)
 
     def kernel(self, title: str, waits: Callable[[int], None], again: Callable[[], None], stop: Callable[[], None], stop_at: tuple[str, int] | None = None) -> str | Callable[[], None]:
         """Debug code of a kernel, which connects to the port `waits` is told. `again`: starts over. `stop`: what Stop does. Returns what ends this session, and
@@ -588,6 +591,7 @@ class DebugPlugin:
             helper=adapter.helper,
             waits=waits,
             stop_at=stop_at,
+            **({"registers_at": functools.partial(registers_at, chip)} if on_board else {}),
         )
         self._session, self._on_board, self._joined, self._ending = session, on_board, joined, None
         self._core.debugger.source = session if chip is None else WithRegisters(session, chip)

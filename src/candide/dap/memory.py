@@ -50,9 +50,9 @@ class _Place:
 
 
 class ProgramMemory:
-    def __init__(self, session: DebugSession, helper: str, can: Callable[[str], object]):
-        """`can`: what the adapter says it can do, by the protocol's name."""
-        self._session, self._helper, self._can = session, helper, can
+    def __init__(self, session: DebugSession, helper: str, can: Callable[[str], object], registers_at: Callable[[int, int], str]):
+        """`can`: what the adapter says it can do, by the protocol's name. `registers_at`: what of a chip has registers among these bytes, "" for none."""
+        self._session, self._helper, self._can, self._registers_at = session, helper, can, registers_at
         self._watched: list[_Watched] = []
 
     @property
@@ -78,6 +78,7 @@ class ProgramMemory:
 
     def _bytes(self, address: int, size: int, about: str, count: int) -> Memory:
         wanted = min(count or max(_LEAST_SHOWN, size), MOST_SHOWN)
+        self._refuse_registers(address, wanted)
         try:
             data = self._session.read_memory(address, wanted).result(_PATIENCE)
         except AdapterEnded:
@@ -87,6 +88,10 @@ class ProgramMemory:
         if not data:
             raise NoMemory(f"the program has no memory at {address:#x}")
         return Memory(address, size, about, data)
+
+    def _refuse_registers(self, address: int, size: int) -> None:
+        if there := self._registers_at(address, size):
+            raise NoMemory(f"{there} has registers at {address:#x}, and to read one may act on it: open Peripherals among the variables")
 
     def _what_is_there(self, address: int, wanted: int) -> bytes:
         """Up to the end of the page."""
@@ -133,6 +138,7 @@ class ProgramMemory:
             raise NoMemory(f"{expression} has {place.size} bytes, more than the processor can watch: choose a part of it")
         if place.words + sum(each.words for each in self._watched) > _MOST_WORDS:
             raise NoMemory("the processor watches no more values at once: stop watching another first")
+        self._refuse_registers(place.address, place.size)
         number = self._watch_by_command(expression, frame) if self._helper == "gdb" else self._watch_by_protocol(place)
         again = f"*(({place.type}){place.address:#x})"
         self._watched.append(_Watched(expression, again, self._value_now(again, frame), number, place.words))

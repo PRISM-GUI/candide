@@ -15,7 +15,8 @@ that make sense to that person) and for what the UI and UX can do better. Make C
 - [x] An FPGA expert: language servers and formatting for Verilog and VHDL, assertions proved, test benches in Python with cocotb
 - [x] A C++ expert: errors in templates on the project's own line, memory errors, leaks and data races looked for, clang-tidy, macros replaced and the
       optimizer's reasons beside the code
-- [ ] A C expert
+- [x] A C expert: projects with only a Makefile or a `configure`, stopping when a value changes, memory, crashes, `man` pages. Left: stepping by
+      instruction, how a structure is laid out
 - [ ] An embedded expert
 - [ ] A C++ developer who knows PRISM well
 - [ ] A hard-core software optimizer
