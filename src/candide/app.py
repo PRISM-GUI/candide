@@ -205,7 +205,7 @@ _CHOOSE_SERVER = "language.choose_server"
 _INSTALL_SERVER = "language.install_server"
 _UPDATE_SERVERS = "language.update_servers"
 # these two set the status themselves, on the UI thread, when they switch servers
-_SETS_OWN_STATUS = (_CHOOSE_SERVER,)
+_SETS_OWN_STATUS = (_CHOOSE_SERVER, _WINDOW_PICTURE)
 _INSTALLED = {_INSTALL_SERVER: "The language server is installed", "debug.install_adapter": "The debugger is installed"}
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
@@ -258,7 +258,7 @@ def highlight_of(core: Core, path: str) -> str:
 # The tools that open as a tab among the files.
 _TOOL_TITLES = {
     START_KEY: "Start", TRENDS_KEY: "Trends", MODULES_KEY: "Module map", ASSEMBLY_KEY: "Assembly", WAVES_KEY: "Waves",
-    BLOCKS_KEY: "Block Diagram", CHIP_KEY: "Chip", PROFILE_KEY: "Profile",
+    BLOCKS_KEY: "Block Diagram", CHIP_KEY: "Chip", PROFILE_KEY: "Profile", WINDOW_KEY: "Window",
 }
 
 
@@ -486,6 +486,7 @@ class _Window(prism.Model):
         self._blocks = BlocksSide(self)
         self._chip = ChipSide(self)
         self._profile = ProfileSide(self)
+        self._window_tab = WindowSide(self)
         self._runs = RunSide(self)
         self._own_commands = OwnCommandsSide(self)
         self._watched_runs = FindErrorsSide(self)
@@ -1610,6 +1611,8 @@ class _Window(prism.Model):
             self._profile.choose_sizes()
         elif label == "Stack of a Program\u2026":
             self._profile.choose_stack()
+        elif label == "Show Its Window\u2026":
+            self._window_tab.choose()
         elif label == "Simulate":
             self._waves.simulate()
         elif label == "Find Memory Errors\u2026":
@@ -2251,6 +2254,9 @@ class _Window(prism.Model):
         if path == PROFILE_KEY:
             self._profile.build(vb)
             return
+        if path == WINDOW_KEY:
+            self._window_tab.build(vb)
+            return
         if is_page_key(path) or is_value_key(path):
             self._file_pages.build_tab(vb, path)
             return
@@ -2770,6 +2776,7 @@ class _Window(prism.Model):
         self._bookmarks.saved(path)
         if by_user:
             self._kept.saved(path)
+            self._window_tab.saved(path)
         self._modified.discard(path)
         self._refresh_status()
 
@@ -3376,6 +3383,13 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ch_has_paths = prism.field(False)
         ch_uses_source = uses
         ch_uses = prism.table_field(uses)
+        wn_title = prism.label("", tooltip="Wheel: zoom, drag: move, double click: real size")
+        wn_each_save = prism.checkbox(True, "After each save", tooltip="Builds and draws it again when a file of the project is saved")
+        wn_again = prism.button("Draw Again", primary=False)
+        wn_said = prism.label("", wrap=True)
+        wn_has_said = prism.field(False)
+        wn_there = prism.field(False)
+        wn_picture = prism.image_view()
         pf_title = prism.label("", wrap=True, tooltip=PROFILE_HOW)
         pf_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
         pf_can_ask = prism.field(False)

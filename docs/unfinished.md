@@ -52,6 +52,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   cells have the names of temporary files.
 - A test of Meson or CMake is debugged and profiled with the environment the project sets for it, not with what CMake's
   ENVIRONMENT_MODIFICATION changes; one that a script starts can be profiled, not debugged.
+- The time of each line: a file edited while its program ran shows them where the lines were. Not in a notebook's cells (the list has them), nor in what clang is timed on.
+  On macOS and Windows compiled programs are not profiled at all.
 - PRISM's raw dumps go through `prism-trace` first. A Python or perf profile has no timeline: only a recording knows when each step ran.
 - "Profile Compile Time" needs clang, and code that clang compiles: a file with GCC's reflection cannot be timed.
 - The Python profile was tried on Linux with Python 3.8 to 3.15, free-threaded ones and PyPy (within 3 % of the true time; one or two runs in thirty lost 0.4 s of 5 on a busy machine, not measured again since the last
@@ -346,7 +348,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - WebGPU: gradients never checked in a browser.
 - Fields made while a window runs (`Model.new_field` in Python) stay until the window closes, also once nothing shows them: each notebook cell or
   CI run opened leaves a few. Let one go when nothing holds its handle and no widget shows it.
-- A file that is one line of 2 MB: with View > Wrap Long Lines each letter typed takes about 0.4 s, as the whole line is laid
+- A file that is one line of 2 MB: with View > In the Editor > Wrap Long Lines each letter typed takes about 0.4 s, as the whole line is laid
   out again (0.1 s without wrapping). A line of more than 20,000 bytes has no colours.
 - In code whose numbers have a colour, a keycap emoji (1️⃣) is cut after its number and shows a box.
 

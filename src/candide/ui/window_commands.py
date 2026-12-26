@@ -30,6 +30,7 @@ _MUTATING = frozenset(
         "window.profile_running",
         "window.program_sizes",
         "window.program_stack",
+        "window.show_window",
         "window.simulate",
         "window.find_memory_errors",
         "window.prove",
@@ -155,6 +156,10 @@ _POSTED = {
     "window.program_stack": (
         lambda w: w._profile.choose_stack(),
         "Builds a program of the build folder and shows how deep its stack goes: picks one.",
+    ),
+    "window.show_window": (
+        lambda w: w._window_tab.choose(),
+        "Shows the window of a program made with PRISM beside its code, drawn again after each save: the shown Python file, or picks one.",
     ),
     "window.profile": (lambda w: w._profile.show(), "Shows the last profile: where a program's time went."),
     "window.run_test_at_cursor": (

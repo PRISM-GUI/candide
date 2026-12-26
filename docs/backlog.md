@@ -20,8 +20,10 @@ that make sense to that person) and for what the UI and UX can do better. Make C
 - [x] An embedded expert: crash addresses with their lines, why an ARM chip faulted, FreeRTOS tasks, what the linker says at the project's line, STM32CubeMX
       projects, a board by its chip, what fills the flash and the RAM, how deep the stack goes. Left: logs through the probe (RTT, SWO), stepping by
       instruction, PlatformIO and Zephyr projects, the chip's register file (SVD) found and fetched
-- [ ] A C++ developer who knows PRISM well
-- [ ] A hard-core software optimizer
+- [x] A C++ developer who knows PRISM well: the window of the program beside its code, drawn again after each save, also for an agent. Left: a click on a
+      widget of the picture that goes to its code, the picture at another size or with the light theme, the tree of widgets
+- [x] A hard-core software optimizer: the time of each line beside the code, what the processor counted (instructions a cycle, branches, caches), the change since the profile before.
+      Left: the time of each instruction in the Assembly tab, llvm-mca, how a structure is laid out, benchmarks compared between two commits, threads that wait for each other
 - [x] Hide what has nothing to do with the project: no plot of compiled or embedded programs in Trends for a project in pure Python
 - [ ] Review every widget and panel: which ones to merge, which to split
 

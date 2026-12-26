@@ -31,6 +31,11 @@ def of_target(name: str) -> str:
     return _TARGET + name
 
 
+def name_of_target(program: str) -> str | None:
+    """None for a file."""
+    return program.removeprefix(_TARGET) if program.startswith(_TARGET) else None
+
+
 def words(text: str) -> list[str]:
     """As a shell separates them, quotes and all; nothing else of a shell: `*`, `$` and `~` stay as they are."""
     lexer = shlex.shlex(text, posix=True, punctuation_chars=False)

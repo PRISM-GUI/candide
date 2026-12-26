@@ -102,6 +102,19 @@ def read_json(path: pathlib.Path, max_bytes: int, allow_symlink: bool = True) ->
         return None
 
 
+def folder_in(kept: pathlib.Path | None, name: str) -> pathlib.Path | None:
+    """The folder `name` of what Candide keeps in the project, made when it is not there; None without one, or when the
+    project brought a link in its place."""
+    if kept is None:
+        return None
+    folder = kept / name
+    try:
+        folder.mkdir(exist_ok=True)
+        return folder if folder.resolve() == kept.resolve() / name else None
+    except OSError:
+        return None
+
+
 def is_own_file(root: pathlib.Path, path: str) -> bool:
     """Whether `path` is in the folder `root` (itself resolved) and reached through no link: a cloned
     project's link could lead to any file."""

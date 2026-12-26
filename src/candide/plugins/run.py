@@ -5,6 +5,7 @@ import contextlib
 import os
 import pathlib
 import queue
+import subprocess
 import tempfile
 import time
 from collections.abc import Callable
@@ -435,10 +436,27 @@ class RunPlugin:
             if self._aside is handle:
                 self._aside = None
 
+    def watched(self, program: Program, on_line: Callable[[str], None], seconds: float) -> int | None:
+        """A program that ends by itself, whose lines are not shown; Stop ends it. Its exit code, None when it was stopped.
+        subprocess.TimeoutExpired, once it was ended, after `seconds`."""
+        env = self._core.memory_checks.environment() | program.env
+        handle = self._aside = self._core.runner.run(program.argv, program.cwd, on_line, env)
+        try:
+            code = handle.wait(seconds)
+            return None if handle.cancelled else code
+        except subprocess.TimeoutExpired:
+            handle.cancel()
+            raise
+        finally:
+            if self._aside is handle:
+                self._aside = None
+
 
 def activate(core: Core):
-    from candide.plugins.profiling import Profiler  # it is made of this one
+    from candide.plugins.profiling import Profiler  # they are made of this one
+    from candide.plugins.window_pictures import WindowPictures
 
     run = core.programs = RunPlugin(core)
     core.profiler = Profiler(core, run)
+    WindowPictures(core, run)
     return run.cancel_running
