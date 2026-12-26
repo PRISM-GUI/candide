@@ -208,3 +208,32 @@ def test_a_header_is_read_with_the_command_of_a_file_that_includes_it(tmp_path):
     finally:
         stop()
         stop_map()
+
+
+LAYOUT = """#include <cstdint>
+struct Base { virtual ~Base(); };
+struct Sample {
+    char kind;
+    double value;
+    std::uint8_t flags;
+    static int count;
+    struct Inner { int a; } inner;
+};
+struct Child : Base { int id; };
+template <class T> struct Box { T value; };
+"""
+
+
+@needs_clangd
+@pytest.mark.timeout(60)
+def test_how_a_structure_lies_in_memory(core, tmp_path):
+    (tmp_path / "a.cpp").write_text(LAYOUT)
+    core.documents.open("a.cpp")
+    assert _wait(lambda: core.commands.run("cpp.structure_layout", path="a.cpp", line=5).startswith("Sample"))
+    said = {line: core.commands.run("cpp.structure_layout", path="a.cpp", line=line) for line in (5, 8, 10, 11, 1)}
+    assert said[5].split("\n") == [
+        "Sample: 24 bytes, aligned on 8, 10 bytes unused; 16 bytes with the most aligned fields first",
+        "  kind: at 0: 1 byte, then 7 bytes unused", "  value: at 8: 8 bytes", "  flags: at 16: 1 byte, then 3 bytes unused", "  inner: at 20: 4 bytes",
+    ]
+    assert said[8].startswith("Inner: 4 bytes") and said[10] == "Child: 16 bytes, aligned on 8, 4 bytes unused\n  id: at 8: 4 bytes, then 4 bytes unused"
+    assert "template" in said[11] and "Put the caret" in said[1]

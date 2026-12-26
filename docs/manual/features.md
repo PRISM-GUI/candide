@@ -176,7 +176,11 @@ Right-click in a C or C++ file > Show Assembly: what the compiler makes of the f
 the code and kept up to date while you type. A line chosen on one side lights up the other. Choose the optimisation level, another compiler
 or more flags there; Compare puts a second result beside the first and marks what differs. Nothing is written in the build folder.
 
-The first choice of that tab shows something else of the same lines:
+Right-click in a struct or a class > Show Structure Layout: the end of each line says where the field starts, its size, and the bytes lost after
+it. The first line has the whole size, and the size it would have with the most aligned fields first. "Cache line 2" marks the field that starts
+the second 64 bytes. It follows your edits, for the machine the project is built for, a microcontroller too. The same item takes it away.
+
+The first choice of the Assembly tab shows something else of the same lines:
 
 - **Macros replaced**: the code as the compiler reads it, once the macros and the `#if`s are gone.
 - **Optimizer**: below each line, what GCC or clang did (✓: a loop vectorized or unrolled, a call inlined) and which loops it could

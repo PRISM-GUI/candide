@@ -136,6 +136,7 @@ GO_MENU = (
     Item("Switch Header/Source", "window.switch_header_source", "Alt+O", needs="cpp"),
     Item("Switch Code/Test", "window.switch_code_test", "Ctrl+Alt+Shift+T", needs="file"),
     Item("Show Assembly", "window.show_assembly", needs="cpp"),
+    Item("Show Structure Layout", "window.show_structure_layout", needs="cpp"),
     Item("Show in the PDF", "window.show_in_pdf", needs="latex"),
     Item("Go to Matching Bracket", "window.go_to_matching_bracket", "Ctrl+Shift+\\", needs="file"),
     SEPARATOR,

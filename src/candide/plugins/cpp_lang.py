@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from functools import partial
 from typing import TYPE_CHECKING
 
-from candide.core import clang_tidy, setup, tools
+from candide.core import clang_tidy, setup, struct_layout, tools
 from candide.core.build_system import OF_C, build_system
 from candide.core.core import Core
 from candide.core.manual_pages import manual_page
@@ -100,6 +100,15 @@ def activate(core: Core):
     def _manual_page(name: str) -> str:
         """What `man` says of a function of the C library or of the system, on this computer."""
         return manual_page(name, core.workspace.root)
+
+    @core.commands.command("cpp.structure_layout")
+    def _structure_layout(path: str, line: int) -> str:
+        """How the C or C++ structure round the 1-based `line` of `path` lies in memory: its size, where each field starts, the bytes lost
+        between two, and the size it would have with the most aligned fields first."""
+        try:
+            return struct_layout.as_text(struct_layout.layout_at(core.code_model, path, line - 1))
+        except (struct_layout.NoLayout, TimeoutError) as error:
+            return f"unavailable: {error or 'the language server did not answer'}"
 
     core.tool_checks.append(partial(_tool_checks, core))
     return plugin.stop

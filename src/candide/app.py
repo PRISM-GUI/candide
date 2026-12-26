@@ -127,6 +127,7 @@ from candide.ui.papers_side import PapersSide
 from candide.ui.profile_tab import BY_FUNCTION, BY_LINE, COUNTED as PROFILE_COUNTED, HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
 from candide.ui.own_commands_window import OwnCommandsSide
 from candide.ui.run_window import RunSide
+from candide.ui.struct_layout_side import StructLayoutSide
 from candide.ui.unbuilt_file import UnbuiltFile
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
 from candide.ui.window_commands import register_window_commands
@@ -549,6 +550,7 @@ class _Window(prism.Model):
         self._rename_at = None
         self._fitting = FittingPanels(self)
         self._unbuilt = UnbuiltFile(self)
+        self._layouts = StructLayoutSide(self)
         self.layout.value, places = self._initial_layout()
         places["closed"] = self._closed_with_held_back(self.layout.value, places)
         for part, value in places.items():
@@ -975,6 +977,7 @@ class _Window(prism.Model):
             "Show in symbol graph": self._show_in_symbol_graph,
             "Module map": self._show_module_map_here,
             "Show Assembly": self._assembly.show,
+            "Show Structure Layout": self._layouts.toggle,
             "Show in the PDF": self._papers.show_line,
             "Copy GitHub Link": self._copy_github_link,
             "Show in Waves": self._show_in_waves,
@@ -2718,6 +2721,7 @@ class _Window(prism.Model):
             self._scripts.closed(path)
         self._tabs.closed(gone & self._documents.keys())
         self._profile.lines.closed(gone)
+        self._layouts.closed(gone)
         kept = gone & self._modified
         for path in gone - kept:
             self.core.documents.close(path)
@@ -2742,6 +2746,7 @@ class _Window(prism.Model):
         self._git.edited(path)
         self._outline.edited(path)
         self._scripts.edited(path)
+        self._layouts.edited(path)
         self._look_again(path)
         self._suggestions.edited(path)
         # simplify: rendered on each change; cmark parses a README in well under a

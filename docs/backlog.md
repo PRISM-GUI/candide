@@ -23,7 +23,7 @@ that make sense to that person) and for what the UI and UX can do better. Make C
 - [x] A C++ developer who knows PRISM well: the window of the program beside its code, drawn again after each save, also for an agent. Left: a click on a
       widget of the picture that goes to its code, the picture at another size or with the light theme, the tree of widgets
 - [x] A hard-core software optimizer: the time of each line beside the code, what the processor counted (instructions a cycle, branches, caches), the change since the profile before.
-      Left: the time of each instruction in the Assembly tab, llvm-mca, how a structure is laid out, benchmarks compared between two commits, threads that wait for each other
+      Left: the time of each instruction in the Assembly tab, llvm-mca, benchmarks compared between two commits, threads that wait for each other
 - [x] Hide what has nothing to do with the project: no plot of compiled or embedded programs in Trends for a project in pure Python
 - [x] Review every widget and panel. The Console is the project's own Python (the one that scripts Candide is apart, and hidden until asked for); Output and
       Debug Console wait until they have something to say; the panels of a side share their height; each empty one says what it is for. Kept

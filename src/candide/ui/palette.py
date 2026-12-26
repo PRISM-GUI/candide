@@ -28,6 +28,7 @@ _ALSO = {
     "New Test Bench": "testbench simulation write vhdl verilog",
     "Terminal With Its Environment": "meson devenv shell path library",
     "Compare Build Folders…": "options difference diff",
+    "Show Structure Layout": "struct class size sizeof padding alignment offset cache line pahole",
     "Settings…": "preferences options theme dark light font size indent tab keys keyboard shortcuts",
     "Commit of This Line": "blame annotate author who",
     "Show Value as Table": "debug plot array data frame variable numpy pandas vector",
