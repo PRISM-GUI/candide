@@ -259,6 +259,10 @@ For C, C++, Rust and Fortran, three more, in the same menus:
 - **Open a Crash…** (Debug menu, in a C or C++ project): the project's programs that crashed, from their core files and from what
   Linux keeps of crashes (`coredumpctl`). It shows the line, the calls and the variables, as they were. Nothing runs.
 
+**Step by instruction**: Debug > By Instruction goes on one machine instruction at a time, over it or into the call it makes.
+"Show the Instructions Here" opens a tab with the instructions round where the program stopped: an arrow where the program is, and
+the line of the code that each comes from. The tab is read again at each step.
+
 **Manual Page** (Go menu, or a right click in a C or C++ file) opens what `man` says of the function at the caret, in a tab.
 
 ## Profiles

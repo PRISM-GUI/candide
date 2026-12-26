@@ -195,6 +195,8 @@ class DebugSide:
             "Step Over": "debug.step_over",
             "Step Into": "debug.step_into",
             "Step Out": "debug.step_out",
+            "Step Over One Instruction": "debug.step_over_instruction",
+            "Step Into One Instruction": "debug.step_instruction",
             "Pause": "debug.pause",
             "Restart": "debug.restart",
             "Run to Cursor": "debug.run_to_cursor",

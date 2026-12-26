@@ -406,3 +406,49 @@ def test_what_is_left_of_a_crash_is_shown_and_does_not_run(tmp_path, name):
         assert states[-1].status == "paused"
     finally:
         session.stop()
+
+
+STEPPED = """int twice(int n) {
+  return n * 2;
+}
+int main(int argc, char**) {
+  int a = twice(argc);
+  return a - 2;
+}
+"""
+
+
+@pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
+def test_a_program_goes_on_by_one_instruction_and_shows_those_around(tmp_path, name):
+    if not _AVAILABLE[name]:
+        pytest.skip(f"needs {name}")
+    (tmp_path / "main.cpp").write_text(STEPPED)
+    subprocess.run(["g++", "-g", "-O0", "-o", "prog", "main.cpp"], cwd=tmp_path, check=True)
+    breakpoints = Breakpoints()
+    breakpoints.toggle("main.cpp", 4)
+    states = []
+    session = _session(tmp_path, name, lambda each: debug_adapters.fill(each.launch, {"exe": str(tmp_path / "prog"), "build": str(tmp_path)}), breakpoints, states)
+
+    def moved(by) -> int:
+        before = len([each for each in states if each.status == "paused"])
+        assert by()
+        _wait(lambda: len([each for each in states if each.status == "paused"]) > before)
+        return int(states[-1].frames[0].instruction_pointer, 16)
+
+    try:
+        session.start()
+        _wait(lambda: states and states[-1].status in ("paused", "ended"))
+        assert session.steps_by_instruction and session.has_instructions
+        frame = states[-1].frames[0]
+        around = session.instructions(frame, 3, 12).result(30)
+        here = [each.here for each in around].index(True)
+        assert here == 3 and around[here].address == int(frame.instruction_pointer, 16)
+        assert around[here].path == "main.cpp" and around[here].line == 5
+        assert [each.address for each in around] == sorted({each.address for each in around})
+        call = next(at for at, each in enumerate(around) if at >= here and "call" in each.text)
+        for each in around[here + 1 : call + 1]:
+            assert moved(lambda: session.step_over(by_instruction=True)) == each.address
+        assert moved(lambda: session.step_into(by_instruction=True)) != around[call + 1].address
+        assert states[-1].frames[0].name.startswith("twice")
+    finally:
+        session.stop()

@@ -12,9 +12,10 @@ from conftest import process_alive as _alive
 from candide.core.ansi import COLOUR_ENV
 from candide.core.breakpoints import Breakpoints
 from candide.core.exception_filters import ExceptionFilters
-from candide.core.debugger import EvalResult, Frame, Scope, ThreadInfo, Variable
+from candide.core.debugger import EvalResult, Frame, Instruction, Scope, ThreadInfo, Variable
 from candide.dap.client import DapClient
 from candide.dap.connection import DapError
+from candide.dap.instructions import NoInstructions
 from candide.dap.session import DebugSession
 
 FAKE = [sys.executable, str(pathlib.Path(__file__).with_name("fake_adapter.py"))]
@@ -205,6 +206,102 @@ def test_stepping_while_the_program_runs_does_nothing(rig):
 
     assert r.session.step_over() is False
     assert "next" not in r.commands()
+
+
+def _asked(r, command):
+    return next(q["arguments"] for q in r.requests if q["command"] == command)
+
+
+GRANULAR = {"FAKE_DAP_CAPS": "supportsSteppingGranularity"}
+DISASSEMBLING = {"FAKE_DAP_CAPS": "supportsDisassembleRequest", "FAKE_DAP_POINTER": "0x401136", "FAKE_DAP_START": "0x401136"}
+
+
+def test_a_step_by_instruction_says_the_granularity_when_the_adapter_can(rig):
+    r = rig(env=GRANULAR)
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.steps_by_instruction is True
+    assert r.session.step_over(by_instruction=True) is True
+
+    wait_for(lambda: "next" in r.commands())
+    assert _asked(r, "next") == {"threadId": 1, "granularity": "instruction"}
+
+
+def test_a_step_by_instruction_is_a_plain_step_when_the_adapter_cannot(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.steps_by_instruction is False
+    assert r.session.step_into(by_instruction=True) is True
+
+    wait_for(lambda: "stepIn" in r.commands())
+    assert _asked(r, "stepIn") == {"threadId": 1}
+
+
+def test_a_step_that_is_not_by_instruction_says_no_granularity(rig):
+    r = rig(env=GRANULAR)
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.step_into() is True
+
+    wait_for(lambda: "stepIn" in r.commands())
+    assert _asked(r, "stepIn") == {"threadId": 1}
+
+
+def test_a_frame_says_where_it_is_in_machine_code(rig):
+    r = rig(env={"FAKE_DAP_POINTER": "0x401136"})
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().frames[0].instruction_pointer == "0x401136"
+    assert r.last().frames[1].instruction_pointer == ""
+
+
+def test_a_frame_that_says_nothing_of_it_has_no_instruction_pointer(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.last().frames[0].instruction_pointer == ""
+
+
+def test_the_instructions_round_a_frame_come_back_with_their_place(rig):
+    r = rig(env=DISASSEMBLING)
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.has_instructions is True
+    found = r.session.instructions(r.last().frames[0], 2, 3).result(10)
+
+    assert _asked(r, "disassemble") == {
+        "memoryReference": "0x401136", "instructionOffset": -2, "instructionCount": 6, "resolveSymbols": True,
+    }
+    assert found == [
+        Instruction(0x401136, "mov eax, 0x401136", "main", "a.py", 12, True),
+        Instruction(0x40113A, "mov eax, 0x40113a", "", "a.py", 12, False),
+        Instruction(0x40113E, "mov eax, 0x40113e", "", "a.py", 13, False),
+        Instruction(0x401142, "mov eax, 0x401142", "", "a.py", 13, False),
+    ]
+
+
+def test_a_frame_that_does_not_say_where_it_is_cannot_be_disassembled(rig):
+    r = rig(env={"FAKE_DAP_CAPS": "supportsDisassembleRequest"})
+    r.session.start()
+    r.wait_status("paused")
+
+    with pytest.raises(NoInstructions, match="does not say where"):
+        r.session.instructions(r.last().frames[0], 1, 1).result(10)
+
+
+def test_an_adapter_that_disassembles_nothing_has_no_instructions(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.has_instructions is False
 
 
 def test_pause_asks_the_last_stopped_thread(rig):

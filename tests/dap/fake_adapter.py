@@ -21,7 +21,12 @@ FAKE_DAP_BAD_EXCEPTION_INFO (`exceptionInfo` answers with an id and a descriptio
 
 A start that fails late: FAKE_DAP_LATE_REFUSAL (the launch is refused with this text, once configured),
 FAKE_DAP_NOTHING_THERE (it is said to work, and no program follows). FAKE_DAP_EVENTS_AFTER: seconds
-between the answer to the launch and the events of the program."""
+between the answer to the launch and the events of the program.
+
+Stepping by instruction and disassembling: FAKE_DAP_POINTER (the address of the top frame's instruction, four
+bytes further at each stop; without it the frames say nothing of it), FAKE_DAP_DISASSEMBLED (the file the
+instructions are said to come from, the program by default), FAKE_DAP_START (where the function starts: the
+instructions asked for before it are the padding of hint "invalid")."""
 
 import base64
 import json
@@ -30,6 +35,9 @@ import subprocess
 import sys
 import threading
 import time
+
+_INSTRUCTION = 4  # bytes: of the machine this adapter stands for
+_LINE = 12  # of the code, as a debugger says it: 1-based
 
 
 def read():
@@ -250,10 +258,39 @@ class Adapter:
         if os.environ.get("FAKE_DAP_BAD_STACK"):
             respond(request, {"stackFrames": [{"name": "no id", "line": 1}]})
             return
+        pointer = self.instruction_pointer()
         respond(request, {"stackFrames": [
-            {"id": 1000, "name": "main", "line": self.line, "column": 1, **extra},
+            {"id": 1000, "name": "main", "line": self.line, "column": 1, **extra, **({"instructionPointerReference": pointer} if pointer else {})},
             {"id": 1001, "name": "<module>", "line": int(os.environ.get("FAKE_DAP_OUTER_LINE", "99")), "column": 1, **extra},
         ]})
+
+    def instruction_pointer(self) -> str:
+        """Where the top frame is in machine code: four bytes further at each stop."""
+        base = os.environ.get("FAKE_DAP_POINTER")
+        return "" if not base else hex(int(base, 16) + _INSTRUCTION * (self.stops - 1))
+
+    def on_disassemble(self, request):
+        """Four bytes an instruction, whose text is its address. The line of the code changes every other instruction
+        and is said there alone; the file and the symbol once. Those asked for before the function's start, which
+        FAKE_DAP_START tells, are the padding an adapter puts there."""
+        asked = request["arguments"]
+        first = int(asked["memoryReference"], 16) + _INSTRUCTION * int(asked.get("instructionOffset", 0))
+        start = int(os.environ.get("FAKE_DAP_START", hex(first)), 16)
+        path = os.environ.get("FAKE_DAP_DISASSEMBLED", self.program)
+        instructions, path_said = [], False
+        for number in range(int(asked.get("instructionCount", 0))):
+            address = first + _INSTRUCTION * number
+            entry = {"address": hex(address), "instruction": f"mov eax, {address:#x}"}
+            if address < start:
+                entry["presentationHint"] = "invalid"
+            elif (address - start) % (2 * _INSTRUCTION) == 0:
+                entry["line"] = _LINE + (address - start) // (2 * _INSTRUCTION)
+                if not path_said:
+                    entry["location"] = {"path": path}
+                    entry["symbol"] = "main"
+                    path_said = True
+            instructions.append(entry)
+        respond(request, {"instructions": instructions})
 
     def on_scopes(self, request):
         ref = 20 if request["arguments"].get("frameId") == 1001 else 10

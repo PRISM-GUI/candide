@@ -24,6 +24,7 @@ class Frame:
     path: str  # relative to the workspace when inside it, else absolute; "" without a source
     line: int  # 0-based
     thread: int | None = None  # the thread whose stack it is in
+    instruction_pointer: str = ""  # where in machine code it is, as the debugger says ("0x401136"); "" when it says nothing
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,16 @@ class Memory:
 
 
 @dataclass(frozen=True)
+class Instruction:
+    address: int
+    text: str
+    symbol: str  # of the function it is in, as the debugger says it
+    path: str  # relative to the workspace when inside it, as the debugger said it
+    line: int | None  # of the code, as the debugger says it (1-based); None when it says nothing
+    here: bool  # where the program is
+
+
+@dataclass(frozen=True)
 class DebugState:
     status: Literal["idle", "starting", "running", "paused", "ended"] = "idle"
     text: str = ""  # the status bar's line
@@ -95,6 +106,10 @@ class VariableSource(Protocol):
     @property
     def has_memory(self) -> bool:
         """Of a program in machine code: its bytes can be shown, and watched."""
+
+    @property
+    def has_instructions(self) -> bool:
+        """Of a program in machine code: its instructions can be shown, round where it is."""
 
     @property
     def watched(self) -> tuple[str, ...]:
@@ -209,6 +224,10 @@ class Debugger:
     @property
     def has_memory(self) -> bool:
         return self.source is not None and self.source.has_memory
+
+    @property
+    def has_instructions(self) -> bool:
+        return self.source is not None and self.source.has_instructions
 
     @property
     def stopping_on(self) -> tuple[str, ...]:

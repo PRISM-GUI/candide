@@ -142,6 +142,7 @@ class MenuBar:
             "cells": w._notebooks.shown() is not None or w._scripts.has_pieces,
             "tests": w._tests is not None,
             "memory": w.core.debugger.has_memory and w.core.debugger.state.status not in ("idle", "ended"),
+            "instructions": w.core.debugger.has_instructions and w.core.debugger.state.status not in ("idle", "ended"),
             "debugging": w.core.debugger.state.status not in ("idle", "ended"),
             "debugged": w.core.debugger.state.status != "idle",
         }

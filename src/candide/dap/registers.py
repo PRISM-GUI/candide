@@ -44,6 +44,10 @@ class WithBoard:
         return self._session.has_memory
 
     @property
+    def has_instructions(self) -> bool:
+        return self._session.has_instructions
+
+    @property
     def watched(self) -> tuple[str, ...]:
         return self._session.watched
 

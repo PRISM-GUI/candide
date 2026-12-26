@@ -9,6 +9,8 @@ Not released yet. It needs prism-gui 0.1.18.
   file, without anything to set up. Tried on Lua, kilo, jq and Redis.
 - **Memory errors, leaks and data races** in C and C++: "Run > Find Memory Errors…" runs the tests with the compiler's checks in a build folder
   of their own, or a program or a single test under valgrind. Each error is in Problems, on your line, with where the memory was freed and asked for.
+- **One machine instruction at a time**: "Debug > By Instruction" steps over or into a single instruction, and "Show the Instructions Here" opens a tab with the
+  instructions round where the program stopped: an arrow where it is, and the line of the code each comes from. The tab follows each step.
 - **Debugging C and C++**: stop when a value changes, see the memory of a value or behind a pointer with what each step changed, and open what is left of a
   crash (a core file, or the crashes Linux kept) to see where it was, with its variables.
 - **A program that does not link** has its errors in Problems: each missing function at the line that uses it, with the project's file that defines it if there is

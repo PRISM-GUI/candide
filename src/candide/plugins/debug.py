@@ -16,7 +16,7 @@ from candide.core.chip_registers import Chip, registers_at
 from candide.core.commands import CALLER
 from candide.core.core import Core
 from candide.core.crashes import Crash, core_kept_of, crashes_of, is_core_file, is_of_project
-from candide.core.debugger import DebugState
+from candide.core.debugger import DebugState, Frame, Instruction
 from candide.core.hex_dump import hex_dump
 from candide.core.languages import Debugger, Language
 from candide.core.python_env import names_its_needs
@@ -41,6 +41,9 @@ _MOST_VARIABLES = 100
 _MOST_VALUE = 500
 _MOST_WAIT = 60.0
 _MOST_TITLE = 80
+_MOST_INSTRUCTIONS = 200  # above and below the one the program is at
+_NO_STEP = "This debugger does not step by instruction"
+_NO_INSTRUCTIONS = "This debugger does not show the program's instructions"
 _NOT_FOR_AGENTS = "The user debugs a program that was not started from here: only they look into it"
 
 
@@ -80,6 +83,8 @@ class DebugPlugin:
             ("debug.step_over", self.step_over, True),
             ("debug.step_into", self.step_into, True),
             ("debug.step_out", self.step_out, True),
+            ("debug.step_over_instruction", self.step_over_instruction, True),
+            ("debug.step_instruction", self.step_instruction, True),
             ("debug.pause", self.pause, True),
             ("debug.restart", self.restart, True),
             ("debug.run_to_cursor", self.run_to_cursor, True),
@@ -97,6 +102,7 @@ class DebugPlugin:
             ("debug.toggle_inline_values", self.toggle_inline_values, False),
             ("debug.stop_on_change", self.stop_on_change, True),
             ("debug.memory", self.memory, True),
+            ("debug.instructions", self.instructions, False),
             ("debug.crashes", self.crashes, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
@@ -325,6 +331,14 @@ class DebugPlugin:
     def step_out(self) -> str | None:
         return self._moved(lambda session, thread: session.step_out(thread))
 
+    def step_over_instruction(self) -> str | None:
+        """Go on to the next machine instruction, without entering the calls it makes, when the debugger can."""
+        return self._moved_by_instruction(lambda session, thread: session.step_over(thread, by_instruction=True))
+
+    def step_instruction(self) -> str | None:
+        """Go on to the next machine instruction, into the call it makes, when the debugger can."""
+        return self._moved_by_instruction(lambda session, thread: session.step_into(thread, by_instruction=True))
+
     def pause(self) -> str | None:
         session = self._live()
         return None if session is not None and session.pause() else "Nothing is debugged"
@@ -523,6 +537,31 @@ class DebugPlugin:
         found = self._core.debugger.memory(expression, count).result(_EVALUATE_TIMEOUT)
         return "\n".join([f"{found.about or expression}, at {found.address:#x}", *hex_dump(found.address, found.data)])
 
+    def instructions(self, before: int = 8, after: int = 16) -> str:
+        """The instructions of the paused program round where it is, one a line: an arrow where it is, and the line of the code
+        that each comes from. `before`: how many above it, `after`: how many below, each at most 200."""
+        if self._is_closed_to_the_caller():
+            return _NOT_FOR_AGENTS
+        session = self._live()
+        if session is None:
+            return "Not paused"
+        if not session.has_instructions:
+            return _NO_INSTRUCTIONS
+        frame = self._frame_to_look_at(session)
+        if frame is None:
+            return "Not paused"
+        found = session.instructions(frame, *_most_round(before, after)).result(_EVALUATE_TIMEOUT)
+        return "\n".join(instruction_lines(found))
+
+    def _frame_to_look_at(self, session: DebugSession) -> Frame | None:
+        """The frame the window chose, of the thread it belongs to, else the top one."""
+        debugger = self._core.debugger
+        thread = debugger.thread_id or debugger.state.thread
+        if thread is None:
+            return None
+        frames = session.frames(thread).result(_EVALUATE_TIMEOUT)
+        return next((each for each in frames if each.id == debugger.frame_id), frames[0] if frames else None)
+
     def toggle_inline_values(self) -> str:
         """Show or hide the variables' values after the lines of the paused function."""
         return "on" if self._core.debugger.toggle_inline_values() else "off"
@@ -547,6 +586,12 @@ class DebugPlugin:
     def _moved(self, move) -> str | None:
         session = self._live()
         return None if session is not None and move(session, self._core.debugger.thread_id) else "Not paused"
+
+    def _moved_by_instruction(self, move) -> str | None:
+        session = self._live()
+        if session is not None and not session.steps_by_instruction:
+            return _NO_STEP
+        return self._moved(move)
 
     def _built(self, action: str, **what: str | bool) -> str | None:
         """None once it is built; otherwise why it is not."""
@@ -639,6 +684,24 @@ def _named(language: Language | None, name: str) -> Debugger:
     if debugger is None:
         raise ValueError(f"no debugger {name!r} for that language")
     return debugger
+
+
+def _most_round(before: int, after: int) -> tuple[int, int]:
+    """At most 200 instructions above and below the one the program is at, and never fewer than none."""
+    return max(0, min(before, _MOST_INSTRUCTIONS)), max(0, min(after, _MOST_INSTRUCTIONS))
+
+
+def instruction_lines(instructions: list[Instruction]) -> list[str]:
+    """One line each: an arrow where the program is, and the line of the code only where it changes."""
+    lines: list[str] = []
+    place = ""
+    for each in instructions:
+        arrow = "\u2192" if each.here else " "
+        said = f"{each.path}:{each.line}" if each.path and each.line is not None else each.path
+        changed = f"    {said}" if said and said != place else ""
+        place = said
+        lines.append(f"{arrow} {each.address:#x}  {each.text}{changed}")
+    return lines
 
 
 def activate(core: Core):

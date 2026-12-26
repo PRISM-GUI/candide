@@ -226,6 +226,8 @@ _DEBUG_COMMANDS = (
     "debug.step_over",
     "debug.step_into",
     "debug.step_out",
+    "debug.step_over_instruction",
+    "debug.step_instruction",
     "debug.pause",
     "debug.restart",
     "debug.run_to_cursor",

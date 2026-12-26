@@ -680,6 +680,94 @@ def test_a_new_stop_selects_the_stopped_thread_again(tmp_path, monkeypatch):
     assert core.debugger.thread_id is None
 
 
+def test_a_step_by_one_instruction_says_the_granularity(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsSteppingGranularity")
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert core.commands.run("debug.step_over_instruction") is None
+    _wait(lambda: _requests(log, "next"))
+    assert _requests(log, "next") == [{"threadId": 1, "granularity": "instruction"}]
+
+    assert core.commands.run("debug.step_instruction") is None
+    _wait(lambda: _requests(log, "stepIn"))
+    assert _requests(log, "stepIn") == [{"threadId": 1, "granularity": "instruction"}]
+
+
+def test_a_debugger_that_does_not_step_by_instruction_says_so(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert core.commands.run("debug.step_over_instruction") == "This debugger does not step by instruction"
+    assert core.commands.run("debug.step_instruction") == "This debugger does not step by instruction"
+    assert "next" not in _commands(log) and "stepIn" not in _commands(log)
+
+
+def test_a_step_by_instruction_without_a_stopped_program_says_so(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsSteppingGranularity")
+    core = _core(tmp_path)
+
+    assert core.commands.run("debug.step_over_instruction") == "Not paused"
+
+
+def _disassembling(monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsDisassembleRequest")
+    monkeypatch.setenv("FAKE_DAP_POINTER", "0x401136")
+    monkeypatch.setenv("FAKE_DAP_START", "0x401136")
+
+
+def test_the_instructions_round_the_stop_are_one_a_line_with_the_place_where_it_changes(tmp_path, log, monkeypatch):
+    _disassembling(monkeypatch)
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert core.commands.run("debug.instructions", before=2, after=3) == "\n".join([
+        "\u2192 0x401136  mov eax, 0x401136    a.py:12",
+        "  0x40113a  mov eax, 0x40113a",
+        "  0x40113e  mov eax, 0x40113e    a.py:13",
+        "  0x401142  mov eax, 0x401142",
+    ])
+
+
+def test_the_paths_of_the_instructions_are_relative_to_the_project(tmp_path, log, monkeypatch):
+    _disassembling(monkeypatch)
+    source = tmp_path / "src" / "b.c"
+    source.parent.mkdir()
+    source.write_text("int main(void) {}\n", encoding="utf-8")
+    monkeypatch.setenv("FAKE_DAP_DISASSEMBLED", str(source))
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert "src/b.c:12" in core.commands.run("debug.instructions", before=1, after=1)
+
+
+def test_the_instructions_asked_for_are_no_more_than_two_hundred_each(tmp_path, log, monkeypatch):
+    _disassembling(monkeypatch)
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    core.commands.run("debug.instructions", before=1000, after=1000)
+
+    assert _requests(log, "disassemble") == [
+        {"memoryReference": "0x401136", "instructionOffset": -200, "instructionCount": 401, "resolveSymbols": True}
+    ]
+
+
+def test_a_debugger_that_shows_no_instructions_says_so(tmp_path, log):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+
+    assert core.commands.run("debug.instructions") == "This debugger does not show the program's instructions"
+    assert "disassemble" not in _commands(log)
+
+
+def test_the_instructions_without_a_stopped_program_say_so(tmp_path, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsDisassembleRequest")
+    core = _core(tmp_path)
+
+    assert core.commands.run("debug.instructions") == "Not paused"
+
+
 def test_another_threads_frames_are_read_through_the_debugger(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_DAP_THREADS", "2")
     core = _core(tmp_path)

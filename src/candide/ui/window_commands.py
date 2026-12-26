@@ -40,6 +40,7 @@ _MUTATING = frozenset(
         "window.debug_running",
         "window.show_value",  # it runs what is selected in the paused program
         "window.show_memory",
+        "window.show_instructions",
         "window.stop_on_change",
         "window.open_crash",
         "window.blocks",  # it runs a design in Python
@@ -214,6 +215,10 @@ _POSTED = {
     "window.show_memory": (
         lambda w: w._debug.chosen(SHOW_MEMORY),
         "Shows the bytes of the name at the caret, in the paused program, or of what it leads to.",
+    ),
+    "window.show_instructions": (
+        lambda w: w._file_pages.open_instructions(),
+        "Shows the instructions of the paused program round where it is, one a line, with the line of the code each comes from.",
     ),
     "window.stop_on_change": (
         lambda w: w._debug.chosen(STOP_ON_CHANGE),

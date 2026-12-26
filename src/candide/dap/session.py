@@ -17,6 +17,7 @@ from candide.core.breakpoints import Breakpoint, Breakpoints
 from candide.core.debugger import MOST_LISTED, DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.core.exception_filters import MAX_ID, ExceptionFilter, ExceptionFilters
 from candide.core.debug_adapters import is_server
+from candide.dap import instructions
 from candide.dap.client import DapClient
 from candide.dap.connection import AdapterEnded, DapError
 from candide.dap import arm_fault, value_table
@@ -175,11 +176,11 @@ class DebugSession:
     def resume(self, thread: int | None = None) -> bool:
         return self._move("continue", thread)
 
-    def step_over(self, thread: int | None = None) -> bool:
-        return self._move("next", thread)
+    def step_over(self, thread: int | None = None, by_instruction: bool = False) -> bool:
+        return self._move("next", thread, by_instruction)
 
-    def step_into(self, thread: int | None = None) -> bool:
-        return self._move("stepIn", thread)
+    def step_into(self, thread: int | None = None, by_instruction: bool = False) -> bool:
+        return self._move("stepIn", thread, by_instruction)
 
     def step_out(self, thread: int | None = None) -> bool:
         return self._move("stepOut", thread)
@@ -279,6 +280,18 @@ class DebugSession:
 
     def memory(self, expression: str, count: int, frame_id: int) -> Future:
         return self.answering(self._memory.read, expression, count, frame_id)
+
+    @property
+    def steps_by_instruction(self) -> bool:
+        return bool(self._capabilities.get("supportsSteppingGranularity"))
+
+    @property
+    def has_instructions(self) -> bool:
+        return bool(self._capabilities.get("supportsDisassembleRequest"))
+
+    def instructions(self, frame: Frame, before: int, after: int) -> Future:
+        """Those round where `frame` is: `before` of them above it, `after` below."""
+        return self.answering(instructions.around, self, self._helper, frame, before, after, self._display)
 
     def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future:
         return self.answering(self._memory.watch if on else self._memory.unwatch, expression, frame_id)
@@ -477,7 +490,7 @@ class DebugSession:
         self._breakpoints.apply_results(path, [(line, verified, moved_to, message)])
         self._asked[answer["id"]] = (path, line if moved_to is None else moved_to)
 
-    def _move(self, command: str, thread: int | None) -> bool:
+    def _move(self, command: str, thread: int | None, by_instruction: bool = False) -> bool:
         with self._status_lock:
             if self._state.status != "paused" or self._thread is None:
                 return False
@@ -489,7 +502,7 @@ class DebugSession:
         if command == "continue":
             self._stopped_threads.clear()
         self._publish("running", "Running")
-        sent = self._client.request(command, {"threadId": target})
+        sent = self._client.request(command, _move_arguments(target, by_instruction and self.steps_by_instruction))
         sent.add_done_callback(lambda future: self._move_done(command, previous, future))
         return True
 
@@ -671,7 +684,10 @@ class DebugSession:
 
     def _frame(self, entry: dict, thread: int | None) -> Frame:
         path = (entry.get("source") or {}).get("path", "")
-        return Frame(entry["id"], entry.get("name", ""), self._display(path), entry.get("line", 1) - 1, thread)
+        return Frame(
+            entry["id"], entry.get("name", ""), self._display(path), entry.get("line", 1) - 1, thread,
+            entry.get("instructionPointerReference", ""),
+        )
 
     def _display(self, path: str) -> str:
         if not path:
@@ -751,6 +767,11 @@ class DebugSession:
 def _with_meaning(said: str) -> str:
     meaning = _SIGNALS.get(said.partition(" ")[0])
     return f"{said}, {meaning}" if meaning else said
+
+
+def _move_arguments(thread: int, by_instruction: bool) -> dict:
+    """What `next` and `stepIn` take: the thread, and the granularity when the step is by one instruction."""
+    return {"threadId": thread, **({"granularity": "instruction"} if by_instruction else {})}
 
 
 def _failed(error: Exception) -> Future:

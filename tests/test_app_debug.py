@@ -10,6 +10,7 @@ import pytest
 
 prism = pytest.importorskip("prism")
 
+from conftest import menu_items
 from candide.ui import debug_window
 from candide.app import _LAYOUT_VERSION, build_window
 from candide.ui import menus
@@ -1969,5 +1970,65 @@ def test_the_menu_restarts_the_debugged_program(long_project, log):
 
             app.wait_until(lambda: [r["command"] for r in log()].count("initialize") == 2, 10)
             app.wait_until(lambda: window.core.debugger.state.status == "paused", 10)
+    finally:
+        window.close()
+
+
+def test_the_menu_steps_by_one_machine_instruction(long_project, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsSteppingGranularity")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug.debug_file()
+            _paused(window, app)
+
+            window._debug.chosen("Step Over One Instruction")
+
+            asked = lambda: [r["arguments"] for r in log() if r["command"] == "next"]
+            app.wait_until(lambda: asked() == [{"threadId": 1, "granularity": "instruction"}], 10)
+    finally:
+        window.close()
+
+
+def test_the_debug_menu_offers_the_by_instruction_group_only_for_a_debugger_that_shows_them(long_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsDisassembleRequest")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            assert window._menu_bar.needs()["instructions"] is False
+
+            window._debug.debug_file()
+            _paused(window, app)
+
+            app.wait_until(lambda: window._menu_bar.needs()["instructions"] is True, 5)
+            app.wait_until(lambda: "Show the Instructions Here" in [each["text"] for each in menu_items(window, "debug_menu")], 5)
+    finally:
+        window.close()
+
+
+def test_the_instructions_are_a_tab_filled_again_at_the_next_stop(long_project, log, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsDisassembleRequest")
+    monkeypatch.setenv("FAKE_DAP_POINTER", "0x401136")
+    window = _debugging(long_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug.debug_file()
+            _paused(window, app)
+
+            window.core.commands.run("window.show_instructions")
+
+            app.wait_until(lambda: window.current_file.value == "instructions:", 5)
+            page = window._file_pages._pages["instructions:"]
+            app.wait_until(lambda: "\u2192 0x401136" in page.document.text, 20)
+            assert window._tab_title("instructions:") == "Instructions"
+            lines = page.document.text.splitlines()
+            assert [line.startswith("\u2192") for line in lines].count(True) == 1
+            assert lines[0].endswith("long.py:12") and not lines[1].endswith(":12")
+
+            window._debug.chosen("Step Over")
+
+            app.wait_until(lambda: page.document.text.splitlines()[0] != lines[0], 20)
+            arrows = [line for line in page.document.text.splitlines() if line.startswith("\u2192")]
+            assert arrows == ["\u2192 0x40113a  mov eax, 0x40113a    long.py:16"]
     finally:
         window.close()
