@@ -47,6 +47,7 @@ class Sampler:
         self._start = os.getcwd()  # the program may go elsewhere, and its files are named from here
         self._process = os.getpid()
         self._stacks = {}
+        self._seen = {}  # thread: what it ran at the last look
         self._names = {}
         self._lock = threading.RLock()  # a signal may come while its thread writes
         self._thread = threading.Thread(target=self._look, name="sampler", daemon=True)
@@ -56,6 +57,7 @@ class Sampler:
         self._thread.start()
         with self._lock:  # on a busy machine it has seen this very start
             self._stacks.clear()
+            self._seen.clear()
             self._last = perf_counter()
 
     def _look(self):
@@ -78,9 +80,14 @@ class Sampler:
     def _note(self):
         now = perf_counter()
         gone, self._last = now - self._last, now
+        seen, self._seen = self._seen, {}
         for thread, frame in sys._current_frames().items():
             if thread != self._thread.ident and thread not in self._ignored:
-                self._add(self._stack(frame, self._inside.get(thread)), thread, gone)
+                stack = self._stack(frame, self._inside.get(thread))
+                if stack:
+                    self._seen[thread] = stack
+                # Nothing of the program runs there any more: on a busy machine this look may come long after the end.
+                self._add(stack or seen.get(thread), thread, gone)
 
     def _add(self, stack, thread, gone):
         if not stack:

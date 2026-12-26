@@ -44,7 +44,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   ENVIRONMENT_MODIFICATION changes; one that a script starts can be profiled, not debugged.
 - PRISM's raw dumps go through `prism-trace` first. A Python or perf profile has no timeline: only a recording knows when each step ran.
 - "Profile Compile Time" needs clang, and code that clang compiles: a file with GCC's reflection cannot be timed.
-- The Python profile was tried on Linux with Python 3.8 to 3.15, free-threaded ones and PyPy (within 3 % of the true time, but for one or two runs in thirty that lost 0.4 s of 5 on a busy machine); never on macOS or Windows.
+- The Python profile was tried on Linux with Python 3.8 to 3.15, free-threaded ones and PyPy (within 3 % of the true time; one or two runs in thirty lost 0.4 s of 5 on a busy machine, not measured again since the last
+  stretch of a program is counted too); never on macOS or Windows.
 
 ## Projects in the background
 

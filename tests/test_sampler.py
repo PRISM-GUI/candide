@@ -7,6 +7,7 @@ import pathlib
 import shutil
 import signal
 import subprocess
+import threading
 import sys
 import time
 
@@ -94,6 +95,18 @@ def test_a_program_that_ends_badly_says_the_same_and_its_time_is_kept(tmp_path, 
     plain = _plain(tmp_path)
     assert (sampled.returncode, sampled.stderr) == (code, plain.stderr) and plain.returncode == code
     assert _row(_profile(tmp_path), "busy").own > 0.05
+
+
+def test_the_time_since_the_last_look_goes_to_what_ran_then_when_nothing_runs_any_more(tmp_path):
+    """On a busy machine the next look can come after the end."""
+    names = {}
+    exec(compile("import time\ndef busy(look):\n    look()\n    time.sleep(0.2)\n", "a.py", "exec"), names)
+    noted = candide.sampler.Sampler(tmp_path / "out.folded", inside={threading.get_ident(): names})
+    names["busy"](noted._note)
+    noted._note()
+    time.sleep(0.2)  # nobody's
+    noted.finish()
+    assert 0.19 < _row(_profile(tmp_path), "busy").own < 0.35
 
 
 def test_a_mistake_in_the_syntax_is_said_as_python_says_it(tmp_path):
