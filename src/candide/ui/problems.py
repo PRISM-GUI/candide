@@ -1,5 +1,5 @@
-"""The Problems panel: every problem known in the project, by file, the open file first. Lines and
-columns are shown from 1, as the editor numbers them."""
+"""The Problems panel: every problem known in the project, by file, the open file first; the warnings of the libraries kept
+in the project under one row at the end. Lines and columns are shown from 1, as the editor numbers them."""
 
 from __future__ import annotations
 
@@ -11,11 +11,13 @@ from prism import icons
 
 from candide.core.facts import Fact
 from candide.core.told_once import told_once
+from candide.core.workspace import is_vendored
 
 # Nerd Font glyphs, like the file icons.
 _ICONS = {"error": icons.error, "warning": icons.warning}
 _INFO = icons.info
 _RANK = {"error": 0, "warning": 1}
+_LIBRARIES = "\0libraries"  # the row for the warnings of others' code, where a file has its path
 _PER_FILE = 2000  # a file with more shows its errors first, and says how many it has
 
 
@@ -68,6 +70,7 @@ class ProblemsTree:
         self._facts: dict[str, list[Fact]] = {}
         self._totals: dict[str, int] = {}  # of each file, shown or not
         self._order: list[str] = []
+        self._others: list[str] = []  # the libraries' files, with warnings only
         self._current: str | None = None
         self._ids: dict[tuple[str, int], int] = {}
         self._keys: list[tuple[str, int]] = []  # id -> (path, the problem's index; -1: the file)
@@ -105,6 +108,7 @@ class ProblemsTree:
         return [self._id(path, -1) for path in self._order]
 
     def all(self) -> list[Fact]:
+        """Those of the project's own files, and any error."""
         return [fact for path in self._order for fact in self._facts[path]]
 
     def step(self, here: tuple[str, int, int, int], forward: bool) -> Fact | None:
@@ -120,6 +124,8 @@ class ProblemsTree:
 
     def text_of(self, node: int) -> str:
         path, index = self._keys[node]
+        if path == _LIBRARIES:
+            return "\n".join(problem_line(other, fact) for other in self._others for fact in self._facts[other])
         facts = self._facts.get(path, [])
         return "\n".join(problem_line(path, fact) for fact in (facts if index < 0 else facts[index : index + 1]))
 
@@ -134,9 +140,10 @@ class ProblemsTree:
         return sorted(facts, key=place)
 
     def _sort(self) -> None:
-        self._order = sorted(
-            self._facts, key=lambda path: (path != self._current, _worst(self._facts[path]), path.lower())
-        )
+        order = sorted(self._facts, key=lambda path: (path != self._current, _worst(self._facts[path]), path.lower()))
+        self._others = [path for path in order if path != self._current and is_vendored(path) and _worst(self._facts[path]) > 0]
+        others = set(self._others)
+        self._order = [path for path in order if path not in others]
 
     def _id(self, path: str, index: int) -> int:
         key = (path, index)
@@ -148,21 +155,26 @@ class ProblemsTree:
     # What PRISM's tree asks for
 
     def root_count(self) -> int:
-        return len(self._order)
+        return len(self._order) + bool(self._others)
 
     def root_at(self, index: int) -> int:
-        return self._id(self._order[index], -1)
+        return self._id(self._order[index] if index < len(self._order) else _LIBRARIES, -1)
 
     def child_count(self, node: int) -> int:
         path, index = self._keys[node]
+        if path == _LIBRARIES:
+            return len(self._others)
         return len(self._facts.get(path, ())) if index < 0 else 0
 
     def child_at(self, node: int, index: int) -> int:
-        return self._id(self._keys[node][0], index)
+        path = self._keys[node][0]
+        return self._id(self._others[index], -1) if path == _LIBRARIES else self._id(path, index)
 
     def parent(self, node: int) -> int | None:
         path, index = self._keys[node]
-        return None if index < 0 else self._id(path, -1)
+        if index >= 0:
+            return self._id(path, -1)
+        return self._id(_LIBRARIES, -1) if path in self._others else None
 
     def has_children(self, node: int) -> bool:
         return self.child_count(node) > 0
@@ -174,6 +186,8 @@ class ProblemsTree:
 
     def label(self, node: int) -> str:
         path, index = self._keys[node]
+        if path == _LIBRARIES:
+            return f"Libraries kept in the project ({sum(self._totals.get(other, 0) for other in self._others)})"
         if index < 0:
             shown, there = len(self._facts.get(path, ())), self._totals.get(path, 0)
             return f"{pathlib.PurePosixPath(path).name} ({shown if shown == there else f'{shown} of {there}'})"
@@ -190,6 +204,8 @@ class ProblemsTree:
     def _severity(self, node: int) -> str | None:
         """A problem's own; a file's is its worst problem's."""
         path, index = self._keys[node]
+        if path == _LIBRARIES:
+            return "warning"
         if index >= 0:
             fact = self._fact(node)
             return severity(fact) if fact else None

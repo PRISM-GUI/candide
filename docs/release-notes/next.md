@@ -36,6 +36,8 @@ Not released yet. It needs prism-gui 0.1.18.
   wrote it to a file (`-r xml -o x.xml`).
 - A Python package that Meson builds (meson-python) no longer fails with "rebuilding the editable package failed" when it is imported: what builds it is kept in
   its environment. One made before: "Make it again" in the Python panel.
+- The compiler's warnings about libraries kept in the project (`subprojects/`, `third_party/`…) are under one row at the end of Problems, and counted apart: your own
+  are no longer lost among them.
 - Builds use the project's Python environment, as the Terminal panel does: Meson and CMake find the Python that has the project's packages. An older build
   folder keeps the Python it was made with until "Reconfigure".
 - Tests that read what a program prints no longer fail in Candide only: it asked every program for colours, and now asks the tests' runner alone.

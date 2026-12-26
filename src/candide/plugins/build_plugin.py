@@ -17,7 +17,7 @@ from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
-from candide.core.workspace import BuildSystem, environment_python
+from candide.core.workspace import BuildSystem, environment_python, is_vendored
 from candide.plugins import coverage_model, gcov_coverage
 from candide.plugins.build_model import FAILED, PROGRAMS_AND_LIBRARIES, BuildModel, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
@@ -156,9 +156,10 @@ class BuildPlugin:
             found = diagnostics(finished.lines, folder, self._core.workspace.root)
             self._replace_facts(BUILD_SOURCE, found)
             took = self._record_build(folder, finished, found, before, whole)
-            severities = [fact.data["severity"] for fact in found]
-            counts = {"errors": severities.count("error"), "warnings": severities.count("warning")}
-            return result_of(finished, **counts, note=", ".join(filter(None, [took, self._note(folder, finished)])))
+            errors, warnings = ([fact for fact in found if fact.data["severity"] == severity] for severity in ("error", "warning"))
+            own = sum(not is_vendored(fact.location.path) for fact in warnings)
+            others = f"{len(warnings) - own}{'' if own else ' warnings'} in its libraries" if len(warnings) > own else ""
+            return result_of(finished, errors=len(errors), warnings=own, note=", ".join(filter(None, [others, took, self._note(folder, finished)])))
 
         return self._on_active(argv_of, True, facts)
 

@@ -459,3 +459,18 @@ def _lines_of(core, command, **arguments):
     core.commands.run(command, **arguments)
     stop()
     return lines
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_the_warnings_of_libraries_are_counted_apart(project):
+    warned = "static int {0}(void) {{ int unused; return 0; }}\n"
+    (project / "third_party").mkdir()
+    (project / "third_party" / "lib.h").write_text(warned.format("theirs"))
+    (project / "warned.c").write_text('#include "lib.h"\n' + warned.format("mine") + "int main(void) { return mine() + theirs(); }\n")
+    with (project / "meson.build").open("a", encoding="utf-8") as file:
+        file.write("\nexecutable('warned', 'warned.c', include_directories: 'third_party', c_args: '-Wall')\n")
+    core = _core(project)
+    core.commands.run("meson.setup", name="b")
+    built = core.commands.run("meson.build")
+    assert built.warnings == 1 and "1 warning, 1 in its libraries" in str(built)
