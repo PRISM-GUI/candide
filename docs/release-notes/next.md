@@ -15,7 +15,8 @@ Not released yet. It needs prism-gui 0.1.18.
   through their language servers. The new name is selected where it is used too: type a better one.
 - **Python scripts part by part.** A line `# %%` begins a cell, as in Spyder and VS Code: Ctrl+Enter runs it, and its text, tables and plots show beside
   the script. Alt+Shift+E runs the selected lines, and "Debug Cell" stops in one with all that the others left in memory; one is profiled
-  too. The results are there again when the script is opened the next time. Text cells (`# %% [markdown]`) read as pages among the results. A script is saved as a notebook, and back. The Notebook menu is the Cells menu now.
+  too. The results are there again when the script is opened the next time. A line under the results tries something without writing it in the script. Text cells (`# %% [markdown]`) read as pages among the results. A script is saved as a notebook, and back. The Notebook menu is the Cells menu now.
+- **The Variables panel** lists what a script's cells or a notebook have in memory, after each cell; a double click opens an array, a data frame or a list as a table with its plot.
 - **PDF files** open in a tab: chapters, words to find, links, text to select and copy.
 - **"Debug It"** beside a program that failed runs it again and stops where it fails, with its variables.
 - **Show Value as Table**: while a program is paused, an array, a data frame, a list or a C++ vector opens in a tab with its plot, or as an image, and follows each step.

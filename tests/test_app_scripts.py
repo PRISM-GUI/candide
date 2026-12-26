@@ -12,7 +12,7 @@ from candide.core import notebook as nb
 from candide.core.core import open_workspace
 from candide.core.notebook_kernel import HELPER
 from candide.core.trust import Trust
-from candide.ui import notebook_kernels
+from candide.ui import notebook_kernels, script_results
 
 pytestmark = pytest.mark.skipif(not prism.has_markdown, reason="built without Markdown")
 FAKE = pathlib.Path(__file__).parent / "core" / "fake_kernel.py"
@@ -432,3 +432,40 @@ def test_the_results_are_back_when_its_tab_is(tmp_path):
         shown.until(lambda: "a.py" not in shown.window._scripts._scripts)
         shown.window._post(lambda: shown.window._open("a.py"))
         shown.until(lambda: "a.py" in shown.window._scripts._scripts and [count for count, _name, _text in shown.results()] == ["[1]"])
+
+
+def test_a_line_that_is_not_in_the_script_is_tried(tmp_path):
+    with Shown(tmp_path) as shown:
+        shown.choose("Run Cell", line=0)
+        shown.until(lambda: len(shown.results()) == 1)
+        line, side = shown.script.line, shown.window._scripts
+        shown.window._post(lambda: side._try(shown.script, "speed * 2"))
+        shown.until(lambda: shown.results()[-1] == ("[2]", "speed * 2", "6"))
+        shown.window._post(lambda: side._try(shown.script, "speed / 0"))
+        shown.until(lambda: "ZeroDivisionError" in shown.results()[-1][2])
+        assert [name for _count, name, _text in shown.results()] == ["speed = 3", "speed * 2", "speed / 0"]
+        assert line.value == "" and shown.document.text == SCRIPT and side._recall(shown.script, "Up") and line.value == "speed / 0"
+
+        shown.window._post(lambda: side._go_to(shown.script, shown.script.tries[0]))
+        shown.until(lambda: line.value == "speed * 2")
+        shown.window._post(lambda: side._open_place("In[3]:0", "", shown.script, shown.script.tries[1]))
+        shown.until(lambda: line.value == "speed / 0")
+        shown.choose("Clear All Results")
+        shown.until(lambda: shown.results() == [] and shown.script.tries == [])
+    with Shown(tmp_path) as shown:
+        assert shown.results() == []
+
+
+def test_the_oldest_tries_leave(tmp_path, monkeypatch):
+    monkeypatch.setattr(script_results, "_MOST_TRIES", 2)
+    with Shown(tmp_path) as shown:
+        for code in ("1", "2", "3"):
+            shown.window._post(lambda code=code: shown.window._scripts._try(shown.script, code))
+        shown.until(lambda: [text for _count, _name, text in shown.results()] == ["2", "3"])
+
+
+def test_a_line_is_not_lost_when_the_folder_is_not_trusted(tmp_path):
+    with Shown(tmp_path, trusted=False) as shown:
+        shown.window._post(lambda: (setattr(shown.script.line, "value", "1"), shown.window._scripts._try(shown.script, "1")))
+        shown.until(lambda: "trust" in shown.window.status.value)
+        assert shown.script.line.value == "1" and shown.results() == []

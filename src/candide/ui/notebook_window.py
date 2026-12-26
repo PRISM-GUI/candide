@@ -870,6 +870,9 @@ class NotebookSide:
 
     # What the menu does
 
+    def session_of(self, path: str) -> Session | None:
+        return self._tabs[path].session if path in self._tabs else None
+
     def shown(self) -> _Tab | None:
         """The notebook in front."""
         return self.read_tab(self.w.current_file.value)
@@ -1068,6 +1071,7 @@ class NotebookSide:
     def _session_changed(self, tab: _Tab) -> None:
         if tab.book is None or self._stopped:
             return
+        self.w._memory.changed(tab.path)
         if tab.session.gave != tab.gave:
             tab.gave = tab.session.gave
             self._touched(tab)

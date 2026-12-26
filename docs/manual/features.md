@@ -314,6 +314,10 @@ and say "changed since" when its code is no longer what ran. A click on a name g
 A text cell (`# %% [markdown]`, its lines written as comments) reads as a page among them. What a cell leaves in memory is there for the next ones, until "Restart Kernel". The edited files are saved before a cell runs.
 The results are back when the script is opened again, on this computer only and outside the project; "Clear All Results" forgets them.
 
+The line under the results tries something with what is in memory, without writing it in the script; Up and Down bring back the ones before, and so does a
+click on one's name. The **Variables** panel, at the bottom once a cell of a script or of a notebook has run, lists what is in memory: type, size, value. A
+double click opens an array, a data frame or a list as a table with its plot, which follows the cells that run.
+
 "Debug Cell" runs one cell under the debugger, with all that the cells before it left in memory. It stops at the breakpoints of the cell, or at its first
 line when it has none, and also in a function that another cell made. Debug > Stop ends the cell; the kernel and its memory stay. A cell that begins with
 `%%` cannot be debugged. It needs `debugpy` in the project's Python.

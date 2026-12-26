@@ -15,7 +15,7 @@ from candide.ui.data_page import DataPage
 from candide.ui.file_page import FilePage
 from candide.ui.science_page import SciencePage
 from candide.ui.value_page import PREFIX as VALUE
-from candide.ui.value_page import ValuePage, is_value_key
+from candide.ui.value_page import ValuePage, VariablePage, is_value_key, variable_key
 
 PREFIX = "page:"  # and the file's name: the tab's key among the files
 PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg")
@@ -68,10 +68,26 @@ class FilePages:
             self._pages[key] = ValuePage(self.w, expression, self._made, self._asking)
         self.w._open_tool_tab(key)
 
+    def open_variable(self, path: str, name: str) -> None:
+        """Of the kernel of a script or a notebook."""
+        key = variable_key(path, name)
+        if key in self._pages:
+            self._pages[key].read()
+        else:
+            self._made += 1
+            self._pages[key] = VariablePage(self.w, path, name, self._made, self._asking)
+        self.w._open_tool_tab(key)
+
     def stopped(self) -> None:
         """The program one debugs is paused, in the frame the window shows."""
         for key, page in self._pages.items():
-            if is_value_key(key):
+            if key.startswith(VALUE):
+                page.stopped(key == self.w.current_file.value)
+
+    def ran(self, path: str) -> None:
+        """A cell of this script or notebook did."""
+        for key, page in self._pages.items():
+            if isinstance(page, VariablePage) and page.script == path:
                 page.stopped(key == self.w.current_file.value)
 
     def chosen(self, key: str) -> None:

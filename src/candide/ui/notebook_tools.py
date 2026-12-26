@@ -6,6 +6,7 @@ from __future__ import annotations
 import time
 from typing import Literal
 
+from candide.core import kernel_variables
 from candide.core import notebook as nb
 from candide.core.trust import Trust
 from candide.ui import notebook_page
@@ -15,6 +16,7 @@ _MOST_CELLS = 50
 _MOST_TEXT = 6000  # characters of a source or a result
 _MOST_SECONDS = 600
 _OPEN_SECONDS = 20
+_READ_VARIABLES = 30
 _READ_SECONDS = 3
 _PAUSE = 0.05
 
@@ -90,6 +92,16 @@ class NotebookTools:
         session = script.session
         self._wait(lambda: not session.busy or session.question is not None, min(max(wait, 0), _MOST_SECONDS))
         return self._ask(lambda: {"kernel": self._state(session), "ran": [_said_of(session, run.piece.name, run.cell) for run in ran[:_MOST_CELLS]]})
+
+    def variables(self, path: str) -> list[dict]:
+        """What the kernel of an open notebook, or of a script run by its "# %%" lines, has in memory: name, type, size (the shape of an array), and the value in short."""
+        session = self._ask(lambda: self.w._memory.session_of(path))
+        if session is None or not session.alive:
+            raise ValueError(f"no kernel runs for {path}: run a cell first")
+        if session.busy:
+            raise ValueError("a cell runs: ask again once it has ended")
+        said = self._ask(lambda: session.ask(kernel_variables.ALL)).result(_READ_VARIABLES)
+        return [{key: value for key, value in each._asdict().items() if value and key != "opens"} for each in kernel_variables.read(said)]
 
     def _is_read(self, path: str) -> bool:
         """Whether the window has the file as it is on the disk, where the agent may just have changed it, or edits of the user."""

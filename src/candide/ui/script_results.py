@@ -20,6 +20,7 @@ from candide.core.trust import Trust
 from candide.ui import notebook_kernels, notebook_page, panel_icons
 from candide.ui.block_pictures import BlockPictures
 from candide.ui.cell_results import Calls, CellResults, cell_of
+from candide.ui.console import History
 from candide.ui.context_menus import selected_lines
 from candide.ui.notebook_kernels import state_of
 from candide.ui.script_debug import CellDebugging
@@ -27,6 +28,7 @@ from candide.ui.script_debug import CellDebugging
 RUN, RUN_ABOVE, DEBUG = "Run Cell", "Run Above", "Debug Cell"  # the words above a piece
 _SOON = 0.12  # seconds: what comes within them is drawn once
 _AFTER_TYPING = 0.4
+_MOST_TRIES = 30  # lines tried, whose results stay in sight
 _NO_PIECES = "Write a line \"# %%\" above a part of the script to run it alone, or select lines and run them"
 _TOOLS = (
     ("Interrupt", panel_icons.STOP, "Stop what runs"),
@@ -55,9 +57,12 @@ class _Script:
     names: object  # of the views, from the top
     tools: dict[str, object]
     session: Session
+    line: object  # where one is tried
+    history: History = field(default_factory=History)
     pieces: list[Piece] = field(default_factory=list)
     runs: dict[int, _Run] = field(default_factory=dict)  # by their place among `pieces`
     lines: _Run | None = None  # chosen lines, the last ones
+    tries: list[_Run] = field(default_factory=list)  # lines that are not in the script
     last: _Run | None = None  # asked for by the user: brought into sight
     profiled: tuple[_Run, pathlib.Path] | None = None  # what is being profiled, and where the kernel writes it
     wanted: Callable[[], None] | None = None  # runs again what the kernel lacked a package for
@@ -66,8 +71,11 @@ class _Script:
     drawing: bool = False
     reading: threading.Timer | None = None
 
+    def has_tried(self, run: _Run) -> bool:
+        return any(run is each for each in self.tries)
+
     def in_order(self) -> list[_Run]:
-        return [self.runs[at] for at in sorted(self.runs)] + [self.lines] * (self.lines is not None)
+        return [self.runs[at] for at in sorted(self.runs)] + [self.lines] * (self.lines is not None) + self.tries
 
 
 class _RunView:
@@ -147,6 +155,7 @@ class ScriptResults:
             lambda: (
                 vb.hstack(lambda: (vb.widget(script.state), vb.spacer(), *(vb.widget(tool) for tool in script.tools.values()))),
                 vb.vstack(lambda: vb.scroll(cells, scrollbar="always")),
+                vb.widget(script.line),
             )
         )
 
@@ -156,7 +165,10 @@ class ScriptResults:
             make = lambda what, made: self.w.new_field(made, f"script_{self._made}_{what}")
             tools = {act: make(f"tool{at}", prism.button(icon, flat=True, tooltip=words)) for at, (act, icon, words) in enumerate(_TOOLS)}
             session = Session(lambda hear: self._start_kernel(script, hear), self.w._post, lambda: self._changed(script), lambda cell: self._file_of(script, cell))
-            script = _Script(path, make("shown", prism.field(False)), make("state", prism.label("")), make("cells", prism.list_field([])), tools, session)
+            line = make("line", prism.text_field("", placeholder="Try a line with what is in memory"))
+            script = _Script(path, make("shown", prism.field(False)), make("state", prism.label("")), make("cells", prism.list_field([])), tools, session, line)
+            line.on_submit(lambda text: self._try(script, text))
+            line.on_key(lambda key: self._recall(script, key))
             for act, tool in tools.items():
                 tool.observe(lambda _clicks, act=act: self._actions[act](script))
             self._scripts[path] = script
@@ -175,7 +187,7 @@ class ScriptResults:
             self._draw_soon(script)
 
     def _keep(self, script: _Script) -> None:
-        self._kept.keep(script.path, [KeptRun(run.piece, run.cell) for run in script.in_order() if run.piece.is_code and run is not script.lines], script.shown.value)
+        self._kept.keep(script.path, [KeptRun(run.piece, run.cell) for _at, run in sorted(script.runs.items()) if run.piece.is_code], script.shown.value)
 
     def closed(self, path: str) -> None:
         """Its tab is: what its kernel has in memory is kept, as a notebook's is."""
@@ -187,6 +199,7 @@ class ScriptResults:
             return
         self._keep(script)
         del self._scripts[path]
+        self.w._memory.closed(path)
         for run in script.in_order():
             self._leave(script, run)
         script.names.replace_all([])
@@ -204,6 +217,9 @@ class ScriptResults:
             return None
         self.read(path)
         return self._script(path)
+
+    def session_of(self, path: str) -> Session | None:
+        return self._scripts[path].session if path in self._scripts else None
 
     def paths(self) -> list[str]:
         return list(self._scripts)
@@ -340,6 +356,26 @@ class ScriptResults:
         self._give(script.lines, piece)
         return [script.lines]
 
+    def _try(self, script: _Script, code: str) -> None:
+        """A line that is not in the script, nor written there."""
+        if code.strip() and self._start(script, lambda: [self._try_of(script, code)]):
+            script.history.add(code)
+            script.line.value = ""
+
+    def _try_of(self, script: _Script, code: str) -> _Run:
+        if len(script.tries) >= _MOST_TRIES:
+            self._leave(script, script.tries.pop(0))
+        run = self._new_run(Piece(code, 0, 0, code))
+        self._give(run, run.piece)
+        script.tries.append(run)
+        return run
+
+    def _recall(self, script: _Script, key: str) -> bool:
+        if key not in ("Up", "Down"):
+            return False
+        script.line.value = script.history.older(script.line.value) if key == "Up" else script.history.newer()
+        return True
+
     def run_cells(self, path: str, places: Sequence[int]) -> list[_Run]:
         """Of an open script: what runs, or is going to."""
         return self._run(self._script(path), places)
@@ -394,7 +430,7 @@ class ScriptResults:
 
     def _file_of(self, script: _Script, cell: dict) -> str:
         """What Python calls the cell by, for its errors and breakpoints; "" for one whose lines are not the script's."""
-        moved = any(run.cell is cell and run.sent.above for run in script.in_order())
+        moved = any(run.cell is cell for run in script.tries) or any(run.cell is cell and run.sent.above for run in script.in_order())
         return "" if moved else str(self._root / script.path)
 
     def _run_of(self, script: _Script, at: int) -> _Run:
@@ -461,6 +497,7 @@ class ScriptResults:
             if not kept(run):
                 self._leave(script, run)
         script.runs = {at: run for at, run in script.runs.items() if kept(run)}
+        script.tries = [run for run in script.tries if kept(run)]
         script.lines, script.last = script.lines if script.lines is not None and kept(script.lines) else None, None
         self._draw_soon(script)
 
@@ -475,6 +512,7 @@ class ScriptResults:
     def _changed(self, script: _Script) -> None:
         if self._stopped:
             return
+        self.w._memory.changed(script.path)
         self._debugging.kernel_changed(script)
         if script.profiled is not None:
             self._read_profile(script)
@@ -506,11 +544,14 @@ class ScriptResults:
         for run in runs:
             waits = session.waits(run.cell)
             run.view.show(run, "waiting" if waits else "", session.question if run.cell is session.running else None)
-        if (names := [run.view.name for run in runs]) != script.names.to_list():
+        are_new = (names := [run.view.name for run in runs]) != script.names.to_list()
+        if are_new:
             script.names.replace_all(names)
         lacks = f"The project's Python has no {session.missing}, which this needs" if session.missing else ""
         script.state.value = lacks or session.trouble or state_of(session, "Python")
-        if script.last is not None and not session.waits(script.last.cell):
+        if script.last is not None and are_new:
+            self._draw_soon(script)  # what is not laid out yet cannot be brought into sight
+        elif script.last is not None and not session.waits(script.last.cell):
             script.last.view.brought.value += 1  # with all that it gave
             script.last = None
 
@@ -533,6 +574,10 @@ class ScriptResults:
         return next((script, run) for script in self._scripts.values() for run in script.in_order() if run.view.name == name)
 
     def _go_to(self, script: _Script, run: _Run) -> None:
+        if script.has_tried(run):
+            script.line.value = run.piece.text
+            script.line.focus()
+            return
         self.w._go_to_line(script.path, (run.now or run.piece).first)
 
     def _now(self, script: _Script, line: int) -> int:
@@ -558,6 +603,8 @@ class ScriptResults:
         run = next((each for each in script.in_order() if each.cell.get("execution_count") == number), None)
         if run is None:
             self.w.status.value = "That cell ran again since"
+        elif script.has_tried(run):
+            self._go_to(script, run)
         else:
             moved = run.now.first - run.piece.first if run.now is not None else 0  # by what was written above it since
             self.w._go_to_line(script.path, line + run.sent.above + moved)

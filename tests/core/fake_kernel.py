@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import traceback
+import types
 
 
 class Out:
@@ -63,6 +64,15 @@ def run(code, names, count):
         say("output", output={"output_type": "execute_result", "data": {"text/plain": repr(value)}, "metadata": {}, "execution_count": count})
 
 
+def tell(question, names, own):
+    """As a kernel does, an expression between two cells."""
+    shell = types.SimpleNamespace(user_ns=names, user_ns_hidden=own)
+    try:
+        say("told", number=question["number"], text=eval(question["code"], {"get_ipython": lambda: shell}))
+    except Exception as error:
+        say("told", number=question["number"], why=str(error))
+
+
 def listen(asked):
     for line in sys.stdin:
         what = json.loads(line)
@@ -70,6 +80,8 @@ def listen(asked):
             _thread.interrupt_main()
         elif what["do"] == "answer":
             answers.put(what["text"])
+        elif what["do"] == "ask":
+            asked.put((what, None))
         else:
             asked.put((what["code"], what.get("profile")))
     asked.put(None)
@@ -82,10 +94,14 @@ def main():
         "show": show, "again": again, "late": late, "input": ask, "getpass": lambda prompt: ask(prompt, True), "die": lambda: os._exit(3),
         "clear": lambda wait=False: say("clear", wait=wait), "KERNEL": json.loads(sys.argv[1]) if len(sys.argv) > 1 else None,
     }
+    own = dict(names)
     say("ready")
     count = 0
     while (what := asked.get()) is not None:
         code, profile = what
+        if isinstance(code, dict):
+            tell(code, names, own)
+            continue
         count += 1
         try:
             with contextlib.redirect_stdout(Out("stdout")), contextlib.redirect_stderr(Out("stderr")):

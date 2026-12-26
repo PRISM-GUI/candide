@@ -90,6 +90,7 @@ from candide.ui.log_window import ChangedFiles, LogTable
 from candide.ui.git_window import ChangeRows, GitSide, tab_title
 from candide.ui.neovim_window import NeovimSide
 from candide.ui.board_window import BoardSide
+from candide.ui.memory_window import MemorySide, VariableTable
 from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
 from candide.ui.notebook_tools import NotebookTools
@@ -447,6 +448,7 @@ class _Window(prism.Model):
         self._debug = DebugSide(self)
         self._notebook_tools = NotebookTools(self)
         self._notebooks = NotebookSide(self, markdown=highlight_of(core, "a.md"))
+        self._memory = MemorySide(self)
         self._trends = TrendsSide(self)
         self._modules = ModuleMapSide(self)
         self._assembly = AssemblySide(self)
@@ -2488,6 +2490,7 @@ class _Window(prism.Model):
         self._outline.shown(self._path)
         self._reveal_file(path if self._notebooks.has(path) else self._path)
         self._file_pages.chosen(path)
+        self._memory.shown(path)
         if is_diagram_key(path) and self._diagram_tabs is not None:
             self._diagram_tabs.focused(path)
 
@@ -2947,6 +2950,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     outline_source = OutlineSource()
     options, targets, dependencies, changes, wraps = OptionsTable(), Rows(), Rows(), ChangeRows(), Items()
     package_rows = PackageTable()
+    variable_rows = VariableTable()
     commits, commit_files = LogTable(), ChangedFiles()
     used = ProgramTable()
     trends = TrendRows()
@@ -3282,6 +3286,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         bo_unfinished = prism.label("")
         bo_ending = prism.button("", primary=False, tooltip="What follows the line that is sent: CR, LF, both or nothing. A click takes the next one")
         bo_line = prism.text_field("", placeholder="Send a line to the board")
+        me_source = variable_rows
+        me_rows = prism.table_field(variable_rows)
+        me_menu = prism.context_menu([])
+        me_said = prism.label("")
         pk_source = package_rows
         pk_rows = prism.table_field(package_rows)
         pk_menu = prism.context_menu([])

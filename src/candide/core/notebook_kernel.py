@@ -28,6 +28,7 @@ _WORDS = {
     "ask": {"prompt": str, "password": bool},
     "clear": {"wait": bool},
     "done": {},
+    "told": {"number": int},
     "died": {},
 }
 
@@ -58,6 +59,10 @@ class Kernel:
 
     def answer(self, text: str) -> None:
         self._ask({"do": "answer", "text": text})
+
+    def ask(self, number: int, expression: str) -> None:
+        """Its value, a string, is told once no cell runs."""
+        self._ask({"do": "ask", "number": number, "code": expression})
 
     def stop(self) -> None:
         """Returns at once. The helper ends its kernel, and is ended with it when it does not."""

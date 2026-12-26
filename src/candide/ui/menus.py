@@ -181,6 +181,7 @@ VIEW_MENU = (
     Item("Debug", "view.debug", needs="panel.debug"),
     Item("Debug Console", "view.debug_console", needs="panel.debug_console"),
     Item("Console", "view.console", needs="panel.console"),
+    Item("Variables", "view.variables", needs="panel.variables"),
     Item("Monitor", "view.monitor", needs="panel.monitor"),
     Item("Board", "view.board", needs="panel.board"),
     Item("Terminal", "window.terminal", "Ctrl+`"),

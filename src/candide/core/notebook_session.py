@@ -4,6 +4,7 @@ Everything here happens on one thread, the window's: the kernel's words come to 
 
 from __future__ import annotations
 
+import concurrent.futures
 import threading
 from collections.abc import Callable
 from typing import NamedTuple, Protocol
@@ -21,6 +22,7 @@ class Runs(Protocol):
     def run(self, code: str, profile: str = "", debug: int = 0, file: str = "") -> None: ...
     def interrupt(self) -> None: ...
     def answer(self, text: str) -> None: ...
+    def ask(self, number: int, expression: str) -> None: ...
     def stop(self) -> None: ...
 
 
@@ -67,7 +69,10 @@ class Session:
         self._displays: dict[str, list[_Display]] = {}  # by name
         self._ran: dict[int, _Ran] = {}  # by its number in this kernel, as the helper counts them
         self._runs = 0
+        self._asked: dict[int, concurrent.futures.Future[str]] = {}
+        self._questions = 0
         self.question: Question | None = None
+        self.ran = 0  # goes up when a cell has ended
         self.gave = 0  # goes up when a cell's results or number change
         self.ready = False
         self.running: dict | None = None
@@ -141,6 +146,17 @@ class Session:
         self._kernel.answer(text)
         self._changed()
 
+    def ask(self, expression: str) -> concurrent.futures.Future[str]:
+        """What a Python expression that gives a string gives, once no cell runs; nothing of it shows. RuntimeError with why there is none."""
+        future: concurrent.futures.Future[str] = concurrent.futures.Future()
+        if self._kernel is None:
+            future.set_exception(RuntimeError("no kernel runs"))
+            return future
+        self._questions += 1
+        self._asked[self._questions] = future
+        self._kernel.ask(self._questions, expression)
+        return future
+
     def restart(self) -> None:
         self.stop()
         self._open()
@@ -156,6 +172,9 @@ class Session:
         self._kernel, self.ready, self.running, self.waiting = None, False, None, []
         self._apart = None
         self.question, self._displays = None, {}
+        asked, self._asked = self._asked, {}
+        for future in asked.values():
+            future.set_exception(RuntimeError(trouble or "the kernel has ended"))
         self.trouble = trouble
 
     def _open(self) -> None:
@@ -215,6 +234,11 @@ class Session:
                 self._write_results()
             case "done":
                 self._done()
+            case "told" if (future := self._asked.pop(message["number"], None)) is not None:
+                if isinstance(message.get("text"), str):
+                    future.set_result(message["text"])
+                else:
+                    future.set_exception(RuntimeError(str(message.get("why"))[:_WHY]))
             case "missing":
                 self._end(missing=message["package"])
             case "failed":
@@ -252,6 +276,7 @@ class Session:
             self.gave += 1
 
     def _done(self) -> None:
+        self.ran += 1
         self.running = self.question = None
         if self._results.failed:
             self.waiting = []

@@ -11,16 +11,23 @@ from candide.core.data_file import DataFile
 from candide.ui.data_page import IMAGE, NO_PLOT, DataPage
 
 PREFIX = "value:"  # and the expression: the tab's key among the files
+IN_KERNEL = "variable:"  # and the script or the notebook, and the variable's name
 _QUICK = 0.5  # seconds: what takes longer to read is read again when its tab is chosen
 _LEAST_OF_MATRIX = 9  # columns: fewer are curves, as the x, y and z of points
 _FILE = "read.value"
 
 
 def is_value_key(key: str) -> bool:
-    return key.startswith(PREFIX)
+    return key.startswith((PREFIX, IN_KERNEL))
+
+
+def variable_key(path: str, name: str) -> str:
+    return f"{IN_KERNEL}{path}:{name}"
 
 
 def value_of(key: str) -> str:
+    if key.startswith(IN_KERNEL):
+        return key.rpartition(":")[2]
     return key.removeprefix(PREFIX)
 
 
@@ -54,10 +61,13 @@ class ValuePage(DataPage):
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="candide-value-") as folder:
             path = pathlib.Path(folder) / _FILE
-            cut = self.w.core.debugger.write_value(self.path, path)
+            cut = self._write(path)
             file = DataFile(path)
         self._cut, self._took = cut, time.monotonic() - started
         return file
+
+    def _write(self, path: pathlib.Path) -> str:
+        return self.w.core.debugger.write_value(self.path, path)
 
     def _opened(self, done) -> None:
         super()._opened(done)
@@ -69,3 +79,14 @@ class ValuePage(DataPage):
 
     def _said(self, file: DataFile) -> str:
         return ", ".join(filter(None, [self._cut, super()._said(file)]))
+
+
+class VariablePage(ValuePage):
+    """Of the kernel of a script or a notebook: read again when a cell has run."""
+
+    def __init__(self, window, script: str, name: str, number: int, worker: ThreadPoolExecutor):
+        self.script = script
+        super().__init__(window, name, number, worker)
+
+    def _write(self, path: pathlib.Path) -> str:
+        return self.w._memory.write(self.script, self.path, path)

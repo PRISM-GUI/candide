@@ -18,6 +18,7 @@ BUILD = icons.symbol_property
 RUN = icons.play
 TERMINAL = icons.terminal
 STOP = icons.debug_stop
+VARIABLES = icons.symbol_variable
 MONITOR = icons.pulse
 PACKAGES = icons.package
 BOARD = icons.circuit_board
