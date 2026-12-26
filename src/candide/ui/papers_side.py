@@ -37,7 +37,7 @@ class PapersSide:
         return path.endswith(".tex") and self.w.core.papers is not None
 
     def build(self, vb, path: str, document) -> None:
-        vb.code_editor(document, preview=lambda beside: self._page(path).build(beside), preview_shown=self._is_shown(path))
+        vb.code_editor(document, preview=lambda beside: self._page(path).build(beside), preview_shown=self._is_shown(path), preview_button="PDF")
 
     def closed(self, path: str) -> None:
         self._shown.pop(path, None)
