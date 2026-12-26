@@ -289,7 +289,7 @@ def test_a_link_or_a_huge_file_is_not_read_for_the_code_of_a_signal(tmp_path, mo
 def test_reading_is_free_and_running_asks(project):
     asks = {info.name: info.mutating for info in _core(project).commands.list() if info.name.startswith("fpga.")}
     assert {name for name, mutating in asks.items() if mutating} == {
-        "fpga.build", "fpga.read_design", "fpga.test", "fpga.test_one", "fpga.simulate", "fpga.load", "fpga.write_flash", "fpga.new_bench", "fpga.use_board",
+        "fpga.build", "fpga.read_design", "fpga.test", "fpga.test_one", "fpga.simulate", "fpga.load", "fpga.write_flash", "fpga.new_bench", "fpga.prove", "fpga.use_board",
     }
 
 

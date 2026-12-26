@@ -45,6 +45,7 @@ from candide.plugins.hdl_design import HdlDesign, Reading, reading
 from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_new_bench import header_of, new_bench
 from candide.plugins.hdl_messages import Moment, Said, read_messages
+from candide.plugins.hdl_prove import SBY, Prover, proofs
 from candide.plugins.hdl_project import (
     CACHE_TAG, FILE, MOST_FILES, PYTHON, STOP, VERILOG, VHDL, Bench, Project, ProjectError, benches, declares, describes_hardware, file_of_top, files_of, in_language, is_header, is_source,
     language_of, modules_with_ports, read_project,
@@ -208,6 +209,7 @@ class FpgaPlugin(BuildPlugin):
         self._check.all_of_it()
         core.tool_checks.append(self._tool_checks)
         self._design = core.hdl_design = HdlDesign(self._root, core.runner, self._trusted_project, self._program)
+        self._prover = Prover(self._root, self._run_in, self._program, core.runner.read_text)
         self._chip = core.chip = ChipReader(self._root, self._board_folder, lambda: files_of(self._root, self._read_project().sources))
 
     def stop(self) -> None:
@@ -218,9 +220,12 @@ class FpgaPlugin(BuildPlugin):
 
     def _tool_checks(self) -> list[Check]:
         """The simulators of the languages its test bench are written in."""
-        used = {bench.language for bench in self._benches()}
+        found = self._benches()
+        used = {bench.language for bench in found if not bench.proof}
         simulators = [_check(*program, self._root) for language, program in _SIMULATORS.items() if language in used]
         simulators += self._python_checks() + _converter_checks(self._core)
+        if any(bench.proof for bench in found):
+            simulators.append(_check("sby", "SymbiYosys", "Proves the assertions of the design", self._root, needed=False))
         board = self._board_or_none()
         if board is None:
             return [*simulators, _check("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
@@ -327,6 +332,7 @@ class FpgaPlugin(BuildPlugin):
             "read_design": (self.read_design, True),
             "soc": (self.soc, False),
             "chip": (self.chip, False),
+            "prove": (self.prove, True),
             "new_bench": (self.new_bench, True),
             "boards": (self.boards, False),
             "use_board": (self.use_board, True),
@@ -530,6 +536,14 @@ class FpgaPlugin(BuildPlugin):
         """Simulate a test bench (without a name: the one simulated last, else the first); fpga.waves then reads its waves."""
         return self._test([bench or self._usual()])
 
+    def prove(self, path: str = "") -> RunResult:
+        """Prove the assertions of a file's modules (without a path, or when it has none, of all) for every way the inputs may
+        change, rather than simulate them. What breaks one is a wave: fpga.waves reads it."""
+        known = [bench for bench in self._benches() if bench.proof]
+        if not known:
+            raise FpgaError("nothing to prove: no module with ports has an assert or a cover, and there is no .sby file")
+        return self._test([bench.name for bench in known if bench.path == path] or [bench.name for bench in known])
+
     def simulated(self, bench: str = "") -> Simulated | None:
         """The last simulation, or the last one of a test bench: where its waves are and when it failed."""
         runs = [run for run in self._simulated.values() if bench in ("", run.bench)]
@@ -621,10 +635,19 @@ class FpgaPlugin(BuildPlugin):
 
     def _benches(self) -> list[Bench]:
         try:
-            return benches(self._root, self._read_project(), self._core.runner.read_text)
+            return self._to_run(self._read_project())
         except ProjectError as error:
             self._core.set_status(str(error))
             return []
+
+    def _to_run(self, project: Project) -> list[Bench]:
+        """The test benches, then the proofs."""
+        read = self._core.runner.read_text
+        found = benches(self._root, project, read)
+        tests = {bench.path for bench in found}
+        files = project.needs or [path for path in files_of(self._root, project.sources) if path not in tests]
+        scripts = [path for path in _own_files(self._core) if path.endswith(SBY)]
+        return [*found, *proofs(self._root, files, scripts, read)]
 
     def _trusted_project(self) -> Project:
         if not Trust().trusts(self._root):
@@ -633,7 +656,7 @@ class FpgaPlugin(BuildPlugin):
 
     def _project(self) -> tuple[Project, list[Bench]]:
         project = self._trusted_project()
-        return project, benches(self._root, project, self._core.runner.read_text)
+        return project, self._to_run(project)
 
     def _test(self, names: list[str]) -> RunResult:
         project, found = self._project()
@@ -655,6 +678,8 @@ class FpgaPlugin(BuildPlugin):
 
     def _run(self, project: Project, bench: Bench, whole: bool) -> Finished:
         files = list(dict.fromkeys(files_of(self._root, project.needs.get(bench.path) or (*project.sources, *project.tests))))
+        if bench.proof:
+            return self._prove(project, bench, files)
         try:
             plan = simulation(self._root, bench, files, project.stop, self._program, self._core.runner.read_text)
         except ProjectError as why:  # of this test bench: the others run
@@ -664,6 +689,24 @@ class FpgaPlugin(BuildPlugin):
         if whole:
             self._keep_waves(bench, project, plan, finished)
         return self._explained(project, files, finished) if bench.language == VERILOG and not finished.cancelled else finished
+
+    def _prove(self, project: Project, proof: Bench, files: list[str]) -> Finished:
+        self._folder(FOLDER)
+        (self._root / FOLDER / "CACHEDIR.TAG").write_text(CACHE_TAG, encoding="utf-8")
+        ours = in_language(files, proof.language) if proof.language else files
+        try:
+            proved = self._prover.prove(proof, ours, project.proof_steps)
+        except ProjectError as why:
+            return Finished(1, False, 0.0, (f"{proof.path}:{proof.line + 1}: error: {why}",))
+        self._simulated.pop(proof.name, None)
+        if proved.waves:
+            self._runs += 1
+            ok, failed_at = proved.finished.exit_code == 0, self._read(proved.finished.lines).failed_at
+            self._simulated[proof.name] = Simulated(proof.name, proved.waves[0], ok, failed_at, proved.note, self._runs, proof.name)
+        return proved.finished
+
+    def _run_in(self, step: tuple[str, ...], cwd: pathlib.Path) -> Finished:
+        return self._jobs.run(FOLDER, list(step), cwd, cancellable=True, env=fpga_tools.environment())
 
     def _explained(self, project: Project, files: list[str], finished: Finished) -> Finished:
         """With what slang and Verilator say in place of what Icarus says as it compiles, unless Icarus alone finds the error."""
@@ -771,7 +814,8 @@ def _aside(plan: Simulation) -> str:
 
 def _each_of(run: Simulated) -> list[Simulated]:
     """Of a test bench with several simulations, by their numbers."""
-    files = sorted((run.waves.parent / "each").glob("*.vcd"), key=lambda file: (not file.stem[:1].isdigit(), len(file.stem.split()[0]), file.stem))
+    several = run.waves.parent if run.waves.parent.name == "each" else run.waves.parent / "each"  # a proof's are all there
+    files = sorted(several.glob("*.vcd"), key=lambda file: (not file.stem[:1].isdigit(), len(file.stem.split()[0]), file.stem))
     return [replace(run, waves=file, ok=True, failed_at=None, note="", title=f"{run.bench}: {file.stem}") for file in files] if len(files) > 1 else []
 
 

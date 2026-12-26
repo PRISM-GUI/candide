@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from candide.plugins.hdl_prove import claimers
 from candide.plugins.hdl_project import FILE, PYTHON, VHDL, Project, ReadText, is_source, language_of, without_comments
 
 MOST_FOUND = 300  # files; a larger project says what is what in a fpga.toml
@@ -55,6 +56,7 @@ def found_in(root: pathlib.Path, files: Iterable[str], read_text: ReadText, top:
     """`top`: the module the project says it is."""
     units = [unit for path in sorted(_hardware_files(files))[:MOST_FOUND] for unit in _units_in(path, read_text(root / path) or "")]
     benches = [unit for unit in units if unit.is_bench]
+    proved = [unit for unit in units if not unit.is_bench and not unit.package and unit.name in claimers(unit.path, read_text(root / unit.path) or "")]
     named = [unit for unit in units if not unit.is_bench and top and unit.name.lower() == top.lower()]
     first, why = (named[0], "") if named else _top([unit for unit in units if not unit.is_bench])
     return Project(
@@ -62,7 +64,7 @@ def found_in(root: pathlib.Path, files: Iterable[str], read_text: ReadText, top:
         sources=_escaped(_needed(first, units) if first else _in_order({unit.path for unit in units if not unit.is_bench}, units)),
         tests=_escaped(sorted({unit.path for unit in benches})),
         no_top=why,
-        needs={path: _escaped(_needed_by_file(path, benches, units)) for path in {unit.path for unit in benches}},
+        needs={path: _escaped(_needed_by_file(path, benches + proved, units)) for path in {unit.path for unit in benches + proved}},
     )
 
 

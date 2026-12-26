@@ -28,6 +28,7 @@ _MUTATING = frozenset(
         "window.profile_target",
         "window.profile_running",
         "window.simulate",
+        "window.prove",
         "window.new_bench",
         "window.debug_file",
         "window.debug_target",
@@ -110,6 +111,7 @@ _POSTED = {
     "window.chip": (lambda w: w._chip.show(), "Shows where the last build put the FPGA design on the chip, and its slowest path."),
     "window.blocks": (lambda w: w._blocks.show(), "Shows the FPGA design as a diagram: its modules and the wires between them."),
     "window.simulate": (lambda w: w._waves.simulate(), "Runs the shown file's test bench, else the last one, and shows its waves."),
+    "window.prove": (lambda w: w._waves.prove(), "Proves the assertions of the shown file's modules, else of all, and shows the waves that break one."),
     "window.new_bench": (lambda w: w._waves.new_bench(), "Writes a first test bench for the shown file's module, and opens it."),
     "window.run_target": (
         lambda w: w._runs.choose_target(),

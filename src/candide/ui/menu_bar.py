@@ -88,6 +88,7 @@ class MenuBar:
             "perf": sys.platform == "linux" and w._meson.system in COMPILED,
             "runs": w.current_path is not None or w._meson.system in WITH_TARGETS,
             "simulates": w._waves.there,
+            "proofs": w._waves.has_proofs,
             "board": board is not None and bool(board.load),
             "board_debug": board is not None and bool(board.debug),
             "flash": board is not None and bool(board.flash),

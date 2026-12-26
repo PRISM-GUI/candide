@@ -7,6 +7,7 @@ members = [".", "'"]
 [[servers]]
 name = "vhdl_ls"
 command = ["vhdl_ls", "--silent"]
+trusted_only = true  # the project's vhdl_ls.toml names files anywhere, on another computer too
 
 [servers.release]
 repository = "VHDL-LS/rust_hdl"

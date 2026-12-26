@@ -26,7 +26,7 @@ Python project" gives all of them everywhere.
 "Choose Language Server…" says what the shown file can use. Candide installs those that come from PyPI, from npm or from
 their maker's releases on GitHub, once you agree, in its own data folder; for the others (rust-analyzer, gopls, Arduino's) it gives the command to type or the page to go to. The
 settings, build and data files of the last rows are formatted on save only when you chose a formatter for them. rust-analyzer, gopls, texlab, the
-TypeScript server, slang-server, prettier and gersemi run what the project brings, fortls and neocmakelsp obey settings of the project, and the YAML and TOML
+TypeScript server, slang-server, prettier and gersemi run what the project brings, fortls, neocmakelsp and vhdl_ls obey settings of the project, and the YAML and TOML
 servers fetch the schema a file names: they start only in a folder you trust. The JSON server starts everywhere, but in a folder you do not trust it reads no schema. A language is a small file in
 [src/candide/languages](../../src/candide/languages).
 

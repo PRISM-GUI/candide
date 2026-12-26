@@ -12,6 +12,22 @@ the words of slang for Verilog and of GHDL for VHDL; Verilator adds what is allo
   `led`, `leds[3:0]`, `button`, `reset`, `switch`, `uart_tx`, `uart_rx`. A port it does not know is left there with a question.
 - "Build > Load into the Board" then does the rest.
 
+A module whose code has `assert` or `cover` can be proved: "Run > Prove Assertions" asks SymbiYosys whether any way of driving the inputs, one
+no test bench thought of included, makes an assertion false. When one does, Problems says at which step, and the Waves tab shows the shortest way there. A
+`cover` that is reached shows how; one that never is, is an error. The proofs are in the Tests panel too, as "prove fifo".
+
+```systemverilog
+always_ff @(posedge clk) begin
+  fits: assert (count <= 4);
+  fills: cover (full);
+end
+```
+
+In VHDL these are PSL, in the code or behind `-- psl`: `fits : assert always count <= 4;`. The code between `` `ifdef FORMAL `` and `` `endif `` is
+read. The free tools do not read the `|->` and `|=>` of SystemVerilog: write `if ($past(push)) assert (...)` in a block at the clock's edge; Candide says so on
+the line. A proof looks at 20 steps of the clock, then tries for all of them; `proof_steps = 50` in `fpga.toml` looks further. A project's own `.sby` files
+are run as they are. A design in both VHDL and Verilog is not proved yet.
+
 One click installs what knows the code as you type: slang-server for Verilog and SystemVerilog, vhdl_ls for VHDL. Go to Definition from an
 instance to its module, all the uses of a signal, renaming a port in every file, completion, and on hover the type of a wire and what drives
 it. Neither needs a list of files: vhdl_ls wants a `vhdl_ls.toml`, and Candide keeps one outside the project unless yours has its own.
@@ -46,7 +62,7 @@ where they are apart. The cursor goes to the first difference; D goes to the nex
 two waves compare: another test bench's, or another file's. The button with their name lists all those there are: the simulations,
 the run before of each, each simulation of a Python file that has several, and the files you opened.
 
-Agents simulate with `fpga.simulate` and read the waves as text with `fpga.waves`, those of another program's file with `fpga.waves(file=...)`;
+Agents prove with `fpga.prove`, simulate with `fpga.simulate` and read the waves as text with `fpga.waves`, those of another program's file with `fpga.waves(file=...)`;
 `against="counter_tb, the run before"` tells them what differs and when.
 
 ### Amaranth and LiteX

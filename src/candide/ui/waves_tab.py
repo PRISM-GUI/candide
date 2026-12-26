@@ -22,6 +22,7 @@ from candide.core.waves_view import (
     RADICES, Row, View, first_signals, names_that_fit, next_radix, next_time_it_is, reordered, selected, shifted, signals_named, values_of, with_look, with_radix,
     with_rows,
 )
+from candide.plugins.hdl_prove import PROVE
 from candide.ui.offers import Offer
 from candide.ui.waves_open import OpenWaves, read_beside
 
@@ -162,9 +163,12 @@ class WavesSide:
         window.wv_plot.observe_picked_row(self._line_picked)
         window.wv_plot.observe_row_moved(self._line_moved)
         self._stop = window.core.facts.observe_runs(lambda _run: window._post(self.refresh))
+        self._has_proofs: bool | None = None  # asked each time a menu may change: looked for once
+        self._unwatch = window.core.workspace.observe_build(lambda _folder: window._post(self._sources_changed))
 
     def stop(self) -> None:
         self._stop()
+        self._unwatch()
         if not self._saver.close(_LAST_WRITE_SECONDS):
             _LOGGER.warning("the last choice of waves is not written")
 
@@ -263,9 +267,26 @@ class WavesSide:
         if not self.there:
             self.w.status.value = "Nothing to simulate: no file here describes hardware in VHDL, Verilog, Amaranth or LiteX"
             return
+        self._run("fpga.simulate", bench=self._bench_shown())
+
+    def prove(self) -> None:
+        self._run("fpga.prove", path=self.w.current_path or "")
+
+    def _run(self, command: str, **args) -> None:
         before = self._last_run()
-        future = self.w._run_command("fpga.simulate", worker=self.w.core.builder, bench=self._bench_shown())
+        future = self.w._run_command(command, worker=self.w.core.builder, **args)
         future.add_done_callback(lambda done: self.w._post(lambda: self._simulated(before, done)))
+
+    @property
+    def has_proofs(self) -> bool:
+        if self._has_proofs is None:
+            self._has_proofs = self.there and any(test.name.startswith(PROVE) for test in self.w._meson.model().tests)
+        return self._has_proofs
+
+    def _sources_changed(self) -> None:
+        before, self._has_proofs = self._has_proofs, None
+        if self.there and self.has_proofs != before:
+            self.w._menu_bar.refresh()
 
     def new_bench(self) -> None:
         """For the module of the shown file, else the top one."""
@@ -290,7 +311,7 @@ class WavesSide:
 
     def _bench_shown(self) -> str:
         tests = self.w._meson.model().tests
-        return next((test.name for test in tests if test.path == self.w.current_path), "")
+        return next((test.name for test in tests if test.path == self.w.current_path and not test.name.startswith(PROVE)), "")
 
     def _simulations(self) -> list:
         return self.w.core.commands.run("fpga.simulations") if self.there else []

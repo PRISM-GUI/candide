@@ -119,6 +119,8 @@ Not released yet. It needs prism-gui 0.1.18.
   board and writes which pin is which port.
 - **Verilog, SystemVerilog and VHDL as real languages.** Go to definition, uses, renaming across files, completion, errors as you type and what
   drives a wire, with slang-server and vhdl_ls. Files are formatted by verible or GHDL. Nothing to configure.
+- **Proofs.** "Run > Prove Assertions" looks for any way to break the `assert` lines of a Verilog, SystemVerilog or VHDL module, and shows the shortest one as
+  waves. Nothing to write but the assertions; the `.sby` files a project has run as they are.
 - **Language servers in one click**, for LaTeX and CMake too: Candide downloads them from their maker's releases, and checks them. The line that
   says one is missing has an "Install" button, and goes away once it is done.
 - **What a board says, as curves.** When it writes numbers on its serial port, "Curves" in the Board panel draws them as they come. The serial port

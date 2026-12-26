@@ -1600,6 +1600,8 @@ class _Window(prism.Model):
             self._profile.compile_time()
         elif label == "Simulate":
             self._waves.simulate()
+        elif label == "Prove Assertions":
+            self._waves.prove()
         elif label == "New Test Bench":
             self._waves.new_bench()
         elif label == "Run Selected Lines":

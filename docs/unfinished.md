@@ -302,6 +302,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   files beside a sketch have clangd with the board's headers, tried with an Uno only; a library installed in the terminal is seen there after
   a build, and a sketch with profiles has them after its first build. A folder of several sketches is not built: open the folder of one. A sketch in a
   folder of another name, as an agent's copy, is built from a copy, made again each time. A sketch whose `sketch.yaml` has a profile takes only the libraries written there: Candide installs one, but does not write it in the profile.
+- Proofs: a design in both VHDL and Verilog is not proved; the immediate `assert` inside a VHDL process is dropped by GHDL without a word, only PSL
+  counts; `|->`, `|=>` and sequences of SystemVerilog are not read by the free tools. SymbiYosys was tried on Linux only.
+- Language servers from GitHub: tried on Linux only. No VHDL server for a Mac with an Intel processor nor for Linux on ARM. A Coq file (`.v`) counts as Verilog.
 - FPGA tools: the download was tried on Linux only; there is no GHDL in it for Windows. Old copies are replaced when asked, never by themselves.
 
 ## PRISM

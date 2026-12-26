@@ -25,7 +25,8 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TIME = re.compile(r"(\d{1,12}) ?(fs|ps|ns|us|ms|s)")
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 _PLATFORM = re.compile(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*")
-_KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str, "platform": str}
+_KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str, "platform": str, "proof_steps": int}
+_KINDS = {str: "text", list: "list of texts", int: "number"}
 _ENTITY = re.compile(r"^[ \t]*entity\s+(\w+)\s+is\b(.*?)\bend\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _MODULE = re.compile(r"^[ \t]*module\s+(?:automatic\s+)?(\w+)\s*(#\s*\(.*?\)\s*)?(\(\s*[^\s)])?", re.MULTILINE | re.DOTALL)
 _CLASS = re.compile(r"^class\s+(\w+)\b", re.MULTILINE)
@@ -53,6 +54,7 @@ class Project:
     platform: str = ""  # of a design in Python, in place of `pins`: "module:name" of what makes the board's description
     no_top: str = ""  # why there is no top module, of a project without the file
     needs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # there too: the files of a test bench, by its own; else all of them
+    proof_steps: int = 0  # how many steps of the clock a proof looks at; 0: the usual
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class Bench:
     path: str
     line: int  # from 0
     module: str = ""  # in VHDL and Verilog, when `name` is another: two lessons of a course may each have a "tb"
+    proof: bool = False  # no test bench: a module whose assertions are proved, or a .sby file
 
     @property
     def language(self) -> str:
@@ -83,7 +86,7 @@ def read_project(root: pathlib.Path) -> Project:
         raise ProjectError(f"{FILE}: unknown {', '.join(sorted(unknown))}; it takes {', '.join(_KEYS)}")
     for name, kind in _KEYS.items():
         if not isinstance(said.get(name, kind()), kind):
-            raise ProjectError(f"{FILE}: {name} is a {'text' if kind is str else 'list of texts'}")
+            raise ProjectError(f"{FILE}: {name} is a {_KINDS[kind]}")
     if not _NAME.fullmatch(said.get("top", "")) and (said.get("sources") or said.get("top")):
         raise ProjectError(f"{FILE}: top is the name of a module")
     if not _TIME.fullmatch(said.get("stop", STOP)):
@@ -98,7 +101,7 @@ def read_project(root: pathlib.Path) -> Project:
         raise ProjectError(f"{FILE}: pins: {pins!r} is not a file of the project")
     return Project(
         said.get("top", ""), _patterns(said, "sources"), _patterns(said, "tests"), said.get("stop", ""),
-        said.get("board", ""), said.get("chip", ""), pins, said.get("platform", ""),
+        said.get("board", ""), said.get("chip", ""), pins, said.get("platform", ""), proof_steps=max(said.get("proof_steps", 0), 0),
     )
 
 

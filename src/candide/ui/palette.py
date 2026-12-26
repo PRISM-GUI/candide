@@ -22,6 +22,7 @@ IN_WORDS = {
 }
 # What else people call the item of that name.
 _ALSO = {
+    "Prove Assertions": "formal verification sby symbiyosys cover psl property vhdl verilog",
     "New Test Bench": "testbench simulation write vhdl verilog",
     "Settings…": "preferences options theme dark light font size indent tab keys keyboard shortcuts",
     "Commit of This Line": "blame annotate author who",
