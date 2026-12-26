@@ -1,4 +1,5 @@
 import pathlib
+import sys
 import threading
 import time
 
@@ -180,6 +181,44 @@ def test_batcher_keeps_raw_for_output_and_plain_for_finished():
     batcher.close()
     assert [event.lines for event in events if event.kind == "lines"] == [("\x1b[31mred\x1b[0m",)]
     assert batcher.all == ["red"]
+
+
+def test_what_prints_does_not_wait_for_what_shows_it():
+    from candide.plugins.meson_jobs import KEPT_LINES, _Batcher
+
+    output, shown, go = Output(), [], threading.Event()
+    output.observe(lambda event: go.wait(10) and shown.extend(event.lines))
+    go.set()
+    run = output.start("t", "build")
+    go.clear()
+    batcher = _Batcher(output, run)
+    for number in range(KEPT_LINES * 3):
+        batcher.add("\x1b[31mred from here" if number == 0 else str(number))
+    go.set()
+    batcher.close()
+    assert shown[-1] == str(KEPT_LINES * 3 - 1) and KEPT_LINES <= len(shown) <= KEPT_LINES * 2
+    assert "\x1b[31m" in "".join(shown), "a colour opened in what is left out goes on"
+    assert len(batcher.all) == KEPT_LINES * 3
+
+
+def test_the_middle_of_an_endless_output_is_not_kept(monkeypatch):
+    from candide.plugins import meson_jobs
+
+    monkeypatch.setattr(meson_jobs, "MOST_KEPT", 10 * 60)
+    kept = meson_jobs._Ends()
+    for number in range(1000):
+        kept.add(f"{number:010}")
+    lines = kept.lines()
+    assert lines[:10] == [f"{number:010}" for number in range(10)] and lines[-10:] == [f"{number:010}" for number in range(990, 1000)]
+    assert lines[10] == "… 980 lines are not kept …" and len(lines) == 21
+
+
+def test_a_line_without_an_end_comes_in_pieces(tmp_path):
+    from candide.core.runner import LocalRunner
+
+    lines = []
+    LocalRunner().run([sys.executable, "-c", "print('x' * (3 << 20))"], tmp_path, lines.append).wait()
+    assert sum(map(len, lines)) == 3 << 20 and max(map(len, lines)) == 1 << 20
 
 
 class _RecordsEnv:

@@ -1,5 +1,6 @@
 """Running one Meson command: its output streamed in batches, cancelled by the next build."""
 
+import collections
 import pathlib
 import threading
 import time
@@ -7,12 +8,14 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from candide.core.ansi import strip_ansi, with_colours
-from candide.core.output import Output
+from candide.core.ansi import look_left_open, strip_ansi, with_colours
+from candide.core.output import KEPT_LINES, Output
 from candide.core.runner import RunHandle, Runner
 
 _FLUSH_SECONDS = 0.05
-_FLUSH_LINES = 100
+_REST = 4  # times what showing the last lines took
+MOST_KEPT = 32 << 20  # characters of the first lines a command prints, and as many of the last: for who reads its errors
+_OF_A_LINE = 50  # bytes Python takes for one, besides its text
 _NAMED = 3  # failed tests, in the sentence
 NOT_INSTALLED = " is not installed: File > Set Up Tools says how to get it"
 
@@ -73,15 +76,42 @@ class Finished:
     lines: tuple[str, ...]
 
 
+class _Ends:
+    """What a command printed, without its middle when that is longer than anyone reads: one that never ends must not fill the memory."""
+
+    def __init__(self):
+        self._first: list[str] = []
+        self._last: collections.deque[str] = collections.deque()
+        self._room, self._size = MOST_KEPT, 0  # of the first ones, in characters; and what the last ones take
+        self._dropped = 0
+
+    def add(self, line: str) -> None:
+        size = len(line) + _OF_A_LINE
+        if self._room >= size and not self._last:
+            self._first.append(line)
+            self._room -= size
+            return
+        self._last.append(line)
+        self._size += size
+        while self._size > MOST_KEPT:
+            self._size -= len(self._last.popleft()) + _OF_A_LINE
+            self._dropped += 1
+
+    def lines(self) -> list[str]:
+        return [*self._first, *([f"… {self._dropped:,} lines are not kept …"] if self._dropped else []), *self._last]
+
+
 class _Batcher:
-    """Lines to the output hub a batch at a time: per line would flood the window."""
+    """Lines to the output hub a batch at a time: per line would flood the window. Whoever shows them may be slower than what prints: what
+    prints does not wait, and the lines that would be gone from the screen at once are left out."""
 
     def __init__(self, output: Output, run: int):
         self._output = output
         self._run = run
         self._lock = threading.Lock()
-        self._pending: list[str] = []
-        self.all: list[str] = []
+        self._pending: collections.deque[str] = collections.deque()
+        self._left_out: list[str] = []  # of the pending ones: only what colours them
+        self._all = _Ends()
         self._done = threading.Event()
         self._ticker = threading.Thread(target=self._tick, daemon=True)
         self._ticker.start()
@@ -89,16 +119,20 @@ class _Batcher:
     def add(self, line: str) -> None:
         with self._lock:
             self._pending.append(line)
-            self.all.append(strip_ansi(line))
-            full = len(self._pending) >= _FLUSH_LINES
-        if full:
-            self.flush()
+            self._all.add(strip_ansi(line))
+            if len(self._pending) > KEPT_LINES and "\x1b" in (gone := self._pending.popleft()):
+                self._left_out = [look_left_open("".join([*self._left_out, gone]))]
+
+    @property
+    def all(self) -> list[str]:
+        return self._all.lines()
 
     def flush(self) -> None:
         with self._lock:
-            lines, self._pending = self._pending, []
+            lines, self._pending = list(self._pending), collections.deque()
+            before, self._left_out = "".join(self._left_out), []
         if lines:
-            self._output.write(self._run, lines)
+            self._output.write(self._run, [before + lines[0], *lines[1:]])
 
     def close(self) -> None:
         self._done.set()
@@ -106,8 +140,11 @@ class _Batcher:
         self.flush()
 
     def _tick(self) -> None:
-        while not self._done.wait(_FLUSH_SECONDS):
+        took = 0.0
+        while not self._done.wait(max(_FLUSH_SECONDS, _REST * took)):  # a flood leaves the processor to what prints it
+            began = time.monotonic()
             self.flush()  # a slow step's last lines show without waiting for the next
+            took = time.monotonic() - began
 
 
 def _reading(read: Callable[[str], list[str]] | None, add: Callable[[str], None]) -> Callable[[str], None]:

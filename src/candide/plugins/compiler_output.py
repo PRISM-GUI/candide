@@ -1,5 +1,6 @@
 """GCC, clang and MSVC output as facts (`file:line:col: error: message`, `file(line,col): error C2065: message`), notes kept with their error."""
 
+import collections
 import os
 import pathlib
 import re
@@ -10,13 +11,14 @@ from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import is_vendored
 from candide.plugins.compiler_column import CompiledSources
+from candide.plugins.link_facts import link_facts
 
 SOURCE = "meson.build"
 
 _DRIVE = r"(?:[A-Za-z]:(?=[\\/]))?"
 COMPILER_LINE = re.compile(
     rf"^(?P<file>{_DRIVE}[^:\s][^:]*):(?P<line>\d+):(?:(?P<col>\d+):)? "
-    r"(?P<severity>fatal error|error|warning|note): (?P<message>.*)$"
+    r"(?P<severity>[Ff]atal error|[Ee]rror|[Ww]arning|note): (?P<message>.*)$"  # with capitals: GNU's assembler
 )
 MSVC_LINE = re.compile(
     rf"^(?P<file>{_DRIVE}[^:\s][^:]*)\((?P<line>\d+)(?:,(?P<col>\d+))?\)\s?: "
@@ -36,7 +38,10 @@ _STARTS_ANEW = re.compile(r"^(?:\S.*: )?(?:In (?!file included)|At )\S.*[:,]$|^\
 _BULLET = re.compile(r"^\s+[\u2022*] (?P<said>.+)$")
 _BULLETS_PLACE = re.compile(rf"^\s+(?P<file>{_DRIVE}[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+):\s*$")
 _SAYS_NOTHING = re.compile(r"^there (?:is|are) \d+ candidates?$|: In [^:]+ of ")
+_GIVEN = re.compile(rf"^(?:\{{standard input\}}|{_DRIVE}[^:]*\bcc\w+\.s):\d+: (?P<said>(?:Error|Warning): .*)$")
+_COMPILED = re.compile(r"(?:^|\s)(\S+\.(?:c|cc|cpp|cxx|c\+\+|C))(?=\s|$)")
 _MOST_NOTES = 40
+MOST_OF_A_KIND = 2_000  # errors, and warnings: an assembler given a library by mistake says 100,000
 
 
 def _match(line: str) -> re.Match | None:
@@ -64,9 +69,10 @@ def diagnostics(
     """The errors and warnings in a build's output; a note joins the diagnostic above it. `column`
     in a fact's data is the compiler's own, from 0, its location's the editor's."""
     facts: list[Fact] = []
-    lines, sources = _in_one_line(lines), CompiledSources(root)
+    lines, sources = _of_the_assembler(_in_one_line(lines)), CompiledSources(root)
     led_to: list[Note] = []  # the places that led to the next one, and in a library to those after it
-    told = False
+    told = too_many = False
+    counts: collections.Counter[str] = collections.Counter()
     for number, line in enumerate(lines):
         if led := _LED_TO.match(line) or _INLINED.match(line):
             led_to = [*([] if told else led_to), Note(*_place(led, build_folder, root), led["said"])]
@@ -79,8 +85,14 @@ def diagnostics(
             if facts and (note := _bulleted(lines, number, build_folder, root)):
                 _add_notes(facts[-1], [note])
             continue
+        severity = match["severity"].lower().removeprefix("fatal ")
+        counts[severity] += 1
+        if severity != "note":
+            too_many = counts[severity] > MOST_OF_A_KIND
+        if too_many:
+            continue  # with its notes
         path, row, column = _place(match, build_folder, root)
-        if match["severity"] == "note":
+        if severity == "note":
             if facts:
                 note = Note(path, row, column, match["message"])
                 _add_notes(facts[-1], [note])
@@ -97,7 +109,7 @@ def diagnostics(
             version=None,
             message=_message(match),
             data={
-                "severity": "error" if match["severity"] == "fatal error" else match["severity"],
+                "severity": severity,
                 "notes": [],
                 "column": column,
             },
@@ -107,7 +119,7 @@ def diagnostics(
         _add_notes(fact, led_to)
         facts.append(_where_it_comes_from(fact, led_to))
         told = True
-    return facts
+    return [*facts, *link_facts(lines, build_folder, root, SOURCE)]
 
 
 @dataclass(frozen=True)
@@ -166,6 +178,19 @@ def _in_one_line(lines: Iterable[str]) -> list[str]:
         else:
             joined.append(line)
     return joined
+
+
+def _of_the_assembler(lines: list[str]) -> list[str]:
+    """What it says of the text a compiler gave it, a file already gone, said of the source: which line is not known."""
+    if not any(_GIVEN.match(line) for line in lines):
+        return lines
+    said, source = [], ""
+    for line in lines:
+        if " -c " in line and (compiled := _COMPILED.search(line)):
+            source = compiled[1]
+        given = _GIVEN.match(line)
+        said.append(f"{source}:1: {given['said']}, in the assembly made of this file" if given and source else line)
+    return said
 
 
 def resolve(file: str, build_folder: pathlib.Path) -> pathlib.PurePath:

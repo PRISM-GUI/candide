@@ -14,6 +14,7 @@ from typing import Protocol
 from candide.core.process_group import OWN_GROUP, own_group, signal_group
 
 _GRACE_SECONDS = 3.0
+_LONGEST_LINE = 1 << 20  # bytes; what is longer goes on in the next
 
 
 class RunHandle(Protocol):
@@ -98,7 +99,7 @@ class LocalRunner:
 
 
 def _read_lines(stream, on_line: Callable[[str], None]) -> None:
-    for raw in stream:
+    for raw in iter(lambda: stream.readline(_LONGEST_LINE), b""):  # one without an end would fill the memory
         on_line(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
     stream.close()
 

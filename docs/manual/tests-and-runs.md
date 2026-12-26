@@ -64,6 +64,10 @@ An error inside a library's template is shown on the line of your code that uses
 the compiler says it. The arrow beside it in Problems opens what the compiler noted: first why, such as "no match for operator<", then the way from
 your line to the library's, then the candidates. A click on one goes there.
 
+When a program does not link, each missing function is in Problems once, at the first line that uses it, with the other uses. When a file of the project defines
+it, the message names that file: it is not among the sources of the program, or it is C that C++ was not told of. A variable defined twice, a library
+that is not there and a firmware too large for its chip are said in the same way.
+
 ## Running with arguments
 
 "Run > Run Options…" says how the shown file, or a target of the build, runs: its arguments (as in a shell; under the form, each one as

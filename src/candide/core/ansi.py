@@ -8,6 +8,7 @@ COLOUR_ENV = {"CLICOLOR_FORCE": "1", "FORCE_COLOR": "1", "PY_COLORS": "1", "PYTH
 OWN_COLOURS: dict[str, str | None] = dict.fromkeys(COLOUR_ENV)
 
 _FINAL = range(0x40, 0x7F)
+_PLAIN = re.compile(r"[^\x1b\r]+")
 _LOOK = re.compile(r"\x1b\[([\d;:]*)m")
 _EXTENDED = {"5": 3, "2": 5}  # how many numbers 38 or 48 is with those after it
 _ENDS = {22: ("bold", "dim"), 23: ("italic",), 24: ("underline",), 27: ("inverse",), 39: ("colour",), 49: ("background",)}
@@ -30,17 +31,22 @@ def strip_ansi(line: str) -> str:
     text: list[str] = []
     mode = "text"
     restart = False
-    for char in line:
+    at = 0
+    while at < len(line):
+        if mode == "text" and (plain := _PLAIN.match(line, at)):  # nearly all there is
+            if restart:
+                text.clear()
+                restart = False
+            text.append(plain[0])
+            at = plain.end()
+            continue
+        char = line[at]
+        at += 1
         if mode == "text":
             if char == "\x1b":
                 mode = "esc"
-            elif char == "\r":
-                restart = True
             else:
-                if restart:
-                    text.clear()
-                    restart = False
-                text.append(char)
+                restart = True
         elif mode == "esc":
             mode = _after_esc(char)
         elif mode == "skip_one":

@@ -4,6 +4,7 @@ import pytest
 
 from candide.core.location import Position
 from candide.plugins.compiler_column import column_said
+from candide.plugins import compiler_output
 from candide.plugins.compiler_output import diagnostics, location_of
 
 ROOT = pathlib.Path("/w")
@@ -260,3 +261,10 @@ def test_a_warning_in_an_inlined_function_of_a_library_is_where_it_is_called():
         "/usr/include/bits/string_fortified.h:29:33: warning: \u2018__builtin_memcpy\u2019 writing 8 bytes into a region of size 4 [-Wstringop-overflow=]",
         "/usr/include/a.h:1:1: warning: alone",
     )] == [("src/a.cpp", 7), ("/usr/include/a.h", 1)]
+
+
+def test_a_flood_of_warnings_does_not_hide_the_error_after_it():
+    flood = [f"/w/a.c:{line}:1: warning: unused" for line in range(1, compiler_output.MOST_OF_A_KIND + 500)]
+    found = _facts(*flood, "/w/a.c:9:1: note: declared here", "/w/b.c:3:1: error: no", "/w/b.c:4:1: note: here")
+    assert [bool(fact.data["notes"]) for fact in found[-2:]] == [False, True]
+    assert len(found) == compiler_output.MOST_OF_A_KIND + 1 and found[-1].message == "no"
