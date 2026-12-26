@@ -198,6 +198,8 @@ class LspLanguage:
         self.resting = False  # it was stopped because nobody asked it: the next question starts it
         self._idle: threading.Timer | None = None
         self._starting = self._stopped = False
+        self._told_then: tuple[list[str], dict] | None = None
+        self._build_then: object = None
         self._why_not = ""  # said once: why there is no server
         self._open: dict[str, Document] = {}
         self._waking = threading.Lock()
@@ -607,14 +609,15 @@ class LspLanguage:
     def _start_session(self) -> LspSession | None:
         from candide.lsp.session import LspSession
 
-        server = self._server()
-        command = self._command(server) if server is not None else None
-        if command is None:
+        told = self._told_now()
+        if told is None:
             return None
+        self._told_then, self._build_then = told, self._read_of_build()
+        command, settings = told
         session = LspSession(
             command,
             self._core.workspace.root,
-            self._settings_of(server),
+            settings,
             self._publish_diagnostics,
             self._core.set_status,
             language=self._spec.language,
@@ -643,8 +646,20 @@ class LspLanguage:
             session.saved(path)
 
     def _build_changed(self, folder) -> None:
-        if self._spec.follows_build:
-            self.restart()
+        if not self._spec.follows_build:
+            return
+        if self._running is None or (self._told_now(), self._read_of_build()) != (self._told_then, self._build_then):
+            self.restart()  # else it was only built again: the server keeps what it knows
+
+    def _read_of_build(self) -> object:
+        """What the server reads by itself in the build folder, to tell whether it changed."""
+        return None
+
+    def _told_now(self) -> tuple[list[str], dict] | None:
+        """What a server that starts now is given."""
+        server = self._server()
+        command = self._command(server) if server is not None else None
+        return None if command is None else (command, self._settings_of(server))
 
     def _publish_diagnostics(
         self, path: str, version: int | None, items: list[Diagnostic]

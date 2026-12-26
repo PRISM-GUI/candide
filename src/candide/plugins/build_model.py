@@ -99,7 +99,7 @@ def targets_of(model: BuildModel, test: Test) -> list[str]:
 
 
 def python_paths(model: BuildModel) -> list[pathlib.Path]:
-    """The folders holding the Python extension modules the build makes."""
+    """The folders holding the Python extension modules the build makes, then those its tests import from."""
     paths: list[pathlib.Path] = []
     for target in model.targets:
         if target.type != "shared module":
@@ -110,7 +110,9 @@ def python_paths(model: BuildModel) -> list[pathlib.Path]:
                 path = model.folder / path
             if path.name.endswith(_EXTENSION_SUFFIXES) and path.parent not in paths:
                 paths.append(path.parent)
-    return paths
+    said = [value for test in model.tests for name, value in test.environment if name == "PYTHONPATH"]
+    imported = [pathlib.Path(folder) for value in dict.fromkeys(said) for folder in value.split(os.pathsep) if folder]
+    return list(dict.fromkeys([*paths, *filter(pathlib.Path.is_absolute, imported)]))
 
 
 def compiled_files(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText) -> dict[str, str]:

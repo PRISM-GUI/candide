@@ -360,7 +360,8 @@ def test_a_real_kernel(real):
     window = real
     first, second, slow = _cells("x = 6\nprint('hello')", "x * 7", "import time\ntime.sleep(60)")
     window.run(first, second)
-    assert _text(first) == "hello\n" and second["outputs"][0]["data"]["text/plain"] == ["42"]
+    assert _text(first) == "hello\n"
+    assert [output.get("data", output) for output in second["outputs"]] == [{"text/plain": ["42"]}]
     window.session.run([slow])
     window.until(lambda: slow["execution_count"] == 3)
     window.session.interrupt()

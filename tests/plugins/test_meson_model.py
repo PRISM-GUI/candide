@@ -1,4 +1,6 @@
+import dataclasses
 import json
+import os
 import pathlib
 import shutil
 
@@ -102,6 +104,13 @@ def test_an_unfinished_folder_gives_an_empty_model(tmp_path):
 def test_python_paths_are_the_folders_of_extension_modules(monkeypatch):
     monkeypatch.setattr("candide.plugins.build_model._EXTENSION_SUFFIXES", (".so",))  # the fixture is a Linux build
     assert python_paths(_model(FIXTURE)) == [FIXTURE / "python"]
+
+
+def test_python_paths_hold_what_the_tests_import_from(tmp_path):
+    here, there = str(tmp_path / "python"), str(tmp_path / "build")
+    tests = tuple(Test(str(at), environment=(("OTHER", "/x"), ("PYTHONPATH", said))) for at, said in enumerate((os.pathsep.join([here, there, "$PYTHONPATH", ""]), here)))
+    model = dataclasses.replace(_model(FIXTURE), targets=(), tests=tests)
+    assert python_paths(model) == [tmp_path / "python", tmp_path / "build"]
 
 
 def test_deeply_nested_introspection_and_test_log_give_nothing(tmp_path):

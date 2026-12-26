@@ -17,7 +17,7 @@ from candide.core.facts import Facts
 from candide.core.languages import Formatter, Language, Languages, Server
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
-from candide.core.workspace import Workspace
+from candide.core.workspace import BuildFolder, Workspace
 from candide.plugins.lsp_language import (
     LspLanguage,
     Spec,
@@ -671,3 +671,35 @@ def test_without_a_program_nor_a_server_imports_stay(tmp_path, started):
     (tmp_path / "a.py").write_text("import sys\n", encoding="utf-8")
     core.documents.open("a.py")
     assert started(core, Spec(language="python")).organize_imports_async("a.py").result(5) == []
+
+
+@pytest.mark.timeout(90)
+def test_a_server_starts_again_only_when_the_build_tells_it_something_new(tmp_path):
+    core = _core(tmp_path, Languages([Language("fake", ["*.fake"], "", servers=[_fake_server(tmp_path, "server")])]))
+    read = ["one"]
+
+    class Reads(LspLanguage):
+        def _read_of_build(self):
+            return read[0]
+
+    def build(name):
+        return BuildFolder(path=tmp_path / name, name=name, compile_commands=None, python_paths=[])
+
+    plugin = Reads(core, Spec("fake", arguments=lambda folder: [folder.name] if folder is not None else []))
+    try:
+        (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+        core.workspace.set_active_build(build("one"))
+        core.documents.open("a.fake")
+        assert plugin.wait_ready(30)
+        first = plugin._running
+        core.workspace.set_active_build(build("one"))  # built again
+        assert plugin._running is first
+
+        read[0] = "two"
+        core.workspace.set_active_build(build("one"))
+        second = plugin._running
+        assert second is not first
+        core.workspace.set_active_build(build("two"))
+        assert plugin._running is not second
+    finally:
+        plugin.stop()

@@ -49,6 +49,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A build that fails because a Python package is missing offers to install it, or to use the project's environment when CMake was set up with another Python.
 - When a `meson.build` or `CMakeLists.txt` changes after the build was set up (you edited it, or pulled), one line offers to configure again. Until then C and C++ files may show old errors. A build does it too.
 - C and C++ headers are read with the command of a file that includes them. They no longer show errors, a missing file or a missing definition say, that no build has.
+- Building a CMake project no longer starts the language servers again each time. They start again when the build changed how the files are compiled.
+- Python files find the modules that the project's tests find: the folders the build puts on `PYTHONPATH` for them count.
 - C and C++ files of a project built with GCC no longer show "Unknown argument" on their first line: options that only the project's own compiler knows are its business.
 - Builds use the project's Python environment, as the Terminal panel does: Meson and CMake find the Python that has the project's packages. An older build
   folder keeps the Python it was made with until "Reconfigure"; for CMake, which would keep it even then, one line offers the switch.

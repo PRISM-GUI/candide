@@ -76,7 +76,7 @@ class CMakeBuild:
 
     def folders(self) -> list[BuildFolder]:
         found = {cache.parent for place in _PLACES for cache in self.root.glob(f"{place}/{_CACHE}")}
-        folders = [self._folder(path) for path in found if self._is_ours(path)]
+        folders = [self.folder(path) for path in found if self._is_ours(path)]
         return sorted(folders, key=lambda folder: (folder.name != _PREFERRED_BUILD, folder.name))
 
     def _is_ours(self, path: pathlib.Path) -> bool:
@@ -94,7 +94,7 @@ class CMakeBuild:
     def _chosen(self, path: pathlib.Path) -> str:
         return self.configurations.get(path.relative_to(self.root).as_posix(), "")
 
-    def _folder(self, path: pathlib.Path) -> BuildFolder:
+    def folder(self, path: pathlib.Path) -> BuildFolder:
         commands = path / "compile_commands.json"
         return BuildFolder(
             path=path,
@@ -242,7 +242,7 @@ class CMakePlugin(BuildPlugin):
         result = self._on_active(argv_of, False)
         if folder is not None:
             self._list_tests(folder.path)
-            self._core.post(self._published)
+            self._publish(folder.path)
         return result
 
     def _flags(self, counted: bool) -> list[str]:
@@ -301,7 +301,7 @@ class CMakePlugin(BuildPlugin):
         result = super()._built(argv_of, whole)
         if folder is not None:
             self._list_tests(folder.path)  # gtest_discover_tests finds them once built
-            self._core.post(self._published)
+            self._publish(folder.path)
         return result
 
     def _test(self, names: list[str]) -> RunResult:
@@ -342,10 +342,17 @@ class CMakePlugin(BuildPlugin):
     def _look_at(self, folder: pathlib.Path) -> None:
         self._ask(folder)
         self._list_tests(folder)
-        self._core.post(self._published)
+        self._publish(folder)
 
-    def _published(self) -> None:
-        self._core.workspace.set_active_build(self._core.workspace.active_build)
+    def _publish(self, folder: pathlib.Path) -> None:
+        """What is known of the folder has changed: read here, off the window's thread."""
+        now, workspace = self._build.folder(folder), self._core.workspace
+
+        def land() -> None:
+            active = workspace.active_build
+            workspace.set_active_build(now if active is not None and active.path == folder else active)
+
+        self._core.post(land)
 
     def _ask(self, folder: pathlib.Path) -> None:
         """What CMake must tell of the folder the next time it runs there."""
