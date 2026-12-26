@@ -809,7 +809,7 @@ def test_an_agent_cannot_run_in_a_folder_not_trusted_and_is_always_asked(tmp_pat
         with pytest.raises(ValueError, match="trust"):
             _ran(shown, "notebook.run", path="a.ipynb")
         asks = {info.name: info.mutating for info in shown.window.core.commands.list() if info.name.startswith("notebook.")}
-        assert asks == {"notebook.cells": False, "notebook.edit": True, "notebook.run": True, "notebook.run_script": True, "notebook.variables": False}
+        assert asks == {"notebook.cells": False, "notebook.edit": True, "notebook.run": True, "notebook.run_script": True, "notebook.variables": True}
 
 
 def test_a_cell_is_profiled_and_a_function_opens_in_its_cell(tmp_path):
