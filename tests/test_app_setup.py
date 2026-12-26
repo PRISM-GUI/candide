@@ -76,8 +76,8 @@ def test_the_only_thing_missing_is_installed_from_the_offer_which_then_goes(wind
     found[:] = [server]
     monkeypatch.setattr(window, "_install", install)
     with prism.headless(window, timeout=20) as app:
-        app.wait_until(lambda: window.of_there.value, 10)
-        assert window.of_yes.text == "Install"
+        window._post(window._setup.look)  # the first may have found the fixture's list
+        app.wait_until(lambda: window.of_there.value and window.of_yes.text == "Install", 10)
         window.of_yes.value += 1
         app.wait_until(lambda: asked and not window.of_there.value and window.su_note.value == "Everything is there", 10)
         assert asked == [("verilog", "slang-server")] and not window.su_popup.open

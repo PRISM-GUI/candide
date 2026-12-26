@@ -4,6 +4,7 @@ import pathlib
 import shutil
 import sys
 
+from candide.core import memory_checks
 from candide.core.files import save_text
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
@@ -11,7 +12,7 @@ from candide.plugins import gcov_coverage
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.build_model import BuildModel, ReadText, json_list, python_paths
 from candide.plugins.set_up_plugin import SetUpPlugin
-from candide.plugins.setup_choices import SetupChoices, machine_files, meson_options
+from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, machine_files, meson_options, options_given
 from candide.plugins.meson_model import files_of_tests, read_model
 from candide.plugins.meson_wraps import (
     Wrap,
@@ -194,6 +195,13 @@ class MesonPlugin(SetUpPlugin):
 
     def _package_argv(self, folder: pathlib.Path) -> list[str]:
         return [*meson_program(), "dist", "-C", str(folder), "--no-tests"]
+
+    def _checking_options(self, kind: str) -> list[str]:
+        folder = self._core.workspace.active_build
+        kept = options_given(self._core.runner.read_text(folder.path / OPTIONS_GIVEN) or "") if folder else {}
+        ours = memory_checks.meson_options(kind)
+        replaced = {"buildtype", "debug", *(option.partition("=")[0] for option in ours)}
+        return [*(f"{name}={value}" for name, value in kept.items() if name not in replaced), *ours]
 
     def setup_choices(self) -> SetupChoices:
         """The project's options with their defaults, and its machine files. No option in a folder that is not trusted: Meson has to be

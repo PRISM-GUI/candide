@@ -5,6 +5,10 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Waves** closer to GTKWave: rows with colours, curves for numbers, marks, headings, values in hexadecimal, decimal, binary, octal or
   text. A value that has a name in the code shows it, as the states of a machine: from VHDL types, Verilog constants, SystemVerilog
   enumerations, packages and included files.
+- **Memory errors, leaks and data races** in C and C++: "Run > Find Memory Errors\u2026" runs the tests with the compiler's checks in a build folder
+  of their own, or a program under valgrind. Each error is in Problems, on your line, with where the memory was freed and asked for.
+- **Errors in templates** are on the line of your code that uses the template, not in the library's header, and the hundreds of lines the compiler says about one are
+  under it, the reason first. What a compiler notes elsewhere shows under any problem.
 - **Debugging** has its buttons over the code: continue or pause, step over, into and out, restart, stop. Drag the bar by its dots; it is found
   again where you left it. "Debug > Stop" ends the debugged program only, no longer one that runs beside it.
 - **The header of the function you read** stays at the top of the editor, with those of its namespaces, of its class and of the loop you are in, also

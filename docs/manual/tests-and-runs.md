@@ -32,6 +32,28 @@ clang), and forgets those of the runs before.
 
 Once the tests are listed, a saved test file is looked at again by itself, in a folder you trust.
 
+## Memory errors, leaks and data races
+
+"Run > Find Memory Errors\u2026" is for C and C++ programs that Meson or CMake builds. It asks what to watch:
+
+- **All tests, for memory errors.** They are built once more with the compiler's checks (AddressSanitizer and UndefinedBehaviorSanitizer), in
+  a folder of their own, `build-memory`, with the options and compilers of your build folder. Memory used after it was freed, access outside a
+  block, leaks, numbers that overflow: each is a problem on the line of your code, and the arrow beside it opens where the memory was
+  freed and where it was asked for.
+- **All tests, for data races** between threads (ThreadSanitizer), in `build-threads`.
+- **One program under valgrind**, when it is installed ("File > Set Up Tools" says how). Nothing is built again, but the program runs about twenty times slower.
+  It also finds values that were never set.
+
+The new folder becomes the active one: "Build", "Run" and "Debug" use it too until you go back, which one line offers. A program that you run or
+a test that fails there says its errors in Problems in the same way, and so does any build folder of yours made with `b_sanitize` or `-fsanitize`.
+What you set yourself in `ASAN_OPTIONS`, `UBSAN_OPTIONS` or `TSAN_OPTIONS` is respected. Windows' compiler has only the first of these checks.
+
+## Errors in templates
+
+An error inside a library's template is shown on the line of your code that uses it, `std::sort(all.begin(), all.end())` for example, and once however many times
+the compiler says it. The arrow beside it in Problems opens what the compiler noted: first why, such as "no match for operator<", then the way from
+your line to the library's, then the candidates. A click on one goes there.
+
 ## Running with arguments
 
 "Run > Run Options…" says how the shown file, or a target of the build, runs: its arguments (as in a shell; under the form, each one as

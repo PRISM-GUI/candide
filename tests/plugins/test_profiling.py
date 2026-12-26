@@ -322,7 +322,8 @@ def test_perf_is_never_one_of_the_project_and_set_up_tools_lists_it(core, monkey
     core.commands.command("meson.model")(lambda: None)
     write_program(core.workspace.root, "perf", "")
     monkeypatch.setenv("PATH", str(core.workspace.root))
-    [check] = core.profiler._tool_checks()
+    check, valgrind = core.profiler._tool_checks()
+    assert (valgrind.title, valgrind.missing, valgrind.needed) == ("valgrind", True, False)
     assert (check.title, check.missing, check.needed) == ("perf", True, False)
     assert "Set Up Tools" in core.commands.run("run.profile_target", target="prog")
 

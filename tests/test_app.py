@@ -3811,6 +3811,7 @@ def test_the_run_menu_lists_its_entries():
         "Profile a Running Program…",
         "Profile Compile Time",
         "Simulate",
+        "Find Memory Errors\u2026",
         "Prove Assertions",
         "New Test Bench",
         "My Commands\u2026",

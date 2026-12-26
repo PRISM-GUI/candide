@@ -89,7 +89,8 @@ class Messages:
         if span is None:
             return child["message"]
         replacement = f": `{span['suggested_replacement'].strip()}`" if (span.get("suggested_replacement") or "").strip() else ""
-        return f"{span['file_name']}:{span['line_start']}:{span['column_start']}: {child['message']}{replacement}"
+        path = shown(resolve(span["file_name"], self._named_from), self._root)
+        return f"{path}:{span['line_start']}:{span['column_start']}: {child['message']}{replacement}"
 
     def _cargos_own(self, text: list[str]) -> list[Fact]:
         for number, line in enumerate(text):

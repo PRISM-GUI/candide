@@ -77,7 +77,7 @@ def test_msvc_errors_are_read_with_their_code():
     assert (error.location.path, error.location.range.start) == ("src/a.cpp", Position(11, 4))
     assert error.message == "'x': undeclared identifier [C2065]"
     assert fatal.data["severity"] == "error" and fatal.location.range.start == Position(2, 0)
-    assert warning.data["severity"] == "warning" and warning.data["notes"] == ["../src/a.h:2:3: see declaration of 'y'"]
+    assert warning.data["severity"] == "warning" and warning.data["notes"] == ["src/a.h:2:3: see declaration of 'y'"]
 
 
 def test_a_drive_is_part_of_the_files_name():
@@ -164,3 +164,99 @@ compilation terminated.""".splitlines()
     assert [(fact.location.path, fact.location.range.start.line, fact.location.range.start.character, fact.data["severity"]) for fact in found] == [
         ("src/a.f90", 3, 11, "error"), ("src/a.f90", 6, 3, "warning"), ("src/a.f90", 1, 6, "error")]
     assert found[0].message == "Function 'nothing' at (1) has no IMPLICIT type"
+
+
+STL = "/usr/include/c++/16/bits/stl_algo.h"
+
+
+def _said(fact):
+    return fact.location.path, fact.location.range.start.line + 1, fact.message, fact.data["notes"]
+
+
+def test_a_librarys_template_that_fails_is_an_error_where_the_project_uses_it():
+    assert [_said(fact) for fact in _facts(
+        "In file included from /usr/include/c++/16/algorithm:63,",
+        "                 from ../src/a.h:3:",
+        f"{STL}: In instantiation of \u2018constexpr void std::__insertion_sort(_Iterator, _Iterator) [with _Iterator = P*]\u2019:",
+        f"{STL}:1916:31:   required from \u2018constexpr void std::__sort(_Iterator, _Iterator)\u2019",
+        " 1916 |           std::__final_insertion_sort(__first, __last, __comp);",
+        "../src/a.cpp:5:30:   required from here",
+        "    5 |   std::vector<P> v; std::sort(v.begin(), v.end());",
+        f"{STL}:1781:21: error: no match for call to \u2018(std::less<void>) (P&, P&)\u2019",
+        "../src/a.cpp:9:3: error: \u2018x\u2019 was not declared in this scope",
+    )] == [
+        ("src/a.cpp", 5, "no match for call to \u2018(std::less<void>) (P&, P&)\u2019", [
+            f"{STL}:1781:21: here", f"{STL}:1916:31: required from \u2018constexpr void std::__sort(_Iterator, _Iterator)\u2019", "src/a.cpp:5:30: required from here",
+        ]),
+        ("src/a.cpp", 9, "\u2018x\u2019 was not declared in this scope", []),
+    ]
+
+
+def test_the_errors_that_follow_in_the_same_template_come_from_the_same_line():
+    used = ["In file included from a.cpp:1:", f"{STL}: In instantiation of \u2018void f() [with _Iterator = P*]\u2019:", "../src/a.cpp:5:30:   required from here"]
+    facts = _facts(
+        *used, f"{STL}:91:17: error: one", "In file included from /usr/include/c++/16/algorithm:62:", "  \u2022 there are 2 candidates",
+        f"{STL}:93:21: error: two", "../src/a.cpp:9:3: error: three", f"{STL}:95:1: error: four",
+        *used, f"{STL}:97:1: error: five", "[2/3] Compiling C++ object b.o", f"{STL}:99:1: error: six",
+    )
+    assert [_said(fact)[:3] for fact in facts] == [
+        ("src/a.cpp", 5, "one"), ("src/a.cpp", 5, "two"), ("src/a.cpp", 9, "three"), (STL, 95, "four"), ("src/a.cpp", 5, "five"), (STL, 99, "six"),
+    ]
+
+
+def test_clang_says_where_it_comes_from_after_the_error():
+    assert [_said(fact) for fact in _facts(
+        "In file included from ../src/a.cpp:1:",
+        f"{STL}:237:8: error: no matching function for call to object of type 'std::less<void>'",
+        f"{STL}:4817:12: note: in instantiation of function template specialization 'std::__sort<P *>' requested here",
+        "../src/a.cpp:5:26: note: in instantiation of function template specialization 'std::sort<P *>' requested here",
+        "/usr/include/c++/16/bits/stl_function.h:598:2: note: candidate template ignored: could not match '_Tp *' against 'P'",
+    )] == [("src/a.cpp", 5, "no matching function for call to object of type 'std::less<void>'", [
+        f"{STL}:237:8: here",
+        f"{STL}:4817:12: in instantiation of function template specialization 'std::__sort<P *>' requested here",
+        "src/a.cpp:5:26: in instantiation of function template specialization 'std::sort<P *>' requested here",
+        "/usr/include/c++/16/bits/stl_function.h:598:2: candidate template ignored: could not match '_Tp *' against 'P'",
+    ])]
+
+
+def test_an_error_in_the_projects_own_template_stays_there():
+    assert [_said(fact) for fact in _facts(
+        "../src/a.h: In instantiation of \u2018T twice(T) [with T = P]\u2019:",
+        "../src/a.cpp:4:7:   required from here",
+        "../src/a.h:5:44: error: no match for \u2018operator*\u2019 (operand types are \u2018P\u2019 and \u2018int\u2019)",
+    )] == [("src/a.h", 5, "no match for \u2018operator*\u2019 (operand types are \u2018P\u2019 and \u2018int\u2019)", ["src/a.cpp:4:7: required from here"])]
+
+
+def test_the_notes_of_recent_gcc_are_a_list():
+    assert [_said(fact) for fact in _facts(
+        "../src/a.cpp:6:7: error: no matching function for call to \u2018take(double)\u2019",
+        "    6 |   take(3.0);",
+        "  \u2022 there are 2 candidates",
+        "In file included from ../src/a.cpp:1:",
+        "    \u2022 candidate 1: \u2018void take(int*)\u2019",
+        "      ../src/a.h:7:6:",
+        "          7 | void take(int*); void take(char*, int);",
+        "    * candidate 2: \u2018void take(char*, int)\u2019",
+        "      ../src/a.h:7:23:",
+        "      \u2022 candidate expects 2 arguments, 1 provided",
+        "          \u2022 /usr/include/c++/16/concepts: In substitution of \u2018template<class T> void whole(T)\u2019:",
+    )] == [("src/a.cpp", 6, "no matching function for call to \u2018take(double)\u2019", [
+        "src/a.h:7:6: candidate 1: \u2018void take(int*)\u2019", "src/a.h:7:23: candidate 2: \u2018void take(char*, int)\u2019", "candidate expects 2 arguments, 1 provided",
+    ])]
+
+
+def test_why_a_template_cannot_be_used_is_its_first_note():
+    [fact] = _facts(
+        "../src/a.cpp:5:30: error: no match for call", "  \u2022 candidate 1: \u2018less\u2019", "      \u2022 required from here", "        ../src/a.cpp:5:30:",
+        "      \u2022 error: no match for \u2018operator<\u2019", "        /usr/f.h:600:44:", "      \u2022 required from here", "        ../src/a.cpp:5:30:",
+    )
+    assert fact.data["notes"] == ["/usr/f.h:600:44: error: no match for \u2018operator<\u2019", "candidate 1: \u2018less\u2019", "src/a.cpp:5:30: required from here"]
+
+
+def test_a_warning_in_an_inlined_function_of_a_library_is_where_it_is_called():
+    assert [_said(fact)[:2] for fact in _facts(
+        "In function \u2018void* memcpy(void*, const void*, size_t)\u2019,",
+        "    inlined from \u2018int main()\u2019 at ../src/a.cpp:7:20:",
+        "/usr/include/bits/string_fortified.h:29:33: warning: \u2018__builtin_memcpy\u2019 writing 8 bytes into a region of size 4 [-Wstringop-overflow=]",
+        "/usr/include/a.h:1:1: warning: alone",
+    )] == [("src/a.cpp", 7), ("/usr/include/a.h", 1)]

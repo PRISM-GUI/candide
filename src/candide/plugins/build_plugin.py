@@ -16,6 +16,8 @@ from candide.core.commands import CALLER
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.location import Location, Position, Range
+from candide.core.memory_reports import LEAKS_REFUSED
+from candide.core.told_once import told_once
 from candide.core.packages_named import modules_not_found
 from candide.core.trust import Trust
 from candide.core.workspace import BuildSystem, environment_python, is_vendored
@@ -168,7 +170,7 @@ class BuildPlugin:
             found = diagnostics(finished.lines, folder, self._core.workspace.root)
             self._replace_facts(BUILD_SOURCE, found)
             took = self._record_build(folder, finished, found, before, whole)
-            errors, warnings = ([fact for fact in found if fact.data["severity"] == severity] for severity in ("error", "warning"))
+            errors, warnings = ([fact for fact in told_once(found) if fact.data["severity"] == severity] for severity in ("error", "warning"))
             own = sum(not is_vendored(fact.location.path) for fact in warnings)
             others = f"{len(warnings) - own}{'' if own else ' warnings'} in its libraries" if len(warnings) > own else ""
             lacking = modules_not_found(finished.lines) if finished.exit_code else ()  # scripts of the build
@@ -195,10 +197,15 @@ class BuildPlugin:
         asked = self._core.firmware.first_setup()
         if asked is None:
             return None
-        made, landed = self.setup(**asked), threading.Event()
+        made = self.setup(**asked)
+        self._wait_until_active()
+        return made
+
+    def _wait_until_active(self) -> None:
+        """The folder that was just chosen."""
+        landed = threading.Event()
         self._core.post(landed.set)  # after the one that makes the folder active
         landed.wait(_LANDING_SECONDS)
-        return made
 
     def _note(self, folder: pathlib.Path, finished: Finished) -> str:
         return self._core.firmware.note(folder) if self._core.firmware is not None and finished.exit_code == 0 else ""
@@ -256,19 +263,22 @@ class BuildPlugin:
 
     def _run_tests(self, names: list[str], argv_of) -> RunResult:
         """Runs the active folder's tests; their results, and the lines they ran, become facts."""
-        started, model = time.time(), self.model()
+        started, model, checks = time.time(), self.model(), self._core.memory_checks
         counts_lines = model is not None and self._counts_lines(model)
         if counts_lines:
             gcov_coverage.forget_counts(model.folder)
 
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
             made = self._read_model(folder)
+            if not checks.leaks_refused and any(LEAKS_REFUSED in result.output for result in made.results):
+                checks.leaks_refused = True
+                return self._run_tests(names, argv_of)
             counted = coverage_model.counted(*self._lines_run(folder, started)) if counts_lines else coverage_model.Counted()
             failed = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, counted.facts)])
             lacking = modules_not_found(result.output for result in made.results if result.result in FAILED)
             return result_of(finished, failed_tests=failed, coverage=counted.said, not_found=lacking)
 
-        return self._on_active(argv_of, True, facts, env=OWN_COLOURS)
+        return self._on_active(argv_of, True, facts, env=OWN_COLOURS | checks.environment(stops=True))
 
     def _lines_run(self, folder: pathlib.Path, started: float) -> tuple[list[Fact], str]:
         gcov = gcov_coverage.gcov_of(*self._compiler(folder))
@@ -347,6 +357,6 @@ def result_of(finished: Finished, command: str = "", **counts) -> RunResult:
     return RunResult(command, finished.exit_code, finished.cancelled, finished.seconds, out_of_memory=lacked, **counts)
 
 
-def _failure(test: str, place: tuple[str, int], said: str) -> Fact:
+def _failure(test: str, place: tuple[str, int], said: str, notes: list[str]) -> Fact:
     at = Position(place[1], 0)
-    return Fact("diagnostic", Location(place[0], Range(at, at)), FAILURES_SOURCE, None, f"{test}: {said}", data={"severity": "error", "test": test})
+    return Fact("diagnostic", Location(place[0], Range(at, at)), FAILURES_SOURCE, None, f"{test}: {said}", data={"severity": "error", "test": test, "notes": notes})

@@ -100,7 +100,7 @@ def test_each_failure_of_a_program_with_many_tests(root):
         return every_failure(TestResult("t", "FAIL", 0.1, output.replace("{root}", str(root)), **known), root / "build", root)
 
     two = "../tests/t.cpp:7: FAILED:\n  CHECK( a )\n\n/usr/x.h:1: FAILED:\n  no\n\n../tests/t.cpp:3: FAILED:\n  CHECK( b )\n\n../tests/t.cpp:3: FAILED:\n  CHECK( b )\n"
-    assert failures(two) == [(("tests/t.cpp", 6), "CHECK( a )"), (("tests/t.cpp", 2), "CHECK( b )")]
-    assert failures("Error: no\n    at f ({root}/tests/t.cpp:7:14)\n    at {root}/tests/t.cpp:9:1\n") == [(("tests/t.cpp", 6), "Error: no")]
-    assert failures("anything", failed_at=("tests/t.cpp", 1), message="left != right") == [(("tests/t.cpp", 1), "left != right")]
+    assert failures(two) == [(("tests/t.cpp", 6), "CHECK( a )", []), (("tests/t.cpp", 2), "CHECK( b )", [])]
+    assert failures("Error: no\n    at f ({root}/tests/t.cpp:7:14)\n    at {root}/tests/t.cpp:9:1\n") == [(("tests/t.cpp", 6), "Error: no", [])]
+    assert failures("anything", failed_at=("tests/t.cpp", 1), message="left != right") == [(("tests/t.cpp", 1), "left != right", [])]
     assert failures("oh no") == []

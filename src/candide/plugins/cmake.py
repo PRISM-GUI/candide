@@ -10,7 +10,7 @@ import re
 import shutil
 import threading
 
-from candide.core import machine
+from candide.core import machine, memory_checks
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, is_vendored
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
@@ -56,6 +56,7 @@ _COUNTED = re.compile(r"--coverage|-fprofile-arcs|-ftest-coverage")
 # An app started from the macOS Dock has a short PATH.
 _MORE_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/Applications/CMake.app/Contents/bin")
 _LISTING_SECONDS = 30.0
+_COMPILERS = ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")
 
 
 def activate(core):
@@ -255,6 +256,14 @@ class CMakePlugin(SetUpPlugin):
         if not (folder / _PACKING).is_file():
             raise ValueError("The project's CMakeLists.txt does not say how it is packed: it needs include(CPack)")
         return [program("cpack"), "--config", str(folder / _PACKING), "-B", str(folder), *self._config(folder, "-C")]
+
+    def _checking_options(self, kind: str) -> list[str]:
+        model, checks = self.model(), memory_checks.compiler_flags(kind)
+        kept = dict(option.removeprefix("-D").split("=", 1) for option in _kept(model))
+        compilers = {option.name: str(option.value) for option in (model.options if model else ()) if option.name in _COMPILERS and option.value}
+        flags = {name: f"{kept.get(name, '')} {checks}".strip() for name in FLAGS}
+        ours = {name: value for name, value in (compilers | kept | flags).items() if name != "CMAKE_BUILD_TYPE"}
+        return [f"{name}={value}" for name, value in ours.items()]
 
     def setup_choices(self) -> SetupChoices:
         """The options that the project's CMake files declare, its toolchain files and its presets."""

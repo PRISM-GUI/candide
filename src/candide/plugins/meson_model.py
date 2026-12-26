@@ -7,6 +7,7 @@ import json
 import pathlib
 import re
 
+from candide.core.memory_reports import shortened
 from candide.plugins.build_model import (
     FAILED,
     LANGUAGES,
@@ -152,7 +153,7 @@ def _said(item: dict) -> str:
     if item.get("result") not in FAILED:
         return ""
     said = [str(item.get(stream) or "").strip() for stream in ("stdout", "stderr")]
-    return "\n".join(filter(None, said))[-MAX_OUTPUT_CHARS:]
+    return shortened("\n".join(filter(None, said)), MAX_OUTPUT_CHARS)
 
 
 def _results(text: str | None) -> tuple[TestResult, ...]:

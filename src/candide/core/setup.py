@@ -105,6 +105,7 @@ _PACKAGES = {
     "uv": {"dnf": "uv", "pacman": "uv", "brew": "uv", "winget": "astral-sh.uv"},
     "c++": {"dnf": "gcc-c++", "apt": "g++", "pacman": "gcc", "winget": _BUILD_TOOLS},
     "gdb": {"dnf": "gdb", "apt": "gdb", "pacman": "gdb"},
+    "valgrind": {"dnf": "valgrind", "apt": "valgrind", "pacman": "valgrind"},
     "perf": {"dnf": "perf", "pacman": "perf"},  # Debian and Ubuntu do not name it alike
     "arm-none-eabi-gcc": {
         "dnf": "arm-none-eabi-gcc-cs arm-none-eabi-gcc-cs-c++ arm-none-eabi-newlib",
@@ -140,6 +141,7 @@ _PAGES = {
     "c++": "https://gcc.gnu.org/install/binaries.html",
     "gdb": "https://lldb.llvm.org/use/lldbdap.html",
     "perf": "https://perfwiki.github.io/main/",
+    "valgrind": "https://valgrind.org/downloads/repository.html",
     "arm-none-eabi-gcc": "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads",
     "arm-gdb": "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads",
     "openocd": "https://openocd.org/pages/getting-openocd.html",

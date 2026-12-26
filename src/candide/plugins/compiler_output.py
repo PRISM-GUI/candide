@@ -4,9 +4,11 @@ import os
 import pathlib
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass, replace
 
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
+from candide.core.workspace import is_vendored
 from candide.plugins.compiler_column import CompiledSources
 
 SOURCE = "meson.build"
@@ -25,6 +27,16 @@ MSVC_LINE = re.compile(
 # gfortran's: the place alone on its line, the source, then what is wrong.
 _FORTRAN_PLACE = re.compile(rf"^(?P<file>{_DRIVE}[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+)(?:-\d+)?:$")
 _FORTRAN_SAID = re.compile(r"^(?P<severity>Fatal Error|Error|Warning): (?P<message>.*)$")
+
+
+# What GCC writes before an error in a template or in an inlined function.
+_LED_TO = re.compile(rf"^(?P<file>{_DRIVE}[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+):\s+(?P<said>(?:recursively )?required (?:from|by) .*)$")
+_INLINED = re.compile(rf"^\s+(?P<said>inlined from .*) at (?P<file>{_DRIVE}[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+)[:,]$")
+_STARTS_ANEW = re.compile(r"^(?:\S.*: )?(?:In (?!file included)|At )\S.*[:,]$|^\[|^FAILED: |^g?make\b")  # or another file is compiled
+_BULLET = re.compile(r"^\s+[\u2022*] (?P<said>.+)$")
+_BULLETS_PLACE = re.compile(rf"^\s+(?P<file>{_DRIVE}[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+):\s*$")
+_SAYS_NOTHING = re.compile(r"^there (?:is|are) \d+ candidates?$|: In [^:]+ of ")
+_MOST_NOTES = 40
 
 
 def _match(line: str) -> re.Match | None:
@@ -53,36 +65,93 @@ def diagnostics(
     in a fact's data is the compiler's own, from 0, its location's the editor's."""
     facts: list[Fact] = []
     lines, sources = _in_one_line(lines), CompiledSources(root)
+    led_to: list[Note] = []  # the places that led to the next one, and in a library to those after it
+    told = False
     for number, line in enumerate(lines):
+        if led := _LED_TO.match(line) or _INLINED.match(line):
+            led_to = [*([] if told else led_to), Note(*_place(led, build_folder, root), led["said"])]
+            told = False
+            continue
+        if _STARTS_ANEW.search(line):
+            led_to = []
         match = _match(line)
         if match is None:
+            if facts and (note := _bulleted(lines, number, build_folder, root)):
+                _add_notes(facts[-1], [note])
             continue
         path, row, column = _place(match, build_folder, root)
-        severity = match["severity"]
-        if severity == "note":
+        if match["severity"] == "note":
             if facts:
-                facts[-1].data["notes"].append(
-                    f"{match['file']}:{match['line']}:{match['col'] or 0}: {match['message']}"
-                )
+                note = Note(path, row, column, match["message"])
+                _add_notes(facts[-1], [note])
+                if "in instantiation of" in note.said:  # clang says it after the error
+                    facts[-1] = _where_it_comes_from(facts[-1], [note])
             continue
         is_msvc = "code" in match.groupdict()  # it counts letters
         shown_under = lines[number + 1 : number + 3]
         at = Position(row, column if is_msvc else sources.column(path, row, column, shown_under))
-        facts.append(
-            Fact(
-                kind="diagnostic",
-                location=Location(path, Range(at, at)),
-                source=SOURCE,
-                version=None,
-                message=_message(match),
-                data={
-                    "severity": "error" if severity == "fatal error" else severity,
-                    "notes": [],
-                    "column": column,
-                },
-            )
+        fact = Fact(
+            kind="diagnostic",
+            location=Location(path, Range(at, at)),
+            source=SOURCE,
+            version=None,
+            message=_message(match),
+            data={
+                "severity": "error" if match["severity"] == "fatal error" else match["severity"],
+                "notes": [],
+                "column": column,
+            },
         )
+        if told and (_is_own(path) or any(note.said.startswith("inlined") for note in led_to)):  # GCC says anew what is inlined
+            led_to = []
+        _add_notes(fact, led_to)
+        facts.append(_where_it_comes_from(fact, led_to))
+        told = True
     return facts
+
+
+@dataclass(frozen=True)
+class Note:
+    path: str
+    line: int  # from 0, as the column
+    column: int
+    said: str
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line + 1}:{self.column + 1}: {self.said}" if self.path else self.said
+
+
+def _add_notes(fact: Fact, notes: Iterable[Note]) -> None:
+    there = fact.data["notes"]
+    for note in notes:
+        if len(there) < _MOST_NOTES and str(note) not in there:
+            there.insert(0 if note.said.startswith("error: ") else len(there), str(note))  # why a template cannot be used, among pages
+
+
+def _where_it_comes_from(fact: Fact, led_to: list[Note]) -> Fact:
+    """A template of a library that fails is an error of the project's line that uses it: the library's place is a note."""
+    if _is_own(fact.location.path):
+        return fact
+    used = next((note for note in led_to if _is_own(note.path)), None)
+    if used is None:
+        return fact
+    start = fact.location.range.start
+    data = {**fact.data, "column": used.column, "notes": [f"{fact.location.path}:{start.line + 1}:{start.character + 1}: here", *fact.data["notes"]]}
+    at = Position(used.line, used.column)
+    return replace(fact, location=Location(used.path, Range(at, at)), data=data)
+
+
+def _is_own(path: str) -> bool:
+    return not pathlib.PurePath(path).is_absolute() and not is_vendored(path)
+
+
+def _bulleted(lines: list[str], number: int, build_folder: pathlib.Path, root: pathlib.Path) -> Note | None:
+    """A note as GCC 15 and later write it: a bullet, and its place on the next line when it has one."""
+    match = _BULLET.match(lines[number])
+    if match is None or _SAYS_NOTHING.search(match["said"]):
+        return None
+    place = _BULLETS_PLACE.match(lines[number + 1]) if number + 1 < len(lines) else None
+    return Note(*(_place(place, build_folder, root) if place else ("", 0, 0)), match["said"])
 
 
 def _in_one_line(lines: Iterable[str]) -> list[str]:

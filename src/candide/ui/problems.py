@@ -1,9 +1,11 @@
-"""The Problems panel: every problem known in the project, by file, the open file first; the warnings of the libraries kept
+"""The Problems panel: every problem known in the project, by file, the open file first, with what its compiler notes elsewhere
+about it below; the warnings of the libraries kept
 in the project under one row at the end. Lines and columns are shown from 1, as the editor numbers them."""
 
 from __future__ import annotations
 
 import pathlib
+import re
 from collections import Counter
 from collections.abc import Callable
 
@@ -18,6 +20,7 @@ _ICONS = {"error": icons.error, "warning": icons.warning}
 _INFO = icons.info
 _RANK = {"error": 0, "warning": 1}
 _LIBRARIES = "\0libraries"  # the row for the warnings of others' code, where a file has its path
+_NOTE = re.compile(r"^(?P<path>(?:[A-Za-z]:)?[^:\n]+):(?P<line>\d+):(?P<column>\d+): (?P<said>.*)$", re.DOTALL)
 _PER_FILE = 2000  # a file with more shows its errors first, and says how many it has
 
 
@@ -61,19 +64,24 @@ def _spot(fact: Fact) -> tuple[str, int, int, int]:
     return fact.location.path, cell_of(fact) or 0, start.line, start.character
 
 
+def _notes(fact: Fact | None) -> list[str]:
+    return (fact.data or {}).get("notes") or [] if fact else []
+
+
 class ProblemsTree:
     """A PRISM TreeSource: a row per file, its problems under it. A row keeps its id while the
     panel changes, so what the user folded stays folded."""
 
     def __init__(self) -> None:
         self.open: Callable[[Fact], None] = lambda fact: None
+        self.open_place: Callable[[str, int], None] = lambda path, line: None  # of a note, the line from 0
         self._facts: dict[str, list[Fact]] = {}
         self._totals: dict[str, int] = {}  # of each file, shown or not
         self._order: list[str] = []
         self._others: list[str] = []  # the libraries' files, with warnings only
         self._current: str | None = None
-        self._ids: dict[tuple[str, int], int] = {}
-        self._keys: list[tuple[str, int]] = []  # id -> (path, the problem's index; -1: the file)
+        self._ids: dict[tuple[str, int, int], int] = {}
+        self._keys: list[tuple[str, int, int]] = []  # id -> (path, the problem's index; -1: the file, its note's; -1: itself)
 
     def set_all(self, facts: list[Fact]) -> None:
         self._facts = {}
@@ -123,7 +131,7 @@ class ProblemsTree:
         return "\n".join(problem_line(fact.location.path, fact) for fact in self.all())
 
     def text_of(self, node: int) -> str:
-        path, index = self._keys[node]
+        path, index, _note = self._keys[node]
         if path == _LIBRARIES:
             return "\n".join(problem_line(other, fact) for other in self._others for fact in self._facts[other])
         facts = self._facts.get(path, [])
@@ -145,8 +153,8 @@ class ProblemsTree:
         others = set(self._others)
         self._order = [path for path in order if path not in others]
 
-    def _id(self, path: str, index: int) -> int:
-        key = (path, index)
+    def _id(self, path: str, index: int, note: int = -1) -> int:
+        key = (path, index, note)
         if key not in self._ids:
             self._ids[key] = len(self._keys)
             self._keys.append(key)
@@ -161,31 +169,43 @@ class ProblemsTree:
         return self._id(self._order[index] if index < len(self._order) else _LIBRARIES, -1)
 
     def child_count(self, node: int) -> int:
-        path, index = self._keys[node]
+        path, index, note = self._keys[node]
         if path == _LIBRARIES:
             return len(self._others)
-        return len(self._facts.get(path, ())) if index < 0 else 0
+        return len(self._facts.get(path, ())) if index < 0 else len(_notes(self._fact(node))) if note < 0 else 0
 
     def child_at(self, node: int, index: int) -> int:
-        path = self._keys[node][0]
-        return self._id(self._others[index], -1) if path == _LIBRARIES else self._id(path, index)
+        path, problem, _note = self._keys[node]
+        if path == _LIBRARIES:
+            return self._id(self._others[index], -1)
+        return self._id(path, index) if problem < 0 else self._id(path, problem, index)
 
     def parent(self, node: int) -> int | None:
-        path, index = self._keys[node]
+        path, index, note = self._keys[node]
         if index >= 0:
-            return self._id(path, -1)
+            return self._id(path, index if note >= 0 else -1)
         return self._id(_LIBRARIES, -1) if path in self._others else None
 
     def has_children(self, node: int) -> bool:
         return self.child_count(node) > 0
 
     def _fact(self, node: int) -> Fact | None:
-        path, index = self._keys[node]
+        path, index, _note = self._keys[node]
         facts = self._facts.get(path, [])
         return facts[index] if 0 <= index < len(facts) else None
 
+    def _note_of(self, node: int) -> str | None:
+        """What the row says of its own when it is a note."""
+        note = self._keys[node][2]
+        notes = _notes(self._fact(node))
+        return notes[note] if 0 <= note < len(notes) else None
+
     def label(self, node: int) -> str:
-        path, index = self._keys[node]
+        path, index, note = self._keys[node]
+        if note >= 0:
+            said = self._note_of(node) or ""
+            place = _NOTE.match(said)
+            return _one_line(f"{pathlib.PurePosixPath(place['path']).name}:{place['line']}  {place['said']}" if place else said)
         if path == _LIBRARIES:
             return f"Libraries kept in the project ({sum(self._totals.get(other, 0) for other in self._others)})"
         if index < 0:
@@ -197,15 +217,17 @@ class ProblemsTree:
         return f"{_place(fact)}  {_one_line(fact.message)}"
 
     def note(self, node: int) -> str:
-        path, index = self._keys[node]
+        path, index, _note = self._keys[node]
         folder = str(pathlib.PurePosixPath(path).parent)
         return folder if index < 0 and folder != "." else ""
 
     def _severity(self, node: int) -> str | None:
         """A problem's own; a file's is its worst problem's."""
-        path, index = self._keys[node]
+        path, index, note = self._keys[node]
         if path == _LIBRARIES:
             return "warning"
+        if note >= 0:
+            return None
         if index >= 0:
             fact = self._fact(node)
             return severity(fact) if fact else None
@@ -220,5 +242,7 @@ class ProblemsTree:
         return found if found in ("error", "warning") else "info"
 
     def activate(self, node: int) -> None:
-        if (fact := self._fact(node)) is not None:
+        if (place := _NOTE.match(self._note_of(node) or "")) is not None:
+            self.open_place(place["path"], int(place["line"]) - 1)
+        elif (fact := self._fact(node)) is not None:
             self.open(fact)

@@ -76,3 +76,21 @@ def test_the_warnings_of_libraries_kept_in_the_project_are_under_one_row_at_the_
     tree.set_current("subprojects/fmt/a.h")
     assert _rows(tree)[0] == "a.h (2)" and tree.parent(file) is None
     tree.activate(group)
+
+
+def test_what_a_compiler_notes_elsewhere_is_below_the_problem():
+    tree, opened, places = ProblemsTree(), [], []
+    tree.open, tree.open_place = opened.append, lambda *place: places.append(place)
+    fact = _fact("src/a.cpp", 4, "no matching function for call to 'f(int)'")
+    fact.data["notes"] = ["src/a.h:3:6: candidate: 'void f(char*)'", "/usr/include/v.h:12:1: another", "on by default"]
+    tree.set_all([fact])
+    problem = tree.child_at(tree.root_at(0), 0)
+    notes = [tree.child_at(problem, index) for index in range(tree.child_count(problem))]
+    assert [tree.label(note) for note in notes] == ["a.h:3 candidate: 'void f(char*)'", "v.h:12 another", "on by default"]
+    assert {tree.parent(note) for note in notes} == {problem} and tree.parent(problem) == tree.root_at(0)
+    assert (tree.child_count(notes[0]), tree.tone(notes[0]), tree.tone(problem)) == (0, "info", "error")
+    for note in notes:
+        tree.activate(note)
+    assert places == [("src/a.h", 2), ("/usr/include/v.h", 11)] and opened == [fact]
+    tree.set_all([])
+    assert tree.label(notes[0]) == ""

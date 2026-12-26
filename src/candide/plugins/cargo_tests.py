@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from candide.core.memory_reports import shortened
 from candide.plugins.build_model import MAX_OUTPUT_CHARS, TestResult
 from candide.plugins.cargo_project import Crate
 
@@ -132,7 +133,7 @@ def results_of(
 
 
 def _said(lines: list[str]) -> str:
-    return "\n".join(lines).strip()[-MAX_OUTPUT_CHARS:]
+    return shortened("\n".join(lines).strip(), MAX_OUTPUT_CHARS)
 
 
 def _named(crate: str, name: str, shown: Callable[[str], str]) -> str:

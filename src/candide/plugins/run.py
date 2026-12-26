@@ -10,12 +10,14 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 
-from candide.core import npm, programs, python_choice
+from candide.core import memory_checks, npm, programs, python_choice
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.commands import CALLER
 from candide.core.core import Core
+from candide.core.facts import Fact
 from candide.core.fortran_modules import compiled_with
 from candide.core.languages import Language
+from candide.core.location import Location, Position, Range
 from candide.core.python_env import names_its_needs, uv_program
 from candide.core.run_options import RunOptions, of_target
 from candide.core.runner import RunHandle
@@ -24,6 +26,7 @@ from candide.core.workspace import environment_python, project_python
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.build_model import BuildModel, Target, Test, targets_of
 from candide.plugins.compiler_output import diagnostics
+from candide.plugins.failing_place import broken_memory
 from candide.plugins.go import GoPlugin
 from candide.plugins.project_setup import languages_of
 
@@ -33,6 +36,7 @@ _KEY = "run"
 # Stop terminates the program, and kills it when it has not gone after this many seconds.
 _GRACE_SECONDS = 2.0
 _LOOK_SECONDS = 0.5  # how often it is seen that the window was closed
+MEMORY_SOURCE = "run.memory"  # whose problems: what a program did wrong with its memory
 _COMPILED = "run.file"  # whose problems: a file compiled alone
 _SUFFIX = ".exe" if os.name == "nt" else ""
 
@@ -150,11 +154,13 @@ class RunPlugin:
         self._last: Callable[[], str] | None = None
         self._aside: RunHandle | None = None
         self._stop_answered: Callable[[], None] | None = None  # ends the program that runs where the user answers it
+        self._told_broken = True  # of the last run; at first, what a session before kept
         self._building = False  # a target's build is running, and so Stop has it to cancel
         self._stopped = False  # Stop came while a target was building: it must not start
         for name, function, mutating in (
             ("run.file", self.file, True),
             ("run.target", self.target, True),
+            ("run.find_errors", self.find_errors, True),
             ("run.again", self.again, True),
             ("run.own", self.own, True),
             ("run.own_commands", self.own_commands, False),
@@ -180,6 +186,21 @@ class RunPlugin:
         it this time only; without them, those the user keeps for it (run.options)."""
         started = self.ready(target)
         return started if isinstance(started, str) else self._go(lambda: self.as_wanted(of_target(target), started, arguments))
+
+    def find_errors(self, target: str) -> str:
+        """Build an executable target, then run it under valgrind, which needs no other build but is slow (20 times or so): memory
+        used wrongly, values never set and leaks are in Problems, at the project's line. Linux only."""
+        if (watcher := programs.find("valgrind", outside=[self._core.workspace.root])) is None:
+            return "valgrind is not installed: File > Set Up Tools says how to get it"
+        started = self.ready(target)
+        if isinstance(started, str):
+            return started
+
+        def watched() -> Program:
+            program = self.as_wanted(of_target(target), started)
+            return replace(program, argv=[*memory_checks.valgrind(watcher), *program.argv])
+
+        return self._go(watched)
 
     def own(self, name: str) -> str:
         """Run one of the commands the user keeps for this project (run.own_commands), in their shell."""
@@ -355,7 +376,22 @@ class RunPlugin:
         return act()
 
     def run(self, program: Program) -> Finished:
-        return self._jobs.run(_KEY, program.argv, program.cwd, cancellable=True, env=program.env)
+        env = self._core.memory_checks.environment() | program.env
+        finished = self._jobs.run(_KEY, program.argv, program.cwd, cancellable=True, env=env)
+        self._tell_broken_memory(finished, program.cwd)
+        return finished
+
+    def _tell_broken_memory(self, finished: Finished, cwd: pathlib.Path) -> None:
+        """What a sanitizer or valgrind said of the program is in Problems, until the next run."""
+        build = self._core.workspace.active_build
+        broken = broken_memory("\n".join(finished.lines), build.path if build else cwd, self._core.workspace.root)
+        if len(broken) > 0 or self._told_broken:
+            by_path: dict[str, list[Fact]] = {}
+            for (path, line), said, notes in broken:
+                at = Range(Position(line, 0), Position(line, 0))
+                by_path.setdefault(path, []).append(Fact("diagnostic", Location(path, at), MEMORY_SOURCE, None, said, data={"severity": "error", "notes": notes}))
+            self._core.facts.replace_source(MEMORY_SOURCE, by_path)
+        self._told_broken = bool(broken)
 
     def answered(self, name: str, program: Program) -> Finished:
         """As `run`, but in a tab of the Terminal panel, where the user answers it, when that is wanted for `name` and the user

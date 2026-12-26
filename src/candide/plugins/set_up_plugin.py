@@ -7,6 +7,7 @@ import re
 import tempfile
 
 from candide.core.files import project_text
+from candide.core.memory_checks import sanitizer
 from candide.plugins.build_plugin import BuildPlugin
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.setup_choices import SetupChoices, asks_for
@@ -24,6 +25,7 @@ class SetUpPlugin(BuildPlugin):
             "clean": (self.clean, True),
             "install": (self.install, True),
             "package": (self.package, True),
+            "find_errors": (self.find_errors, True),
             "delete_folder": (self.delete_folder, True),
         })
 
@@ -69,6 +71,23 @@ class SetUpPlugin(BuildPlugin):
     def package(self) -> RunResult:
         """Make the archive one gives away: Meson's has the sources of the last commit, CMake's what the project installs."""
         return self._on_active(self._package_argv, True, lambda _folder, finished: _with_what_it_made(finished))
+
+    def _checking_options(self, kind: str) -> list[str]:
+        """What a folder set up as the active one, but for a check of memory_checks, is given."""
+        raise NotImplementedError
+
+    def find_errors(self, kind: str = "memory") -> RunResult:
+        """Run the tests built with the compiler's checks, in a build folder of their own, build-<kind>, which becomes the active
+        one: `kind` is "memory" (memory used wrongly, leaks, undefined behaviour) or "threads" (data races). What they find is in
+        Problems, at the project's line, with where the memory was freed and allocated. Set up as the active folder is."""
+        sanitizer(kind)  # refuses the others
+        name = f"build-{kind}"
+        if name in (folder.name for folder in self._build.folders()):
+            self.select(name)
+        elif (made := self.setup(name, "debug", options=self._checking_options(kind))).exit_code != 0:
+            return made
+        self._wait_until_active()
+        return self._test([])
 
     def delete_folder(self, name: str) -> str:
         """Delete build folder `name` with all that was built in it. The next of the project becomes the active one."""

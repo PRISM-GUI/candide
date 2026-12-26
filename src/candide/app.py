@@ -98,6 +98,7 @@ from candide.ui.kernel_names import KernelNames
 from candide.ui.needed_imports import NeededImports
 from candide.ui.neovim_window import NeovimSide
 from candide.ui.board_window import BoardSide
+from candide.ui.find_errors_window import FindErrorsSide
 from candide.ui.memory_window import MemorySide, VariableTable
 from candide.ui.monitor_window import MonitorSide, ProgramTable
 from candide.ui.news import NewsSide
@@ -485,6 +486,7 @@ class _Window(prism.Model):
         self._profile = ProfileSide(self)
         self._runs = RunSide(self)
         self._own_commands = OwnCommandsSide(self)
+        self._watched_runs = FindErrorsSide(self)
         self._snippets = SnippetsSide(self)
         self._file_pages = FilePages(self)
         self._comparison = FileComparison(self)
@@ -596,7 +598,7 @@ class _Window(prism.Model):
         for fact in core.facts.all(coverage_model.KIND):
             self.tree_source.set_coverage(fact.location.path, coverage_model.counts([fact]))
         self.files.expand(self.tree_source.root_at(0))
-        self.problems_source.open = self._open_problem
+        self.problems_source.open, self.problems_source.open_place = self._open_problem, self._go_to_line
         self.problems.observe_activate(self.problems_source.activate)
         # Kept from the last session, in a folder a cloned project could ship.
         self.problems_source.set_all(
@@ -1600,6 +1602,8 @@ class _Window(prism.Model):
             self._profile.compile_time()
         elif label == "Simulate":
             self._waves.simulate()
+        elif label == "Find Memory Errors\u2026":
+            self._watched_runs.choose()
         elif label == "Prove Assertions":
             self._waves.prove()
         elif label == "New Test Bench":

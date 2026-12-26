@@ -3,6 +3,7 @@ describe a compiler or a machine. Pure: read from the project's files, before an
 
 from __future__ import annotations
 
+import configparser
 import dataclasses
 import json
 import pathlib
@@ -18,6 +19,7 @@ from candide.plugins.meson_model import options_of
 ReadFile = Callable[[str], str | None]  # by its path in the project
 
 _MACHINE_SUFFIXES = (".ini", ".txt", ".cross", ".native", ".in")
+OPTIONS_GIVEN = "meson-private/cmd_line.txt"  # in a build folder
 _MOST_LOOKED_AT = 300
 _SECTION = re.compile(r"^\[(binaries|built-in options|host_machine)\]", re.MULTILINE)
 _GIVEN = re.compile(r"\bproject\s*\([^)]*?\bdefault_options\s*:\s*([\[{][^\]}]*)")
@@ -45,6 +47,17 @@ def meson_options(introspected: str, build_file: str = "") -> tuple[Option, ...]
         return ()
     given = _given(build_file)
     return tuple(_worth(option, given.get(option.name)) for option in options_of(said if isinstance(said, list) else []))
+
+
+def options_given(command_line: str) -> dict[str, str]:
+    """Those the user chose for a folder, as Meson keeps them in OPTIONS_GIVEN."""
+    kept = configparser.ConfigParser(delimiters=("=",), interpolation=None)
+    kept.optionxform = str
+    try:
+        kept.read_string(command_line)
+    except configparser.Error:
+        return {}
+    return dict(kept["options"]) if kept.has_section("options") else {}
 
 
 def _given(build_file: str) -> dict[str, str]:

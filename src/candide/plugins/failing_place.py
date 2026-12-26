@@ -9,6 +9,7 @@ import re
 from urllib.request import url2pathname
 
 from candide.core.ansi import strip_ansi
+from candide.core.memory_reports import placed, reports
 from candide.core.workspace import is_library, names_a_project_file
 from candide.plugins.build_model import TestResult
 from candide.plugins.compiler_output import resolve, shown
@@ -43,6 +44,8 @@ def where_failed(result: TestResult, folder: pathlib.Path, root: pathlib.Path) -
 
 def failing_place(output: str, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
     """The first line of the project (from 0) that failed. `folder`: where the tests were built."""
+    if broken := broken_memory(output, folder, root):
+        return broken[0][0]
     lines = [strip_ansi(line).strip()[:_LONGEST] for line in output.splitlines()]
     said = map(_place_in, lines)
     frames = (_FRAME.search(line) for line in reversed(lines))
@@ -50,8 +53,21 @@ def failing_place(output: str, folder: pathlib.Path, root: pathlib.Path) -> tupl
     return next(filter(None, places), None)
 
 
-def every_failure(result: TestResult, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str]]:
-    """Each line of the project where it failed, and what of it: a test may be a program with many inside."""
+def broken_memory(output: str, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str, list[str]]]:
+    """What the sanitizers or valgrind said of the program, with notes."""
+    if "Sanitizer" not in output and "runtime error: " not in output and "==" not in output:
+        return []
+    return placed(map(strip_ansi, output.splitlines()), lambda file, line: _own_place(file, line, folder, root))
+
+
+def every_failure(result: TestResult, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str, list[str]]]:
+    """Each line of the project where it failed, what of it, and the notes: a test may be a program with many inside."""
+    broken = broken_memory(result.output, folder, root)
+    there = {place for place, _said, _notes in broken}
+    return [*broken, *((place, said, []) for place, said in _every_failure(result, folder, root) if place not in there)]
+
+
+def _every_failure(result: TestResult, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str]]:
     lines = _lines(result.output)
     placed = ((at, match) for at, line in enumerate(lines) if (match := _place_in(line.strip())) and not _JAVASCRIPT.search(line.strip()))
     found = {} if result.failed_at else {(place, _in_a_line(_said_at(lines, at, match))): None for at, match in placed if (place := _in_project(match, folder, root))}
@@ -64,6 +80,8 @@ def every_failure(result: TestResult, folder: pathlib.Path, root: pathlib.Path) 
 def what_failed(output: str) -> str:
     """The failure in a line; "" of what no framework listed here wrote."""
     lines = _lines(output)
+    if "Sanitizer" in output and (broken := reports(lines)):
+        return broken[0].said
     found = next(((at, match) for at, line in enumerate(lines) if (match := _place_in(line.strip()))), None)
     said = _of_traceback(lines) if found is None else _said_at(lines, *found)
     return _in_a_line(said)
@@ -105,7 +123,11 @@ def _of_traceback(lines: list[str]) -> list[str]:
 
 def _in_project(match: re.Match, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
     file = url2pathname(match["file"]) if match.groupdict().get("url") else match["file"]
+    return _own_place(file, int(match["line"]), folder, root)
+
+
+def _own_place(file: str, line: int, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
     path = shown(resolve(file, folder), root)
     if names_a_project_file(path) and (root / path).is_file() and not is_library(root, path):
-        return path, max(int(match["line"]) - 1, 0)
+        return path, max(line - 1, 0)
     return None

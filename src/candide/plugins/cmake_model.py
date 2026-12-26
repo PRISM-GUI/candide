@@ -10,6 +10,7 @@ import pathlib
 import re
 import xml.etree.ElementTree as ElementTree
 
+from candide.core.memory_reports import shortened
 from candide.core.workspace import vendored_part
 from candide.plugins.build_model import (
     LANGUAGES,
@@ -303,4 +304,4 @@ def _result(case: ElementTree.Element) -> TestResult:
     why = failure.get("message", "") if failure is not None else ""
     result = "TIMEOUT" if "timeout" in why.lower() else _RESULTS.get(case.get("status", ""), "FAIL")
     said = (case.findtext("system-out") or "").strip() if result in ("FAIL", "TIMEOUT") else ""
-    return TestResult(case.get("name", ""), result, float(case.get("time") or 0.0), said[-MAX_OUTPUT_CHARS:])
+    return TestResult(case.get("name", ""), result, float(case.get("time") or 0.0), shortened(said, MAX_OUTPUT_CHARS))

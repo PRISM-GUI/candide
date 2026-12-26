@@ -19,6 +19,7 @@ from candide.core.exception_filters import read_saved as read_saved_filters
 from candide.core.exception_filters import write_saved as write_saved_filters
 from candide.core.facts import Facts
 from candide.core.languages import Languages
+from candide.core.memory_checks import MemoryChecks
 from candide.core.output import Output
 from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
@@ -121,6 +122,7 @@ class Core:
         self.bookmarks = Bookmarks()
         self.run_options = KeptRunOptions()
         self.own_commands = kept_commands()
+        self.memory_checks = MemoryChecks()
         self.snippets = kept_snippets(user_settings() / "snippets.json")
         self.exception_filters = ExceptionFilters()
         self.debugger = Debugger()

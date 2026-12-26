@@ -279,8 +279,12 @@ class Profiler:
     def _tool_checks(self) -> list[setup.Check]:
         if sys.platform != "linux" or build_system(self._core) not in COMPILED:
             return []
-        why = "Shows where a program's time goes"
-        return [setup.Check("perf", why, self._perf() or "", fix=setup.install("perf", setup.package_manager()))]
+        manager = setup.package_manager()
+        watcher = find("valgrind", outside=[self._root]) or ""
+        return [
+            setup.Check("perf", "Shows where a program's time goes", self._perf() or "", fix=setup.install("perf", manager)),
+            setup.Check("valgrind", "Finds memory errors of a program without another build", watcher, fix=setup.install("valgrind", manager)),
+        ]
 
     # What they leave
 
