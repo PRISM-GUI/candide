@@ -5,12 +5,25 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Sequence
 from functools import partial
+from typing import TYPE_CHECKING
 
 from candide.core.core import Core
 from candide.core.workspace import BuildFolder
 from candide.plugins.assembly import Assembler
 from candide.plugins.binary_sizes import BinarySizes
 from candide.plugins.lsp_language import LspLanguage, Spec
+
+if TYPE_CHECKING:
+    from candide.lsp.session import Diagnostic
+
+# Of the command that compiles the file, on its first line: options of GCC or of another version, which clangd does not
+# know. The compiler that builds the project is the one to say whether they are right.
+_OF_THE_COMMAND = ("drv_unknown_argument", "drv_unsupported_opt", "-Wunknown-warning-option", "-Wunused-command-line-argument")
+
+
+class CppLanguage(LspLanguage):
+    def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
+        super()._publish_diagnostics(path, version, [item for item in items if not item.code.startswith(_OF_THE_COMMAND)])
 
 
 def _arguments(core: Core, folder: BuildFolder | None) -> list[str]:
@@ -28,7 +41,7 @@ def _told(folder: pathlib.Path, compilers: Sequence[str]) -> list[str]:
 
 
 def activate(core: Core):
-    plugin = LspLanguage(core, Spec("cpp", arguments=partial(_arguments, core)))
+    plugin = CppLanguage(core, Spec("cpp", arguments=partial(_arguments, core)))
     core.assembler = Assembler(core)
     BinarySizes(core)
     return plugin.stop

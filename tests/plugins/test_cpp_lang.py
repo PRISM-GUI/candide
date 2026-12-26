@@ -167,3 +167,17 @@ def test_a_missing_clangd_is_one_status_line(tmp_path):
         ) == []
     finally:
         teardown()
+
+
+@needs_clangd
+def test_options_of_another_compiler_are_no_problem_of_the_file(core, tmp_path):
+    text = "int main() { return undefined_name; }\n"
+    (tmp_path / "a.cpp").write_text(text)
+    build = _build_folder(tmp_path, "b", "X")
+    commands = json.loads(build.compile_commands.read_text())
+    commands[0]["arguments"][1:1] = ["-freflection", "-fno-such-thing=2", "-Wno-such-warning", "-Wsurely-not-one", "-Wall"]
+    build.compile_commands.write_text(json.dumps(commands))
+    core.workspace.set_active_build(build)
+    core.documents.open("a.cpp", text)
+    found = _wait(lambda: core.facts.of("a.cpp", "diagnostic"))
+    assert [fact.message for fact in found] == ["Use of undeclared identifier 'undefined_name'"]

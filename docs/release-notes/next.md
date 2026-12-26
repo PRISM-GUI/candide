@@ -42,6 +42,7 @@ Not released yet. It needs prism-gui 0.1.18.
   `pip install` lines of its CI. This works for the Python tests of Meson and CMake projects too.
 - The Python part of a library in another language is found: when the opened folder is no Python project and one folder below it is (`python/`, `crates/demo-py`), its
   environment, packages and pytest settings are the project's.
+- C and C++ files of a project built with GCC no longer show "Unknown argument" on their first line: options that only the project's own compiler knows are its business.
 - Builds use the project's Python environment, as the Terminal panel does: Meson and CMake find the Python that has the project's packages. An older build
   folder keeps the Python it was made with until "Reconfigure".
 - Tests that read what a program prints no longer fail in Candide only: it asked every program for colours, and now asks the tests' runner alone.
