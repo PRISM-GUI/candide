@@ -417,3 +417,9 @@ def test_a_suite_that_does_not_compile_is_a_problem_and_a_failed_suite(tmp_path,
     assert found["test_sum"].result == "ERROR" and "SIGHUP" in found["test_sum"].message
     assert "test_sum" in [test.name for test in model.tests]
     core.close()
+
+
+def test_no_command_to_type_is_made_of_a_name_that_a_shell_would_read(tmp_path, tools):
+    core = opened(made_with_tests(tmp_path, text="[env:pc;id]\nplatform = native\n"))
+    assert [test.typed for test in core.commands.run("platformio.model").tests] == ["", ""]
+    core.close()

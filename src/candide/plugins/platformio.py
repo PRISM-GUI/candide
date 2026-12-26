@@ -117,9 +117,11 @@ class PlatformioPlugin(BuildPlugin):
         ]
 
     def _test_environment_name(self) -> str:
-        """The environment the tests would run in; "" when there is none."""
+        """The environment the tests would run in; "" when there is none that pio can be given."""
         try:
-            return self._test_environment().name
+            name = self._test_environment().name
+            _check_name(name)  # the user is given a command with it, to paste in a shell
+            return name
         except PlatformioError:
             return ""
 
@@ -399,4 +401,4 @@ def _report_of(text: str | None) -> object:
 
 def _typed(environment: str, suite: str) -> str:
     """What a user types to run the suite; "" when the tests cannot run on this computer."""
-    return f"pio test --environment {environment} --filter {shlex.quote(suite)}" if environment else ""
+    return f"pio test --environment {shlex.quote(environment)} --filter {shlex.quote(suite)}" if environment else ""
