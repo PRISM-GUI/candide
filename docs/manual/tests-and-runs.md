@@ -26,7 +26,7 @@ The same box counts the lines of Go, of Rust and of JavaScript. Go needs nothing
 offers; it builds in a folder of its own, so the first run is long. For JavaScript, vitest needs `@vitest/coverage-v8` in the project; jest
 and `node --test` need nothing. When something is missing the tests run all the same, and the status bar says what.
 
-For C and C++, set the Meson option `b_coverage` to true (Meson panel, Options): "Build > Test" then
+For C and C++, set the Meson option `b_coverage` to true (Meson panel, Options, then Apply): "Build > Test" then
 colours the lines the same way. It reads the counters with the compiler's own gcov (llvm-cov for
 clang), and forgets those of the runs before.
 

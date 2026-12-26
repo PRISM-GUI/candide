@@ -17,7 +17,7 @@ import prism
 from prism import icons
 
 from candide.core import markdown_tables, navigation, pasted_pictures, server_choice, setup, text_edits, tools
-from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS
+from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS, build_system
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -132,7 +132,9 @@ from candide.plugins import coverage_model
 from candide.plugins.pytest_tests import has_tests
 from candide.ui.menu_bar import MenuBar
 from candide.ui.meson_panel import Items, OptionsTable, Rows
-from candide.ui.meson_window import BUILDTYPES, MesonSide
+from candide.ui.build_setup import BUILDTYPES
+from candide.ui.meson_window import MesonSide, more_items
+from candide.ui.targets_tree import TargetsTree
 from candide.ui.diagram_export import ExportMenu
 from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.offers import Offer, Offers
@@ -624,7 +626,7 @@ class _Window(prism.Model):
             lambda: (
                 vb.menu_bar(lambda: self._menu_bar.build(vb)),
                 vb.popup(self.quick_open, self._quick.build),
-                vb.popup(self.setup_popup, self._meson.build_setup),
+                vb.popup(self.setup_popup, self._meson.form.build),
                 vb.popup(self.rename_popup, self._build_rename),
                 vb.popup(self.log_branch_popup, self._git.build_branch),
                 vb.popup(self.cm_popup, self._git.build_commit_message),
@@ -1536,6 +1538,10 @@ class _Window(prism.Model):
             )
         elif label == "New Build Folder\u2026":
             self._meson.show_setup()
+        elif label == "Install\u2026":
+            self._meson.install()
+        elif label == "Delete a Build Folder\u2026":
+            self._meson.delete_folder()
         elif label == "Preset\u2026":
             self._meson.choose_preset()
         elif label == "Build Folder\u2026":
@@ -3033,10 +3039,12 @@ _BUILD_COMMANDS = {
     "Check the Code": "check",
     "Reconfigure": "reconfigure",
     "Wipe and Rebuild": "wipe_rebuild",
+    "Clean": "clean",
+    "Make a Package": "package",
 }
 
 
-_NEED_FOLDER = {*_BUILD_COMMANDS, "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026", "Go Module\u2026"}
+_NEED_FOLDER = {*_BUILD_COMMANDS, "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026", "Go Module\u2026", "Install\u2026"}
 
 
 def build_window(core: Core, initial=None) -> prism.Model:
@@ -3047,7 +3055,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
     exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
     more_source = MoreSource()
     outline_source = OutlineSource()
-    options, targets, dependencies, changes, wraps = OptionsTable(), Rows(), Rows(), ChangeRows(), Items()
+    options, targets, dependencies, libraries, changes, wraps = OptionsTable(), TargetsTree(), Rows(), Rows(), ChangeRows(), Items()
+    setup_choices = OptionsTable()
     package_rows = PackageTable()
     variable_rows = VariableTable()
     commits, commit_files = LogTable(), ChangedFiles()
@@ -3210,6 +3219,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wraps_lines = prism.document()
         run_lines = prism.document()
         meson_targets_menu = prism.context_menu([])
+        meson_where = prism.choice([], placeholder="Build folder", tooltip="The build folder that is built, run and tested")
+        meson_has_folders = prism.field(False)
+        meson_build = prism.button(panel_icons.MESON, primary=False, flat=True, tooltip="Build")
+        meson_more = prism.menu(icons.ellipsis, more_items(build_system(core)), tooltip="More about the build folder")
         meson_folder = prism.label("", wrap=True)
         meson_missing = prism.field(False)
         meson_untrusted = prism.field(False)
@@ -3220,6 +3233,12 @@ def build_window(core: Core, initial=None) -> prism.Model:
         meson_options = prism.table_field(options)
         meson_option = prism.label("", wrap=True)  # what the selected one is for
         meson_option_show = prism.field(False)
+        meson_has_changes = prism.field(False)
+        meson_changes = prism.label("")
+        meson_undo = prism.button("Undo", primary=False)
+        meson_apply = prism.button("Apply")
+        meson_libraries_source = libraries
+        meson_libraries = prism.tree_field(libraries)
         meson_targets_source = targets
         meson_targets = prism.tree_field(targets)
         cmake_dependencies_source = dependencies
@@ -3335,22 +3354,31 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tr_plot = prism.plot_field()
         tr_rows_source = trends
         tr_rows = prism.table_field(trends)
-        setup_popup = prism.popup(modal=True, width=480)
+        setup_popup = prism.popup(modal=True, width=620, height=560)
         setup_title = prism.label("New build folder")
         setup_by_meson = prism.field(True)
         setup_name = prism.text_field(
             f"build-{BUILDTYPES[0]}", placeholder="Folder name"
         )
         setup_buildtype = prism.choice(BUILDTYPES, default=BUILDTYPES[0])
-        setup_native_title = prism.label("Native files")
+        setup_has_presets = prism.field(False)
+        setup_by_hand = prism.field(True)  # no preset is chosen
+        setup_preset = prism.choice([], placeholder="No preset", tooltip="What the project prepared: it says the folder and the options")
+        setup_has_native = prism.field(False)
+        setup_has_cross = prism.field(False)
+        setup_has_options = prism.field(False)
+        setup_said = prism.label("")
+        setup_table_source = setup_choices
+        setup_table = prism.table_field(setup_choices)
+        setup_native_title = prism.label("Compilers of this computer (native files)")
         setup_native = prism.list_field([])
-        setup_add_native = prism.button("Add\u2026", primary=False)
+        setup_add_native = prism.choice([], placeholder="The usual ones")
         setup_template = prism.button("New from template", primary=False)
         setup_cross_title = prism.label("Cross files")
         setup_cross = prism.list_field([])
-        setup_add_cross = prism.button("Add\u2026", primary=False)
+        setup_add_cross = prism.choice([], placeholder="This computer")
         setup_options = prism.text_field(
-            "", placeholder="Options: name=value name=value"
+            "", placeholder="More options: name=value name=value"
         )
         setup_go = prism.button("Set up")
         setup_cancel = prism.button("Cancel", primary=False)

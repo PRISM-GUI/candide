@@ -5,8 +5,8 @@ import pathlib
 import shutil
 
 from candide.core.runner import LocalRunner
-from candide.plugins.build_model import Option, Target, Test, TestResult, option_text, python_paths
-from candide.plugins.meson_model import read_model
+from candide.plugins.build_model import Compiler, Library, Option, Target, Test, TestResult, option_text, python_paths
+from candide.plugins.meson_model import declared_line, read_model
 
 FIXTURE = pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project" / "builddir"
 
@@ -18,9 +18,37 @@ def _model(folder):
 def test_targets_and_tests_come_from_the_introspection_files():
     model = _model(FIXTURE)
     assert model.folder == FIXTURE
-    assert model.targets[0] == Target("app", "executable", "app@exe", ("app",))
+    assert model.targets[0] == Target("app", "executable", "app@exe", ("app",), declared="meson.build")
     assert [target.name for target in model.targets] == ["app", "_ext"]
     assert model.tests == (Test("basic", ("meson_project:basic",), command=("app",), folder="builddir"),)
+
+
+def test_where_a_target_is_made_and_from_what(tmp_path):
+    said = {
+        "intro-targets.json": [{
+            "name": "fmt", "id": "f@sta", "type": "static library", "filename": ["/p/b/libfmt.a"], "defined_in": "/p/subprojects/fmt/meson.build",
+            "subproject": "fmt", "target_sources": [{"language": "cpp", "sources": ["/p/a.cc", "/p/b.cc"]}, {"linker": ["ld"]}, {"sources": ["/p/a.cc"]}],
+        }],
+        "intro-compilers.json": {"host": {"cpp": {"id": "gcc", "version": "16.2.1"}, "rust": {"id": "rustc"}}, "build": {"c": {"id": "clang"}}},
+        "intro-dependencies.json": [
+            {"name": "zlib", "version": "1.3", "type": "pkgconfig"}, {"name": "threads", "version": "unknown", "type": "system"},
+            {"name": "zlib", "version": "1.3", "type": "pkgconfig"}, {"version": "2"}, None,
+        ],
+    }
+    (tmp_path / "meson-info").mkdir()
+    for name, what in said.items():
+        (tmp_path / "meson-info" / name).write_text(json.dumps(what))
+    model = _model(tmp_path)
+    (target,) = model.targets
+    assert (target.declared, target.line, target.part) == ("/p/subprojects/fmt/meson.build", None, "fmt")
+    assert target.sources == ("/p/a.cc", "/p/b.cc")
+    assert model.compilers == (Compiler("C++", "gcc", "16.2.1"), Compiler("Rust", "rustc", ""))
+    assert model.libraries == (Library("threads", "", "system"), Library("zlib", "1.3", "pkgconfig"))
+
+
+def test_the_line_that_makes_a_target():
+    text = "project('app')\n\nlib = static_library('app',\n  'a.c')\nexecutable(\n  \"tool.x\", 'b.c')\npy.extension_module('_ext')\nexecutable(name)\n"
+    assert [declared_line(text, name) for name in ("app", "tool.x", "_ext", "toolax", "name")] == [2, 4, 6, None, None]
 
 
 def test_machine_files_come_from_the_setup_record():

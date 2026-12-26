@@ -1,4 +1,4 @@
-"""The Meson, CMake or Cargo panel (options, targets, Meson's wraps, CMake's dependencies) and the popup that sets up a build folder."""
+"""The Meson, CMake or Cargo panel: which build folder is used and how it is set up, what it builds, its options, what it needs."""
 
 from __future__ import annotations
 
@@ -8,16 +8,17 @@ import logging
 import pathlib
 from collections.abc import Callable
 
-import prism
-
 from candide.core import build_limit
 from candide.core.build_system import NO_BUILD, SET_UP, TITLES, TOOLCHAINS, build_command, build_system
 from candide.core.trust import Trust
+from candide.plugins.build_model import Library, Option, option_text, shown_path
 from candide.ui.offers import Offer
-from candide.ui.meson_panel import RUN_ITEM, dependency_rows, folder_summary, profile_said, target_menu, target_rows
+from candide.ui import targets_tree
+from candide.ui.build_setup import SetupForm
+from candide.ui.clipboard import copy_text
+from candide.ui.meson_panel import dependency_rows, folder_summary, library_rows, profile_said
 
 _LOGGER = logging.getLogger(__name__)
-BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
 _PACKAGES = "node.packages"  # the offer to install them
 _BUILD = "build.setup"  # the offer to set the build up
 _NOT_SET_UP = "The build is not set up yet: until it is, C and C++ files may show errors that are not real."
@@ -28,14 +29,27 @@ _BUILD_FILES = {
     "cmake": ("CMakeLists.txt", "*.cmake"),
 }
 _WITHOUT_OPTIONS = ("go", "node")
+_WITH_FOLDERS = (*SET_UP, "cargo", "go")  # "folders" of Cargo are its profiles, of Go its modules
 _UNREAD = ": its options and targets show after a build from Candide"  # one made outside it was not asked for them
 _PRESET_KINDS = (
     ("configure", "Set up", "cmake.setup_preset"),
     ("build", "Build", "cmake.build_preset"),
     ("test", "Test", "cmake.test_preset"),
 )
-_MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
-_TOOLCHAIN_FILES = [("Toolchain files", "*.cmake"), ("All files", "*")]
+_NEW_FOLDER = "New Build Folder\u2026"
+_SETS_UP = [
+    _NEW_FOLDER, "-", "Reconfigure", "Clean", "Wipe and Rebuild", "-", "Install\u2026", "Make a Package", "-", "Delete a Build Folder\u2026", "-", "Cancel",
+]
+_MORE = {
+    "meson": _SETS_UP, "cmake": [_NEW_FOLDER, "Preset\u2026", *_SETS_UP[1:]],
+    "cargo": ["Check the Code", "Wipe and Rebuild", "-", "Cancel"], "go": ["Check the Code", "-", "Cancel"],
+}
+_ASIDE = "installed"  # the folder of the build folder that an installation to look at goes to
+
+
+def more_items(system: str | None) -> list[str]:
+    """What the panel's menu has: the lines of the Build menu that are about the folder."""
+    return _MORE.get(system or "", ["Cancel"])
 
 
 def _outdated_text(changed: list[str]) -> str:
@@ -48,64 +62,79 @@ class MesonSide:
 
     def __init__(self, window):
         self.w = window
-        self._menu_target: str | None = None  # the one the menu was opened on
-        self._shown_targets: tuple = ()  # as shown, for their right-click menu (row index -> target)
-        self._buildtype = BUILDTYPES[0]
+        self._menu_target: targets_tree.Target | None = None  # the one the menu was opened on
+        self._libraries: tuple[Library, ...] = ()
+        self._folder = ""  # the one the panel shows as used
+        self._listed: str | None = None  # what the list of folders told last
         self._left_old: frozenset[str] = frozenset()  # changed build files the user does not want to take in yet
-        self._after_setup: Callable[[], object] | None = None  # what waits for the folder of the open form
-        window.setup_by_meson.value = self.system != "cmake"
-        if self.system == "cmake":
-            window.setup_cross_title.value = "Toolchain file"
-        window.meson_options_source.configure = self._configure_option
+        self.form = SetupForm(window, self)
+        window.meson_options_source.changed = self._options_changed
         window.meson_options.observe_selection(self._option_selected)
         window.meson_targets.observe_activate(window.meson_targets_source.activate)
+        window.meson_targets_source.choose, window.meson_targets_source.open = self._target_chosen, self._open_source
+        window.meson_where.observe(self._folder_chosen)
+        window.meson_build.observe(lambda _clicks: window._build_chosen("Build"))
+        window.meson_more.on_choice(window._build_chosen)
+        window.meson_apply.observe(lambda _clicks: self._apply())
+        window.meson_undo.observe(lambda _clicks: self._forget())
+        window.meson_libraries.observe_activate(window.meson_libraries_source.activate)
         window.cmake_dependencies.observe_activate(window.cmake_dependencies_source.activate)
         window.meson_targets_menu.on_open(self._targets_menu_items)
         window.meson_targets_menu.on_choice(self._targets_menu_choice)
-        window.setup_buildtype.observe(self._buildtype_changed)
-        window.setup_add_native.observe(lambda _clicks: self._add_machine_files(window.setup_native))
-        window.setup_add_cross.observe(lambda _clicks: self._add_machine_files(window.setup_cross))
-        window.setup_template.observe(lambda _clicks: self._new_machine_file())
         window.meson_setup.observe(lambda _clicks: self.show_setup())
         window.meson_trust.observe(lambda _clicks: window._git.ask_trust())
-        window.setup_go.observe(lambda _clicks: self._submit_setup())
-        for field in (window.setup_name, window.setup_options):
-            field.on_submit(lambda _text: self._submit_setup())
-        window.setup_cancel.observe(lambda _clicks: setattr(window.setup_popup, "open", False))
 
     def build_panel(self, vb):
+        w = self.w
         vb.vstack(
             lambda: (
-                vb.widget(self.w.meson_folder),
-                vb.visible_if(self.w.meson_missing, lambda: vb.hstack(lambda: (vb.widget(self.w.meson_setup), vb.spacer()))),
-                vb.visible_if(self.w.meson_untrusted, lambda: vb.hstack(lambda: (vb.widget(self.w.meson_trust), vb.spacer()))),
+                vb.hstack(lambda: (
+                    vb.visible_if(w.meson_has_folders, lambda: vb.widget(w.meson_where)),
+                    vb.spacer(),
+                    vb.widget(w.meson_build),
+                    vb.widget(w.meson_more),
+                )),
+                vb.widget(w.meson_folder),
+                vb.visible_if(w.meson_missing, lambda: vb.hstack(lambda: (vb.widget(w.meson_setup), vb.spacer()))),
+                vb.visible_if(w.meson_untrusted, lambda: vb.hstack(lambda: (vb.widget(w.meson_trust), vb.spacer()))),
                 vb.tabs(
-                    self.w.meson_tabs,
+                    w.meson_tabs,
                     [
+                        ("Scripts" if self.system == "node" else "Targets", self._build_targets),
                         *([("Options", self._build_options)] if self.system not in _WITHOUT_OPTIONS else []),
-                        (
-                            "Scripts" if self.system == "node" else "Targets",
-                            lambda vb: vb.vstack(
-                                lambda: (
-                                    vb.tree(
-                                        self.w.meson_targets, detail=False, filter=True
-                                    ),
-                                    vb.context_menu(self.w.meson_targets_menu),
-                                )
-                            ),
-                        ),
-                        *([("Wraps", self.w._wraps.build_tab)] if self.system == "meson" else []),
+                        *([("Libraries", self._build_libraries), ("Wraps", w._wraps.build_tab)] if self.system == "meson" else []),
                         *([("Dependencies", self._build_dependencies)] if self.system == "cmake" else []),
                     ],
                 ),
             )
         )
 
-    def _build_options(self, vb) -> None:
+    def _build_targets(self, vb) -> None:
         vb.vstack(
             lambda: (
-                vb.table(self.w.meson_options, filter=True, stretch=0),
-                vb.visible_if(self.w.meson_option_show, lambda: vb.widget(self.w.meson_option)),
+                vb.tree(self.w.meson_targets, detail=False, filter=True),
+                vb.when_empty("Nothing to build is known yet"),
+                vb.context_menu(self.w.meson_targets_menu),
+            )
+        )
+
+    def _build_options(self, vb) -> None:
+        w = self.w
+        vb.vstack(
+            lambda: (
+                vb.table(w.meson_options, filter=True, stretch=0),
+                vb.visible_if(w.meson_option_show, lambda: vb.widget(w.meson_option)),
+                vb.visible_if(w.meson_has_changes, lambda: vb.hstack(lambda: (
+                    vb.widget(w.meson_changes), vb.spacer(), vb.widget(w.meson_undo), vb.widget(w.meson_apply),
+                ))),
+            )
+        )
+
+    def _build_libraries(self, vb) -> None:
+        vb.vstack(
+            lambda: (
+                vb.tree(self.w.meson_libraries, detail=False, filter=True),
+                vb.when_empty("The build looked for no library"),
             )
         )
 
@@ -128,11 +157,29 @@ class MesonSide:
         except Exception:  # a folder that went away: the rows stay
             _LOGGER.warning("cannot read the project's dependencies", exc_info=True)
             return
+        libraries = library_rows(self._libraries)
         self.w.cmake_dependencies_source.show_noted(
-            dependency_rows(found), [functools.partial(self.w._go_to_line, each.path, each.line) for each in found]
+            [*dependency_rows(found), *libraries],
+            [*(functools.partial(self.w._go_to_line, each.path, each.line) for each in found), *self._to_libraries()],
         )
-        self.w.cmake_dependencies_none.value = "No CMake file of the project downloads anything (FetchContent, CPM)"
+        self.w.cmake_dependencies_none.value = "The project downloads nothing (FetchContent, CPM), and the build looked for no library"
         self.w.cmake_dependencies.refresh()
+
+    def _to_libraries(self) -> list[Callable[[], None]]:
+        return [functools.partial(self._show_library, each.name) for each in self._libraries]
+
+    def _show_library(self, name: str) -> None:
+        """Where the build asks for it."""
+        asked = self.w._runner.submit(self.w.core.commands.run, self.command("library_asked"), name=name)
+
+        def found() -> None:
+            place = asked.result() if asked.exception() is None else None
+            if place is None:
+                self.w.status.value = f"No build file names {name}: another library may need it"
+            else:
+                self.w._go_to_line(*place)
+
+        asked.add_done_callback(lambda _done: self.w._post(found))
 
     def refresh(self) -> None:
         model = self.w.core.commands.run(self.command("model")) if self.system else None
@@ -141,25 +188,18 @@ class MesonSide:
         self.w.meson_untrusted.value = self.wants_trust
         self.w.meson_missing.value = model is None and self.system is not None
         self.w.meson_options_source.show(model.options if model else ())
-        self._shown_targets = model.targets if model else ()
-        self.w.meson_targets_source.show_noted(
-            target_rows(model) if model else [],
-            [
-                functools.partial(
-                    self.w._run_command,
-                    "run.target" if target.command else self.command("build_target"),
-                    worker=self.w.core.builder,
-                    target=target.name,
-                )
-                for target in (model.targets if model else ())
-            ],
-        )
+        self._options_changed()
+        self.w.meson_targets_source.show(model, self.w.core.workspace.root)
+        self._libraries = model.libraries if model else ()
+        libraries = library_rows(self._libraries)
+        self.w.meson_libraries_source.show_noted(libraries, self._to_libraries())
+        self._read_folders()
         if self.system == "node":
             self._offer_packages()
         if self.system in SET_UP:
             self._offer_setup()
             self._offer_reconfigure()
-        for handle in (self.w.meson_options, self.w.meson_targets):
+        for handle in (self.w.meson_options, self.w.meson_targets, self.w.meson_libraries):
             handle.refresh()
         self.w._wraps.refresh()
         if self.system == "cmake":
@@ -231,23 +271,112 @@ class MesonSide:
         about = self.w.meson_options_source.about(rows[0]) if rows else ""
         self.w.meson_option.value, self.w.meson_option_show.value = about, bool(about)
 
-    def _configure_option(self, name: str, value: str) -> None:
-        # Posted: the table is still inside its edit when it calls this.
-        self.w._post(
-            lambda: self.w._run_command(
-                self.command("configure"), worker=self.w.core.builder, name=name, value=value
-            )
+    def _options_changed(self) -> None:
+        many = len(self.w.meson_options_source.pending)
+        self.w.meson_changes.value = f"{many} option{'s' if many > 1 else ''} to change"
+        self.w.meson_has_changes.value = many > 0
+
+    def _apply(self) -> None:
+        """All at once: Meson and CMake take a while for each time they run."""
+        values = dict(self.w.meson_options_source.pending)
+        self.w._run_command(self.command("configure_all"), worker=self.w.core.builder, values=values)
+
+    def _forget(self) -> None:
+        self.w.meson_options_source.forget()
+        self.w.meson_options.refresh()
+        self._options_changed()
+
+    def _read_folders(self) -> None:
+        """On a worker: each is looked into. With them, what the project's options are worth of themselves."""
+        if self.system not in _WITH_FOLDERS or self.wants_trust:
+            return
+        folders = self.w._runner.submit(self.w.core.commands.run, self.command("folders"))
+        folders.add_done_callback(lambda done: self.w._post(lambda: self._show_folders(done)))
+        if self.system in SET_UP:
+            choices = self.w._runner.submit(self._defaults)
+            choices.add_done_callback(lambda done: self.w._post(lambda: self._show_defaults(done)))
+
+    def _defaults(self) -> tuple[Option, ...]:
+        name = self.command("setup_choices")
+        there = name in {info.name for info in self.w.core.commands.list()}
+        return self.w.core.commands.run(name).options if there else ()
+
+    def _show_defaults(self, done) -> None:
+        if done.cancelled() or done.exception() is not None:
+            return
+        self.w.meson_options_source.know_defaults(done.result())
+        self.w.meson_options.refresh()
+
+    def _show_folders(self, done) -> None:
+        if done.cancelled() or done.exception() is not None:
+            _LOGGER.warning("cannot list the build folders")
+            return
+        active = self.w.core.workspace.active_build
+        names = done.result()
+        self._folder = active.name if active is not None else ""
+        self.w.meson_where.options = [*names, *([_NEW_FOLDER] if self.system in SET_UP else [])]
+        self.w.meson_where.value = self._folder if self._folder in names else None
+        self.w.meson_has_folders.value = len(names) > (0 if self.system in SET_UP else 1)
+
+    def _folder_chosen(self, name) -> None:
+        """The list also tells what it had when it is filled again: that is nobody's choice."""
+        before, self._listed = self._listed, name
+        if name in (None, before, self._folder):
+            return
+        if name == _NEW_FOLDER:
+            self.w.meson_where.value = self._folder or None
+            self.show_setup()
+        else:
+            self._folder = name
+            self.w._run_command(self.command("select"), name=name)
+
+    def install(self) -> None:
+        """Asks where first: the usual place is the whole computer's."""
+        model = self.model()
+        prefix = next((option_text(option) for option in model.options if option.name in ("prefix", "CMAKE_INSTALL_PREFIX")), "its prefix")
+        aside = f"{self.w.core.workspace.active_build.name}/{_ASIDE}"
+        where = {f"Into {aside}, to look at what it installs": aside, f"Into {prefix}": ""}
+        self.w._choose(
+            list(where),
+            lambda row: self.w._run_command(self.command("install"), worker=self.w.core.builder, into=where[row]),
+            "Build, then install where?",
         )
 
+    def delete_folder(self) -> None:
+        def ask(name: str) -> None:
+            question = f"Delete {name} and all that was built in it? The project's files stay."
+            self.w._git.ask(question, "Delete", lambda: self.w._run_command(self.command("delete_folder"), worker=self.w.core.builder, name=name))
+
+        self.w._choose(self.call("folders") or [], ask, "Delete which build folder?", "The project has no build folder")
+
+    def _target_chosen(self, label: str, target) -> None:
+        w = self.w
+        if label == targets_tree.BUILD:
+            w._run_command(self.command("build_target"), worker=w.core.builder, target=target.name)
+        elif label == targets_tree.RUN:
+            w._run_command("run.target", worker=w.core.builder, target=target.name)
+        elif label == targets_tree.DEBUG:
+            w._debug.debug_program("", target.name)
+        elif label == targets_tree.COPY:
+            copy_text(target.name)
+        elif label == targets_tree.SHOW:
+            self._open_source(target.declared, target.line)
+
+    def _open_source(self, path: str, line: int | None = None) -> None:
+        shown = shown_path(pathlib.Path(path), self.w.core.workspace.root)
+        if line is None:
+            self.w._open(shown)
+        else:
+            self.w._go_to_line(shown, line)
+
     def _targets_menu_items(self) -> list[str] | None:
-        row, targets = self.w.meson_targets.selected, self._shown_targets
-        items = target_menu(targets, row)
-        self._menu_target = targets[row].name if items else None  # the list may change while the menu is open
-        return items
+        source, node = self.w.meson_targets_source, self.w.meson_targets.selected
+        self._menu_target = source.target(node)  # the list may change while the menu is open
+        return source.menu(node)
 
     def _targets_menu_choice(self, label: str) -> None:
-        if label == RUN_ITEM and self._menu_target is not None:
-            self.w._run_command("run.target", worker=self.w.core.builder, target=self._menu_target)
+        if self._menu_target is not None:
+            self._target_chosen(label, self._menu_target)
 
     @property
     def system(self) -> str | None:
@@ -282,22 +411,6 @@ class MesonSide:
     def model(self):
         return self.call("model")
 
-    def build_setup(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.widget(self.w.setup_title),
-                vb.hstack(self.w.setup_name, self.w.setup_buildtype),
-                vb.visible_if(self.w.setup_by_meson, lambda: (
-                    vb.hstack(self.w.setup_native_title, self.w.setup_add_native, self.w.setup_template),
-                    vb.list(self.w.setup_native),
-                )),
-                vb.hstack(self.w.setup_cross_title, self.w.setup_add_cross),
-                vb.list(self.w.setup_cross),
-                vb.widget(self.w.setup_options),
-                vb.hstack(lambda: (vb.spacer(), vb.widget(self.w.setup_cancel), vb.widget(self.w.setup_go))),
-            )
-        )
-
     def has_folder(self, then: Callable[[], object]) -> bool:
         """False, with the form that makes one, when there is nowhere to build yet; once it is made, `then` goes on
         with what was asked."""
@@ -311,59 +424,4 @@ class MesonSide:
         return False
 
     def show_setup(self, then: Callable[[], object] | None = None) -> None:
-        self._after_setup = then
-        self.w.setup_buildtype.value = BUILDTYPES[0]
-        self.w.setup_name.value = f"build-{BUILDTYPES[0]}"
-        self.w.setup_native.replace_all([])
-        self.w.setup_cross.replace_all([])
-        self.w.setup_options.value = ""
-        self.w.setup_popup.open = True
-        self.w.setup_name.focus()
-
-    def _buildtype_changed(self, buildtype) -> None:
-        # The name follows the build type until the user names the folder themselves.
-        if buildtype and self.w.setup_name.value == f"build-{self._buildtype}":
-            self.w.setup_name.value = f"build-{buildtype}"
-        self._buildtype = buildtype or self._buildtype
-
-    def _add_machine_files(self, files) -> None:
-        def chosen(paths, error) -> None:
-            if error:
-                self.w.status.value = f"Cannot choose a file: {error}"
-            for path in paths:
-                files.push(path)
-
-        by_meson = self.system == "meson"
-        prism.choose_files(
-            chosen,
-            kind="open_many" if by_meson else "open",
-            title="Machine files" if by_meson else "Toolchain file",
-            filters=_MACHINE_FILES if by_meson else _TOOLCHAIN_FILES,
-        )
-
-    def _new_machine_file(self) -> None:
-        if "meson.machine_template" not in {
-            info.name for info in self.w.core.commands.list()
-        }:
-            self.w.status.value = "Only Meson has machine files"
-            return
-        path = self.w.core.commands.run(
-            "meson.machine_template", name=self.w.setup_name.value
-        )
-        self.w.setup_native.push(path)
-        self.w._open(path)
-
-    def _submit_setup(self) -> None:
-        self.w.setup_popup.open = False
-        made = self.w._run_command(
-            self.command("setup"),
-            worker=self.w.core.builder,
-            name=self.w.setup_name.value.strip(),
-            buildtype=self.w.setup_buildtype.value or BUILDTYPES[0],
-            native_files=self.w.setup_native.to_list(),
-            cross_files=self.w.setup_cross.to_list(),
-            options=self.w.setup_options.value.split(),
-        )
-        then, self._after_setup = self._after_setup, None
-        if then is not None:
-            made.add_done_callback(lambda _done: self.w._post(lambda: self.model() is not None and then()))
+        self.form.show(then)

@@ -20,9 +20,24 @@ that make sense to that person) and for what the UI and UX can do better. Make C
 - [ ] Hide what has nothing to do with the project: no plot of compiled or embedded programs in Trends for a project in pure Python
 - [ ] Review every widget and panel: which ones to merge, which to split
 
+## Better CMake and Meson panels
+
+Asked by the user, 2026-12-26: they could be far more ergonomic, readable and useful, and most of what these build systems can do should
+be reachable from them.
+
+Done the same day: the form that sets a folder up knows the project's options, machine files and presets; targets by kind with their
+sources, run, debug and go to definition; several options at once, told from their defaults; libraries found; clean, install,
+package, delete a folder. Left:
+
+- [ ] Tests: one suite or label, repeated until one fails, under valgrind, with a longer time limit
+- [ ] What a target depends on, and what depends on it
+- [ ] Two build folders compared: which options differ
+- [ ] Meson: `devenv` in a terminal, `format` for `meson.build`; CMake: package and workflow presets, components when installing
+
 ## The module map says how one module uses another
 
 Asked by the user, 2026-12-26: a click, or a right click, on the link between two modules says how and where the first uses the second.
+Done the same day (`core/module_uses.py`), for the numbers of the matrix too.
 
 ## Offering help at the right moment
 
@@ -233,3 +248,20 @@ Looked into the same day. nextpnr writes all of it without its window, for every
 library (`...cells_map.v:31.7|src/my_tool.vhd:22.5`), as the Assembly tab's debug information. So: the chip as a grid of tiles from the
 places themselves, coloured by module, first; the exact shapes of its window (`gui/fpgaviewwidget.cc`) are in the program only. LiteX has
 no diagram tool: its `csr.json` names the memory map, the registers and each peripheral with its class, which a diagram can be made from.
+
+## Finding where the memory goes (suggested by the SciQLop session, 2026-12-26; to agree with Alexis)
+
+From a real case, a leak of 470 MB at each open and close of a catalogue in SciQLop/cocat-rs, and 14 GB for six open ones:
+`SciQLop/docs/2026-12-26-catalogue-memory-and-startup-freeze.md`. The Monitor panel tells the memory of a program, not which code
+holds it. Most useful first:
+
+- [ ] Repeat and compare: a snippet or a test run N times in one process, the memory left after each round, and whether it grows.
+      Also a command for agents. The first to build.
+- [ ] A memory profile in the flame graph tab: bytes still held by call stack, Python and native (memray, heaptrack), and on the lines.
+- [ ] Cost per item: run with N, 2N, 4N; bytes and time per item.
+- [ ] A memory limit on what an agent starts, with a clear answer when it is reached.
+- [ ] Freezes of a window with their cause: the longest pause of the main thread, its stack, who held the GIL.
+- [ ] Memory per test in Trends, with a budget.
+- [ ] Who owns what: the fields that keep a type alive, beside `mem::forget`, `Box::leak`, `release()`.
+- [ ] From a Python call to the native function in another project whose sources are on this computer.
+- [ ] In a review: comments that state a cost nobody measured.

@@ -5,17 +5,22 @@ import ast
 import configparser
 import json
 import pathlib
+import re
 
 from candide.plugins.build_model import (
     FAILED,
+    LANGUAGES,
     MAX_OUTPUT_CHARS,
     BuildModel,
+    Compiler,
+    Library,
     Option,
     ReadText,
     Target,
     Test,
     TestResult,
     json_list,
+    json_of,
 )
 
 
@@ -30,7 +35,9 @@ def read_model(folder: pathlib.Path, read_text: ReadText) -> BuildModel:
         native_files=machines.get("native_file", ()),
         cross_files=machines.get("cross_file", ()),
         results=_results(read_text(folder / "meson-logs" / "testlog.json")),
-        options=tuple(_options(json_list(read_text, info / "intro-buildoptions.json"))),
+        options=tuple(options_of(json_list(read_text, info / "intro-buildoptions.json"))),
+        compilers=tuple(_compilers(json_of(read_text, info / "intro-compilers.json"))),
+        libraries=tuple(_libraries(json_list(read_text, info / "intro-dependencies.json"))),
     )
 
 
@@ -50,10 +57,36 @@ def _targets(items: list) -> list[Target]:
             str(item.get("type", "")),
             str(item.get("id", "")),
             tuple(str(name) for name in item.get("filename", [])),
+            declared=str(item.get("defined_in") or ""),
+            sources=tuple(dict.fromkeys(str(file) for group in item.get("target_sources", []) for file in group.get("sources", []))),
+            part=str(item.get("subproject") or ""),
         )
         for item in items
         if isinstance(item, dict) and "name" in item
     ]
+
+
+def declared_line(text: str, target: str) -> int | None:
+    """Of a meson.build, the one that makes `target`, 0-based; None when its name is worked out."""
+    called = re.search(rf"\b(?:\w*executable|\w*library|shared_module|\w*jar|\w*target|\w*extension_module)\s*\(\s*(['\"]){re.escape(target)}\1", text)
+    return text.count("\n", 0, called.start()) if called else None
+
+
+def _compilers(said: object) -> list[Compiler]:
+    host = said.get("host") if isinstance(said, dict) else None
+    found = host.items() if isinstance(host, dict) else ()
+    return [Compiler(LANGUAGES.get(language, language.capitalize()), str(each.get("id", "")), str(each.get("version", ""))) for language, each in found]
+
+
+def _libraries(items: list) -> list[Library]:
+    """A part of the project that overrides a dependency is there too, as "internal"."""
+    named = (item for item in items if isinstance(item, dict) and item.get("name"))
+    found = (Library(str(item["name"]), _version(item.get("version")), str(item.get("type", ""))) for item in named)
+    return sorted(dict.fromkeys(found), key=lambda each: each.name.lower())
+
+
+def _version(said: object) -> str:
+    return "" if said in (None, "unknown", "none") else str(said)
 
 
 def _tests(items: list) -> list[Test]:
@@ -70,7 +103,7 @@ def _tests(items: list) -> list[Test]:
     ]
 
 
-def _options(items: list) -> list[Option]:
+def options_of(items: list) -> list[Option]:
     return [
         Option(
             str(item["name"]),

@@ -10,9 +10,12 @@ import pathlib
 import re
 import xml.etree.ElementTree as ElementTree
 
+from candide.core.workspace import vendored_part
 from candide.plugins.build_model import (
+    LANGUAGES,
     MAX_OUTPUT_CHARS,
     BuildModel,
+    Compiler, Library,
     Option,
     ReadText,
     Target,
@@ -27,6 +30,10 @@ QUERY = {"requests": [{"kind": "codemodel", "version": 2}, {"kind": "cache", "ve
 TESTS_FILE = pathlib.PurePath(".cmake/candide-tests.json")  # what `ctest --show-only=json-v1` said
 RESULTS_FILE = pathlib.PurePath(".cmake/candide-results.xml")  # what `ctest --output-junit` wrote
 CONFIGURATION = "configuration"
+_FOUND = re.compile(r"FIND_PACKAGE_MESSAGE_DETAILS_(\w+)")
+_FOUND_VERSION = re.compile(r"\[v(\d[\w.]*)")
+_CONFIGURED = re.compile(r"directory containing a CMake configuration file for ([\w.+-]+?)\.?$")
+_FETCHED = re.compile(r"(?:^|/)_deps/([^/]+)-src(?:/|$)")
 COVERAGE = "--coverage"  # the option that puts this flag among the compilers' own
 FLAGS = ("CMAKE_CXX_FLAGS", "CMAKE_C_FLAGS")
 _PYTHON = re.compile(r"^(_Python3?_EXECUTABLE|PYTHON_EXECUTABLE):\w+=(.*)$", re.MULTILINE)
@@ -44,6 +51,7 @@ _TYPES = {
     "UTILITY": "custom",
 }
 _RESULTS = {"run": "OK", "fail": "FAIL", "notrun": "SKIP", "disabled": "SKIP"}
+_NAMES = {"GNU": "gcc", "Clang": "clang", "AppleClang": "Apple clang"}
 _BUILD_TYPES = ("Debug", "Release", "RelWithDebInfo", "MinSizeRel")
 _HIDDEN = ("INTERNAL", "STATIC", "UNINITIALIZED")  # cache entries nobody sets
 
@@ -54,10 +62,12 @@ def read_model(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText, co
     replies = _replies(folder, read_text)
     return BuildModel(
         folder=folder,
-        targets=tuple(_targets(folder, _configuration(replies.get("codemodel"), configuration), read_text)),
+        targets=tuple(_targets(folder, _configuration(replies.get("codemodel"), configuration), root, read_text)),
         tests=tuple(_tests(json_of(read_text, folder / TESTS_FILE), root)),
         results=tuple(_results(read_text(folder / RESULTS_FILE))),
         options=tuple(_made_options(replies.get("codemodel"), configuration) + _options(replies.get("cache"))),
+        compilers=tuple(_compilers(replies.get("toolchains"))),
+        libraries=tuple(_libraries(replies.get("cache"))),
     )
 
 
@@ -141,13 +151,58 @@ def _made_options(codemodel: dict | None, chosen: str) -> list[Option]:
     return [Option(CONFIGURATION, "core", "combo", now, names, about)] if len(names) > 1 else []
 
 
-def _targets(folder: pathlib.Path, configuration: dict, read_text: ReadText) -> list[Target]:
-    targets = []
+def _compilers(toolchains: dict | None) -> list[Compiler]:
+    found = [(str(each.get("language")), each.get("compiler", {})) for each in (toolchains or {}).get("toolchains", [])]
+    said = [Compiler(LANGUAGES.get(language.lower().replace("cxx", "cpp"), language), _NAMES.get(str(it.get("id")), str(it.get("id", ""))), str(it.get("version", ""))) for language, it in found]
+    return [each for each in said if each.name]
+
+
+def _libraries(cache: dict | None) -> list[Library]:
+    """What find_package() found: a find module says it with its version, a package's own configuration with its folder."""
+    found = {}
+    for entry in (cache or {}).get("entries", []):
+        name, value = str(entry.get("name", "")), str(entry.get("value", ""))
+        if module := _FOUND.fullmatch(name):
+            version = _FOUND_VERSION.search(value)
+            found[module.group(1).lower()] = Library(module.group(1), version.group(1) if version else "", "cmake")
+        elif (package := _CONFIGURED.search(_about(entry))) and value and not value.endswith("-NOTFOUND"):
+            found.setdefault(package.group(1).lower(), Library(package.group(1), "", "cmake"))
+    return [found[name] for name in sorted(found) if name.rpartition("_")[0] not in found]  # MPI has MPI_C and MPI_CXX beside it
+
+
+def _about(entry: dict) -> str:
+    return next((str(each.get("value")) for each in entry.get("properties", []) if each.get("name") == "HELPSTRING"), "")
+
+
+def _place(graph: dict, node: object, root: pathlib.Path) -> tuple[pathlib.Path, int] | None:
+    """The call of CMake that made something: its file, and its line, 0-based."""
+    files, nodes = graph.get("files", []), graph.get("nodes", [])
+    if not isinstance(node, int) or node >= len(nodes) or nodes[node].get("file", len(files)) >= len(files):
+        return None
+    return root / files[nodes[node]["file"]], max(0, nodes[node].get("line", 1) - 1)
+
+
+def _part(folder: str, root: pathlib.Path) -> str:
+    """Whose code the CMake folder has: a project fetched by CMake itself (FetchContent), or one kept in a folder for such. Not each
+    project(): many projects have one for each of their tests."""
+    fetched = _FETCHED.search(folder)
+    return fetched.group(1) if fetched else vendored_part(f"{shown_path(root / folder, root)}/CMakeLists.txt")
+
+
+def _targets(folder: pathlib.Path, configuration: dict, root: pathlib.Path, read_text: ReadText) -> list[Target]:
+    targets, directories = [], configuration.get("directories", [])
     for entry in configuration.get("targets", []):
         said = json_of(read_text, folder / _REPLY / str(entry.get("jsonFile")))
         if isinstance(said, dict) and not said.get("isGeneratorProvided"):
             files = tuple(str(artifact["path"]) for artifact in said.get("artifacts", []))
-            targets.append(Target(str(said["name"]), _TYPES.get(said.get("type"), "custom"), str(said.get("id", "")), files))
+            path, line = _place(said.get("backtraceGraph", {}), said.get("backtrace"), root) or ("", None)
+            at = entry.get("directoryIndex", 0)
+            made_in = str(directories[at].get("source", ".")) if at < len(directories) else "."
+            targets.append(Target(
+                str(said["name"]), _TYPES.get(said.get("type"), "custom"), str(said.get("id", "")), files, declared=str(path), line=line,
+                sources=tuple(str(root / each["path"]) for each in said.get("sources", []) if not each.get("isGenerated")),
+                part=_part(made_in, root),
+            ))
     return targets
 
 
@@ -195,15 +250,12 @@ def _tests(said: object, root: pathlib.Path) -> list[Test]:
     if not isinstance(said, dict):
         return []
     graph = said.get("backtraceGraph", {})
-    files, nodes = graph.get("files", []), graph.get("nodes", [])
 
     def place(node: object) -> tuple[str, int]:
         """The add_test() call, 0-based; ("", 0) outside the project (gtest_discover_tests)."""
-        if not isinstance(node, int) or node >= len(nodes) or nodes[node].get("file", len(files)) >= len(files):
-            return "", 0
-        path = shown_path(root / files[nodes[node]["file"]], root)
-        inside = not pathlib.PurePath(path).is_absolute()
-        return (path, max(0, nodes[node].get("line", 1) - 1)) if inside else ("", 0)
+        found = _place(graph, node, root)
+        path = shown_path(found[0], root) if found else ""
+        return (path, found[1]) if path and not pathlib.PurePath(path).is_absolute() else ("", 0)
 
     return [
         Test(

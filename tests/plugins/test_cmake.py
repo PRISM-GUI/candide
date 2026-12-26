@@ -54,6 +54,10 @@ def test_a_folder_is_set_up_built_and_tested(opened, project):
     assert core.workspace.active_build.compile_commands is not None
     model = run("cmake.model")
     assert {target.name: target.type for target in model.targets} == {"app": "executable", "util": "static library"}
+    app = next(target for target in model.targets if target.name == "app")
+    assert app.declared == str(project / "CMakeLists.txt") and "add_executable(app" in (project / "CMakeLists.txt").read_text().splitlines()[app.line]
+    assert app.sources and all(pathlib.Path(source).is_file() for source in app.sources) and app.part == ""
+    assert "C++" in [compiler.language for compiler in model.compilers] and all(compiler.version for compiler in model.compilers)
     options = {option.name: option for option in model.options}
     assert options["WITH_X"].value is False and options["WITH_X"].description == "Use X"
     assert options["MODE"].choices == ("fast", "slow")
@@ -442,3 +446,18 @@ def test_a_build_says_the_module_its_script_lacked(opened, project):
     run("cmake.setup", name="build")
     result = run("cmake.build")
     assert result.not_found == ("surely_not_there",) and "not installed: surely_not_there" in str(result)
+
+
+def test_a_library_kept_in_the_project_is_told_from_its_own_parts(opened, project):
+    lists = project / "CMakeLists.txt"
+    lists.write_text(lists.read_text() + "find_package(Threads REQUIRED)\nadd_subdirectory(third_party/tiny)\nadd_subdirectory(tests)\n")
+    for folder, name in (("third_party/tiny", "tiny"), ("tests", "checks")):
+        (project / folder).mkdir(parents=True)
+        (project / folder / "a.cpp").write_text("int main() { return 0; }\n")
+        (project / folder / "CMakeLists.txt").write_text(f'project({name})\noption({name.upper()}_X "x" OFF)\nadd_executable({name} a.cpp)\n')
+    run = opened().commands.run
+    assert run("cmake.setup", name="build").exit_code == 0
+    model = run("cmake.model")
+    assert {target.name: target.part for target in model.targets} == {"app": "", "util": "", "checks": "", "tiny": "tiny"}
+    assert ("Threads", "cmake") in [(library.name, library.found_by) for library in model.libraries]
+    assert [option.name for option in run("cmake.setup_choices").options] == ["WITH_X", "MODE", "CHECKS_X"]

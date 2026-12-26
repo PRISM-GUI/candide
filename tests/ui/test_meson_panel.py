@@ -1,7 +1,7 @@
 import pathlib
 
-from candide.plugins.build_model import BuildModel, Option, Target
-from candide.ui.meson_panel import Items, OptionsTable, folder_summary, target_rows
+from candide.plugins.build_model import BuildModel, Compiler, Library, Option
+from candide.ui.meson_panel import Items, OptionsTable, folder_summary, library_rows
 
 OPTIONS = (
     Option("prefix", "directory", "string", "/usr/local"),
@@ -13,10 +13,10 @@ OPTIONS = (
 
 
 def _table(options=OPTIONS):
-    calls = []
-    table = OptionsTable(lambda name, value: calls.append((name, value)))
+    told = []
+    table = OptionsTable(lambda: told.append(dict(table.pending)))
     table.show(options)
-    return table, calls
+    return table, told
 
 
 def _column(table, title):
@@ -55,15 +55,33 @@ def test_a_boolean_is_a_checkbox():
     assert table.cell_check(lto, _column(table, "Option")) is None
 
     assert table.set_cell(lto, value, "true") is True
-    assert calls == [("b_lto", "true")]
+    assert calls == [{"b_lto": "true"}] and table.cell_check(lto, value) is True
 
 
-def test_an_edit_configures_the_option():
-    table, calls = _table()
-    value = _column(table, "Value")
+def test_edits_wait_until_they_are_applied():
+    table, told = _table()
+    value, names = _column(table, "Value"), _rows(table, "Option")
+    flags, kind = names.index("cpp_args"), names.index("buildtype")
 
-    assert table.set_cell(_rows(table, "Option").index("cpp_args"), value, "-O2") is True
-    assert calls == [("cpp_args", "-O2")]
+    assert table.set_cell(flags, value, "-O2") and table.set_cell(kind, value, "release")
+    assert told[-1] == {"cpp_args": "-O2", "buildtype": "release"} and table.cell_text(flags, value) == "-O2"
+    assert table.cell_fill(kind, value) and table.cell_fill(names.index("docs"), value) is None and table.cell_fill(kind, 0) is None
+    assert table.set_cell(kind, value, "debug") and told[-1] == {"cpp_args": "-O2"}  # back to what it was
+
+    table.show([Option("cpp_args", "compiler", "array", ("-O2",)), OPTIONS[3]])  # it was applied
+    assert table.pending == {}
+    table.set_cell(0, value, "release")
+    table.forget()
+    assert table.pending == {} and table.cell_text(0, value) == "debug"
+
+
+def test_what_somebody_set_is_told_from_the_project_s_defaults():
+    table, _ = _table()
+    assert table.set_here == []
+    table.know_defaults([Option("docs", "user", "feature", "disabled"), Option("buildtype", "core", "combo", "debug"), Option("prefix", "directory", "string", ""), Option("cpp_args", "compiler", "string", "${FLAGS}")])
+    assert table.set_here == ["docs", "prefix"]
+    assert table.about(0) == "docs: Build the docs. The project\u2019s default is disabled"
+    assert table.cell_tooltip(4, 1) == "prefix. The project\u2019s default is empty" and table.cell_fill(0, 1) and not table.cell_fill(1, 1)
 
 
 def test_a_value_not_among_the_choices_is_refused():
@@ -75,7 +93,7 @@ def test_a_value_not_among_the_choices_is_refused():
     assert table.set_cell(_rows(table, "Option").index("b_lto"), value, "yes") is False
     assert calls == []
     assert table.set_cell(buildtype, value, "release") is True
-    assert calls == [("buildtype", "release")]
+    assert calls == [{"buildtype": "release"}]
 
 
 def test_items_run_their_action_when_activated():
@@ -89,25 +107,23 @@ def test_items_run_their_action_when_activated():
     assert ran == ["b"]
 
 
-def test_a_target_shows_its_type_beside_its_name():
-    model = BuildModel(
-        folder=pathlib.Path("/p/builddir"),
-        targets=(Target("app", "executable", "app@exe", ("app",)),),
-    )
-
-    assert [(name, note) for name, note, _icon in target_rows(model)] == [("app", "executable")]
-
-
-def test_the_summary_names_the_folder_and_its_machine_files():
+def test_the_summary_tells_how_the_folder_is_set_up():
     model = BuildModel(
         folder=pathlib.Path("/p/builddir"),
         native_files=("/x/gcc.ini", "/x/ccache.ini"),
         cross_files=("/x/arm.ini",),
+        options=OPTIONS,
+        compilers=(Compiler("C", "gcc", "16.2.1"), Compiler("C++", "gcc", "16.2.1")),
     )
 
-    assert folder_summary(model) == "builddir  ·  native: gcc.ini, ccache.ini  ·  cross: arm.ini"
-    assert folder_summary(BuildModel(folder=pathlib.Path("/p/b"))) == "b"
+    assert folder_summary(model) == "debug  \u00b7  gcc 16.2.1  \u00b7  native: gcc.ini, ccache.ini  \u00b7  cross: arm.ini"
+    assert folder_summary(BuildModel(folder=pathlib.Path("/p/b"))) == ""
     assert folder_summary(None) == "No build folder yet"
+
+
+def test_libraries_say_where_they_were_found():
+    rows = library_rows([Library("fmt", "11.2.0", "pkgconfig"), Library("threads", "", "system"), Library("odd", "", "qmake")])
+    assert [(name, note) for name, note, _icon in rows] == [("fmt 11.2.0", "pkg-config"), ("threads", "of the system"), ("odd", "qmake")]
 
 
 def test_subproject_options_come_after_the_project_s_own():
@@ -120,6 +136,13 @@ def test_subproject_options_come_after_the_project_s_own():
     )
 
     assert _rows(table, "Option") == ["benchmarks", "buildtype", "fmt:tests"]
+
+
+def test_the_options_of_a_library_kept_in_a_cmake_project_come_last():
+    table, _ = _table([Option(name, "user", "boolean", False) for name in ("BENCHMARK_LTO", "WITH_GPU")])
+    assert _rows(table, "Option") == ["BENCHMARK_LTO", "WITH_GPU"]
+    table.know_defaults([Option("WITH_GPU", "user", "boolean", False)])
+    assert _rows(table, "Option") == ["WITH_GPU", "BENCHMARK_LTO"]
 
 
 def _choices(table, name):
@@ -152,15 +175,3 @@ def test_only_the_value_column_has_a_list():
     row = _rows(table, "Option").index("buildtype")
 
     assert table.cell_choices(row, _column(table, "Option")) is None
-
-
-def test_an_executable_target_gets_a_run_item_and_the_others_none():
-    from candide.ui.meson_panel import target_menu
-
-    targets = (
-        Target("hello", "executable", "id1", ("hello",)),
-        Target("lib", "static library", "id2", ("liblib.a",)),
-    )
-    assert target_menu(targets, 0) == ["Run"]
-    assert target_menu(targets, 1) is None
-    assert target_menu(targets, None) is None

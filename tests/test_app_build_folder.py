@@ -60,10 +60,10 @@ def test_a_folder_asked_for_itself_or_that_failed_builds_nothing(window, monkeyp
     monkeypatch.setattr(window, "_run_command", lambda command, /, **_given: ran.append(command) or failed)
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, lambda: window._build_chosen("Build"))
-        _on_logic_thread(window, app, window._meson._submit_setup)
+        _on_logic_thread(window, app, window._meson.form.submit)
         monkeypatch.setattr(window._meson, "model", lambda: object())
         _on_logic_thread(window, app, lambda: window._build_chosen("New Build Folder…"))
-        _on_logic_thread(window, app, window._meson._submit_setup)
+        _on_logic_thread(window, app, window._meson.form.submit)
         _on_logic_thread(window, app, lambda: None)
         assert ran == ["meson.setup", "meson.setup"]
 

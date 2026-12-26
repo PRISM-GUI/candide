@@ -182,10 +182,22 @@ The status bar says how much is selected.
 ## Building and running
 
 Meson, CMake, Cargo, Go and Node projects build and test from the Build menu,
-with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
-panel. The first build asks how to set the build folder up, then goes on by itself; CMake's presets are in the Build menu. When a
+with errors listed in Problems. The first build asks how to set the build folder up, then goes on by itself: the form lists the
+options of the project with their defaults, its cross and native files or its toolchain files, and CMake's presets. When a
 `meson.build` or a `CMakeLists.txt` changes later, one line offers to configure again: a build does it too, but until then C and
 C++ files may show old errors.
+The Meson or CMake panel, on the right, begins with the build folder in use, another one a click away, and how it is set up. Below:
+
+- **Targets**: programs first, then libraries, then the rest, and last the libraries kept in the project; each opens on its source files.
+  The buttons of a row build, run and debug it. A right click also goes to the line of the build file that makes it.
+- **Options**: the project's own first. Change as many as you like, then Apply: the build is configured once. What differs from the
+  project's default has a colour, and says that default under the pointer.
+- **Libraries** (Dependencies for CMake): what the build found on the computer, with versions, and what the project downloads.
+- **Wraps** for Meson.
+
+Its "…" menu, and the Build menu, also clean, install (into a folder aside, to look at what it installs, or for good), make a package
+(`meson dist`, `cpack`) and delete a build folder.
+
 The status bar says how far a build is, "Build… 37 of 120". On a small machine, Settings > "Files compiled at once" limits how much of it a build takes: a number, or "As the free memory allows", which counts 2 GB for each file when a build starts. It is `build_jobs` in the settings' file. When a build runs out of memory, one click builds again with fewer. A build of more than 20 seconds ends with the two files that took the longest; Trends has them all.
 
 The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran; for Rust, Go and

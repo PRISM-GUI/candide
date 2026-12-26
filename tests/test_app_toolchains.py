@@ -37,7 +37,7 @@ def _panel_items(window, label):
 
 def _targets(window):
     source = window.meson_targets_source
-    return [(source.label(row), source.note(row)) for row in range(source.root_count())]
+    return [(source.label(node), source.note(node)) for node in map(source.root_at, range(source.root_count()))]
 
 
 @needs_go
@@ -69,7 +69,7 @@ def test_a_node_project(opened):
         assert _items(window, "build_menu") == ["Build", "Cancel"] and "Node" in _items(window, "view_menu")
         assert "Run Target\u2026" in _items(window, "run_menu") and "Debug Target\u2026" in _items(window, "debug_menu")
         assert _targets(window) == [("build", "script"), ("hello", "script"), ("test", "script")] and "package.json" not in window.of_text.value
-        window._post(lambda: window.meson_targets_source.activate(1))
+        window._post(lambda: window.meson_targets_source.activate(window.meson_targets_source.root_at(1)))
         app.wait_until(lambda: "hello" in window.run_lines.text and "exited with code 0" in window.status.value, 30)
         window._post(window._tests.run)
         app.wait_until(lambda: window.tests_summary.value == "1 failed, 2 passed, 1 skipped", 60)
@@ -89,7 +89,7 @@ def test_the_packages_of_folders_below(opened):
     with prism.headless(window, timeout=120) as app:
         app.wait_until(lambda: window._tests._known(), 30)
         assert _targets(window) == [("web: build", "script"), ("web: hello", "script"), ("web: test", "script")]
-        window._post(lambda: window.meson_targets_source.activate(1))
+        window._post(lambda: window.meson_targets_source.activate(window.meson_targets_source.root_at(1)))
         app.wait_until(lambda: "hello" in window.run_lines.text and "exited with code 0" in window.status.value, 30)
         window._post(window._tests.run)
         app.wait_until(lambda: window.tests_summary.value == "1 failed, 2 passed, 1 skipped", 60)
@@ -109,6 +109,9 @@ def test_the_go_modules_of_folders_below(opened):
         window._post(lambda: window._quick.open_row(1))
         app.wait_until(lambda: _targets(window) == [("web", "executable")], 60)
         assert window.meson_folder.value == "The programs of the module web"
+        app.wait_until(lambda: window.meson_where.value == "web" and window.meson_where.options == ["api", "web"], 10)
+        window.meson_where.value = "api"  # as picked in the panel's list
+        app.wait_until(lambda: _targets(window) == [("hello", "executable")], 60)
 
 
 def test_the_packages_are_offered_in_one_line(opened):

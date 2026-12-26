@@ -2237,9 +2237,7 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
             options=(Option("b_lto", "base", "boolean", False, description="Optimize at link time"),),
         )
     )
-    commands.command("meson.configure")(
-        lambda name, value: calls.append(("configure", name, value))
-    )
+    commands.command("meson.configure_all")(lambda values: calls.append(("configure", values)))
     commands.command("meson.build_target")(
         lambda target: calls.append(("build", target))
     )
@@ -2247,7 +2245,7 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
         with prism.headless(window, timeout=10) as app:
             window._post(window._meson.refresh)
             app.wait_until(
-                lambda: window.meson_folder.value == "builddir  ·  native: gcc.ini", 5
+                lambda: window.meson_folder.value == "native: gcc.ini", 5
             )
             assert [row.label for row in window.meson_targets.rows()] == ["app"]
             options = window.meson_options_source
@@ -2256,9 +2254,16 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
             app.wait_until(lambda: window.meson_option_show.value, 5)
             assert window.meson_option.value == "b_lto: Optimize at link time"
 
-            assert options.set_cell(0, 1, "true")  # the checkbox, clicked
-            app.wait_until(lambda: ("configure", "b_lto", "true") in calls, 5)
-            window._post(lambda: window.meson_targets_source.activate(0))
+            window._post(lambda: options.set_cell(0, 1, "true"))  # the checkbox, clicked
+            app.wait_until(lambda: window.meson_has_changes.value, 5)
+            assert window.meson_changes.value == "1 option to change" and calls == []
+            window.meson_undo.value += 1
+            app.wait_until(lambda: not window.meson_has_changes.value, 5)
+            window._post(lambda: options.set_cell(0, 1, "true"))
+            app.wait_until(lambda: window.meson_has_changes.value, 5)
+            window.meson_apply.value += 1
+            app.wait_until(lambda: calls == [("configure", {"b_lto": "true"})], 5)
+            window._post(lambda: window.meson_targets_source.activate(window.meson_targets_source.root_at(0)))
             app.wait_until(lambda: ("build", "app") in calls, 5)
     finally:
         window.close()

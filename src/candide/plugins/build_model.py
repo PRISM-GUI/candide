@@ -28,6 +28,10 @@ class Target:
     folder: str = ""  # where it runs; "" for the build folder
     command: tuple[str, ...] = ()  # what runs it in `folder`, for one that is no program: a script of package.json, a benchmark
     environment: tuple[tuple[str, str], ...] = ()  # what is set for that command beside the usual
+    declared: str = ""  # the build file that makes it, in full
+    line: int | None = None  # where in it, 0-based; None when only the file is known
+    sources: tuple[str, ...] = ()  # in full
+    part: str = ""  # the project inside the project it belongs to: a library that was fetched
 
     @property
     def runs(self) -> bool:
@@ -35,6 +39,8 @@ class Target:
 
 
 PROGRAMS_AND_LIBRARIES = {"executable", "static library", "shared library", "shared module", "object library"}  # of Meson and CMake
+
+LANGUAGES = {"c": "C", "cpp": "C++", "objc": "Objective-C", "objcpp": "Objective-C++", "cs": "C#", "cuda": "CUDA", "cython": "Cython", "nasm": "NASM"}
 
 FAILED = ("FAIL", "TIMEOUT", "ERROR", "UNEXPECTEDPASS")
 
@@ -77,6 +83,22 @@ class Option:
 
 
 @dataclass(frozen=True)
+class Compiler:
+    language: str  # as people say it
+    name: str  # "gcc"
+    version: str
+
+
+@dataclass(frozen=True)
+class Library:
+    """One that was looked for on the computer, or among the parts of the project."""
+
+    name: str
+    version: str
+    found_by: str  # "pkgconfig", "internal"...
+
+
+@dataclass(frozen=True)
 class BuildModel:
     folder: pathlib.Path
     targets: tuple[Target, ...] = ()
@@ -85,6 +107,8 @@ class BuildModel:
     cross_files: tuple[str, ...] = ()
     results: tuple[TestResult, ...] = ()
     options: tuple[Option, ...] = ()
+    compilers: tuple[Compiler, ...] = ()
+    libraries: tuple[Library, ...] = ()
     printed_from: pathlib.Path | None = None  # where the paths its programs print start; None: `folder`
 
     @property

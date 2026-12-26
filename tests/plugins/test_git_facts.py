@@ -8,7 +8,7 @@ from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
-from candide.core.workspace import is_vendored
+from candide.core.workspace import is_vendored, vendored_part
 from candide.plugins.git_facts import parse_churn, parse_notes
 
 AT = Range(Position(0, 0), Position(0, 0))
@@ -66,6 +66,8 @@ def test_a_note_says_its_word_and_its_line():
 def test_vendored_goes_by_the_folder():
     assert is_vendored("subprojects/fmt/a.cc") and is_vendored("x/Third_Party/a.h")
     assert not is_vendored("src/vendor.py")
+    assert vendored_part("subprojects/fmt/src/a.cc") == "fmt" and vendored_part("x/Third_Party/zlib/a.h") == "zlib"
+    assert vendored_part("subprojects/fmt.wrap") == vendored_part("src/a.cc") == ""
 
 
 def test_hot_spots_are_files_changed_often_that_have_problems(core):

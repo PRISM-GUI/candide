@@ -41,7 +41,7 @@ def read_dependencies(
 
 
 def _dependency(call: re.Match, text: str, path: str, folder: pathlib.Path | None) -> Dependency | None:
-    words = _words(text, call.end())
+    words = words_of(text, call.end())
     if not words:
         return None
     said = {word.upper(): after for word, after in zip(words, words[1:], strict=False) if word.isupper()}
@@ -57,7 +57,7 @@ def _dependency(call: re.Match, text: str, path: str, folder: pathlib.Path | Non
     return Dependency(name, source, version, path, text.count("\n", 0, call.start(1)), bool(there))
 
 
-def _words(text: str, at: int) -> list[str]:
+def words_of(text: str, at: int) -> list[str]:
     words: list[str] = []
     for found in _WORD.finditer(text, at):
         quoted, end, plain = found.groups()

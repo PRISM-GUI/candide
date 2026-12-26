@@ -47,6 +47,13 @@ def is_vendored(path: str) -> bool:
     return not _VENDORED.isdisjoint(path.lower().split("/")[:-1])
 
 
+def vendored_part(path: str) -> str:
+    """The name of what is_vendored() tells, as its folder has it: "fmt" for subprojects/fmt/src/a.cc; else ""."""
+    parts = path.split("/")
+    at = next((index for index, part in enumerate(parts[:-1]) if part.lower() in _VENDORED), len(parts))
+    return parts[at + 1] if at + 2 < len(parts) else ""
+
+
 def worktree_owner(root: pathlib.Path) -> pathlib.Path | None:
     """The project an agent's worktree was made from; None when `root` is not in one."""
     for folder in root.parents:

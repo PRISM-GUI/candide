@@ -12,9 +12,9 @@ import threading
 
 from candide.core import machine
 from candide.core.trust import Trust
-from candide.core.workspace import BuildFolder
+from candide.core.workspace import BuildFolder, is_vendored
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
-from candide.plugins.build_plugin import BuildPlugin, result_of
+from candide.plugins.build_plugin import result_of
 from candide.plugins.cmake_model import (
     FORGET_PYTHON,
     input_files,
@@ -39,12 +39,15 @@ from candide.plugins.cmake_presets import Preset, read_presets
 from candide.plugins.cmake_test_programs import targets_of_tests
 from candide.plugins.meson import ninja_env
 from candide.plugins.meson_jobs import RunResult
+from candide.plugins.set_up_plugin import SetUpPlugin
+from candide.plugins.setup_choices import SetupChoices, cmake_options, toolchain_files
 from candide.plugins.stale_build import changed_since
 from candide.plugins.test_reports import with_reports
 
 _LOGGER = logging.getLogger(__name__)
 _FILE = "CMakeLists.txt"
 _CACHE = "CMakeCache.txt"
+_PACKING = "CPackConfig.cmake"
 _PREFERRED_BUILD = "build"
 # Build folders are looked for here: beside the sources, and where presets usually put them.
 _PLACES = ("*", "build/*", "out/*", "out/build/*", "cmake-build/*")
@@ -104,7 +107,7 @@ class CMakeBuild:
         )
 
 
-class CMakePlugin(BuildPlugin):
+class CMakePlugin(SetUpPlugin):
     title = "CMake"
     file = _FILE
 
@@ -128,8 +131,11 @@ class CMakePlugin(BuildPlugin):
         """What the project downloads (FetchContent, CPM), as its CMake files declare it, and whether the active build
         folder has it."""
         folder = self._core.workspace.active_build
-        files = self._core.workspace.files()
-        return read_dependencies(self._root, files, folder and folder.path, self._core.runner.read_text)
+        return read_dependencies(self._root, self._own_files(), folder and folder.path, self._core.runner.read_text)
+
+    def _own_files(self) -> list[str]:
+        """Not those of the libraries kept in the project: some have hundreds of options."""
+        return [path for path in self._core.workspace.files() if not is_vendored(path)]
 
     def build_preset(self, name: str) -> RunResult:
         """Build with a build preset, in the folder of its configure preset, which becomes the active one."""
@@ -229,6 +235,31 @@ class CMakePlugin(BuildPlugin):
         if name == COVERAGE:
             return self._configured(lambda folder: [program("cmake"), *self._flags(value.lower() == "true"), str(folder)])
         return self._configured(lambda folder: [program("cmake"), f"-D{name}={value}", str(folder)])
+
+    def configure_all(self, values: dict[str, str]) -> RunResult:
+        """Set several cache entries of the active folder at once: {name: value}. "--coverage" and "configuration" as `configure` takes them."""
+        made = RunResult("", 0, False, 0.0)
+        for name in (CONFIGURATION, COVERAGE):
+            if name in values and _stopped(made := self.configure(name, values[name])):
+                return made
+        asked = [f"-D{name}={value}" for name, value in values.items() if name not in (CONFIGURATION, COVERAGE)]
+        return self._configured(lambda folder: [program("cmake"), *asked, str(folder)]) if asked else made
+
+    def _clean_argv(self, folder: pathlib.Path) -> list[str]:
+        return [program("cmake"), "--build", str(folder), *self._config(folder, "--config"), "--target", "clean"]
+
+    def _install_argv(self, folder: pathlib.Path) -> list[str]:
+        return [program("cmake"), "--install", str(folder), *self._config(folder, "--config")]
+
+    def _package_argv(self, folder: pathlib.Path) -> list[str]:
+        if not (folder / _PACKING).is_file():
+            raise ValueError("The project's CMakeLists.txt does not say how it is packed: it needs include(CPack)")
+        return [program("cpack"), "--config", str(folder / _PACKING), "-B", str(folder), *self._config(folder, "-C")]
+
+    def setup_choices(self) -> SetupChoices:
+        """The options that the project's CMake files declare, its toolchain files and its presets."""
+        files = self._own_files()
+        return SetupChoices(cmake_options(files, self._own_text), (), toolchain_files(files, self._own_text), tuple(self.presets()))
 
     def test(self, names: list[str] | None = None) -> RunResult:
         """Build the active folder, then run its tests with ctest, or only those of `names`; their results become facts.

@@ -7,7 +7,8 @@ Not released yet. It needs prism-gui 0.1.18.
   enumerations, packages and included files.
 - **Debugging** has its buttons over the code: continue or pause, step over, into and out, restart, stop. Drag the bar by its dots; it is found
   again where you left it. "Debug > Stop" ends the debugged program only, no longer one that runs beside it.
-- **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
+- **The header of the function you read** stays at the top of the editor, with those of its namespaces, of its class and of the loop you are in, also
+  where braces stand alone on their line or the arguments take several. A click on one goes
   there. "View > Function Headers at the Top" turns it off.
 - **Thin lines show the indentation**, and "View > Spaces and Tabs" each space and tab. **Go to Matching Bracket** (Ctrl+Shift+\) goes to the other of the pair.
 - **Text suggested as you type**, greyed at the caret, from a model server of your own (llama.cpp, Ollama, vLLM): Tab takes it. Off until you name one in the settings.
@@ -48,6 +49,13 @@ Not released yet. It needs prism-gui 0.1.18.
 - CMake with Makefiles no longer compiles every file at the same time: as many as there are processors.
 - A build that fails because a Python package is missing offers to install it, or to use the project's environment when CMake was set up with another Python.
 - When a `meson.build` or `CMakeLists.txt` changes after the build was set up (you edited it, or pulled), one line offers to configure again. Until then C and C++ files may show old errors. A build does it too.
+- **Meson and CMake panels.** The build folder in use and how it is set up are at the top. Programs come first in the targets, with buttons to
+  build, run and debug, their source files, and the way to the line that makes them. Several options change at once, and those that
+  differ from the project's defaults stand out. The libraries the build found are listed with their versions. New: clean, install,
+  make a package, delete a build folder.
+- **New build folder**: the form lists the project's own options, its cross, native or toolchain files and its presets. When it does not
+  work, Candide says that the build could not be set up, no longer that it failed.
+- Module map: a click on a link, or on a number of the matrix, lists how and where one module uses the other, each line one double click away. Agents can ask it too (`graph.uses`).
 - Git submodules: one line offers to fetch those a clone left empty, and to update those a pull left behind.
 - Firmware: what a board's compiler defines by itself (`_POSIX_THREADS` in one built for threads) is known to the editor, which showed errors without it.
 - C and C++ headers are read with the command of a file that includes them. They no longer show errors, a missing file or a missing definition say, that no build has.

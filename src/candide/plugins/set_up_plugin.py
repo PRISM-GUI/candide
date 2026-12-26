@@ -1,0 +1,96 @@
+"""What Meson and CMake have beside a plain build: folders that are set up with options, emptied, installed from, deleted."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import shutil
+
+from candide.core.files import project_text
+from candide.plugins.build_plugin import BuildPlugin
+from candide.plugins.meson_jobs import Finished, RunResult
+from candide.plugins.setup_choices import SetupChoices, asks_for
+
+_MADE = re.compile(r"^(?:Created |CPack: - package: )(.+?)(?: generated\.)?$")
+
+
+class SetUpPlugin(BuildPlugin):
+    def __init__(self, core, system):
+        super().__init__(core, system)
+        self._register({
+            "setup_choices": (self.setup_choices, False),
+            "library_asked": (self.library_asked, False),
+            "configure_all": (self.configure_all, True),
+            "clean": (self.clean, True),
+            "install": (self.install, True),
+            "package": (self.package, True),
+            "delete_folder": (self.delete_folder, True),
+        })
+
+    def _clean_argv(self, folder: pathlib.Path) -> list[str]:
+        raise NotImplementedError
+
+    def _install_argv(self, folder: pathlib.Path) -> list[str]:
+        """Of what is built already."""
+        raise NotImplementedError
+
+    def _package_argv(self, folder: pathlib.Path) -> list[str]:
+        raise NotImplementedError
+
+    def setup_choices(self) -> SetupChoices:
+        """What the project offers whoever sets up a build folder: its options with their defaults, its files that
+        describe a compiler or a machine, its presets."""
+        raise NotImplementedError
+
+    def library_asked(self, name: str) -> tuple[str, int] | None:
+        """Where the build files look for a library: a path and a line, 0-based."""
+        return asks_for(name, self._core.workspace.files(), self._own_text)
+
+    def configure_all(self, values: dict[str, str]) -> RunResult:
+        """Set several options of the active folder at once: {name: value}."""
+        raise NotImplementedError
+
+    def _own_text(self, path: str) -> str | None:
+        return project_text(self._core.workspace.root, {}, path)
+
+    def clean(self) -> RunResult:
+        """Delete what the active folder has built, not how it is set up."""
+        return self._on_active(self._clean_argv, True)
+
+    def install(self, into: str = "") -> RunResult:
+        """Build the active folder, then install it: programs, libraries, headers. `into`, a folder relative to the project, gets
+        them as if it were the root of the disk; else they go where the prefix says (/usr/local)."""
+        env = {"DESTDIR": str(self._inside(into))} if into else None
+        built = self._compile([])
+        if built.cancelled or built.exit_code != 0:
+            return built
+        return self._on_active(self._install_argv, True, env=env)
+
+    def package(self) -> RunResult:
+        """Make the archive one gives away: Meson's has the sources of the last commit, CMake's what the project installs."""
+        return self._on_active(self._package_argv, True, lambda _folder, finished: _with_what_it_made(finished))
+
+    def delete_folder(self, name: str) -> str:
+        """Delete build folder `name` with all that was built in it. The next of the project becomes the active one."""
+        folder = next((each for each in self._build.folders() if each.name == name), None)
+        if folder is None:
+            raise ValueError(f"no {self.title} build folder named {name!r}")
+        active = self._core.workspace.active_build
+        if active is not None and active.name == name:
+            self._jobs.cancel_all()
+        shutil.rmtree(self._inside(name))
+        if self._activate(None if active is None or active.name == name else active.name) is None:
+            self._core.post(lambda: self._core.workspace.set_active_build(None))
+        return name
+
+    def _inside(self, name: str) -> pathlib.Path:
+        root = self._core.workspace.root.resolve()
+        path = root / name
+        if path == root or path.resolve() != path or not path.is_relative_to(root):
+            raise ValueError(f"{name!r} is not a folder of the project's own")
+        return path
+
+
+def _with_what_it_made(finished: Finished) -> RunResult:
+    files = [pathlib.PurePath(found.group(1)).name for line in finished.lines if (found := _MADE.match(line.strip()))]
+    return RunResult("", finished.exit_code, finished.cancelled, finished.seconds, note=", ".join(files))

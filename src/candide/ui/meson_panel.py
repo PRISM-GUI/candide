@@ -4,13 +4,12 @@ targets as rows that build when activated. Plain PRISM sources, no window."""
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 
 from prism import icons
 
-from candide.plugins.build_model import BuildModel, Option, Target, option_text
+from candide.plugins.build_model import BuildModel, Library, Option, option_text
 from candide.plugins.cmake_dependencies import Dependency
-from candide.ui import panel_icons
 
 LIBRARY = icons.library
 _COLUMNS = ("Option", "Value")  # a side panel has no room for more
@@ -18,12 +17,19 @@ _VALUE = _COLUMNS.index("Value")
 # The project's own options first, then the ones people change most.
 _SECTIONS = ("user", "core", "base", "compiler", "backend", "test", "directory")
 _BOOLEANS = ("true", "false")
+_TO_APPLY, _SET_HERE = "#F0A03060", "#5090F028"
 
 
-def _section_rank(option: Option) -> tuple[bool, int, str, str]:
-    """Meson files a subproject's options ("fmt:tests") under "user" too: they go last."""
+_KINDS = ("buildtype", "configuration", "CMAKE_BUILD_TYPE")
+_FOUND_BY = {"pkgconfig": "pkg-config", "internal": "of the project", "cmake": "", "system": "of the system", "library": "of the system", "builtin": "of the system", "not-found": "not found"}
+
+
+def _section_rank(option: Option, own: Collection[str]) -> tuple[bool, int, str, str]:
+    """The options of the libraries inside the project go last. Meson files them under "user" too ("fmt:tests"), CMake does not tell
+    them apart: `own`, when it is known, has the project's."""
     rank = _SECTIONS.index(option.section) if option.section in _SECTIONS else len(_SECTIONS)
-    return ":" in option.name, rank, option.section, option.name
+    others = ":" in option.name or bool(own) and option.section == "user" and option.name not in own
+    return others, rank, option.section, option.name.lower()
 
 
 def _accepts(option: Option, text: str) -> bool:
@@ -33,14 +39,40 @@ def _accepts(option: Option, text: str) -> bool:
 
 
 class OptionsTable:
-    """A PRISM TableSource; an accepted edit goes to `configure(name, value)`."""
+    """A PRISM TableSource; an accepted edit waits in `pending` until it is applied, for each time it is the build system runs."""
 
-    def __init__(self, configure: Callable[[str, str], None] | None = None):
-        self.configure = configure
+    def __init__(self, changed: Callable[[], None] = lambda: None):
+        self.changed = changed  # `pending` did
+        self.pending: dict[str, str] = {}
         self._options: list[Option] = []
+        self._defaults: dict[str, str] = {}
+        self._own: set[str] = set()
 
     def show(self, options: Sequence[Option]) -> None:
-        self._options = sorted(options, key=_section_rank)
+        self._options = sorted(options, key=lambda option: _section_rank(option, self._own))
+        now = {option.name: option_text(option) for option in options}
+        self.pending = {name: value for name, value in self.pending.items() if now.get(name, value) != value}
+
+    def know_defaults(self, offered: Sequence[Option]) -> None:
+        """The options as the project gives them. One made of CMake's variables is not known before CMake runs."""
+        self._defaults = {option.name: text for option in offered if "$" not in (text := option_text(option))}
+        self._own = {option.name for option in offered if option.section == "user"}
+        self.show(self._options)
+
+    def forget(self) -> None:
+        """What was not applied."""
+        self.pending = {}
+
+    @property
+    def set_here(self) -> list[str]:
+        """Those that are not worth what the project gives them."""
+        return [option.name for option in self._options if self._differs(option)]
+
+    def _differs(self, option: Option) -> bool:
+        return self._defaults.get(option.name, option_text(option)) != option_text(option)
+
+    def _value(self, option: Option) -> str:
+        return self.pending.get(option.name, option_text(option))
 
     def column_count(self) -> int:
         return len(_COLUMNS)
@@ -53,19 +85,34 @@ class OptionsTable:
 
     def cell_text(self, row: int, col: int) -> str:
         option = self._options[row]
-        return (option.name, option_text(option))[col]
+        return (option.name, self._value(option))[col]
 
     def about(self, row: int) -> str:
-        """What the option is for, as the project says it."""
+        """What the option is for, as the project says it, and what it would be worth of itself."""
         option = self._options[row] if row < len(self._options) else None
-        return f"{option.name}: {option.description}" if option is not None and option.description else ""
+        if option is None:
+            return ""
+        said = f"{option.name}: {option.description}" if option.description else ""
+        if not self._differs(option):
+            return said
+        return ". ".join([(said or option.name).rstrip("."), f"The project\u2019s default is {self._defaults[option.name] or 'empty'}"])
+
+    def cell_tooltip(self, row: int, col: int) -> str | None:
+        return self.about(row) or None
+
+    def cell_fill(self, row: int, col: int) -> str | None:
+        """The ones to apply stand out, and less the ones that somebody set."""
+        option = self._options[row]
+        if col != _VALUE:
+            return None
+        return _TO_APPLY if option.name in self.pending else _SET_HERE if self._differs(option) else None
 
     def editable(self, col: int) -> bool:
         return col == _VALUE
 
     def cell_check(self, row: int, col: int) -> bool | None:
         option = self._options[row]
-        return bool(option.value) if col == _VALUE and option.type == "boolean" else None
+        return self._value(option) == "true" if col == _VALUE and option.type == "boolean" else None
 
     def cell_choices(self, row: int, col: int) -> list[str] | None:
         option = self._options[row]
@@ -73,9 +120,13 @@ class OptionsTable:
 
     def set_cell(self, row: int, col: int, text: str) -> bool:
         option = self._options[row]
-        if col != _VALUE or self.configure is None or not _accepts(option, text):
+        if col != _VALUE or not _accepts(option, text):
             return False
-        self.configure(option.name, text)
+        if text == option_text(option):
+            self.pending.pop(option.name, None)
+        else:
+            self.pending[option.name] = text
+        self.changed()
         return True
 
 
@@ -133,21 +184,6 @@ class Rows(Items):
         return self._icons[node]
 
 
-RUN_ITEM = "Run"
-
-
-def target_menu(targets: Sequence[Target], row: int | None) -> list[str] | None:
-    """The right-click menu of a target row: Run for what runs, none for the others."""
-    if row is None or not 0 <= row < len(targets):
-        return None
-    return [RUN_ITEM] if targets[row].runs else None
-
-
-def target_rows(model: BuildModel) -> list[tuple[str, str, str]]:
-    """Each target's name, its type in muted text, and an icon that tells what can run."""
-    return [(target.name, "" if f"({target.type})" in target.name else target.type, panel_icons.RUN if target.runs else LIBRARY) for target in model.targets]
-
-
 def dependency_rows(found: Sequence[Dependency]) -> list[tuple[str, str, str]]:
     """Each name and version, and in muted text where it comes from: last, for a narrow panel cuts it."""
     return [
@@ -160,10 +196,16 @@ def dependency_rows(found: Sequence[Dependency]) -> list[tuple[str, str, str]]:
     ]
 
 
+def library_rows(found: Sequence[Library]) -> list[tuple[str, str, str]]:
+    return [(" ".join(part for part in (each.name, each.version) if part), _FOUND_BY.get(each.found_by, each.found_by), LIBRARY) for each in found]
+
+
 def folder_summary(model: BuildModel | None) -> str:
+    """How it is set up; its name is above."""
     if model is None:
         return "No build folder yet"
-    parts = [model.folder.name]
+    kinds = [option_text(option) for option in model.options if option.name in _KINDS]
+    parts = [*filter(None, kinds[:1]), *dict.fromkeys(f"{each.name} {each.version}".strip() for each in model.compilers)]
     for kind, files in (("native", model.native_files), ("cross", model.cross_files)):
         if files:
             parts.append(f"{kind}: " + ", ".join(pathlib.PurePath(path).name for path in files))

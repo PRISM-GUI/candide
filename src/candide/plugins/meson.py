@@ -9,7 +9,8 @@ from candide.core.workspace import BuildFolder
 from candide.plugins import gcov_coverage
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.build_model import BuildModel, ReadText, json_list, python_paths
-from candide.plugins.build_plugin import BuildPlugin
+from candide.plugins.set_up_plugin import SetUpPlugin
+from candide.plugins.setup_choices import SetupChoices, machine_files, meson_options
 from candide.plugins.meson_model import files_of_tests, read_model
 from candide.plugins.meson_wraps import (
     Wrap,
@@ -75,7 +76,7 @@ def ninja_env() -> dict[str, str]:
     return {"NINJA": str(program)} if program.exists() else {}
 
 
-class MesonPlugin(BuildPlugin):
+class MesonPlugin(SetUpPlugin):
     """Meson's build folders, set up, built and tested through the core's runner."""
 
     title = "Meson"
@@ -178,6 +179,28 @@ class MesonPlugin(BuildPlugin):
         """Set option `name` of the active folder to `value` (as `meson configure -D` takes it)."""
         argv = lambda folder: [*meson_program(), "configure", str(folder), f"-D{name}={value}"]
         return self._on_active(argv, False)
+
+    def configure_all(self, values: dict[str, str]) -> RunResult:
+        """Set several options of the active folder at once: {name: value}, as `meson configure -D` takes them."""
+        asked = [f"-D{name}={value}" for name, value in values.items()]
+        return self._on_active(lambda folder: [*meson_program(), "configure", str(folder), *asked], False)
+
+    def _clean_argv(self, folder: pathlib.Path) -> list[str]:
+        return [*meson_program(), "compile", "-C", str(folder), "--clean"]
+
+    def _install_argv(self, folder: pathlib.Path) -> list[str]:
+        return [*meson_program(), "install", "-C", str(folder), "--no-rebuild"]
+
+    def _package_argv(self, folder: pathlib.Path) -> list[str]:
+        return [*meson_program(), "dist", "-C", str(folder), "--no-tests"]
+
+    def setup_choices(self) -> SetupChoices:
+        """The project's options with their defaults, and its machine files. Its meson.build is read, not run."""
+        native, cross = machine_files(self._core.workspace.files(), self._own_text)
+        argv = [*meson_program(), "introspect", "--buildoptions", "meson.build"]
+        said = self._jobs.run("choices", argv, self._core.workspace.root, cancellable=False, channel=WRAPS_CHANNEL)
+        options = meson_options(next((line for line in said.lines if line.startswith("[")), ""), self._own_text("meson.build") or "")
+        return SetupChoices(options, native, cross)
 
     def wraps(self) -> list[Wrap]:
         """The project's wraps (its `subprojects/*.wrap` files)."""

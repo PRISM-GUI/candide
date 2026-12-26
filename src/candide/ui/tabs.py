@@ -15,7 +15,7 @@ _READERS = frozenset(
     }
 )
 _BUILDERS = ("meson.", "cmake.", "cargo.", "fpga.", "mcu.", "arduino.")
-_NOT_READING = ("cancel", "select", "use_board")
+_NOT_READING = ("cancel", "select", "use_board", "setup_choices", "clean", "delete_folder")
 
 
 def reads_files(command: str) -> bool:
