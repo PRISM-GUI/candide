@@ -4,7 +4,9 @@ met a type checker works and gets hundreds of errors from it, among which a real
 from __future__ import annotations
 
 import pathlib
+import re
 import tomllib
+from collections.abc import Iterable
 
 from candide.core.files import read_regular
 
@@ -25,7 +27,9 @@ _SURE = {
     "reportUnsupportedDunderAll": "warning",
 }
 # The two rules that find `np.arrray` and a missing argument also guess what an object without exact types may hold.
-_GUESSES = ("Cannot access attribute", "Cannot assign to attribute", "Cannot delete attribute", "No overloads for")
+_GUESSES = ("Cannot access attribute", "Cannot assign to attribute", "Cannot delete attribute", "No overloads for", "Argument expression after **")
+
+_UNKNOWN = re.compile(r'"(?P<name>\w+)" is not a known attribute of module "(?P<module>[\w.]+)"')
 
 EVERYTHING = {"typeCheckingMode": "standard"}
 QUIET = {"typeCheckingMode": "off", "diagnosticSeverityOverrides": _SURE}
@@ -46,6 +50,14 @@ def uses_a_type_checker(root: pathlib.Path) -> bool:
 
 def is_a_guess(message: str) -> bool:
     return message.startswith(_GUESSES)
+
+
+def names_a_module(message: str, files: Iterable[str]) -> bool:
+    """Whether the unknown attribute is a module of the project: `pack.part` is there once anything imports it."""
+    if (said := _UNKNOWN.fullmatch(message)) is None:
+        return False
+    module = f"/{said['module'].replace('.', '/')}/{said['name']}"
+    return any(f"/{file}".endswith((f"{module}.py", f"{module}/__init__.py")) for file in files)
 
 
 def _tools(pyproject: pathlib.Path) -> dict:

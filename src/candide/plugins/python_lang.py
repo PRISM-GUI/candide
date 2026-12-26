@@ -14,7 +14,7 @@ from candide.core.core import Core
 from candide.core.files import project_text
 from candide.core.languages import Server
 from candide.core.location import Location
-from candide.core.python_checks import CONFIGURATIONS, EVERYTHING, QUIET, is_a_guess, uses_a_type_checker
+from candide.core.python_checks import CONFIGURATIONS, EVERYTHING, QUIET, is_a_guess, names_a_module, uses_a_type_checker
 from candide.core.python_classes import subclasses
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, project_python
@@ -60,7 +60,10 @@ class PythonLanguage(LspLanguage):
             self._reader.submit(self.restart)
 
     def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
-        super()._publish_diagnostics(path, version, items if self._everything else [item for item in items if not is_a_guess(item.message)])
+        if not self._everything:
+            files = self._core.workspace.files()
+            items = [item for item in items if not is_a_guess(item.message) and not names_a_module(item.message, files)]
+        super()._publish_diagnostics(path, version, items)
 
     def stop(self) -> None:
         self._unsubscribe_settings()
