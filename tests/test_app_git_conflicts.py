@@ -232,7 +232,8 @@ def test_the_words_above_a_cell_s_conflict_follow_git(tmp_path, monkeypatch):
         (view,) = window._notebooks.read_tab("a.ipynb").views.values()
         app.wait_until(lambda: view.code.phantom_lines, 10)
         assert "Ask an agent…" not in view.code.phantom_lines[0][2]
-        monkeypatch.setattr(window._git, "_apply", lambda _read: None)  # what git really says comes no more
+        now = window._git.conflicts.now
+        monkeypatch.setattr(window._git.conflicts, "now", lambda *_read: None)  # what git really says comes no more
         conflicted = GitStatus("main", "", 0, 0, [FileChange("a.ipynb", "U", "U", "conflicted")])
-        window._post(lambda: window._git.conflicts.now(None, conflicted))
+        window._post(lambda: now(None, conflicted))
         app.wait_until(lambda: "Ask an agent…" in view.code.phantom_lines[0][2], 10)

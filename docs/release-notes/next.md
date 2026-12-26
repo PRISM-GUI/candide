@@ -33,3 +33,6 @@ Not released yet. It needs prism-gui 0.1.18.
 - **A project opens faster**: 2.6 s where it took 3.7, for one of 39,000 files. PRISM watches the files now, without the build folders: what a build writes costs nothing,
   and starting to watch no longer stops the window. The language servers of the files that were open start after the window.
 - **Names in notebooks** have the colours of what they are, and the types and argument names of View > Types and Argument Names, as in a file.
+- **Unsaved edits survive a crash**, of Candide or of the machine. They are kept every two seconds, on your computer and outside the project, and are back
+  in their tabs the next time, still unsaved. When the file changed meanwhile, one line asks first. The open tabs come back too.
+- **Emoji** have their own colours; flags, families and skin tones are one picture.

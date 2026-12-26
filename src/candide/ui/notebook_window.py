@@ -91,6 +91,8 @@ class _Tab:
     asked: object = None  # the question the keyboard went to
     gave: int = 0
     drawing: bool = False
+    edits: int = 0  # so far
+    brought: nb.Notebook | None = None  # edits that were not saved, once the file is read
     last_found: tuple[int, int, int, int, int] = (-1, 0, 0, 0, 0)  # cell, document, line, its first and last byte
 
     @property
@@ -287,6 +289,8 @@ class NotebookSide:
             self._open_as_text(tab.path, error, focus)
             return
         self._show_book(tab, book, digest)
+        if tab.brought is not None:
+            self._bring(tab, tab.brought)
         self.w._current_changed(self.w.current_file.value)
         if focus:
             tab.view.enter()
@@ -320,6 +324,35 @@ class NotebookSide:
             tab.session = Session(lambda hear: self._start_kernel(tab, hear), self.w._post, lambda: self._session_changed(tab))
         tab.chosen = book.cells[min(at or 0, len(book.cells) - 1)]
         self._draw(tab)
+
+    def edits_of(self, path: str) -> int | None:
+        """How often it was changed; any thread."""
+        tab = self.read_tab(path)
+        return tab.edits if tab is not None else None
+
+    def frozen(self, path: str) -> nb.Notebook | None:
+        tab = self.read_tab(path)
+        return tab.book.frozen() if tab is not None else None
+
+    @staticmethod
+    def data_of(book: nb.Notebook | None) -> bytes | None:
+        """Any thread."""
+        return nb.write(book) if book is not None else None
+
+    def bring_back(self, path: str, data: bytes) -> None:
+        """Edits that were not saved, over the notebook as its file has it. ValueError when they are no notebook."""
+        book = nb.read(data)
+        path = self.open(path, focus=False)
+        tab = self._tabs[path]
+        if tab.book is None:
+            tab.brought = book
+        else:
+            self._bring(tab, book)
+
+    def _bring(self, tab: _Tab, book: nb.Notebook) -> None:
+        self._show_book(tab, book, tab.digest)
+        tab.brought = None
+        self._touched(tab)
 
     def save(self, path: str) -> bool:
         """Whether it is a notebook's; it is written in the background."""
@@ -866,6 +899,7 @@ class NotebookSide:
             self._touched(tab)
 
     def _touched(self, tab: _Tab) -> None:
+        tab.edits += 1
         self.w._modified.add(tab.path)
         if self.w.current_file.value == tab.path:
             self.w._refresh_status()

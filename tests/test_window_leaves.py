@@ -144,6 +144,7 @@ def test_unsaved_edits_the_user_left_behind_are_gone_in_the_next_window(core):
         _on_logic_thread(first, app, lambda: first._documents["a.txt"].replace((0, 0), (0, 0), "lost "))
         app.wait_until(lambda: "a.txt" in first._modified, 10)
 
+    first._kept_edits.drop()  # what "Quit anyway" does
     _shown(first, edit)
     second = build_window(core)
 

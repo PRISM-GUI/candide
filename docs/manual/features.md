@@ -113,6 +113,11 @@ JavaScript, "Coverage" in the Tests panel does.
 Run a file or a target from the Run menu. The menus only show what fits the project.
 Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
 
+Edits you did not save are kept every two seconds, outside the project, in a folder only you can read. After a crash or a power cut they are back in
+their tabs, still unsaved, and one line says so. Where the file changed meanwhile, that line asks before it brings your edits back.
+If Candide ended while it opened the files of last time, it asks before it opens them again.
+"Quit anyway" drops them.
+
 ## Debugging
 
 Breakpoints, stepping, variables and an expression console, through debugpy for

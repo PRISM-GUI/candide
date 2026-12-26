@@ -35,7 +35,7 @@ class QuitSide:
         self._stop_project = None
         self._saved = self._quit
         window.qt_save.observe(lambda _clicks: self.save_and_quit())
-        window.qt_quit.observe(lambda _clicks: self._quit())
+        window.qt_quit.observe(lambda _clicks: self._quit_without())
         window.qt_stop.observe(lambda _clicks: self.stop_project())
         window.qt_cancel.observe(lambda _clicks: setattr(window.qt_popup, "open", False))
 
@@ -64,7 +64,12 @@ class QuitSide:
 
     def stop_project(self) -> None:
         """What it loses was in the question."""
+        self.w._kept_edits.drop()
         self._stop_project()
+
+    def _quit_without(self) -> None:
+        self.w._kept_edits.drop()
+        self._quit()
 
     def may_close(self) -> bool:
         """The user closes the window: False when something would be lost, or when the project goes on,

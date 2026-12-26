@@ -94,6 +94,7 @@ from candide.ui.server_looks import ServerLooks
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, OWN_SHELL, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, is_light, keys_of
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
 from candide.ui.tests_view import TestsTree
+from candide.ui.kept_edits import KeptEdits
 from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
 from candide.ui.kept_rows import TAKE_BACK
 from candide.ui.kept_versions import KeptVersions
@@ -378,7 +379,7 @@ class _Window(prism.Model):
         self.core = core
         self.tree_source = tree_source
         self._path: str | None = None
-        self._modified = Unsaved(lambda _path: self._post(self._say_unsaved))
+        self._modified = Unsaved(self._unsaved_changed)
         self._documents: dict[str, object] = {}
         self._wrapped: dict[str, bool] = {}  # the files the user chose it for: whether long lines wrap
         self._names: dict[str, OpenName] = {}  # of the same files: what their documents' callbacks go by
@@ -388,6 +389,7 @@ class _Window(prism.Model):
         self._library: set[str] = set()  # absolute paths of files outside the workspace, read-only
         self._recent_files = RecentFiles(core.workspace.root, core.persist_dir)
         self._folded = FoldedCode(self)
+        self._kept_edits = KeptEdits(self)
         self._problem_files: set[int] = set()  # the rows already unfolded once
         # simplify: one command at a time; a second waits for the first. Cancel or run
         # side by side once a command takes long enough for that to matter.
@@ -550,7 +552,7 @@ class _Window(prism.Model):
         )
         self._show_problems()
         self._show_recent()
-        self._reopen_saved_files()
+        self._kept_edits.start(functools.partial(self._reopen_files, self._saved_files()))
         if initial is not None:
             self._open(str(initial))
 
@@ -1133,7 +1135,7 @@ class _Window(prism.Model):
         if self._diagram_tabs is not None:
             self._diagram_tabs.close()
         try:
-            for last in (self._save_layout, self._folded.stop):
+            for last in (self._kept_edits.stop, self._save_layout, self._folded.stop):
                 try:
                     last()
                 except Exception:
@@ -2143,37 +2145,37 @@ class _Window(prism.Model):
         layout, folded = self.core.panels.default_layout(_START)
         return layout, {**_saved_places({}), "auto_hidden": folded}
 
-    def _reopen_saved_files(self) -> None:
-        """The files the saved layout shows, open again so that it comes back as it was."""
+    def _saved_files(self) -> list[str]:
+        """Those the saved layout shows; the one opened last is the current one."""
+        return sorted(set(panel_names(self.layout.value)) & set(self.core.workspace.files()), key=lambda path: path == self._saved_current)
+
+    def _reopen_files(self, paths: list[str]) -> None:
+        """So that the saved layout comes back as it was."""
         files = set(self.core.workspace.files())
-        last = lambda path: path == self._saved_current  # the one opened last is the current one
-        for path in sorted(panel_names(self.layout.value), key=last):
+        for path in paths:
             if path in files:
                 self._open(path, recent=False, focus=False)
                 if path in self._saved_carets and path in self._documents:
                     self._documents[path].set_caret(*self._saved_carets[path])
 
     def _save_layout(self) -> None:
-        persist_dir = self.core.persist_dir
-        if persist_dir is None:
-            return
-        path = persist_dir / "layout.json"
-        write_atomic(
-            path,
-            json.dumps(
-                {
-                    "version": _LAYOUT_VERSION,
-                    "tools_apart": True,
-                    "layout": self.layout.value,
-                    "auto_hidden": self.layout.auto_hidden,
-                    "closed": [name for name in self.layout.closed if name not in self.core.panels.held_back],
-                    "floating": self.layout.floating,
-                    "auto_open": self.layout.auto_open,
-                    "places": self.layout.places,
-                    "current": self.current_file.value,
-                    "carets": {path: self._documents[path].caret for path in self.open_files.to_list() if path in self._documents},
-                },
-            ),
+        if self.core.persist_dir is not None:
+            write_atomic(self.core.persist_dir / "layout.json", self._layout_text())
+
+    def _layout_text(self) -> str:
+        return json.dumps(
+            {
+                "version": _LAYOUT_VERSION,
+                "tools_apart": True,
+                "layout": self.layout.value,
+                "auto_hidden": self.layout.auto_hidden,
+                "closed": [name for name in self.layout.closed if name not in self.core.panels.held_back],
+                "floating": self.layout.floating,
+                "auto_open": self.layout.auto_open,
+                "places": self.layout.places,
+                "current": self.current_file.value,
+                "carets": {path: self._documents[path].caret for path in self.open_files.to_list() if path in self._documents},
+            }
         )
 
     def _tab_title(self, key: str) -> str:
@@ -2658,6 +2660,10 @@ class _Window(prism.Model):
 
     def _apply_status(self, message: str) -> None:
         self.server.value = message
+
+    def _unsaved_changed(self, path: str) -> None:
+        self._kept_edits.changed(path)
+        self._post(self._say_unsaved)
 
     def _say_unsaved(self) -> None:
         count = len(self._modified)
