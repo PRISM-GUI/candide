@@ -8,6 +8,8 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.facts import Fact
+from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
 from test_app_agents import _on_logic_thread
 
@@ -97,8 +99,14 @@ def test_a_link_to_another_computer_is_said_and_not_opened(window, monkeypatch, 
     opened = []
     monkeypatch.setattr(window, "_open", lambda path, **_kept: opened.append(path))
     with prism.headless(window, timeout=20) as app:
-        _on_logic_thread(window, app, lambda: window._open_link(f"{path}:2:0"))
-        assert opened == [] and window.status.value == f"{path} is on another computer: not opened"
+        at = Range(Position(1, 0), Position(1, 0))
+        problem = Fact("diagnostic", Location(path, at), "build", None, "wrong", data={"severity": "error", "notes": []})
+        for tries in (
+            lambda: window._open_link(f"{path}:2:0"), lambda: window.problems_source.open_place(path, 1), lambda: window.problems_source.open(problem),
+        ):
+            window.status.value = ""
+            _on_logic_thread(window, app, tries)
+            assert opened == [] and window.status.value == f"{path} is on another computer: not opened"
 
 
 def test_symbols_of_the_project_come_once_the_server_that_starts_is_ready(tmp_path, monkeypatch):

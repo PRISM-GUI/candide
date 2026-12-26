@@ -48,6 +48,13 @@ The new folder becomes the active one: "Build", "Run" and "Debug" use it too unt
 a test that fails there says its errors in Problems in the same way, and so does any build folder of yours made with `b_sanitize` or `-fsanitize`.
 What you set yourself in `ASAN_OPTIONS`, `UBSAN_OPTIONS` or `TSAN_OPTIONS` is respected. Windows' compiler has only the first of these checks.
 
+## Likely mistakes
+
+"Build > Check the Code" asks Cargo's clippy, `go vet` or, for a project that Meson or CMake builds, clang-tidy. That one takes seconds for each file, so Candide asks which:
+those changed since the last commit, the open one, or the whole project, several at once. What it finds is in Problems and stays there until the
+file is checked again. The project's `.clang-tidy` says what to look for. Without one Candide looks for likely mistakes and slow code,
+and leaves out matters of taste. A file that uses what only GCC has may not be read whole; the status bar says for how many. "File > Set Up Tools" installs clang-tidy.
+
 ## Errors in templates
 
 An error inside a library's template is shown on the line of your code that uses it, `std::sort(all.begin(), all.end())` for example, and once however many times

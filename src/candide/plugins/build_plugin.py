@@ -30,6 +30,7 @@ from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.ninja_log import Step, longest, made, read_steps
 
 _LOGGER = logging.getLogger(__name__)
+CHECK_SOURCE = "build.check"  # what a linter says: a build does not take it back
 FAILURES_SOURCE = "build.failures"  # the lines where tests failed, as problems
 TEST_SOURCE = "meson.test"  # of CMake's too, as BUILD_SOURCE: what Trends reads
 _MAX_SAVED_BYTES = 100_000

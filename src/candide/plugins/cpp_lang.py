@@ -8,6 +8,8 @@ from collections.abc import Sequence
 from functools import partial
 from typing import TYPE_CHECKING
 
+from candide.core import clang_tidy, setup, tools
+from candide.core.build_system import SET_UP, build_system
 from candide.core.core import Core
 from candide.core.workspace import BuildFolder
 from candide.plugins.assembly import Assembler
@@ -89,4 +91,19 @@ def activate(core: Core):
     plugin = CppLanguage(core, Spec("cpp", arguments=partial(_arguments, core)))
     core.assembler = Assembler(core)
     BinarySizes(core)
+    core.commands.command("cpp.install_clang_tidy", mutating=True)(install_clang_tidy)
+    core.tool_checks.append(partial(_tool_checks, core))
     return plugin.stop
+
+
+def install_clang_tidy() -> str:
+    """Install clang-tidy, which looks for mistakes in C and C++, among Candide's own tools."""
+    tools.install(clang_tidy.NAME)
+    return "clang-tidy is installed"
+
+
+def _tool_checks(core: Core) -> list[setup.Check]:
+    if build_system(core) not in SET_UP:
+        return []
+    found = clang_tidy.program(core.workspace.root) or ""
+    return [setup.Check("clang-tidy", "Looks for likely mistakes in C and C++", found, fix=setup.OwnCommand("cpp.install_clang_tidy"))]

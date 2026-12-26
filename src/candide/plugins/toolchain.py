@@ -15,14 +15,13 @@ from typing import Protocol
 from candide.core.facts import Fact
 from candide.core.trust import Trust
 from candide.plugins.build_model import FAILED, Test, TestResult
-from candide.plugins.build_plugin import BuildPlugin, result_of
+from candide.plugins.build_plugin import CHECK_SOURCE, BuildPlugin, result_of
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.coverage_model import Counted, Lines, counted, coverage_facts, for_history, texts_unchanged_since
 from candide.plugins.gcov_coverage import SOURCE as COVERAGE_SOURCE
 from candide.plugins.meson_jobs import Finished, RunResult
 
 _LOGGER = logging.getLogger(__name__)
-CHECK_SOURCE = "build.check"  # what a linter says: a build does not take it back
 LOOK_SECONDS = 30.0
 _SETTLE_SECONDS = 0.5  # several files are saved together
 

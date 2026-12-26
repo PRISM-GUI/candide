@@ -38,7 +38,7 @@ _PRESET_KINDS = (
 )
 _NEW_FOLDER = "New Build Folder\u2026"
 _SETS_UP = [
-    _NEW_FOLDER, "-", "Reconfigure", "Clean", "Wipe and Rebuild", "-", "Install\u2026", "Make a Package", "-", "Delete a Build Folder\u2026", "-", "Cancel",
+    _NEW_FOLDER, "-", "Check the Code", "-", "Reconfigure", "Clean", "Wipe and Rebuild", "-", "Install\u2026", "Make a Package", "-", "Delete a Build Folder\u2026", "-", "Cancel",
 ]
 _MORE = {
     "meson": _SETS_UP, "cmake": [_NEW_FOLDER, "Preset\u2026", *_SETS_UP[1:]],

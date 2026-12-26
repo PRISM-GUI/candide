@@ -98,6 +98,7 @@ from candide.ui.kernel_names import KernelNames
 from candide.ui.needed_imports import NeededImports
 from candide.ui.neovim_window import NeovimSide
 from candide.ui.board_window import BoardSide
+from candide.ui.check_side import CheckSide
 from candide.ui.find_errors_window import FindErrorsSide
 from candide.ui.memory_window import MemorySide, VariableTable
 from candide.ui.monitor_window import MonitorSide, ProgramTable
@@ -487,6 +488,7 @@ class _Window(prism.Model):
         self._runs = RunSide(self)
         self._own_commands = OwnCommandsSide(self)
         self._watched_runs = FindErrorsSide(self)
+        self._check = CheckSide(self)
         self._snippets = SnippetsSide(self)
         self._file_pages = FilePages(self)
         self._comparison = FileComparison(self)
@@ -598,7 +600,7 @@ class _Window(prism.Model):
         for fact in core.facts.all(coverage_model.KIND):
             self.tree_source.set_coverage(fact.location.path, coverage_model.counts([fact]))
         self.files.expand(self.tree_source.root_at(0))
-        self.problems_source.open, self.problems_source.open_place = self._open_problem, self._go_to_line
+        self.problems_source.open, self.problems_source.open_place = self._open_problem, self._open_noted_place
         self.problems.observe_activate(self.problems_source.activate)
         # Kept from the last session, in a folder a cloned project could ship.
         self.problems_source.set_all(
@@ -1513,6 +1515,8 @@ class _Window(prism.Model):
             return
         if label in _BUILD_COMMANDS:
             self._run_command(self._meson.command(_BUILD_COMMANDS[label]), worker=self.core.builder)
+        elif label == "Check the Code":
+            self._check.choose()
         elif label == "Load into the Board":
             self._board.load()
         elif label == "Write to Flash\u2026":
@@ -2160,14 +2164,24 @@ class _Window(prism.Model):
             self.status.value = f"cannot open {target}"
             return
         path, line, column = place.groups()
-        if is_network_path(path):
-            self.status.value = f"{path} is on another computer: not opened"
+        if self._refuse_other_computer(path):
             return
         self._open(path)
         document = self._documents.get(path)
         if document is not None:
             code = line_of(document.text, int(line))
             document.jump_to(int(line), utf16_to_byte(code, self._column_of_message(path, int(line), int(column), code, said)))
+
+    def _refuse_other_computer(self, path: str) -> bool:
+        """True, saying so, for a path that a program said: asked for a file, that computer would be told who the user is."""
+        if is_network_path(path):
+            self.status.value = f"{path} is on another computer: not opened"
+            return True
+        return False
+
+    def _open_noted_place(self, path: str, line: int) -> None:
+        if not self._refuse_other_computer(path):
+            self._go_to_line(path, line)
 
     def _column_of_message(self, path: str, line: int, column: int, code: str, said: str) -> int:
         """The editor's column for one that a compiler gives, in its own count, of the line `code`."""
@@ -2988,6 +3002,8 @@ class _Window(prism.Model):
 
     def _open_problem(self, fact) -> None:
         path, start = fact.location.path, fact.location.range.start
+        if self._refuse_other_computer(path):
+            return
         self._open(path)
         if (cell := cell_of(fact)) is not None:
             self._notebooks.go_to_cell(path, cell - 1, start.line, start.character)
@@ -3052,7 +3068,6 @@ _MORE_CARETS = {
 }
 _BUILD_COMMANDS = {
     "Build": "build",
-    "Check the Code": "check",
     "Reconfigure": "reconfigure",
     "Wipe and Rebuild": "wipe_rebuild",
     "Clean": "clean",
@@ -3060,7 +3075,7 @@ _BUILD_COMMANDS = {
 }
 
 
-_NEED_FOLDER = {*_BUILD_COMMANDS, "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026", "Go Module\u2026", "Install\u2026"}
+_NEED_FOLDER = {*_BUILD_COMMANDS, "Check the Code", "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026", "Go Module\u2026", "Install\u2026"}
 
 
 def build_window(core: Core, initial=None) -> prism.Model:

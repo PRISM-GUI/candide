@@ -384,6 +384,7 @@ _NOT_IN_MENUS = {
     "latex.build": "Making the PDF",
     "spelling.accept": "Misspelt words",
     "spelling.install": "Installing typos",
+    "cpp.install_clang_tidy": "Installing clang-tidy",
     "run.profile_file": "Profiling a file",
     "run.profile_target": "Profiling a target",
     "run.profile_running": "Profiling a running program",

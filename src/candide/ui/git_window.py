@@ -208,6 +208,7 @@ class GitSide:
         self.diffs: dict[str, object] = {}  # diff tab key -> its read-only document
         self._heads: dict[str, str | None] = {}
         self._letters: dict[str, str] = {}
+        self.changed: list[str] = []  # the files that differ from the last commit
         self.branch = ""  # the one checked out
         self._rows: list[Row] = []
         self._if_yes: Callable[[], None] = _nothing  # what the question asked is about
@@ -470,6 +471,7 @@ class GitSide:
         w.git_branch.value = branch_summary(status)
         w.git_branches.text = f"{w.git_branch.value} \u25be"
         self._letters = tree_letters(status)
+        self.changed = [change.path for change in status.files]
         w.tree_source.set_letters(self._letters)
         w.files.refresh()
         self.conflicts.now(seen.ongoing, status)
