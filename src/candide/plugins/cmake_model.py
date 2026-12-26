@@ -22,7 +22,7 @@ from candide.plugins.build_model import (
 )
 
 QUERY_FILE = pathlib.PurePath(".cmake/api/v1/query/client-candide/query.json")
-QUERY = {"requests": [{"kind": "codemodel", "version": 2}, {"kind": "cache", "version": 2}, {"kind": "toolchains", "version": 1}]}
+QUERY = {"requests": [{"kind": "codemodel", "version": 2}, {"kind": "cache", "version": 2}, {"kind": "toolchains", "version": 1}, {"kind": "cmakeFiles", "version": 1}]}
 TESTS_FILE = pathlib.PurePath(".cmake/candide-tests.json")  # what `ctest --show-only=json-v1` said
 RESULTS_FILE = pathlib.PurePath(".cmake/candide-results.xml")  # what `ctest --output-junit` wrote
 CONFIGURATION = "configuration"
@@ -66,15 +66,27 @@ def source_folder(cache: str | None) -> str | None:
     return None
 
 
+def last_reply(folder: pathlib.Path) -> pathlib.Path | None:
+    """Of the last run of CMake that succeeded; the newest index names the files that belong together."""
+    return max((folder / _REPLY).glob("index-*.json"), default=None)
+
+
 def has_reply(folder: pathlib.Path) -> bool:
     """CMake ran there since it was asked."""
-    return any((folder / _REPLY).glob("index-*.json"))
+    return last_reply(folder) is not None
+
+
+def input_files(folder: pathlib.Path, read_text: ReadText) -> list[str]:
+    """The files CMake read, but its own modules and those it wrote: absolute, or relative to the project."""
+    said = _replies(folder, read_text).get("cmakeFiles") or {}
+    inputs = [each for each in said.get("inputs", []) if isinstance(each, dict)]
+    return [str(each.get("path", "")) for each in inputs if not each.get("isCMake") and not each.get("isGenerated")]
 
 
 def _replies(folder: pathlib.Path, read_text: ReadText) -> dict[str, dict]:
-    """Kind -> its reply. The newest index names the files that belong together."""
-    indexes = sorted((folder / _REPLY).glob("index-*.json"))
-    index = json_of(read_text, indexes[-1]) if indexes else None
+    """Kind -> its reply."""
+    last = last_reply(folder)
+    index = json_of(read_text, last) if last is not None else None
     if not isinstance(index, dict):
         return {}
     asked = index.get("reply", {}).get("client-candide", {}).get("query.json", {}).get("responses", [])

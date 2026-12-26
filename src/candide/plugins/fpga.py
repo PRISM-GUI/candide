@@ -46,7 +46,7 @@ from candide.plugins.hdl_project import (
 )
 from candide.plugins.hdl_python import LIBRARIES, PROGRAM, found_in, library_of, makes_a_processor
 from candide.plugins.hdl_signals import Place, places_of, value_names
-from candide.plugins.hdl_simulation import FOLDER, Simulation, programs, simulation
+from candide.plugins.hdl_simulation import FOLDER, Simulation, simulation
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.waves_text import waves_text
 

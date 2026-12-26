@@ -181,7 +181,9 @@ The status bar says how much is selected.
 
 Meson, CMake, Cargo, Go and Node projects build and test from the Build menu,
 with errors listed in Problems. Build options, targets, Meson's wraps and what a CMake project downloads have their own
-panel. The first build asks how to set the build folder up, then goes on by itself; CMake's presets are in the Build menu.
+panel. The first build asks how to set the build folder up, then goes on by itself; CMake's presets are in the Build menu. When a
+`meson.build` or a `CMakeLists.txt` changes later, one line offers to configure again: a build does it too, but until then C and
+C++ files may show old errors.
 The status bar says how far a build is, "Build… 37 of 120". On a small machine, Settings > "Files compiled at once" limits how much of it a build takes: a number, or "As the free memory allows", which counts 2 GB for each file when a build starts. It is `build_jobs` in the settings' file. A build of more than 20 seconds ends with the two files that took the longest; Trends has them all.
 
 The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran; for Rust, Go and

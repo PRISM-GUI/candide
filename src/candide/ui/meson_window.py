@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import fnmatch
 import functools
 import logging
+import pathlib
 from collections.abc import Callable
 
 import prism
@@ -18,6 +20,11 @@ BUILDTYPES = ["debug", "debugoptimized", "release", "plain"]
 _PACKAGES = "node.packages"  # the offer to install them
 _BUILD = "build.setup"  # the offer to set the build up
 _NOT_SET_UP = "The build is not set up yet: until it is, C and C++ files may show errors that are not real."
+_OUTDATED = "build.outdated"
+_BUILD_FILES = {
+    "meson": ("meson.build", "meson_options.txt", "meson.options", "*.wrap"),
+    "cmake": ("CMakeLists.txt", "*.cmake"),
+}
 _WITHOUT_OPTIONS = ("go", "node")
 _UNREAD = ": its options and targets show after a build from Candide"  # one made outside it was not asked for them
 _PRESET_KINDS = (
@@ -29,6 +36,11 @@ _MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
 _TOOLCHAIN_FILES = [("Toolchain files", "*.cmake"), ("All files", "*")]
 
 
+def _outdated_text(changed: list[str]) -> str:
+    others = f" and {len(changed) - 1} more" if len(changed) > 1 else ""
+    return f"{changed[0]}{others} changed after the build was set up: until it is again, C and C++ files may show old errors."
+
+
 class MesonSide:
     """Held by the window, `w`: its meson_* and setup_* fields."""
 
@@ -37,6 +49,7 @@ class MesonSide:
         self._menu_target: str | None = None  # the one the menu was opened on
         self._shown_targets: tuple = ()  # as shown, for their right-click menu (row index -> target)
         self._buildtype = BUILDTYPES[0]
+        self._left_old: frozenset[str] = frozenset()  # changed build files the user does not want to take in yet
         self._after_setup: Callable[[], object] | None = None  # what waits for the folder of the open form
         window.setup_by_meson.value = self.system != "cmake"
         if self.system == "cmake":
@@ -143,6 +156,7 @@ class MesonSide:
             self._offer_packages()
         if self.system in SET_UP:
             self._offer_setup()
+            self._offer_reconfigure()
         for handle in (self.w.meson_options, self.w.meson_targets):
             handle.refresh()
         self.w._wraps.refresh()
@@ -156,6 +170,23 @@ class MesonSide:
             self.w._offers.withdraw(_BUILD)
         elif Trust().trusts(self.w.core.workspace.root):
             self.w._offers.make(Offer(_BUILD, _NOT_SET_UP, "Set up\u2026", self.show_setup))
+
+    def files_changed(self, paths) -> None:
+        names = _BUILD_FILES.get(self.system, ())
+        if any(fnmatch.fnmatchcase(pathlib.PurePosixPath(path).name, name) for path in paths for name in names):
+            self._offer_reconfigure()
+
+    def _offer_reconfigure(self) -> None:
+        """Of itself it is done by the next build; the C and C++ files show the old errors until then."""
+        changed = self.call("outdated") or []
+        if not changed or self._left_old.issuperset(changed) or not Trust().trusts(self.w.core.workspace.root):
+            self.w._offers.withdraw(_OUTDATED)
+            return
+        self.w._offers.make(Offer(
+            _OUTDATED, _outdated_text(changed), "Configure again",
+            lambda: self.w._run_command(self.command("reconfigure"), worker=self.w.core.builder),
+            "Not now", kept=False, refuse=lambda: setattr(self, "_left_old", frozenset(changed)), first=True,
+        ))
 
     def _offer_packages(self) -> None:
         if not (command := self.w.core.commands.run("node.lacks")):

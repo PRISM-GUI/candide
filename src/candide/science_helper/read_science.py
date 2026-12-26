@@ -11,7 +11,6 @@ Both: {"missing": package} without the package that reads it, {"failed": why}.
 
 import json
 import os
-import re
 import sys
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))

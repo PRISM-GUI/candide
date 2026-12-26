@@ -1947,6 +1947,7 @@ def test_the_build_menu_builds_and_the_panel_shows_it(tmp_path):
 
     (tmp_path / "hello.c").write_text("int x;\n")
     core = open_workspace(tmp_path)
+    core.commands.command("meson.outdated")(lambda: [])
     core.commands.command("meson.model")(lambda: BuildModel(tmp_path / "b"))
     window = build_window(core)
     _fake_build(window, ["[1/1] Compiling", "../hello.c:1:3: error: x"])
@@ -2028,6 +2029,7 @@ def test_run_test_lists_the_tests_and_runs_the_chosen_one(tmp_path):
     window = _window_with_files(tmp_path, ["hello.c"])
     ran = []
     commands = window.core.commands
+    commands.command("meson.outdated")(lambda: [])
     commands.command("meson.model")(
         lambda: BuildModel(
             tmp_path / "builddir", tests=(Test("alpha", ()), Test("beta", ()))
@@ -2205,6 +2207,7 @@ def test_the_build_panel_offers_to_set_up_a_folder_until_there_is_one(tmp_path):
 
     window = _window_with_files(tmp_path, ["hello.c"])
     models = [None]
+    window.core.commands.command("meson.outdated")(lambda: [])
     window.core.commands.command("meson.model")(lambda: models[-1])
     try:
         with prism.headless(window, timeout=10) as app:
@@ -2225,6 +2228,7 @@ def test_the_meson_panel_shows_the_folder_and_acts_on_it(tmp_path):
     window = _window_with_files(tmp_path, ["hello.c"])
     calls = []
     commands = window.core.commands
+    commands.command("meson.outdated")(lambda: [])
     commands.command("meson.model")(
         lambda: BuildModel(
             tmp_path / "builddir",

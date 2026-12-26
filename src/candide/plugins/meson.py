@@ -8,7 +8,7 @@ from candide.core.files import save_text
 from candide.core.workspace import BuildFolder
 from candide.plugins import gcov_coverage
 from candide.plugins.meson_jobs import Finished, RunResult
-from candide.plugins.build_model import BuildModel, ReadText, python_paths
+from candide.plugins.build_model import BuildModel, ReadText, json_list, python_paths
 from candide.plugins.build_plugin import BuildPlugin
 from candide.plugins.meson_model import files_of_tests, read_model
 from candide.plugins.meson_wraps import (
@@ -18,6 +18,7 @@ from candide.plugins.meson_wraps import (
     read_wraps,
     restore_keys,
 )
+from candide.plugins.stale_build import changed_since
 from candide.plugins.test_reports import with_reports
 
 WRAPS_CHANNEL = "wraps"  # in no panel: a wrap command must not clear the output of a running build
@@ -99,6 +100,11 @@ class MesonPlugin(BuildPlugin):
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
         return with_reports(read_model(folder, self._core.runner.read_text), self._core.workspace.root)
+
+    def _changed_files(self, folder: pathlib.Path) -> list[str]:
+        files = json_list(self._core.runner.read_text, folder / "meson-info" / "intro-buildsystem_files.json")
+        # Not meson-info.json, which a failed run writes too; ninja compares with this one as well.
+        return changed_since(self._core.workspace.root, map(str, files), folder / "build.ninja")
 
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
         return [*meson_program(), "compile", "-C", str(folder), *self._jobs_asked(), *targets]

@@ -15,6 +15,8 @@ from candide.core.workspace import BuildFolder
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.cmake_model import (
+    input_files,
+    last_reply,
     CONFIGURATION,
     COVERAGE,
     FLAGS,
@@ -33,6 +35,7 @@ from candide.plugins.cmake_dependencies import Dependency, read_dependencies
 from candide.plugins.cmake_presets import Preset, read_presets
 from candide.plugins.meson import ninja_env
 from candide.plugins.meson_jobs import RunResult
+from candide.plugins.stale_build import changed_since
 from candide.plugins.test_reports import with_reports
 
 _LOGGER = logging.getLogger(__name__)
@@ -263,6 +266,9 @@ class CMakePlugin(BuildPlugin):
 
     def _config(self, folder: pathlib.Path, flag: str) -> list[str]:
         return [part for name in self._build.configuration(folder) for part in (flag, name)]
+
+    def _changed_files(self, folder: pathlib.Path) -> list[str]:
+        return changed_since(self._root, input_files(folder, self._core.runner.read_text), last_reply(folder))
 
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
         jobs = [] if (folder / "build.ninja").is_file() else ["--parallel", *([str(most)] if (most := self._most_at_once) else [])]  # make builds one at a time else

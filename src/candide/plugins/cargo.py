@@ -15,7 +15,7 @@ from candide.core.ansi import OWN_COLOURS
 from candide.core.rust_coverage import Counter
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
-from candide.plugins.build_model import BuildModel, Option, ReadText, Target, Test, TestResult
+from candide.plugins.build_model import BuildModel, Option, ReadText, Target, Test
 from candide.plugins.cargo_messages import FORMAT, Messages
 from candide.plugins.cargo_project import (
     DEFAULT, CargoProject, Crate, feature_flags, feature_names, on_by_default, own_harness, profile_flags, profiles_of, project_of,

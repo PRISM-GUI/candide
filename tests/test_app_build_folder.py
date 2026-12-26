@@ -84,3 +84,36 @@ def test_setting_the_build_up_is_offered_until_it_is_done(tmp_path, monkeypatch)
     finally:
         window.close()
 
+
+
+def test_configuring_again_is_offered_when_a_build_file_changed(tmp_path, monkeypatch):
+    (tmp_path / "meson.build").write_text("project('p', 'cpp')\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    changed, ran = [], []
+    call = window._meson.call
+    monkeypatch.setattr(window._meson, "call", lambda action: list(changed) if action == "outdated" else call(action))
+    monkeypatch.setattr(window, "_run_command", lambda command, /, **_given: ran.append(command))
+
+    def told(*paths):
+        _on_logic_thread(window, app, lambda: window._meson.files_changed(paths))
+        return window.of_there.value and "changed after the build" in window.of_text.value
+
+    try:
+        with prism.headless(window, timeout=20) as app:
+            assert not told("meson.build")
+            changed.append("meson.build")
+            assert not told("a.cpp")
+            assert told("a.cpp", "meson.build") and window.of_text.value.startswith("meson.build changed")
+            window.of_no.value += 1
+            app.wait_until(lambda: "changed after" not in window.of_text.value or not window.of_there.value, 5)
+            assert not told("meson.build")  # said no: not asked again for the same file
+            changed.append("src/meson.build")
+            assert told("src/meson.build") and "and 1 more" in window.of_text.value
+            window.of_yes.value += 1
+            app.wait_until(lambda: ran == ["meson.reconfigure"], 5)
+            assert told("src/meson.build")
+            changed.clear()
+            assert not told("meson.build")
+    finally:
+        window.close()

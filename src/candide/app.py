@@ -77,7 +77,7 @@ from candide.ui.names_offered import NamesOffered, opens_after
 from candide.ui.other_places import OtherPlaces
 from candide.ui.peek_side import PeekSide
 from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
-from candide.ui.github_window import ISSUES, PULLS, RELEASES, RUNS, GitHubRows, GitHubSide, is_github_key, thread_title
+from candide.ui.github_window import GitHubRows, GitHubSide, is_github_key, thread_title
 from candide.plugins.github_model import VERDICTS
 from candide.plugins.hdl_project import is_source
 from candide.ui.pull_review_view import ReviewFiles
@@ -2767,6 +2767,7 @@ class _Window(prism.Model):
         self._page_pictures.files_changed(paths)
         self._notebooks.files_changed(paths)
         self._file_pages.files_changed(paths)
+        self._meson.files_changed(paths)
         self._waves.files_changed(paths)
         shown = {path: document.text for path, document in self._documents.items()}
         keep = self._modified | self._library

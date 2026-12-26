@@ -58,6 +58,7 @@ class BuildPlugin:
             "folders": (self.folders, False),
             "model": (self.model, False),
             "tests": (self.tests, False),
+            "outdated": (self.outdated, False),
             "select": (self.select, True),
             "setup": (self.setup, True),
             "build": (self.build, True),
@@ -93,6 +94,16 @@ class BuildPlugin:
     def _compiler(self, folder: pathlib.Path) -> tuple[str, str]:
         """Its id and program."""
         return "", ""
+
+    def _changed_files(self, folder: pathlib.Path) -> list[str]:
+        """Those the folder was made from that are newer than it."""
+        return []
+
+    def outdated(self) -> list[str]:
+        """The build files (meson.build, CMakeLists.txt...) changed since the active folder was made. A build, or
+        reconfigure, takes them in; until then errors shown in C and C++ files may be old ones."""
+        folder = self._core.workspace.active_build
+        return [] if folder is None else self._changed_files(folder.path)
 
     def tests(self) -> list[str]:
         """List the tests of the active build folder."""

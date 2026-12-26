@@ -486,3 +486,20 @@ def test_what_a_python_test_lacks_is_said(project):
     core.commands.run("meson.setup", name="b")
     ran = core.commands.run("meson.test")
     assert ran.not_found == ("surely_not_there",) and "not installed: surely_not_there" in str(ran)
+
+
+@needs_meson
+@pytest.mark.timeout(120)
+def test_the_build_files_changed_since_the_folder_was_made_are_told(project):
+    core = _core(project)
+    assert core.commands.run("meson.outdated") == []
+    core.commands.run("meson.setup", name="b")
+    assert core.commands.run("meson.outdated") == []
+    file = project / "meson.build"
+    file.write_text(file.read_text() + "nonsense(\n")
+    assert core.commands.run("meson.outdated") == ["meson.build"]
+    assert core.commands.run("meson.reconfigure").exit_code != 0
+    assert core.commands.run("meson.outdated") == ["meson.build"]  # it was not taken in
+    file.write_text(file.read_text().replace("nonsense(\n", "\n"))
+    assert core.commands.run("meson.reconfigure").exit_code == 0
+    assert core.commands.run("meson.outdated") == []

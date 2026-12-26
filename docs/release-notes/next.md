@@ -42,6 +42,7 @@ Not released yet. It needs prism-gui 0.1.18.
   `pip install` lines of its CI. This works for the Python tests of Meson and CMake projects too.
 - The Python part of a library in another language is found: when the opened folder is no Python project and one folder below it is (`python/`, `crates/demo-py`), its
   environment, packages and pytest settings are the project's.
+- When a `meson.build` or `CMakeLists.txt` changes after the build was set up (you edited it, or pulled), one line offers to configure again. Until then C and C++ files may show old errors. A build does it too.
 - C and C++ files of a project built with GCC no longer show "Unknown argument" on their first line: options that only the project's own compiler knows are its business.
 - Builds use the project's Python environment, as the Terminal panel does: Meson and CMake find the Python that has the project's packages. An older build
   folder keeps the Python it was made with until "Reconfigure".

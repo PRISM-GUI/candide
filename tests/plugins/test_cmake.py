@@ -319,3 +319,17 @@ def test_an_agents_build_preset_loads_nothing_either(opened, with_loads, as_agen
     assert [as_agent(core, "cmake.build_preset", name=name).exit_code for name in ("lib", "whole")] == [0, 0]
     assert _ran(with_loads) == []
     assert core.commands.run("cmake.build_preset", name="hidden").exit_code == 0 and _ran(with_loads) == ["ran-flash"]
+
+
+def test_the_build_files_changed_since_the_folder_was_made_are_told(opened, project):
+    run = opened().commands.run
+    run("cmake.setup", name="build")
+    assert run("cmake.outdated") == []
+    file = project / "CMakeLists.txt"
+    file.write_text(file.read_text() + "message(FATAL_ERROR no)\n")
+    assert run("cmake.outdated") == ["CMakeLists.txt"]
+    assert run("cmake.reconfigure").exit_code != 0
+    assert run("cmake.outdated") == ["CMakeLists.txt"]
+    file.write_text(file.read_text().replace("FATAL_ERROR no", "STATUS yes"))
+    assert run("cmake.reconfigure").exit_code == 0
+    assert run("cmake.outdated") == []
