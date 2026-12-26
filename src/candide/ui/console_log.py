@@ -52,6 +52,19 @@ def _tone_spans(text: str, spans: list[Span], tone: str) -> list[Span]:
     return [(0, len(text.encode()), style)] if style and text and not has_colour else []
 
 
+def _styled(raw: str, tone: str, decoder, bases: list[pathlib.Path], root: pathlib.Path, also: Callable[[str], list] = lambda _text: []) -> tuple[str, list[Span]]:
+    text, decoded = decoder.line(raw)
+    decoded = _file_links(list(decoded), root)
+    spans = decoded + _link_spans(text, decoded, [*also(text), *find_links(text, bases, root)])
+    return text, spans + _tone_spans(text, decoded, tone)
+
+
+def styled_lines(raw_lines: list[str], bases: list[pathlib.Path], root: pathlib.Path, also: Callable[[str], list]) -> list[tuple[str, list[Span]]]:
+    """A whole output as the rows of a log. `also` finds links besides those to files."""
+    decoder = prism.AnsiDecoder()
+    return [_styled(raw, "normal", decoder, bases, root, also) for raw in raw_lines]
+
+
 class ConsoleLog:
     """Writes one console's lines into `document`; one decoder per run keeps colour across batches.
 
@@ -104,14 +117,7 @@ class ConsoleLog:
         for raw in raw_lines[:-MAX_LINES]:  # not shown, but a colour opened there goes on
             if "\x1b" in raw:
                 self._decoder.line(raw)
-        self._append([self._styled(raw, tone, bases) for raw in raw_lines[-MAX_LINES:]])
-
-    def _styled(self, raw: str, tone: str, bases: list[pathlib.Path]) -> tuple[str, list[Span]]:
-        text, decoded = self._decoder.line(raw)
-        decoded = _file_links(list(decoded), self._root)
-        links = find_links(text, bases, self._root)
-        spans = decoded + _link_spans(text, decoded, links)
-        return text, spans + _tone_spans(text, decoded, tone)
+        self._append([_styled(raw, tone, self._decoder, bases, self._root) for raw in raw_lines[-MAX_LINES:]])
 
     def _append(self, lines: list[tuple[str, list[Span]]]) -> None:
         self._document.append(lines, max_lines=MAX_LINES)

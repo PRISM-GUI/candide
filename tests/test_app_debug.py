@@ -708,7 +708,7 @@ def test_a_library_editor_is_built_read_only_and_the_project_one_is_not(long_pro
             window._build_document(project_view, "long.py")
 
             assert library_view.editors == [{"read_only": True}]
-            assert project_view.editors == [{}]
+            assert len(project_view.editors) == 1 and "read_only" not in project_view.editors[0]
     finally:
         window.close()
 

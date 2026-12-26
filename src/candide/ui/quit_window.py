@@ -93,7 +93,7 @@ class QuitSide:
 
     def _lost(self) -> str:
         w = self.w
-        return question(w._modified, w._review.unsaved_paths(), w._terminals.busy_names(), w._notebooks.running())
+        return question(w._modified, w._review.unsaved_paths(), w._terminals.busy_names(), [*w._notebooks.running(), *w._scripts.running()])
 
     def _ask(self, text: str) -> bool:
         w = self.w

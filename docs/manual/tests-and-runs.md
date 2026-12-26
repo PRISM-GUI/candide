@@ -52,7 +52,7 @@ see them with `run.own_commands` and run one with `run.own`, once you agree.
 clock's: a function that waits (a download, a sleep, another thread) counts too. "Stop" ends the program and shows what it did until then;
 "Run Again" measures again. The Python processes it starts (`multiprocessing`, `subprocess`) are measured too, together under one name beside its threads.
 
-"Profile Cell", in the Notebook menu, runs the chosen cell in its kernel, with what the others left there, and shows the same for it. "Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
+"Profile Cell", in the Cells menu, runs the chosen cell in its kernel, with what the others left there, and shows the same for it. "Profile", in the right-click menu of the Tests panel, does it for one pytest test, or a file of them; what pytest itself does is one box. For a
 test of Meson, CMake, Cargo or Go it uses `perf`, as below; "Debug", beside it, builds and debugs that test's program with its arguments, folder and environment.
 
 "Run > Profile a Running Program…" looks for ten seconds into one that runs already, and leaves it running: with `perf`, or from inside for a

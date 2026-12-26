@@ -173,6 +173,9 @@ class FileMoves:
         for path in w._notebooks.paths():
             if now := moved(path, old, new):
                 w._notebooks.moved(path, now)
+        for path in w._scripts.paths():
+            if now := moved(path, old, new):
+                w._scripts.moved(path, now)
         diffs = w._git.renamed(old, new)
         tabs = set(w.open_files.to_list())
         names = {name: now for name in arranged.names() if (now := moved(name, old, new) or diffs.get(name)) in tabs}

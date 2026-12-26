@@ -1,5 +1,6 @@
 """Links in console output: `file:line[:col]` text that opens the file at that place."""
 
+import os
 import pathlib
 import re
 import urllib.parse
@@ -27,7 +28,7 @@ _FINDERS = [
     Finder(MSVC_LINE),
     Finder(re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)'), include_quote=True, has_column=False),
     Finder(re.compile(r"^(?P<file>[^\s:]+\.py):(?P<line>\d+): "), has_column=False),
-    Finder(re.compile(r"(?<![\w./-])(?P<file>[\w./-]+\.\w+):(?P<line>\d+)(?::(?P<col>\d+))?")),
+    Finder(re.compile(r"(?<![\w./-])(?P<file>(?:~/)?[\w./-]+\.\w+):(?P<line>\d+)(?::(?P<col>\d+))?")),
 ]
 
 
@@ -57,7 +58,8 @@ def _existing_path(
 ) -> str | None:
     if is_network_path(file):
         return None
-    candidates = (resolve(file, base) for base in bases)
+    named = os.path.expanduser(file) if file.startswith("~/") else file  # as IPython writes those of the user's folder
+    candidates = (resolve(named, base) for base in bases)
     found = next((c for c in candidates if _is_file(exists, pathlib.Path(c))), None)
     return None if found is None else shown(found, root)
 

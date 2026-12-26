@@ -139,6 +139,7 @@ from candide.ui.quit_window import QuitSide
 from candide.ui.quick_open import distinct
 from candide.ui.quick_open_window import QuickOpenSide
 from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
+from candide.ui.script_results import ScriptResults
 from candide.ui.search import Hit, use_label
 from candide.ui.search_view import HitsTree
 from candide.ui.search_window import SearchSide
@@ -423,6 +424,7 @@ class _Window(prism.Model):
         self._looks = ServerLooks(core.code_model, core.documents, self._post)
         self._spelling = SpellingSide(self)
         self._papers = PapersSide(self)
+        self._scripts = ScriptResults(self)
         self._jumps = navigation.History()
         self._quick = QuickOpenSide(self)
         self._last_panel = "files"  # folded out last
@@ -1186,6 +1188,7 @@ class _Window(prism.Model):
             self._terminals.close()
             self._herdr.close()
             self._notebooks.close()
+            self._scripts.close()
             self._file_pages.close()
             self._comparison.close()
             self._trends.stop()
@@ -1497,6 +1500,12 @@ class _Window(prism.Model):
                 "Which module is built and tested from now on?",
             )
 
+    def _cells_chosen(self, label: str) -> None:
+        if self._notebooks.shown() is not None:
+            self._notebooks.act(label)
+        else:
+            self._scripts.act(label)
+
     def _run_chosen(self, label: str) -> None:
         if label == "Run File":
             self._runs.file()
@@ -1514,6 +1523,8 @@ class _Window(prism.Model):
             self._profile.compile_time()
         elif label == "Simulate":
             self._waves.simulate()
+        elif label == "Run Selected Lines":
+            self._scripts.act(label)
         elif label == "Run Again":
             self._runs.again()
         elif label in _TEST_ITEMS:
@@ -1862,7 +1873,7 @@ class _Window(prism.Model):
             chip=self.core.chip is not None and self.core.board.now is not None and self._path is not None and is_source(self._path),
             github=self._github is not None and self._path not in self._library,
             latex=self._path is not None and self._path not in self._library and self._papers.takes(self._path),
-            paused=self._debug.is_paused_in(self._path),
+            paused=self._debug.is_paused_in(self._path), script=self._scripts.takes(self._path), cells=self._scripts.has_pieces,
             test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         )
 
@@ -1872,8 +1883,10 @@ class _Window(prism.Model):
         self._clipboard_chosen(label)
         if label in ("Debug Test at Cursor", "Show Value as Table"):
             self._debug.chosen(label)
-        elif label in _TEST_ITEMS:
+        elif label in _TEST_ITEMS or label == "Run Selected Lines":
             self._run_chosen(label)
+        elif label == "Run Cell":
+            self._scripts.act(label)
 
     def _clipboard_chosen(self, label: str) -> None:
         if label == "Paste":
@@ -1984,7 +1997,7 @@ class _Window(prism.Model):
         """Closes the window to open the folder again: agents, plugins and GitHub start with the
         folder. False, and nothing happens, when that would lose edits or end a program."""
         debugging = self.core.debugger.state.status not in ("idle", "ended")
-        busy = self._modified or self.core.output.running or debugging or self._consoles.kernel_started or self._terminals.busy or self._notebooks.busy
+        busy = self._modified or self.core.output.running or debugging or self._consoles.kernel_started or self._terminals.busy or self._notebooks.busy or bool(self._scripts.running())
         if busy or not self.may_reopen:
             return False
         self.reopening = True
@@ -2077,9 +2090,9 @@ class _Window(prism.Model):
         return [(name, title, without_its_keys(build), icon) for name, title, build, icon in self.core.panels.dock_panels()]
 
     def _keys_of_the_notebook(self) -> dict:
-        if self._notebooks.shown() is None:
+        if self._notebooks.shown() is None and not self._scripts.has_pieces:
             return {}
-        return {key: lambda: None for item in menus.items() if item.needs == "notebook" and (key := self._keys.get(item.id))}
+        return {key: lambda: None for item in menus.items() if item.needs in ("notebook", "cells") and (key := self._keys.get(item.id))}
 
     def _build_document(self, vb, path: str) -> None:
         if path == START_KEY:
@@ -2154,6 +2167,8 @@ class _Window(prism.Model):
             )
         elif document is not None and self._papers.takes(path):
             vb.vstack(lambda: (self._papers.build(vb, path, document), vb.context_menu(self.editor_menu)))
+        elif self._scripts.takes(path):
+            vb.vstack(lambda: (self._scripts.build(vb, path, document), vb.context_menu(self.editor_menu)))
         elif document is not None:
             vb.vstack(
                 lambda: (vb.code_editor(document), vb.context_menu(self.editor_menu))
@@ -2373,6 +2388,7 @@ class _Window(prism.Model):
             self._set_typing(path)
             self._wire_project_document(source, name)
             self._show_project_file(path)
+            self._scripts.read(path)
         return source
 
     def _wire_project_document(self, source, name: OpenName) -> None:
@@ -2513,6 +2529,7 @@ class _Window(prism.Model):
             self._looks.forget(path)
             self._spelling.forget(path)
             self._papers.closed(path)
+            self._scripts.closed(path)
         self._tabs.closed(gone & self._documents.keys())
         kept = gone & self._modified
         for path in gone - kept:
@@ -2537,6 +2554,7 @@ class _Window(prism.Model):
         self._neovim.edited(path)
         self._git.edited(path)
         self._outline.edited(path)
+        self._scripts.edited(path)
         self._look_again(path)
         # simplify: rendered on each change; cmark parses a README in well under a
         # millisecond. Debounce if a long document makes typing lag.
@@ -2601,6 +2619,7 @@ class _Window(prism.Model):
             self.light = light
             self._page_pictures.draw_again()
             self._notebooks.draw_again()
+            self._scripts.draw_again()
             self._agents.set_light(light)
             self._chip.draw_lines()
 
@@ -2970,8 +2989,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         build_menu_there = prism.field(False)
         run_menu = prism.menu("&Run", [])
         run_menu_there = prism.field(False)
-        notebook_menu = prism.menu("&Notebook", [])
-        notebook_menu_there = prism.field(False)
+        cells_menu = prism.menu("&Cells", [])
+        cells_menu_there = prism.field(False)
         notebook_cell_menu = prism.context_menu(notebook_items())
         debug_menu = prism.menu("&Debug", [])
         debug_menu_there = prism.field(False)

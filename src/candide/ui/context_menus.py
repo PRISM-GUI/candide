@@ -3,7 +3,7 @@
 from candide.core.text_edits import between
 from candide.ui.git_view import DIFF
 from candide.ui.kept_rows import TAKE_BACK
-from candide.ui.menus import NOTEBOOK_MENU, SEPARATOR
+from candide.ui.menus import CELLS_MENU, SEPARATOR
 from candide.ui.review_window import PREFIX as REVIEW
 from candide.ui.tests_panel import ASK
 
@@ -38,12 +38,15 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
 
 
 def editor_items(
-    markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, chip: bool = False, test: bool = False, github: bool = False, latex: bool = False, paused: bool = False
+    markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, chip: bool = False, test: bool = False, github: bool = False, latex: bool = False, paused: bool = False,
+    script: bool = False, cells: bool = False,
 ) -> list[str]:
-    """`test`: the line clicked is in one. `paused`: the program one debugs is, in this file."""
+    """`test`: the line clicked is in one. `paused`: the program one debugs is, in this file. `script`: in Python, `cells`: with "# %%" lines."""
     return [
         *(["Show Value as Table", "-"] if paused else []),
         *(["Run Test at Cursor", "Debug Test at Cursor", "-"] if test else []),
+        *(["Run Cell"] if cells else []),
+        *(["Run Selected Lines", "-"] if script else []),
         "Go to Definition",
         "Find References",
         "Rename Symbol…",
@@ -95,4 +98,4 @@ def selected_words(lines: list[str], selection) -> str:
 
 def notebook_items() -> list[str]:
     """What the menu bar has for a notebook."""
-    return [item if item == SEPARATOR else item.text for item in NOTEBOOK_MENU]
+    return [item if item == SEPARATOR else item.text for item in CELLS_MENU]

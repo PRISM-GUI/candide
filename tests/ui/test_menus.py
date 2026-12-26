@@ -78,6 +78,6 @@ def test_no_separator_is_left_alone():
 
 
 def test_every_need_is_known():
-    known = menus.GREYED | {"", "builds", "build_folders", "targets", "programs", "checks", "wipes", "profiles", "modules", "boards", "board_debug", "perf", "simulates", "board", "flash", "runs", "no_build", "presets", "cpp", "latex", "python", "review", "git", "pull", "diff", "file_diff", "github", "template", "file_changes", "notebook", "kept"}
+    known = menus.GREYED | {"", "builds", "build_folders", "targets", "programs", "checks", "wipes", "profiles", "modules", "boards", "board_debug", "perf", "simulates", "board", "flash", "runs", "no_build", "presets", "cpp", "latex", "python", "review", "git", "pull", "diff", "file_diff", "github", "template", "file_changes", "notebook", "script", "cells", "kept"}
     needs = {item.needs for menu in menus.BAR.values() for item in menu if item != "-"}
     assert {need for need in needs - known if not need.startswith("panel.")} == set()

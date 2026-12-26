@@ -3754,6 +3754,7 @@ def test_the_run_menu_lists_its_entries():
         "Run File",
         "Run Target…",
         "Run Options…",
+        "Run Selected Lines",
         "Profile File",
         "Profile Target…",
         "Profile a Running Program…",

@@ -15,6 +15,7 @@ _MOST_CELLS = 50
 _MOST_TEXT = 6000  # characters of a source or a result
 _MOST_SECONDS = 600
 _OPEN_SECONDS = 20
+_READ_SECONDS = 3
 _PAUSE = 0.05
 
 
@@ -33,7 +34,7 @@ class NotebookTools:
         def read() -> dict:
             cells = tab.book.cells
             shown = range(max(first, 1) - 1, min(len(cells), max(first, 1) - 1 + min(max(count, 1), _MOST_CELLS)))
-            return {"cells": len(cells), "kernel": self._kernel(tab), "shown": [self._said(tab, at) for at in shown]}
+            return {"cells": len(cells), "kernel": self._state(tab.session), "shown": [self._said(tab, at) for at in shown]}
 
         return self._ask(read)
 
@@ -49,8 +50,7 @@ class NotebookTools:
     def run(self, path: str, cells: list[str] | None = None, wait: int = 60) -> dict:
         """Run cells of a notebook, by id or number (none given: all of them), in the kernel the user sees, and give
         their results after at most `wait` seconds. An error stops those that follow."""
-        if not Trust().trusts(self.w.core.workspace.root):
-            raise ValueError("a notebook runs programs: the user must trust this folder first")
+        self._check_trust()
         tab = self._tab(path)
         side = self.w._notebooks
 
@@ -64,6 +64,43 @@ class NotebookTools:
         ran = self._ask(start)
         self._wait(lambda: not tab.session.busy or tab.session.question is not None, min(max(wait, 0), _MOST_SECONDS))
         return self._ask(lambda: self._results(tab, ran))
+
+    def run_script(self, path: str, cells: list[str] | None = None, wait: int = 60) -> dict:
+        """Run parts of a Python script of the project, those its "# %%" lines make, by name or number (none given: all of
+        them), in a kernel that keeps what they leave in memory. The user sees the results beside the script; gives them
+        after at most `wait` seconds. To change a part, edit the file, then run it again."""
+        self._check_trust()
+        side = self.w._scripts
+        if not path.endswith(".py") or path not in self.w.core.workspace.files():
+            raise ValueError(f"no Python script {path} in the project")
+        if self._ask(lambda: side.of(path)) is None:
+            self._ask(lambda: self.w._open(path, focus=False))
+            self._wait(lambda: self._ask(lambda: side.of(path)) is not None, _OPEN_SECONDS)
+        self._wait(lambda: self._ask(lambda: self._is_read(path)), _READ_SECONDS)
+
+        def start() -> tuple:
+            if (script := side.of(path)) is None:
+                raise ValueError(f"{path} cannot be shown")
+            if not script.pieces:
+                raise ValueError(f"{path} has no line that begins with # %%")
+            places = [_place(script.pieces, cell) for cell in cells] if cells else range(len(script.pieces))
+            return script, side.run_cells(path, places)
+
+        script, ran = self._ask(start)
+        session = script.session
+        self._wait(lambda: not session.busy or session.question is not None, min(max(wait, 0), _MOST_SECONDS))
+        return self._ask(lambda: {"kernel": self._state(session), "ran": [_said_of(session, run.piece.name, run.cell) for run in ran[:_MOST_CELLS]]})
+
+    def _is_read(self, path: str) -> bool:
+        """Whether the window has the file as it is on the disk, where the agent may just have changed it, or edits of the user."""
+        try:
+            return path in self.w._modified or (self.w.core.workspace.root / path).read_text(encoding="utf-8") == self.w._documents[path].text
+        except (OSError, ValueError, KeyError):
+            return True
+
+    def _check_trust(self) -> None:
+        if not Trust().trusts(self.w.core.workspace.root):
+            raise ValueError("this runs programs: the user must trust this folder first")
 
     def _tab(self, path: str):
         """The notebook, read. ValueError when there is none."""
@@ -106,11 +143,12 @@ class NotebookTools:
 
     def _results(self, tab, ran: list[dict]) -> dict:
         places = [at for cell in ran if (at := tab.book.index(cell)) is not None]
-        why = f"the project's Python has no {tab.session.missing}" if tab.session.missing else tab.session.trouble
-        return {"kernel": why or self._kernel(tab), "ran": [self._said(tab, at, source=False) for at in places[:_MOST_CELLS]]}
+        return {"kernel": self._state(tab.session), "ran": [self._said(tab, at, source=False) for at in places[:_MOST_CELLS]]}
 
-    def _kernel(self, tab) -> str:
-        session = tab.session
+    @staticmethod
+    def _state(session) -> str:
+        if session.missing or session.trouble:
+            return f"the project's Python has no {session.missing}" if session.missing else session.trouble
         if session.question is not None:
             return f"waits for the user to answer in the window: {session.question.prompt}"
         return "not started" if not session.alive else "running" if session.busy else "idle"
@@ -122,9 +160,26 @@ class NotebookTools:
             said["source"] = _cut(nb.source_of(cell))
         if cell["cell_type"] != "code":
             return said
-        session = tab.session
-        state = "running" if cell is session.running else "waiting" if any(cell is each for each in session.waiting) else ""
-        return said | {"run": state or cell.get("execution_count"), "results": [_cut(notebook_page.as_text(each)) for each in nb.outputs_of(cell)[:_MOST_CELLS]]}
+        return said | _run_of(tab.session, cell)
+
+
+def _run_of(session, cell: dict) -> dict:
+    state = "running" if cell is session.running else "waiting" if session.waits(cell) else ""
+    return {"run": state or cell.get("execution_count"), "results": [_cut(notebook_page.as_text(each)) for each in nb.outputs_of(cell)[:_MOST_CELLS]]}
+
+
+def _said_of(session, name: str, cell: dict) -> dict:
+    return {"name": name, **_run_of(session, cell)}
+
+
+def _place(pieces: list, cell: str) -> int:
+    """Of the part with this name, else with this number."""
+    names = [piece.name for piece in pieces]
+    if cell in names:
+        return names.index(cell)
+    if cell.isdecimal() and 0 < int(cell) <= len(pieces):
+        return int(cell) - 1
+    raise ValueError(f"no part {cell!r}: there are {', '.join(names)}")
 
 
 def _cut(text: str) -> str:

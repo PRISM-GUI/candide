@@ -127,6 +127,9 @@ class ConflictsSide:
     def has(self, path: str) -> bool:
         return path in self._shown
 
+    def has(self, path: str) -> bool:
+        return path in self._files
+
     def may_ask(self, path: str) -> bool:
         return self._give is not None and path in self._files
 
@@ -183,9 +186,12 @@ class ConflictsSide:
         if document is None:
             self._shown.discard(path)
         elif path not in self._files:
+            was_shown = path in self._shown
             self._shown.discard(path)
             document.set_phantom_lines([])
             document.set_line_notes([])
+            if was_shown:
+                self.w._scripts.read(path)
         else:
             conflicts = find(document.text)
             by_cells = [(0, "header", ["A notebook:", MERGE_CELLS], _WHOLE_FILE)] if conflicts and is_notebook(path) else []

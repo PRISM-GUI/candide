@@ -284,13 +284,24 @@ A Python console (IPython) in the bottom panel.
 
 An `.ipynb` file opens as a page: its text, code, tables, pictures and errors, each cell edited
 in its place. Shift+Enter runs a cell and goes to the next one, Ctrl+Enter only runs it, the arrows go from cell to
-cell, Enter or a double click edits a text, Ctrl+F finds in all of them; the chosen cell has a bar on its left, and in its corner small buttons to run, move, add and delete; the rest is in the Notebook menu and on a right click. Cells run in the project's own Python, which needs `ipykernel`: Candide offers to install it.
+cell, Enter or a double click edits a text, Ctrl+F finds in all of them; the chosen cell has a bar on its left, and in its corner small buttons to run, move, add and delete; the rest is in the Cells menu and on a right click. Cells run in the project's own Python, which needs `ipykernel`: Candide offers to install it.
 F12, Shift+F12 and F2 (definition, uses, rename) work in a cell, for all cells and the project's files; a name renamed in a file is renamed in the notebooks that use it.
 Formulas are drawn, there and wherever Mermaid is: `$ ... $` in a sentence, `$$ ... $$` alone, GitHub's ``$` ... `$`` and `math` blocks; sympy's results as well.
 In what others wrote on GitHub, a formula or a diagram that does not show all its words (`\phantom`, white letters, a link's description) stays as it is written: an agent reads that text too.
-"Notebook > Kernel" lists the other Jupyter kernels of the machine (R, Julia...). When a cell asks something (`input()`), a line under it takes the answer.
+"Cells > Kernel" lists the other Jupyter kernels of the machine (R, Julia...). When a cell asks something (`input()`), a line under it takes the answer.
 Nothing runs, and nothing is loaded from the web, when a notebook opens. A saved file only changes where you changed it.
-Agents can read cells, and change and run them once you agree (`notebook.*`).
+Agents can read cells, and change and run them once you agree (`notebook.*`). In an error, "Cell In[3], line 2" and the files it names lead there.
+
+### Running a script part by part
+
+A line `# %%` in a Python file begins a cell, as in Spyder and VS Code; what follows it on the line is its name (`# %% Plot`).
+"Run Cell" and "Run Above" are written over each. Ctrl+Enter runs the cell of the caret, Ctrl+Shift+Enter goes on to the next one; the Cells menu has the rest.
+The results show beside the script, one under another in its order: text, tables, plots, errors. They stay with their cell while you edit,
+and say "changed since" when its code is no longer what ran. A click on a name goes to the cell, and an error has the line numbers of the script.
+What a cell leaves in memory is there for the next ones, until "Restart Kernel".
+
+Without any `# %%`, select lines and press Alt+Shift+E ("Run Selected Lines", also on a right click); with nothing selected, the line of the caret runs.
+It uses the project's own Python with `ipykernel`, as notebooks do, in the script's folder.
 
 ## Agents
 

@@ -58,7 +58,10 @@ HINTS = {
         "When the user says \"this\" or \"here\", ask window.context. Show them a place you speak of with "
         "window.show_file."
     ),
-    "notebook": "Read, change and run a .ipynb with these, not through its JSON: the user sees it live.",
+    "notebook": (
+        "Read, change and run a .ipynb with these, not through its JSON: the user sees it live. notebook.run_script runs a "
+        "Python script part by part (its # %% lines), its results beside it."
+    ),
     "graph": "To find callers, callees or a module's dependencies, ask these before searching text.",
     "tests": (
         "Run pytest with tests.run, not yourself: the user sees the results too. In a Meson, CMake, "

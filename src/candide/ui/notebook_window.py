@@ -5,7 +5,6 @@ from __future__ import annotations
 import concurrent.futures
 import hashlib
 import logging
-import os
 import pathlib
 import re
 import threading
@@ -16,7 +15,6 @@ import prism
 from prism import icons
 
 from candide.core import notebook as nb
-from candide.core import page_pictures
 from candide.core.code_model import TextEdit
 from candide.core.conflicts import Conflict, find
 from candide.core.files import read_regular, write_bytes_atomic
@@ -29,24 +27,21 @@ from candide.core.kernelspecs import Kernelspec
 from candide.core.notebook_kernel import Kernel
 from candide.core.notebook_session import Session
 from candide.core.trust import Trust
-from candide.core.workspace import project_python
-from candide.plugins.run import python_env
-from candide.ui import notebook_kernels, notebook_page, page_drawings, panel_icons
+from candide.ui import notebook_kernels, panel_icons
 from candide.ui.at_caret import AtCaret
+from candide.ui.block_pictures import BlockPictures
 from candide.ui.cell_looks import CellLooks
+from candide.ui.cell_results import cell_of
 from candide.ui.cells_as_one import CellsAsOne
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text
 from candide.ui.editor_lsp import answer_of, line_of, location_at
-from candide.ui.github_window import open_web
-from candide.ui.notebook_cells import Acts, Block, CellView, Look
-from candide.ui.notebook_kernels import kernel_command
+from candide.ui.notebook_cells import Acts, CellView, Look
+from candide.ui.notebook_kernels import state_of
 from candide.ui.rename import word_at
-from candide.ui.terminal_window import project_environment
 
 _LOGGER = logging.getLogger(__name__)
 _SOON = 0.12  # seconds: what comes within them is drawn once
 _MOST_DELETED = 50
-_MOST_PICTURES = 200
 EDIT = "Edit"
 # Of the chosen cell, small, in its corner: what each does (a label of the menu, but EDIT), its icon and its words.
 _TOOLS = (
@@ -118,7 +113,7 @@ class NotebookSide:
         self._views: dict[str, CellView] = {}
         self._spare: list[CellView] = []  # their cells are gone
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-notebook")  # one: saves stay in order
-        self._painter = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-notebook-pictures")
+        self._pictures = BlockPictures(window)
         self._stopped = False
         self._kernels: list[Kernelspec] = []
         self._place = AtCaret(window.core.code_model, window._post)
@@ -126,6 +121,7 @@ class NotebookSide:
         self._actions: dict[str, Callable[[_Tab], None]] = {
             "Run Cell": self._run_chosen,
             "Run Cell and Go Down": self._run_and_go_down,
+            "Run Cells Above": lambda tab: self._run_by_hand(tab, tab.book.cells[: tab.book.index(tab.chosen)]),
             "Run All Cells": lambda tab: self._run_by_hand(tab, tab.book.cells),
             "Profile Cell": self._profile,
             "Insert Cell Above": lambda tab: self._insert(tab, 0),
@@ -450,7 +446,7 @@ class NotebookSide:
         for tab in self._tabs.values():
             if tab.session is not None:
                 tab.session.stop()
-        self._painter.shutdown(wait=False, cancel_futures=True)
+        self._pictures.close()
         self._worker.shutdown(wait=True)  # a save begun is finished
 
     def _submit(self, call: Callable, *args, then: Callable[[concurrent.futures.Future], None]) -> None:
@@ -493,7 +489,10 @@ class NotebookSide:
 
     def _make_view(self) -> CellView:
         acts = Acts(
-            self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._pressed_in, self._build_tools, self._show_page, open_web, self._complete, self._hover, self._answer,
+            self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._pressed_in, self._build_tools,
+            lambda view, block, page: self._pictures.show(self._tab_of(view).path, block, page), self._open_place,
+            lambda view: [self._file(self._tab_of(view).path).parent, self._root],
+            self._complete, self._hover, self._answer,
             self._ask_agent,
         )
         view = CellView(self.w, f"cell{len(self._views)}", acts)
@@ -545,54 +544,17 @@ class NotebookSide:
         """None for a view that is not in use."""
         return next((tab for tab in self._tabs.values() if tab.views.get(id(view.cell)) is view), None)
 
-    def _show_page(self, block: Block, page: notebook_page.Page, view: CellView) -> None:
-        """A picture that takes the place of another one is loaded first: a plot drawn again and again does not blink."""
-        new = {address: picture for address, picture in page.pictures.items() if address not in block.pictures}
-        tab = self._tab_of(view)
-
-        def turn() -> None:
-            if block.content == page.text:
-                block.doc.set_text(page.text, markdown=True)
-                self._load_pictures(tab, block, page.pictures)
-
-        if not new or not any(address.startswith(notebook_page.PICTURE) for address in block.pictures):
-            turn()
-            return
-        block.pictures = {**block.pictures, **new}
-        self._painter.submit(self._give_pictures, tab.path, block.doc, new).add_done_callback(lambda _done: self.w._post(turn))
-
-    def _load_pictures(self, tab: _Tab, block: Block, pictures: dict[str, notebook_page.Picture]) -> None:
-        inside = lambda address: address.startswith(notebook_page.PICTURE) or page_pictures.is_web(address)
-        named = {address: None for address in block.doc.images() if not inside(address)}
-        wanted = dict([*pictures.items(), *named.items()][:_MOST_PICTURES])
-        for address in block.pictures.keys() - wanted.keys():
-            block.doc.set_image(address, None)
-        new = {address: picture for address, picture in wanted.items() if address not in block.pictures}
-        block.pictures = wanted
-        for address, picture in new.items():
-            self._painter.submit(self._give_picture, tab.path, block.doc, address, picture)
-
     def draw_again(self) -> None:
         """The window became light, or dark."""
         for path, tab in self._tabs.items():
-            for doc, address in [(block.doc, address) for view in tab.views.values() for block in view.blocks.values() for address in block.pictures]:
-                if page_drawings.is_drawn(address):
-                    self._painter.submit(self._give_picture, path, doc, address, None)
+            self._pictures.draw_again(path, [block for view in tab.views.values() for block in view.results.blocks.values()])
 
-    def _give_pictures(self, path: str, doc, pictures: dict[str, notebook_page.Picture]) -> None:
-        for address, picture in pictures.items():
-            self._give_picture(path, doc, address, picture)
-
-    def _give_picture(self, path: str, doc, address: str, picture: notebook_page.Picture | None) -> None:
-        try:
-            if picture is None:
-                image = page_drawings.load(address, self._root / path, self._root, light=self.w.light)
-            else:
-                image = page_pictures.image_of(picture.content())
-            if not self._stopped:
-                doc.set_image(address, *image)
-        except (OSError, ValueError) as error:  # its words show
-            _LOGGER.info("no picture for %s in %s: %s", address, path, error)
+    def _open_place(self, view: CellView, target: str, said: str) -> None:
+        """That an error names: a line of a cell, or of a file."""
+        if (place := cell_of(target)) is not None and (tab := self._tab_of(view)) is not None:
+            self.go_to_number(tab.path, *place)
+        else:
+            self.w._open_link(target, said)
 
     def _chosen_in(self, view: CellView) -> None:
         """The keyboard came to it."""
@@ -884,7 +846,7 @@ class NotebookSide:
         kind = tab.chosen["cell_type"]
         tab.about.value = f"Cell {(at or 0) + 1} of {len(tab.book.cells)}, {_KIND_WORDS.get(kind, kind)}"
         kernel = self._kernel_of(tab)
-        tab.state.value = _state_of(session, kernel.title if kernel is not None else tab.book.language[:20].capitalize())
+        tab.state.value = state_of(session, kernel.title if kernel is not None else tab.book.language[:20].capitalize())
         note = f"The project's Python has no {session.missing}, which running a notebook needs." if session.missing else session.trouble
         beside = self._sides_taken(tab)
         by_git = self._said_by_git(tab) or ("both sides changed more than the text of a cell: its title says what was kept" if beside else "")
@@ -1101,10 +1063,7 @@ class NotebookSide:
             tab.session.restart()
 
     def _start_kernel(self, tab: _Tab, hear: Callable[[dict], None]) -> Kernel:
-        environment = {**python_env(self.w.core), **project_environment(project_python(self._root), os.environ)}
-        kernel = self._kernel_of(tab)
-        described = [kernel.described()] if kernel is not None else []
-        return Kernel([*kernel_command(self._root), *described], self._file(tab.path).parent, hear, environment)
+        return notebook_kernels.start(self.w.core, self._file(tab.path).parent, hear, self._kernel_of(tab))
 
     def _session_changed(self, tab: _Tab) -> None:
         if tab.book is None or self._stopped:
@@ -1129,7 +1088,7 @@ class NotebookSide:
         tab.asked = tab.session.question
         self._draw(tab)
         if tab.asked is not None and tab.at_hand and self.shown() is tab and id(tab.session.running) in tab.views:
-            tab.views[id(tab.session.running)].focus_answer()
+            tab.views[id(tab.session.running)].results.focus_answer()
 
     def _answer(self, view: CellView, text: str) -> None:
         tab = self._tab_of(view)
@@ -1137,18 +1096,6 @@ class NotebookSide:
             tab.session.answer(text)
             if tab.at_hand:
                 tab.view.code.focus()
-
-
-def _state_of(session: Session, language: str) -> str:
-    if not session.alive:
-        return f"{language}, not started"
-    if not session.ready:
-        return f"{language}, starting"
-    if session.running is None:
-        return f"{language}, idle"
-    if session.question is not None:
-        return f"{language}, waits for your answer"
-    return f"{language}, running" + (f", {len(session.waiting)} waiting" if session.waiting else "")
 
 
 def _places(view: CellView, words: str) -> list[tuple[int, int, int, int]]:

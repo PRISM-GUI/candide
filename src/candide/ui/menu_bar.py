@@ -57,7 +57,7 @@ class MenuBar:
         there = self._there()
         for menu, items in menus.BAR.items():
             shown = menus.prism_items(items, self._keys, there)
-            if menu == "notebook_menu" and shown:
+            if menu == "cells_menu" and "notebook" in there:
                 shown += self.w._notebooks.kernel_items()
             if shown != self._shown.get(menu):
                 self._shown[menu] = shown
@@ -103,6 +103,8 @@ class MenuBar:
             "bookmarks": bool(w.core.bookmarks.paths()),
             "file_changes": w._changes.can_undo,
             "notebook": w._notebooks.shown() is not None,
+            "script": w._scripts.takes(w.current_path),
+            "cells": w._notebooks.shown() is not None or w._scripts.has_pieces,
             "tests": w._tests is not None,
             "debugging": w.core.debugger.state.status not in ("idle", "ended"),
         }
@@ -137,7 +139,7 @@ class MenuBar:
             "build_menu": w._build_chosen,
             "run_menu": w._run_chosen,
             "debug_menu": w._debug.chosen,
-            "notebook_menu": w._notebooks.act,
+            "cells_menu": w._cells_chosen,
         }[menu](text)
 
     def _view_chosen(self, label: str) -> None:

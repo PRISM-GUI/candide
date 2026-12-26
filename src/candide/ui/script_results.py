@@ -1,0 +1,440 @@
+"""A Python script run piece by piece in a kernel, the pieces its `# %%` lines make, and their results beside it."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+
+import prism
+from prism import icons
+
+from candide.core import notebook as nb
+from candide.core.notebook_session import Session
+from candide.core.script_cells import Piece, Sent, as_sent, piece_at, pieces, same_pieces
+from candide.core.trust import Trust
+from candide.ui import notebook_kernels, notebook_page, panel_icons
+from candide.ui.block_pictures import BlockPictures
+from candide.ui.cell_results import Calls, CellResults, cell_of
+from candide.ui.context_menus import selected_lines
+from candide.ui.notebook_kernels import state_of
+
+RUN, RUN_ABOVE = "Run Cell", "Run Above"  # the words above a piece
+_SOON = 0.12  # seconds: what comes within them is drawn once
+_AFTER_TYPING = 0.4
+_NO_PIECES = "Write a line \"# %%\" above a part of the script to run it alone, or select lines and run them"
+_TOOLS = (
+    ("Interrupt", panel_icons.STOP, "Stop what runs"),
+    ("Restart Kernel", icons.debug_restart, "Start again with nothing in memory"),
+    ("Clear All Results", icons.clear_all, "Clear the results"),
+    ("Hide", icons.close, "Hide the results: running a cell shows them again"),
+)
+
+
+@dataclass
+class _Run:
+    """A piece, or lines that were chosen, as last run."""
+
+    piece: Piece
+    sent: Sent
+    view: _RunView
+    cell: dict
+    now: Piece | None = None  # the piece as the script has it now; None for chosen lines
+
+
+@dataclass
+class _Script:
+    path: str
+    shown: object
+    state: object
+    names: object  # of the views, from the top
+    tools: dict[str, object]
+    session: Session
+    pieces: list[Piece] = field(default_factory=list)
+    runs: dict[int, _Run] = field(default_factory=dict)  # by their place among `pieces`
+    lines: _Run | None = None  # chosen lines, the last ones
+    last: _Run | None = None  # asked for by the user: brought into sight
+    wanted: Callable[[], None] = lambda: None  # runs again what the kernel lacked a package for
+    asked: object = None  # the question the keyboard went to
+    drawing: bool = False
+    reading: threading.Timer | None = None
+
+    def in_order(self) -> list[_Run]:
+        return [self.runs[at] for at in sorted(self.runs)] + [self.lines] * (self.lines is not None)
+
+
+class _RunView:
+    """Used again for another piece when its own is gone: a window keeps the documents it made."""
+
+    def __init__(self, window, name: str, go_to: Callable[[_RunView], None], calls: Calls):
+        make = lambda what, made: window.new_field(made, f"{name}_{what}")
+        self.name = name
+        self.title = make("title", prism.button("", flat=True, tooltip="Go to it in the script"))
+        self.said = make("said", prism.label(""))
+        self.count = make("count", prism.label(""))
+        self.brought = make("brought", prism.field(0))
+        self.results = CellResults(window, name, calls)
+        self.title.observe(lambda _clicks: go_to(self))
+
+    def build(self, vb) -> None:
+        def content() -> None:
+            vb.hstack(lambda: (vb.widget(self.count), vb.widget(self.title), vb.widget(self.said), vb.spacer()))
+            self.results.build(vb)
+
+        vb.part(content, reveal=self.brought)
+
+    def show(self, run: _Run, state: str, question) -> None:
+        name = run.piece.name if run.now is None else run.now.name
+        self.title.text = name or "Cell"
+        self.said.value = "changed since" if run.now is not None and run.now.text != run.piece.text else ""
+        self.count.value = notebook_page.margin(run.cell, state)
+        self.results.show(nb.outputs_of(run.cell), question)
+
+
+class ScriptResults:
+    """Held by the window, `w`. Its thread only."""
+
+    def __init__(self, window):
+        self.w = window
+        self._root = window.core.workspace.root
+        self._scripts: dict[str, _Script] = {}
+        self._pictures = BlockPictures(window)
+        self._views: dict[str, _RunView] = {}
+        self._spare: list[_RunView] = []
+        self._made = 0
+        self._stopped = False
+        self._actions: dict[str, Callable[[_Script], None]] = {
+            "Run Cell": lambda script: self._run_here(script),
+            "Run Cell and Go Down": lambda script: self._run_here(script, go_down=True),
+            "Run Cells Above": lambda script: self._run_above(script, piece_at(script.pieces, self._line(script))),
+            "Run All Cells": lambda script: self._run(script, range(len(script.pieces))),
+            "Run Selected Lines": self._run_lines,
+            "Interrupt": lambda script: script.session.interrupt(),
+            "Restart Kernel": self._restart,
+            "Clear All Results": self._clear,
+            "Hide": self._hide,
+        }
+
+    # Its tab
+
+    def takes(self, path: str | None) -> bool:
+        return path is not None and path.endswith(".py") and path in self.w._documents and path not in self.w._library
+
+    def build(self, vb, path: str, document) -> None:
+        script = self._script(path)
+        vb.code_editor(document, preview=lambda beside: self._build_results(beside, script), preview_shown=script.shown, preview_button="")
+
+    def _build_results(self, vb, script: _Script) -> None:
+        cells = lambda: vb.each(script.names, lambda part, name: self._views[name].build(part))
+        vb.vstack(
+            lambda: (
+                vb.hstack(lambda: (vb.widget(script.state), vb.spacer(), *(vb.widget(tool) for tool in script.tools.values()))),
+                vb.vstack(lambda: vb.scroll(cells, scrollbar="always")),
+            )
+        )
+
+    def _script(self, path: str) -> _Script:
+        if path not in self._scripts:
+            self._made += 1
+            make = lambda what, made: self.w.new_field(made, f"script_{self._made}_{what}")
+            tools = {act: make(f"tool{at}", prism.button(icon, flat=True, tooltip=words)) for at, (act, icon, words) in enumerate(_TOOLS)}
+            session = Session(lambda hear: self._start_kernel(script, hear), self.w._post, lambda: self._changed(script))
+            script = _Script(path, make("shown", prism.field(False)), make("state", prism.label("")), make("cells", prism.list_field([])), tools, session)
+            for act, tool in tools.items():
+                tool.observe(lambda _clicks, act=act: self._actions[act](script))
+            self._scripts[path] = script
+        return self._scripts[path]
+
+    def closed(self, path: str) -> None:
+        """Its tab is: what its kernel has in memory is kept, as a notebook's is."""
+        script = self._scripts.get(path)
+        if script is None:
+            return
+        if script.session.alive:
+            self.w._post(lambda: setattr(self.w.status, "value", f"{path} is closed with a kernel: open it again to find it"))
+            return
+        del self._scripts[path]
+        for run in script.in_order():
+            self._leave(script, run)
+        script.names.replace_all([])
+
+    def moved(self, old: str, new: str) -> None:
+        if (script := self._scripts.pop(old, None)) is not None:
+            script.path = new
+            self._scripts[new] = script
+
+    def of(self, path: str) -> _Script | None:
+        """An open script, read as it is now."""
+        if not self.takes(path):
+            return None
+        self.read(path)
+        return self._script(path)
+
+    def paths(self) -> list[str]:
+        return list(self._scripts)
+
+    def running(self) -> list[str]:
+        return [path for path, script in self._scripts.items() if script.session.busy]
+
+    def close(self) -> None:
+        self._stopped = True
+        for script in self._scripts.values():
+            if script.reading is not None:
+                script.reading.cancel()
+            script.session.stop()
+        self._pictures.close()
+
+    def draw_again(self) -> None:
+        """The window became light, or dark."""
+        for script in self._scripts.values():
+            self._pictures.draw_again(script.path, [block for run in script.in_order() for block in run.view.results.blocks.values()])
+
+    # The script's text
+
+    def edited(self, path: str) -> None:
+        """Read again once the user has stopped typing."""
+        if not self.takes(path) or self._stopped:
+            return
+        script = self._script(path)
+        if script.reading is not None:
+            script.reading.cancel()
+        script.reading = threading.Timer(_AFTER_TYPING, lambda: self.w._post(lambda: self.read(script.path)))
+        script.reading.daemon = True
+        script.reading.start()
+
+    def read(self, path: str) -> None:
+        """The pieces of the script as it is now, with the words above them."""
+        if not self.takes(path) or self._stopped:
+            return
+        script, document = self._script(path), self.w._documents[path]
+        before, now = script.pieces, pieces(document.text)
+        if now != before:
+            was = same_pieces(before, now)
+            runs = {at: script.runs[was[at]] for at in was if was[at] in script.runs}
+            for run in script.runs.values():
+                if not any(run is each for each in runs.values()):
+                    self._leave(script, run)
+            script.pieces, script.runs = now, runs
+            for at, run in runs.items():
+                run.now = now[at]
+            self._draw_soon(script)
+            if bool(before) != bool(now):
+                self.w._menu_bar.refresh()
+        self._write_words(path, now)
+
+    def _write_words(self, path: str, now: Sequence[Piece]) -> None:
+        if self.w._git.has_conflict(path):
+            return
+        document = self.w._documents[path]
+        document.set_phantom_lines([(piece.first, "header", [RUN, RUN_ABOVE] if at else [RUN], at) for at, piece in enumerate(now) if piece.is_code])
+        if now:
+            document.set_phantom_click(lambda at, word: self._word_clicked(path, at, word))
+
+    def _word_clicked(self, path: str, at: int, word: str) -> None:
+        self.read(path)
+        script = self._script(path)
+        if at < len(script.pieces):
+            self._run_above(script, at) if word == RUN_ABOVE else self._run(script, [at])
+
+    def _leave(self, script: _Script, run: _Run) -> None:
+        script.session.forget(run.cell)
+        self._spare.append(run.view)
+
+    # What the menus do
+
+    def shown(self) -> _Script | None:
+        """The script in front, read as it is now."""
+        return self.of(self.w._path)
+
+    @property
+    def has_pieces(self) -> bool:
+        script = self._scripts.get(self.w._path or "")
+        return script is not None and bool(script.pieces) and self.takes(script.path)
+
+    def act(self, label: str) -> None:
+        if (script := self.shown()) is not None and label in self._actions:
+            self._actions[label](script)
+
+    def _line(self, script: _Script) -> int:
+        return self.w._documents[script.path].caret[0]
+
+    def _run_here(self, script: _Script, go_down: bool = False) -> None:
+        at = piece_at(script.pieces, self._line(script))
+        if at is None:
+            self.w.status.value = _NO_PIECES if not script.pieces else "The caret is above the first cell"
+            return
+        self._run(script, [at])
+        if go_down and at + 1 < len(script.pieces):
+            following = script.pieces[at + 1]
+            self.w._documents[script.path].jump_to(min(following.first + 1, following.last), 0)
+
+    def _run_above(self, script: _Script, at: int | None) -> None:
+        self._run(script, range(at or 0))
+
+    def _run_lines(self, script: _Script) -> None:
+        """Those selected, else the caret's."""
+        document = self.w._documents[script.path]
+        first, last = selected_lines(document.selection)
+        text = "\n".join(document.text.split("\n")[first - 1 : last])
+        if not text.strip():
+            self.w.status.value = "Nothing is written there"
+            return
+        title = f"Line {first}" if first == last else f"Lines {first} to {last}"
+        self._start(script, lambda: self._run_lines_of(script, Piece(title, first - 1, last - 1, text)))
+
+    def _run_lines_of(self, script: _Script, piece: Piece) -> list[_Run]:
+        if script.lines is None:
+            script.lines = self._new_run(piece)
+        self._give(script.lines, piece)
+        return [script.lines]
+
+    def run_cells(self, path: str, places: Sequence[int]) -> list[_Run]:
+        """Of an open script: what runs, or is going to."""
+        return self._run(self._script(path), places)
+
+    def _run(self, script: _Script, places: Sequence[int]) -> list[_Run]:
+        wanted = [at for at in places if script.pieces[at].is_code]
+        if not wanted:
+            self.w.status.value = "There is no code to run"
+            return []
+        return self._start(script, lambda: [self._run_of(script, at) for at in wanted if at < len(script.pieces)])
+
+    def _run_of(self, script: _Script, at: int) -> _Run:
+        run = script.runs.get(at) or self._new_run(script.pieces[at])
+        script.runs[at], run.now = run, script.pieces[at]
+        self._give(run, script.pieces[at])
+        return run
+
+    def _new_run(self, piece: Piece) -> _Run:
+        if self._spare:
+            view = self._spare.pop()
+            view.results.forget()
+        else:
+            view = self._make_view()
+        return _Run(piece, Sent("", 0), view, nb.new_cell(nb.empty()))
+
+    @staticmethod
+    def _give(run: _Run, piece: Piece) -> None:
+        run.piece, run.sent = piece, as_sent(piece.text, piece.first)
+        nb.set_source(run.cell, run.sent.code)
+
+    def _start(self, script: _Script, runs: Callable[[], list[_Run]]) -> list[_Run]:
+        if not Trust().trusts(self._root):
+            self.w._git.ask_trust()
+            self.w.status.value = "This runs a program: trust this folder first"
+            return []
+        script.wanted = lambda: self._start(script, runs)
+        chosen = runs()
+        if not chosen:
+            return []
+        if not script.shown.value:
+            script.shown.value = True
+            self.w.layout.auto_open = ""  # a panel opened from the side would lie over them
+        script.last = chosen[0]
+        script.session.run([*self._told_file(script), *(run.cell for run in chosen)])
+        chosen[0].view.brought.value += 1
+        return chosen
+
+    def _told_file(self, script: _Script) -> list[dict]:
+        """A script may ask where it is, as it can when it runs as a whole."""
+        if script.session.alive or "__file__" not in self.w._documents[script.path].text:
+            return []
+        return [nb.new_cell(nb.empty(), "code", f"__file__ = {str(self._root / script.path)!r}")]
+
+    def _restart(self, script: _Script) -> None:
+        if script.session.alive:
+            script.session.restart()
+
+    def _clear(self, script: _Script) -> None:
+        """But of what runs."""
+        kept = lambda run: script.session.waits(run.cell)
+        for run in script.in_order():
+            if not kept(run):
+                self._leave(script, run)
+        script.runs = {at: run for at, run in script.runs.items() if kept(run)}
+        script.lines, script.last = script.lines if script.lines is not None and kept(script.lines) else None, None
+        self._draw_soon(script)
+
+    def _hide(self, script: _Script) -> None:
+        script.shown.value = False
+
+    # Its kernel, and what it says
+
+    def _start_kernel(self, script: _Script, hear: Callable[[dict], None]):
+        return notebook_kernels.start(self.w.core, (self._root / script.path).parent, hear)
+
+    def _changed(self, script: _Script) -> None:
+        if self._stopped:
+            return
+        if script.session.missing and self.w._python is not None:
+            again, script.wanted = script.wanted, lambda: None
+            self.w._python.offer_package("ipykernel", again)
+        if script.session.question is not script.asked:
+            script.asked = script.session.question
+            self._draw(script)
+            asking = next((run for run in script.in_order() if run.cell is script.session.running), None)
+            if script.asked is not None and asking is not None:
+                asking.view.results.focus_answer()
+        else:
+            self._draw_soon(script)
+
+    def _draw_soon(self, script: _Script) -> None:
+        if script.drawing:
+            return
+        script.drawing = True
+        timer = threading.Timer(_SOON, lambda: self.w._post(lambda: self._draw(script)))
+        timer.daemon = True
+        timer.start()
+
+    def _draw(self, script: _Script) -> None:
+        script.drawing = False
+        if self._stopped:
+            return
+        session, runs = script.session, script.in_order()
+        for run in runs:
+            waits = session.waits(run.cell)
+            run.view.show(run, "waiting" if waits else "", session.question if run.cell is session.running else None)
+        if (names := [run.view.name for run in runs]) != script.names.to_list():
+            script.names.replace_all(names)
+        script.state.value = session.trouble or state_of(session, "Python")
+        if script.last is not None and not session.waits(script.last.cell):
+            script.last.view.brought.value += 1  # with all that it gave
+            script.last = None
+
+    # Its views
+
+    def _make_view(self) -> _RunView:
+        self._made += 1
+        name = f"script_run_{self._made}"
+        owner = lambda: self._owner(name)
+        calls = Calls(
+            show_page=lambda block, page: self._pictures.show(owner()[0].path, block, page),
+            open_place=lambda target, said: self._open_place(target, said, *owner()),
+            answer=lambda text: self._answer(*owner(), text),
+            bases=lambda: [(self._root / owner()[0].path).parent, self._root],
+        )
+        view = self._views[name] = _RunView(self.w, name, lambda _view: self._go_to(*owner()), calls)
+        return view
+
+    def _owner(self, name: str) -> tuple[_Script, _Run]:
+        return next((script, run) for script in self._scripts.values() for run in script.in_order() if run.view.name == name)
+
+    def _go_to(self, script: _Script, run: _Run) -> None:
+        self.w._go_to_line(script.path, (run.now or run.piece).first)
+
+    def _answer(self, script: _Script, run: _Run, text: str) -> None:
+        if run.cell is script.session.running and script.session.question is not None:
+            script.session.answer(text)
+
+    def _open_place(self, target: str, said: str, script: _Script, run: _Run) -> None:
+        """That an error names: a line of the script, or of another file."""
+        if (place := cell_of(target)) is None:
+            self.w._open_link(target, said)
+            return
+        number, line = place
+        run = next((each for each in script.in_order() if each.cell.get("execution_count") == number), None)
+        if run is None:
+            self.w.status.value = "That cell ran again since"
+        else:
+            moved = run.now.first - run.piece.first if run.now is not None else 0  # by what was written above it since
+            self.w._go_to_line(script.path, line + run.sent.above + moved)

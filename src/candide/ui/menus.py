@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch), "perf" (such a project on Linux), "simulates" (an FPGA project), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "script" (one in Python is), "cells" (a notebook, or a script with "# %%" lines), "bookmarks" (there is one), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -132,6 +132,7 @@ RUN_MENU = (
     Item("Run File", "window.run_file", "Ctrl+Shift+F10", needs="file"),
     Item("Run Target\u2026", "window.run_target", needs="programs"),
     Item("Run Options\u2026", "window.run_options", needs="runs"),
+    Item("Run Selected Lines", "run.lines", "Alt+Shift+E", needs="script"),
     Item("Profile File", "window.profile_file", needs="file"),
     Item("Profile Target\u2026", "window.profile_target", needs="perf"),
     Item("Profile a Running Program\u2026", "window.profile_running"),
@@ -201,12 +202,13 @@ VIEW_MENU = (
     Item("Reset Layout", "window.reset_layout"),
 )
 # Jupyter's Shift+Enter would never come here: an editor of PRISM keeps every key without Ctrl or Alt.
-NOTEBOOK_MENU = tuple(
-    item if item == SEPARATOR else item._replace(needs="notebook")
+CELLS_MENU = tuple(
+    item if item == SEPARATOR else item._replace(needs=item.needs or "notebook")
     for item in (
-        Item("Run Cell", "notebook.run_cell", "Ctrl+Enter"),
-        Item("Run Cell and Go Down", "notebook.run_and_go_down", "Ctrl+Shift+Enter"),
-        Item("Run All Cells", "notebook.run_all"),
+        Item("Run Cell", "notebook.run_cell", "Ctrl+Enter", needs="cells"),
+        Item("Run Cell and Go Down", "notebook.run_and_go_down", "Ctrl+Shift+Enter", needs="cells"),
+        Item("Run Cells Above", "notebook.run_above", needs="cells"),
+        Item("Run All Cells", "notebook.run_all", needs="cells"),
         Item("Profile Cell", "notebook.profile_cell"),
         SEPARATOR,
         Item("Insert Cell Above", "notebook.insert_above"),
@@ -218,9 +220,9 @@ NOTEBOOK_MENU = tuple(
         Item("Delete Cell", "notebook.delete_cell"),
         Item("Undo Delete Cell", "notebook.undo_delete"),
         SEPARATOR,
-        Item("Interrupt", "notebook.interrupt"),
-        Item("Restart Kernel", "notebook.restart"),
-        Item("Clear All Results", "notebook.clear"),
+        Item("Interrupt", "notebook.interrupt", needs="cells"),
+        Item("Restart Kernel", "notebook.restart", needs="cells"),
+        Item("Clear All Results", "notebook.clear", needs="cells"),
     )
 )
 # With JetBrains' keys. Stop is the Run menu's.
@@ -273,7 +275,7 @@ BAR = {
     "build_menu": BUILD_MENU,
     "run_menu": RUN_MENU,
     "debug_menu": DEBUG_MENU,
-    "notebook_menu": NOTEBOOK_MENU,
+    "cells_menu": CELLS_MENU,
     "review_menu": REVIEW_MENU,
 }
 
@@ -333,6 +335,7 @@ _NOT_IN_MENUS = {
     "git.delete_on_server": "Deleting a branch or a tag on the server",
     "notebook.edit": "Changing a cell of a notebook",
     "notebook.run": "Running cells of a notebook",
+    "notebook.run_script": "Running parts of a script",
     "run.set_options": "Keeping how it runs",
     "run.own": "Running your command",
     "latex.build": "Making the PDF",

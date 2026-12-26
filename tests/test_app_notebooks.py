@@ -26,7 +26,7 @@ PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAW
 
 @pytest.fixture(autouse=True)
 def fake_kernel(monkeypatch):
-    monkeypatch.setattr(notebook_window, "kernel_command", lambda root: [sys.executable, str(FAKE)])
+    monkeypatch.setattr(notebook_kernels, "kernel_command", lambda root: [sys.executable, str(FAKE)])
 
 
 def _write(tmp_path, *cells, name="a.ipynb"):
@@ -122,7 +122,7 @@ def test_a_notebook_opens_as_a_page_and_nothing_runs(tmp_path):
     with Shown(tmp_path, *CELLS) as shown:
         assert shown.page.split("\n") == ["Title", "words", "x = 20", "print('hello')", "x + 1"]
         assert shown.heads() == ["▸", "[ ]", "[ ]"] and not shown.tab.session.alive
-        assert shown.window.notebook_menu_there.value and shown.window.current_path is None
+        assert shown.window.cells_menu_there.value and shown.window.current_path is None
         assert shown.window.status.value == "a.ipynb"
 
 
@@ -256,14 +256,14 @@ def test_what_a_cell_asks_for_is_typed_under_it(tmp_path):
     with Shown(tmp_path, *ASKS) as shown:
         first, second, _third = shown.tab.in_order()
         shown.app.press_keys(["Shift+Enter"])
-        shown.until(lambda: first.shown_names == ["ask"] and "waits for your answer" in shown.tab.state.value)
+        shown.until(lambda: first.results.shown_names == ["ask"] and "waits for your answer" in shown.tab.state.value)
         shown.until(lambda: shown.tab.chosen is shown.cells[1])
-        assert first._answer_row("ask")[0].value == "Name?"
+        assert first.results._answer_row("ask")[0].value == "Name?"
         shown.app.type_text("Ana")
         shown.app.press_keys(["Enter"])
-        shown.until(lambda: first.shown_names == ["log0"] and shown.docs(0)[1].text == "Name? Ana\nhello Ana")
+        shown.until(lambda: first.results.shown_names == ["log0"] and shown.docs(0)[1].text == "Name? Ana\nhello Ana")
         shown.app.press_keys(["Shift+Enter"])  # the keyboard is back in the second cell
-        shown.until(lambda: second.shown_names == ["ask_hidden"])
+        shown.until(lambda: second.results.shown_names == ["ask_hidden"])
         shown.app.type_text("abc")
         shown.app.press_keys(["Enter"])
         shown.until(lambda: "True" in shown.page)
@@ -276,13 +276,13 @@ def test_a_question_does_not_take_the_keyboard_from_who_types(tmp_path):
         shown.until(lambda: shown.tab.chosen is shown.cells[1])
         shown.app.type_text("a")
         shown.until(lambda: shown.tab.session.question)
-        shown.until(lambda: shown.tab.in_order()[0].shown_names == ["ask"])
+        shown.until(lambda: shown.tab.in_order()[0].results.shown_names == ["ask"])
         shown.app.type_text("b")
         shown.until(lambda: nb.source_of(shown.cells[1]) == "ab")
-        assert shown.tab.in_order()[0]._answer_row("ask")[0].value == "The code asks for a line:"
+        assert shown.tab.in_order()[0].results._answer_row("ask")[0].value == "The code asks for a line:"
         shown.act("Interrupt")
         shown.until(lambda: not shown.tab.session.busy)
-        shown.until(lambda: "ask" not in shown.tab.in_order()[0].shown_names)
+        shown.until(lambda: "ask" not in shown.tab.in_order()[0].results.shown_names)
 
 
 BAR = """import sys, time
@@ -316,8 +316,8 @@ def test_a_picture_drawn_again_is_there_before_the_one_it_replaces_goes(tmp_path
         shown.until(lambda: len(shown.docs(0)) == 2 and shown.docs(0)[1].images())
         doc, side = shown.docs(0)[1], shown.window._notebooks
         before, seen = doc.images(), []
-        give = side._give_picture
-        monkeypatch.setattr(side, "_give_picture", lambda path, doc, address, picture: (seen.append((address, doc.images())), give(path, doc, address, picture)))
+        give = side._pictures.give
+        monkeypatch.setattr(side._pictures, "give", lambda path, doc, address, picture: (seen.append((address, doc.images())), give(path, doc, address, picture)))
         shown.window._post(lambda: side.run(shown.tab, [shown.cells[1]]))
         shown.until(lambda: doc.images() != before)
         assert seen == [(doc.images()[0], before)]
@@ -684,7 +684,7 @@ def test_a_folder_not_trusted_runs_nothing(tmp_path):
 
 def test_a_python_without_ipykernel_is_said_and_offered(tmp_path, monkeypatch):
     says = "import json; print(json.dumps({'say': 'missing', 'package': 'ipykernel'}))"
-    monkeypatch.setattr(notebook_window, "kernel_command", lambda root: [sys.executable, "-c", says])
+    monkeypatch.setattr(notebook_kernels, "kernel_command", lambda root: [sys.executable, "-c", says])
     asked = []
     with Shown(tmp_path, ("code", "1")) as shown:
         if shown.window._python is not None:
@@ -809,7 +809,7 @@ def test_an_agent_cannot_run_in_a_folder_not_trusted_and_is_always_asked(tmp_pat
         with pytest.raises(ValueError, match="trust"):
             _ran(shown, "notebook.run", path="a.ipynb")
         asks = {info.name: info.mutating for info in shown.window.core.commands.list() if info.name.startswith("notebook.")}
-        assert asks == {"notebook.cells": False, "notebook.edit": True, "notebook.run": True}
+        assert asks == {"notebook.cells": False, "notebook.edit": True, "notebook.run": True, "notebook.run_script": True}
 
 
 def test_a_cell_is_profiled_and_a_function_opens_in_its_cell(tmp_path):

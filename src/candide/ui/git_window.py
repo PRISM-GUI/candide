@@ -809,6 +809,9 @@ class GitSide:
         """The same in words, by the cell's name, "" for the notebook."""
         return self.conflicts.said_beside(path, book) if self.repository else {}
 
+    def has_conflict(self, path: str) -> bool:
+        return self.repository and self.conflicts.has(path)
+
     def may_ask_agent(self, path: str) -> bool:
         """About a conflict in this file."""
         return self.repository and self.conflicts.may_ask(path)

@@ -2,19 +2,30 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from candide.core.kernelspecs import Kernelspec, fitting, folders, installed
 from candide.core.notebook import Notebook
-from candide.core.notebook_kernel import HELPER
+from candide.core.notebook_kernel import HELPER, Kernel
+from candide.core.notebook_session import Session
 from candide.core.workspace import project_python
+from candide.plugins.run import python_env
+from candide.ui.terminal_window import project_environment
 
 OWN = "The Project's Python"
 
 
 def kernel_command(root: pathlib.Path) -> list[str]:
     return [str(project_python(root)), "-I", str(HELPER)]
+
+
+def start(core, folder: pathlib.Path, hear: Callable[[dict], None], spec: Kernelspec | None = None) -> Kernel:
+    """In `folder`: `spec`'s kernel, or that of the project's Python. OSError when it does not start."""
+    root = core.workspace.root
+    environment = {**python_env(core), **project_environment(project_python(root), os.environ)}
+    return Kernel([*kernel_command(root), *([spec.described()] if spec is not None else [])], folder, hear, environment)
 
 
 def look(root: pathlib.Path) -> list[Kernelspec]:
@@ -49,5 +60,17 @@ def why_none(language: str, kernels: Iterable[Kernelspec]) -> str:
     """Why nothing runs a notebook in a language that is not Python."""
     said = language[:20].capitalize()
     if any(spec.language == language for spec in kernels):
-        return f"The kernel for {said} is in this project: choose it in Notebook > Kernel to run it"
+        return f"The kernel for {said} is in this project: choose it in Cells > Kernel to run it"
     return f"No Jupyter kernel for {said} is installed on this machine"
+
+
+def state_of(session: Session, language: str) -> str:
+    if not session.alive:
+        return f"{language}, not started"
+    if not session.ready:
+        return f"{language}, starting"
+    if session.running is None:
+        return f"{language}, idle"
+    if session.question is not None:
+        return f"{language}, waits for your answer"
+    return f"{language}, running" + (f", {len(session.waiting)} waiting" if session.waiting else "")

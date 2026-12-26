@@ -3,25 +3,25 @@ what is done with it belongs to `notebook_window.py`."""
 
 from __future__ import annotations
 
+import pathlib
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import prism
 
 from candide.core import notebook as nb
-from candide.core.ansi import strip_ansi
 from candide.core.conflicts import BOTH, FIRST, SECOND, Conflict, find, take
 from candide.core.code_model import TextEdit
 from candide.core.facts import Fact
 from candide.core.notebook_session import Question
 from candide.core.wrapping import wraps
 from candide.ui import notebook_page
+from candide.ui.cell_results import Block, Calls, CellResults
 from candide.ui.editor_keys import undone_apart
 from candide.ui.editor_lsp import byte_position, marks_of
 
 _EMPTY_TEXT = "*An empty text*"
 ASK_HERE = "Ask an agent…"  # above a conflict
-_ANSWERS = ("ask", "ask_hidden")  # among a cell's results: the row for a line of the user's, and for a password
 
 
 @dataclass
@@ -48,32 +48,13 @@ class Acts:
     edit: Callable[[CellView], None]
     pressed_in: Callable[[CellView, int], None]  # with the mouse, anywhere in it; 2: a double click
     build_tools: Callable[[CellView, object, str], None]  # those of the chosen cell, for what it is now
-    show_page: Callable[[Block, notebook_page.Page, CellView], None]
-    open_link: Callable[[str], None]
+    show_page: Callable[[CellView, Block, notebook_page.Page], None]
+    open_place: Callable[[CellView, str, str], None]
+    bases: Callable[[CellView], list[pathlib.Path]]
     complete: Callable[[CellView, int, int], list]
     hover: Callable[[CellView, int, int], str | None]
     answer: Callable[[CellView, str], None]
     ask_agent: Callable[[CellView, Conflict], None]
-
-
-@dataclass
-class Block:
-    """Results, or a text as it reads: a page, or a log with a terminal's colours."""
-
-    doc: object
-    content: str | None = None
-    pictures: dict[str, object] = field(default_factory=dict)  # those the document has
-
-    def show(self, page: notebook_page.Page, log: bool, show_page: Callable[[Block, notebook_page.Page], None]) -> None:
-        if page.text == self.content:
-            return
-        self.content = page.text
-        if log:
-            decoder = prism.AnsiDecoder()
-            self.doc.clear()
-            self.doc.append([decoder.line(line) for line in page.text.split("\n")])
-        else:
-            show_page(self, page)
 
 
 class CellView:
@@ -89,15 +70,16 @@ class CellView:
         self.said_there = make("said_there", prism.field(False))
         self.tools = make("tools", prism.list_field([]))  # one name while it is the chosen cell: what it is now
         self.editing = make("editing", prism.field(True))
-        self.names = make("blocks", prism.list_field([]))
+        self.results = CellResults(window, f"notebook_{name}", Calls(
+            show_page=lambda block, page: acts.show_page(self, block, page),
+            open_place=lambda target, said: acts.open_place(self, target, said),
+            answer=lambda text: acts.answer(self, text),
+            bases=lambda: acts.bases(self),
+            made=self._listen,
+        ))
         self.code = window.new_document("")
-        self.blocks: dict[str, Block] = {}
         self._source: str | None = None
         self._language: str | None = None
-        self._outputs: object = None
-        self._question: Question | None = None
-        self._asked: Question | None = None  # the last one that had the row
-        self._answer_rows: dict[str, tuple] = {}
         self._loading = False
         self._looked_at = "", False  # the text whose conflicts are shown, and whether an agent can be asked
         self.problems: list[Fact] = []
@@ -112,13 +94,9 @@ class CellView:
     def is_text(self) -> bool:
         return self.cell["cell_type"] == "markdown"
 
-    @property
-    def shown_names(self) -> list[str]:
-        return self.names.to_list()
-
     def docs(self) -> list:
         """Those in sight, from the top."""
-        return [self.code] * self.editing.value + [self.blocks[name].doc for name in self.shown_names if name not in _ANSWERS]
+        return [self.code] * self.editing.value + self.results.docs()
 
     def build(self, vb) -> None:
         vb.with_corner(
@@ -129,18 +107,7 @@ class CellView:
     def _build_content(self, vb) -> None:
         vb.visible_if(self.said_there, lambda: vb.widget(self.said))
         vb.visible_if(self.editing, lambda: vb.code_editor(self.code, minimap=False, grows=True, tinted=True))
-        vb.each(self.names, self._build_block)
-
-    def _build_block(self, vb, name: str) -> None:
-        if name in _ANSWERS:
-            prompt, answer = self._answer_row(name)
-            vb.hstack(lambda: (vb.widget(prompt), vb.widget(answer)))
-            return
-        doc = self._block(name).doc
-        if name.startswith("log"):
-            vb.log_view(doc, grows=True)
-        else:
-            vb.text_editor(doc, read_only=True, grows=True)
+        self.results.build(vb)
 
     def edit_code(self, edits: list[TextEdit]) -> None:
         """One step to take back, whatever their number."""
@@ -153,7 +120,8 @@ class CellView:
 
     def take(self, cell: dict, look: Look, editing: bool) -> None:
         """Another cell than the one it had."""
-        self.cell, self._source, self._outputs = cell, None, None
+        self.cell, self._source = cell, None
+        self.results.forget()
         self.show_problems([])
         self.code.set_close_pairs(self._window.core.settings.current.close_pairs)
         self.editing.value = editing or not self.is_text
@@ -169,7 +137,13 @@ class CellView:
             self.tools.replace_all(tools)
         self._show_source(look)
         self._show_conflicts(look.may_ask)
-        self._show_blocks(look.question)
+        self._show_results(look.question)
+
+    def _show_results(self, question: Question | None) -> None:
+        if self.is_text:
+            self.results.show_text(None if self.editing.value else notebook_page.text_page(self.cell, _EMPTY_TEXT))
+        else:
+            self.results.show(nb.outputs_of(self.cell), question)
 
     def show_problems(self, problems: list[Fact]) -> None:
         self.problems = problems
@@ -212,52 +186,6 @@ class CellView:
         finally:
             self._loading = False
 
-    def _show_blocks(self, question: Question | None) -> None:
-        if self.is_text:
-            wanted = [] if self.editing.value else [("page0", notebook_page.text_page(self.cell, _EMPTY_TEXT))]
-        elif (outputs := nb.outputs_of(self.cell)) is self._outputs and question is self._question:
-            return
-        else:
-            self._outputs, self._question = outputs, question
-            wanted = [(f"{kind}{at}", page) for at, (kind, page) in enumerate(notebook_page.results_of(outputs))]
-        for name, page in wanted:
-            self._block(name).show(page, name.startswith("log"), lambda block, page: self._acts.show_page(block, page, self))
-        if (names := [name for name, _page in wanted] + self._ask(question)) != self.shown_names:
-            self.names.replace_all(names)
-
-    # What its code asks the user for
-
-    def _ask(self, question: Question | None) -> list[str]:
-        """The row for the answer, none without a question."""
-        if question is None or self.is_text:
-            return []
-        name = _ANSWERS[question.hidden]
-        prompt, answer = self._answer_row(name)
-        prompt.value = " ".join(strip_ansi(question.prompt).split()) or "The code asks for a line:"
-        if question is not self._asked:
-            self._asked, answer.value = question, ""
-        return [name]
-
-    def _answer_row(self, name: str) -> tuple:
-        if name not in self._answer_rows:
-            make = lambda what, made: self._window.new_field(made, f"notebook_{self.name}_{name}_{what}")
-            answer = make("field", prism.text_field("", placeholder="Your answer, then Enter", password=name == _ANSWERS[True]))
-            answer.on_submit(lambda *_: self._acts.answer(self, answer.value))
-            self._answer_rows[name] = make("prompt", prism.label("")), answer
-        return self._answer_rows[name]
-
-    def focus_answer(self) -> None:
-        if self._asked is not None:
-            self._answer_row(_ANSWERS[self._asked.hidden])[1].focus()
-
-    def _block(self, name: str) -> Block:
-        if name not in self.blocks:
-            doc = self._window.new_document("")
-            doc.set_link_click(self._acts.open_link)
-            self._listen(doc)
-            self.blocks[name] = Block(doc)
-        return self.blocks[name]
-
     def _listen(self, doc) -> None:
         doc.observe_focus(lambda: self._acts.chosen(self))
         doc.set_key_handler(lambda kind, value: kind == "key" and self._acts.pressed(self, doc, value))
@@ -286,8 +214,8 @@ class CellView:
 
     def take_keyboard(self) -> None:
         """Where the caret is, unless its code asks the user for something."""
-        if self._question is not None:
-            self.focus_answer()
+        if self.results.question is not None:
+            self.results.focus_answer()
         elif docs := self.docs():
             docs[0].focus()
 

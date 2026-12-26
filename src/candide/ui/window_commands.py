@@ -254,6 +254,7 @@ _ANSWERING = {
     "notebook.cells": (NotebookTools.cells, lambda w: w._notebook_tools, False),
     "notebook.edit": (NotebookTools.edit, lambda w: w._notebook_tools, True),
     "notebook.run": (NotebookTools.run, lambda w: w._notebook_tools, True),
+    "notebook.run_script": (NotebookTools.run_script, lambda w: w._notebook_tools, True),
     "trends.charts": (TrendsSide.names, lambda w: w._trends, False),
     "trends.show": (TrendsSide.show_command, lambda w: w._trends, False),
     "trends.plot": (TrendsSide.plot_command, lambda w: w._trends, False),
