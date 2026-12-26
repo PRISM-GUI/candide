@@ -67,7 +67,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## PDF files and LaTeX
 
-- The text of a PDF cannot be selected nor copied with the mouse; no printing. A PDF with a password does not open.
+- No printing. A PDF with a password does not open.
 - latexmk was never run, only read about; tectonic was, on a small paper. A paper made in another folder (`$out_dir` of a latexmkrc) is
   found from what LaTeX says once it is made in this window, not before.
 

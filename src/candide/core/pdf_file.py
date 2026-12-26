@@ -1,8 +1,8 @@
 """PDF files, read and drawn by PDFium in a program of its own: a page may take seconds, and a file from elsewhere is read by nothing
 that holds the user's work. Places are in points, from the left top of the page as it is seen.
 
-`python -m candide.core.pdf_file FILE QUESTION` answers on its output: a line of JSON for each thing found, a page's line followed
-by its pixels."""
+`python -m candide.core.pdf_file FILE QUESTION` answers on its output: a line of JSON for each thing found; when it draws, a page's
+line is followed by its pixels."""
 
 from __future__ import annotations
 
@@ -16,11 +16,13 @@ from typing import BinaryIO, NamedTuple
 _SECONDS = 30
 _MOST_FOUND = 2000
 _MOST_PAGES = 20_000
+_MOST_LETTERS = 50_000  # of a page
 _FINE = 100  # PDFium's places on a picture are whole numbers: parts of a point
 _LONGEST = 8192  # of a page's side, in pixels
 _PAGE_OF_DOCUMENT, _WEB_ADDRESS = 1, 3  # kinds of action (fpdf_doc.h)
 
 Box = tuple[float, float, float, float]  # x, y, width, height
+Letter = tuple[float, float, float, float, str]
 
 
 class PdfError(ValueError):
@@ -42,6 +44,16 @@ class Contents(NamedTuple):
 class Found(NamedTuple):
     page: int
     boxes: list[Box]
+
+
+class Page(NamedTuple):
+    """A page as it is drawn."""
+
+    number: int
+    rgba: bytes
+    width: int  # in pixels
+    height: int
+    letters: list[Letter]
 
 
 class Link(NamedTuple):
@@ -69,7 +81,7 @@ def link_at(path: pathlib.Path, page: int, x: float, y: float) -> Link | None:
 
 
 class Drawing:
-    """Pages being drawn, each told to `drawn(page, rgba, width, height)` on the thread that runs it, until `stop`."""
+    """Pages being drawn, each told to `drawn` on the thread that runs it, until `stop`."""
 
     def __init__(self, path: pathlib.Path, pages: Sequence[int], scale: float):
         self._program = subprocess.Popen(_command(path, {"ask": "draw", "pages": list(pages), "scale": scale}), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_quiet())
@@ -77,12 +89,12 @@ class Drawing:
     def stop(self) -> None:
         self._program.kill()
 
-    def run(self, drawn: Callable[[int, bytes, int, int], None]) -> None:
+    def run(self, drawn: Callable[[Page], None]) -> None:
         with self._program as program:
             while line := program.stdout.readline():
-                page, width, height = json.loads(line)
+                number, width, height, letters = json.loads(line)
                 if len(rgba := program.stdout.read(4 * width * height)) == 4 * width * height:
-                    drawn(page, rgba, width, height)
+                    drawn(Page(number, rgba, width, height, [tuple(each) for each in letters]))
 
 
 def _command(path: pathlib.Path, question: dict) -> list[str]:
@@ -158,12 +170,26 @@ def _link(document, page: int, x: float, y: float) -> Iterator[dict]:
         yield {"page": number, "y": _top_of(document[number], pypdfium2.PdfDest(to, document)), "address": ""}
 
 
-def _draw(document, pages: list[int], scale: float) -> Iterator[tuple[list[int], bytes]]:
+def _draw(document, pages: list[int], scale: float) -> Iterator[tuple[list, bytes]]:
     for number in pages:
         page = document[number]
         fits = min(scale, _LONGEST / max(page.get_size()))
         bitmap = page.render(scale=fits, rev_byteorder=True, prefer_bgrx=True)
-        yield [number, bitmap.width, bitmap.height], _rows(bitmap)
+        yield [number, bitmap.width, bitmap.height, _letters(page)], _rows(bitmap)
+
+
+def _letters(page) -> list[Letter]:
+    """What separates two of them is said to be of the one before."""
+    import pypdfium2.raw as pdfium
+
+    words, found = page.get_textpage(), []
+    for n in range(min(words.count_chars(), _MOST_LETTERS)):
+        said = chr(pdfium.FPDFText_GetUnicode(words, n))
+        if found and (said.isspace() or 0xDC00 <= ord(said) < 0xE000):  # or the second half of a letter
+            found[-1][4] += "" if said == "\r" else said
+        elif said.isprintable() or 0xD800 <= ord(said) < 0xDC00:
+            found.append([*_seen(page, *words.get_charbox(n, loose=True)), said])
+    return [(*box, said.encode("utf-16", "surrogatepass").decode("utf-16", "replace")) for *box, said in found]
 
 
 def _rows(bitmap) -> bytes:

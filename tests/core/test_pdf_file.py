@@ -37,11 +37,14 @@ def test_links_lead_to_a_page_or_to_the_web(pdf):
 
 
 def test_the_pages_asked_for_are_drawn_opaque(pdf):
-    drawn = {}
-    Drawing(pdf, [1, 0], 2.0).run(lambda page, rgba, width, height: drawn.setdefault(page, (rgba, width, height)))
-    assert list(drawn) == [1, 0]
-    rgba, width, height = drawn[0]
-    assert (width, height) == (400, 600) and rgba[:4] == b"\xff\0\0\xff" and set(rgba[3::4]) == {255}
+    drawn = []
+    Drawing(pdf, [1, 0], 2.0).run(drawn.append)
+    assert [page.number for page in drawn] == [1, 0]
+    first = drawn[1]
+    assert (first.width, first.height) == (400, 600) and first.rgba[:4] == b"\xff\0\0\xff" and set(first.rgba[3::4]) == {255}
+    assert "".join(letter[4] for letter in first.letters) == "Hello waves"
+    x, y, width, height, said = first.letters[0]
+    assert said == "H" and 18 < x < 23 and 25 < y < 40 and 5 < width < height < 30
 
 
 def test_what_is_no_pdf_says_so(tmp_path):

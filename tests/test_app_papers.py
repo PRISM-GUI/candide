@@ -55,6 +55,16 @@ def test_a_pdf_is_looked_through(window):
     app.wait_until(lambda: page.pages.page == 1, 20)
 
 
+def test_the_text_of_a_page_is_copied(window, monkeypatch):
+    copied = []
+    monkeypatch.setattr("candide.ui.pdf_page.copy_text", copied.append)
+    page = _see(window, "book.pdf")
+    window._post(lambda: page._copy("Copy the Page's Text"))
+    window.app.wait_until(lambda: copied and "Hello waves" in copied[0], 20)
+    window._post(lambda: page._copy("Copy"))
+    window.app.wait_until(lambda: "Select some text" in window.status.value, 20)
+
+
 def test_what_is_no_pdf_says_so(window):
     (window.core.workspace.root / "bad.pdf").write_text("no")
     window._post(lambda: window._file_pages.open("bad.pdf"))

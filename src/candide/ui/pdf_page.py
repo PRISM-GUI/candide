@@ -12,12 +12,14 @@ from prism import icons
 
 from candide.core import pdf_file
 from candide.core.pdf_file import Chapter, Contents, Drawing, Found, Link
+from candide.ui.clipboard import copy_text
 from candide.ui.file_page import FilePage
 from candide.ui.page_links import open_web
 
 SUFFIX = ".pdf"
 _DENSE = 2  # pixels drawn for one of the window: sharp on a dense screen
 _ABOVE = 40.0  # points left in sight above what is shown
+_COPY, _COPY_PAGE = "Copy", "Copy the Page's Text"
 
 
 class PdfPage(FilePage):
@@ -31,6 +33,7 @@ class PdfPage(FilePage):
         self.after = make("after", prism.button(icons.chevron_right, flat=True, tooltip="The next one"))
         self.has_chapters = make("has_chapters", prism.field(False))
         self.pages = make("pages", prism.page_view())
+        self.menu = make("menu", prism.context_menu([_COPY, _COPY_PAGE]))
         self._path = window.core.workspace.root / path
         self._contents = Contents([], [])
         self._drawing: Drawing | None = None
@@ -42,6 +45,7 @@ class PdfPage(FilePage):
             self.pages.on_wanted(self._draw),
             self.pages.on_click(self._clicked),
             self.pages.on_page(lambda _page: self._say()),
+            self.menu.on_choice(self._copy),
             self.find.on_submit(lambda _text: self._look()),
             self.chapters_button.observe(lambda _clicks: self._choose_chapter()),
             self.before.observe(lambda _clicks: self._look(-1)),
@@ -57,7 +61,7 @@ class PdfPage(FilePage):
             for each in (self.find, self.before, self.after):
                 vb.widget(each)
 
-        vb.vstack(lambda: (vb.hstack(head), vb.canvas(self.pages)))
+        vb.vstack(lambda: (vb.hstack(head), vb.canvas(self.pages), vb.context_menu(self.menu)))
 
     def close(self) -> None:
         super().close()
@@ -107,11 +111,23 @@ class PdfPage(FilePage):
             if self._closed or not pages:
                 return
             self._drawing = drawing = Drawing(self._path, pages, scale * _DENSE)
-        self._pictures.submit(drawing.run, lambda page, rgba, width, height: self._drawn(drawing, page, rgba, width, height, scale))
+        self._pictures.submit(drawing.run, lambda page: self._drawn(drawing, page, scale))
 
-    def _drawn(self, drawing: Drawing, page: int, rgba: bytes, width: int, height: int, scale: float) -> None:
+    def _drawn(self, drawing: Drawing, page: pdf_file.Page, scale: float) -> None:
         if self._drawing is drawing and not self._closed:
-            self.pages.set_picture(page, rgba, width, height, scale)
+            self.pages.set_picture(page.number, page.rgba, page.width, page.height, scale)
+            self.pages.set_text(page.number, page.letters)
+
+    # Its text
+
+    def _copy(self, label: str) -> None:
+        if label == _COPY_PAGE:
+            page = self.pages.page
+            self.later(lambda: pdf_file.text_of(self._path, [page]), lambda done: None if done.exception() else copy_text(done.result()))
+        elif selected := self.pages.selection:
+            copy_text(selected)
+        else:
+            self.w.status.value = "Select some text first: drag over it"
 
     # Going to a place
 
