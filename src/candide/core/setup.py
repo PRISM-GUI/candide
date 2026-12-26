@@ -159,7 +159,7 @@ _PAGES = {
     "nvim": "https://neovim.io/doc/install/",
     "riscv-gcc": "https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/docs/install/",
 }
-_INSTALLS = {
+INSTALLS = {
     "dnf": "sudo dnf install {}", "apt": "sudo apt install {}", "pacman": "sudo pacman -S {}",
     "brew": "brew install {}", "winget": "winget install --exact --id {}",
 }
@@ -177,7 +177,7 @@ def install(program: str, manager: str | None) -> Fix:
     if sys.platform == "darwin" and program in ("c++", "gdb"):
         return Typed(_XCODE)
     package = _PACKAGES[program].get(manager or "")
-    return Typed(_INSTALLS[manager].format(package)) if manager and package else Page(_PAGES[program])
+    return Typed(INSTALLS[manager].format(package)) if manager and package else Page(_PAGES[program])
 
 
 def server_fix(language: str, server: Server) -> Fix | None:

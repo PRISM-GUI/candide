@@ -8,15 +8,20 @@ import logging
 import re
 from concurrent.futures import Future
 
+import prism
+
 from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
+from candide.core.missing_library import command_for, missing_library
 from candide.core.output import OutputEvent
+from candide.core.setup import Typed, package_manager
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
 from candide.plugins.meson_jobs import NOT_INSTALLED
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 
 _LOGGER = logging.getLogger(__name__)
+_LAST = 200  # lines of a failed build in which the missing library is named
 _TEST = "test"  # where one test alone passed, whatever ran it
 _PANELS = {"build": "build", RUN_CHANNEL: "run", TESTS_CHANNEL: "run"}  # where a channel shows
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|ctest(\.exe)?)\b")
@@ -47,6 +52,8 @@ class FailureSide:
         for panel in self._channel:
             getattr(window, f"fl_{panel}_ask").observe(lambda _clicks, panel=panel: self._ask(panel))
         window.fl_run_debug.observe(lambda _clicks: window._runs.debug())
+        self._gets = ""  # the library that the last build lacks: a command
+        window.fl_build_get.observe(lambda _clicks: window._setup.do(Typed(self._gets)))
         self._unsubscribe = window.core.output.observe(self._arrived, past=self._seen_late)
 
     def close(self) -> None:
@@ -55,7 +62,7 @@ class FailureSide:
     def line(self, vb, panel: str) -> None:
         w = self.w
         text, ask = getattr(w, f"fl_{panel}_text"), getattr(w, f"fl_{panel}_ask")
-        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), panel == "run" and vb.visible_if(w.fl_run_program, lambda: vb.widget(w.fl_run_debug)), self.can_ask and vb.widget(ask))))
+        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), panel == "run" and vb.visible_if(w.fl_run_program, lambda: vb.widget(w.fl_run_debug)), panel == "build" and vb.visible_if(w.fl_build_lacks, lambda: vb.widget(w.fl_build_get)), self.can_ask and vb.widget(ask))))
 
     def _arrived(self, event: OutputEvent) -> None:
         if event.kind == "start" and event.channel in _PANELS:
@@ -106,10 +113,17 @@ class FailureSide:
         what = what_failed(channel, start.title)
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
-            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or self._said(what)
+            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or (panel == "build" and self._lacks(lines)) or self._said(what)
             getattr(self.w, f"fl_{panel}").value = failed
         if _PANELS[channel] == "run":
             self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug
+
+    def _lacks(self, lines: list[str]) -> str:
+        """The library that the build looked for, if that is why it failed."""
+        library = missing_library(lines[-_LAST:])
+        self._gets = library and command_for(library, package_manager()) or ""
+        self.w.fl_build_lacks.value = bool(self._gets) and prism.has_terminal
+        return f"{library.name} is not found: {self._gets or 'install its development files'}" if library else ""
 
     def _said(self, what: str) -> str:
         """The tool's last lines hide the error above them."""

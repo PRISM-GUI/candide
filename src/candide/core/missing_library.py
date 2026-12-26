@@ -1,0 +1,89 @@
+"""The library that Meson or CMake looked for and did not find, and the command that installs it here."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from typing import NamedTuple
+
+from candide.core.ansi import strip_ansi
+from candide.core.setup import INSTALLS
+
+# The name goes into a command: only one that a shell takes as it is.
+_PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*")
+# In the output with each run of spaces and line ends made one space: CMake wraps its sentences.
+_SAID = (
+    ("pkgconfig", re.compile(r'ERROR: Dependency "([^"]+)" not found')),
+    ("cmake", re.compile(r'package configuration file provided by "([^"]+)"')),
+    ("cmake", re.compile(r"CMake Error at \S*FindPackageHandleStandardArgs\.cmake:\d+ \(message\): Could NOT find (\S+)")),
+    ("pkgconfig", re.compile(r"The following required packages were not found: - (\S+)")),
+)
+_MANAGERS = ("dnf", "apt", "pacman", "brew")
+_PACKAGES = {
+    "qt6": ("qt6-qtbase-devel", "qt6-base-dev", "qt6-base", "qt"),
+    "qt5": ("qt5-qtbase-devel", "qtbase5-dev", "qt5-base", "qt@5"),
+    "boost": ("boost-devel", "libboost-all-dev", "boost", "boost"),
+    "hdf5": ("hdf5-devel", "libhdf5-dev", "hdf5", "hdf5"),
+    "netcdf": ("netcdf-devel", "libnetcdf-dev", "netcdf", "netcdf"),
+    "mpi": ("openmpi-devel", "libopenmpi-dev", "openmpi", "open-mpi"),
+    "zlib": ("zlib-ng-compat-devel", "zlib1g-dev", "zlib", "zlib"),
+    "openssl": ("openssl-devel", "libssl-dev", "openssl", "openssl@3"),
+    "curl": ("libcurl-devel", "libcurl4-openssl-dev", "curl", "curl"),
+    "eigen3": ("eigen3-devel", "libeigen3-dev", "eigen", "eigen"),
+    "fftw3": ("fftw-devel", "libfftw3-dev", "fftw", "fftw"),
+    "blas": ("openblas-devel", "libopenblas-dev", "openblas", "openblas"),
+    "gtest": ("gtest-devel", "libgtest-dev", "gtest", "googletest"),
+    "gmock": ("gmock-devel", "libgmock-dev", "gtest", "googletest"),
+    "catch2": ("catch2-devel", "catch2", "catch2", "catch2"),
+    "doctest": ("doctest-devel", "doctest-dev", "doctest", "doctest"),
+    "fmt": ("fmt-devel", "libfmt-dev", "fmt", "fmt"),
+    "spdlog": ("spdlog-devel", "libspdlog-dev", "spdlog", "spdlog"),
+    "nlohmann_json": ("json-devel", "nlohmann-json3-dev", "nlohmann-json", "nlohmann-json"),
+    "yaml-cpp": ("yaml-cpp-devel", "libyaml-cpp-dev", "yaml-cpp", "yaml-cpp"),
+    "tbb": ("tbb-devel", "libtbb-dev", "onetbb", "tbb"),
+    "pybind11": ("pybind11-devel", "pybind11-dev", "pybind11", "pybind11"),
+    "sdl2": ("sdl2-compat-devel", "libsdl2-dev", "sdl2-compat", "sdl2-compat"),
+    "sdl3": ("SDL3-devel", "libsdl3-dev", "sdl3", "sdl3"),
+    "glfw3": ("glfw-devel", "libglfw3-dev", "glfw", "glfw"),
+    "gl": ("mesa-libGL-devel", "libgl-dev", "libglvnd", None),
+    "x11": ("libX11-devel", "libx11-dev", "libx11", None),
+    "vulkan": ("vulkan-loader-devel", "libvulkan-dev", "vulkan-icd-loader", "vulkan-loader"),
+    "glib-2.0": ("glib2-devel", "libglib2.0-dev", "glib2", "glib"),
+    "gtk4": ("gtk4-devel", "libgtk-4-dev", "gtk4", "gtk4"),
+    "freetype2": ("freetype-devel", "libfreetype-dev", "freetype2", "freetype"),
+    "libpng": ("libpng-devel", "libpng-dev", "libpng", "libpng"),
+    "sqlite3": ("sqlite-devel", "libsqlite3-dev", "sqlite", "sqlite"),
+    "protobuf": ("protobuf-devel", "libprotobuf-dev", "protobuf", "protobuf"),
+    "libzstd": ("libzstd-devel", "libzstd-dev", "zstd", "zstd"),
+    "liblz4": ("lz4-devel", "liblz4-dev", "lz4", "lz4"),
+    "liblzma": ("xz-devel", "liblzma-dev", "xz", "xz"),
+    "bzip2": ("bzip2-devel", "libbz2-dev", "bzip2", "bzip2"),
+    "libusb-1.0": ("libusb1-devel", "libusb-1.0-0-dev", "libusb", "libusb"),
+    "python3": ("python3-devel", "python3-dev", "python", None),
+}
+_ALSO = {
+    "png": "libpng", "opengl": "gl", "libcurl": "curl", "libssl": "openssl", "libcrypto": "openssl", "lapack": "blas", "openblas": "blas",
+    "zstd": "libzstd", "lz4": "liblz4", "libusb": "libusb-1.0", "freetype": "freetype2", "sqlite": "sqlite3", "python": "python3", "glfw": "glfw3",
+}
+
+
+class Missing(NamedTuple):
+    name: str
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"
+
+
+def missing_library(lines: Iterable[str]) -> Missing | None:
+    said = " ".join(" ".join(map(strip_ansi, lines)).split())
+    found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
+    return Missing(found[1], found[0]) if found and _PLAIN.fullmatch(found[1]) else None
+
+
+def command_for(library: Missing, manager: str | None) -> str | None:
+    """None when its package is not known."""
+    name = library.name.lower()
+    if manager not in _MANAGERS:
+        return None
+    package = _PACKAGES.get(_ALSO.get(name, name), (None,) * len(_MANAGERS))[_MANAGERS.index(manager)]
+    if package is None and manager == "dnf":  # Fedora's packages say which of these files they bring
+        package = f"'{library.kind}({library.name})'"
+    return INSTALLS[manager].format(package) if package else None

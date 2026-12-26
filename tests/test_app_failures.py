@@ -88,6 +88,23 @@ def test_a_tool_that_is_not_installed_is_named_beside_the_offer(window):  # noqa
         assert window.fl_build_text.value == said
 
 
+def test_the_library_that_a_build_lacks_is_offered_as_a_command_to_read(window, monkeypatch):  # noqa: F811
+    from candide.ui import failures
+
+    typed = []
+    monkeypatch.setattr(failures, "package_manager", lambda: "apt")
+    monkeypatch.setattr(window._terminals, "type", lambda command: typed.append(command))
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "meson setup build", "build", "error", 'meson.build:9:9: ERROR: Dependency "fmt" not found (tried pkg-config and cmake)')
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == "fmt is not found: sudo apt install libfmt-dev" and window.fl_build_lacks.value
+        window.fl_build_get.value += 1
+        app.wait_until(lambda: typed == ["sudo apt install libfmt-dev"], 5)
+        _run(window, "ninja -C b", "build", "error")
+        app.wait_until(lambda: not window.fl_build_lacks.value, 5)
+        assert window.fl_build_text.value.startswith("The build failed")
+
+
 def test_an_agents_own_failure_is_not_offered(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         caller = CALLER.set(1)

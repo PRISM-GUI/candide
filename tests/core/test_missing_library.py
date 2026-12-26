@@ -1,0 +1,40 @@
+import pytest
+
+from candide.core.missing_library import Missing, command_for, missing_library
+
+MESON = ["Run-time dependency fmt found: NO (tried pkg-config and cmake)", "", '\x1b[31mmeson.build:9:9: ERROR: Dependency "fmt" not found (tried pkg-config and cmake)\x1b[0m']
+CMAKE = """CMake Error at CMakeLists.txt:3 (find_package):
+  By not providing "FindQt6Svg.cmake" in CMAKE_MODULE_PATH this project has
+  asked CMake to find a package configuration file provided by
+  "Qt6Svg", but CMake did not find one.""".splitlines()
+MODULE = """-- Could NOT find Doxygen (missing: DOXYGEN_EXECUTABLE)
+CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:233 (message):
+  Could NOT find HDF5 (missing: HDF5_LIBRARIES HDF5_INCLUDE_DIRS C) (found
+  version "")""".splitlines()
+
+
+@pytest.mark.parametrize(
+    ("lines", "library", "manager", "command"),
+    [
+        (MESON, Missing("fmt", "pkgconfig"), "dnf", "sudo dnf install fmt-devel"),
+        (MESON, Missing("fmt", "pkgconfig"), "apt", "sudo apt install libfmt-dev"),
+        (MESON, Missing("fmt", "pkgconfig"), "winget", None),
+        (MESON, Missing("fmt", "pkgconfig"), None, None),
+        (CMAKE, Missing("Qt6Svg", "cmake"), "dnf", "sudo dnf install 'cmake(Qt6Svg)'"),
+        (CMAKE, Missing("Qt6Svg", "cmake"), "brew", None),
+        (MODULE, Missing("HDF5", "cmake"), "brew", "brew install hdf5"),
+        (["The following required packages were not found:", "", "   - gtk4", ""], Missing("gtk4", "pkgconfig"), "pacman", "sudo pacman -S gtk4"),
+    ],
+)
+def test_the_library_a_build_lacks_and_how_to_get_it(lines, library, manager, command):
+    assert missing_library(lines) == library
+    assert command_for(library, manager) == command
+
+
+@pytest.mark.parametrize("name", ["x; rm -rf ~", "$(id)", "a b", "-y", "x'"])
+def test_a_name_that_a_shell_would_read_is_not_offered(name):
+    assert missing_library([f'ERROR: Dependency "{name}" not found']) is None
+
+
+def test_a_build_that_fails_otherwise_lacks_no_library():
+    assert missing_library(["a.cpp:3: error: expected ;", "-- Could NOT find Doxygen (missing: DOXYGEN_EXECUTABLE)"]) is None
