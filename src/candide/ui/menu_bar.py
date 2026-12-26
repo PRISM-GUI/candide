@@ -40,6 +40,7 @@ class MenuBar:
         languages = (core.languages.for_path(f"a.{suffix}") for suffix in suffixes)
         self._has_presets = bool({"CMakePresets.json", "CMakeUserPresets.json"} & set(core.workspace.files()))
         self._has_cpp = any(language is not None and language.name == "cpp" for language in languages)
+        self._has_latex = "tex" in suffixes and core.papers is not None
         self.refresh()
 
     @property
@@ -87,6 +88,7 @@ class MenuBar:
             "no_build": w._meson.system is None,
             "presets": w._meson.system == "cmake" and self._has_presets,
             "cpp": self._has_cpp,
+            "latex": self._has_latex,
             "python": w._python is not None and w._python.there,
             "review": w.rv_active.value,
             "git": w._pulls is not None,

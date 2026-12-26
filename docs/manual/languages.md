@@ -9,7 +9,7 @@
 | JavaScript, TypeScript | typescript-language-server | prettier | the scripts of package.json, vitest, jest, `node --test`; "Run File" with node (24 runs `.ts` too); js-debug |
 | Go | gopls | gopls | go; delve |
 | Bash | bash-language-server | shfmt | no |
-| LaTeX | texlab | latexindent | no |
+| LaTeX | texlab | latexindent | [papers](#latex), with latexmk or tectonic |
 | YAML, JSON | yaml-language-server, vscode-json-language-server | the server, prettier | |
 | TOML | tombi | tombi | |
 | CMake's files | neocmakelsp | gersemi | |
@@ -22,6 +22,19 @@ settings, build and data files of the last rows are formatted on save only when 
 TypeScript server, prettier and gersemi run what the project brings, fortls and neocmakelsp obey settings of the project, and the YAML and TOML
 servers fetch the schema a file names: they start only in a folder you trust. The JSON server starts everywhere, but in a folder you do not trust it reads no schema. A language is a small file in
 [src/candide/languages](../../src/candide/languages).
+
+## LaTeX
+
+"Run File" (Ctrl+Shift+F10) on a `.tex` or `.bib` file makes the PDF of its paper, in a folder you trust, and shows it beside the text. "Run Again" makes
+it again; the pages stay where you were. What is wrong is in Problems, on its line.
+
+A chapter in a file of its own makes the paper that has it with `\input` or `\include`. When Candide cannot tell which, write
+`% !TeX root = main.tex` at the top of the file.
+
+Right-click a line, "Show in the PDF": the page goes to it. Ctrl+click in the PDF goes to the line that made what is there.
+
+latexmk is used when it is there, with the project's `latexmkrc`; else [tectonic](https://tectonic-typesetting.github.io), one program that downloads
+the packages a paper needs. "File > Set Up Tools…" says how to get one. `% !TeX program = lualatex` or `xelatex` chooses the engine for latexmk.
 
 ## Rust
 

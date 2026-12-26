@@ -12,6 +12,7 @@ import prism
 from candide.core import data_file, page_pictures, science_file
 from candide.core.data_file import DataFile
 from candide.core.files import read_regular
+from candide.ui import pdf_page
 from candide.ui.file_page import FilePage
 from candide.ui.science_page import SciencePage
 
@@ -46,7 +47,7 @@ class FilePages:
         self._worker.shutdown(wait=False, cancel_futures=True)
 
     def takes(self, path: str) -> bool:
-        return path.lower().endswith((*PICTURES, *data_file.SUFFIXES, *science_file.SUFFIXES)) and prism.has_markdown
+        return path.lower().endswith((*PICTURES, *data_file.SUFFIXES, *science_file.SUFFIXES, pdf_page.SUFFIX)) and prism.has_markdown
 
     def open(self, path: str) -> None:
         key = PREFIX + path
@@ -73,6 +74,8 @@ class FilePages:
 def _kind_of(path: str) -> type[FilePage]:
     if path.lower().endswith(PICTURES):
         return _PicturePage
+    if path.lower().endswith(pdf_page.SUFFIX):
+        return pdf_page.PdfPage
     return SciencePage if path.lower().endswith(science_file.SUFFIXES) else _DataPage
 
 

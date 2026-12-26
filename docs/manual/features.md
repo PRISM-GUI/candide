@@ -42,6 +42,13 @@ they have the same unit, else one below the other over the same time. A variable
 choice of the two that are drawn, and of where the others are cut. "About the file" unfolds what the file says of itself. This
 needs `pycdfpp` (CDF), `h5py` (HDF5, NetCDF 4) or `numpy` (NetCDF 3, FITS; `astropy` for its compressed images) in the project's Python: the page offers to install it.
 
+## PDF files
+
+A PDF opens in a tab. The wheel goes through the pages, Ctrl+wheel zooms, "Chapters…" goes to one, and the field at the top finds words.
+Links are followed, those of the web in the browser. A PDF written again is read again, at the same place. An agent can read its text.
+
+A [LaTeX paper](languages.md#latex) has its PDF beside its text.
+
 ## A project just opened?
 
 The Start page says what Candide found (build system, Python, tests, GitHub) and what is left

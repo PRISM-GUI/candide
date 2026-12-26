@@ -14,7 +14,7 @@ TEXT_TOO = (".svg", ".csv", ".tsv", ".jsonl", ".ndjson")
 class FilePage:
     """A line that says what the file is, over what it shows."""
 
-    def __init__(self, window, path: str, number: int, worker: ThreadPoolExecutor):
+    def __init__(self, window, path: str, number: int | str, worker: ThreadPoolExecutor):
         self.w, self.path, self._worker = window, path, worker
         self._closed = False
         self._make = lambda what, field: window.new_field(field, f"page_{number}_{what}")

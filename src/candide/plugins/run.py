@@ -170,6 +170,8 @@ class RunPlugin:
         """Run a file with its language's run command, from the project's root. `arguments`, as typed in a shell, go to it
         this time only; without them, those the user keeps for it (run.options)."""
         language = self._core.languages.for_path(path)
+        if language is not None and (make := self._core.makers.get(language.name)) is not None:
+            return self.repeatable(lambda: make(path))
         made_by_build = language is not None and (not language.run or language is language_of_build(self._core))
         if made_by_build and (target := target_made_of(self._core, path)):
             return self.target(target, arguments)

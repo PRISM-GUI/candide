@@ -28,6 +28,7 @@ dependencies = [
   "packaging",
   "psutil>=7",
   "resvg-py>=0.5",  # an SVG with its text, for Markdown pages: PRISM's decoder draws none
+  "pypdfium2>=5",  # PDF files, by the library Chrome shows them with
   "ziamath>=0.13",  # formulas of Markdown pages and notebooks
   "regex",  # find in files: a time limit re does not have
   "agent-client-protocol>=1.1",
@@ -47,6 +48,7 @@ cargo = "candide.plugins.cargo:activate"
 go = "candide.plugins.go:activate"
 node = "candide.plugins.node:activate"
 spelling = "candide.plugins.spelling:activate"
+papers = "candide.plugins.papers:activate"
 fpga = "candide.plugins.fpga:activate"
 mcu = "candide.plugins.mcu:activate"
 arduino = "candide.plugins.arduino:activate"

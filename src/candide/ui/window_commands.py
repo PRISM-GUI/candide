@@ -75,6 +75,7 @@ _POSTED = {
         lambda w: w.toggle_kept_headers(),
         "Keeps the first lines of the class, the function and the loops one reads at the top of the editor, or not.",
     ),
+    "window.show_in_pdf": (lambda w: w._papers.show_line(), "Shows where the caret's line of a LaTeX paper is in its PDF."),
     "window.spelling": (lambda w: w._spelling.switched(), "Underlines misspelt words, or not."),
     "window.misspelt_words": (lambda w: w._spelling.list_all(), "Lists the misspelt words of the project's files in the Search panel."),
     "window.authors": (

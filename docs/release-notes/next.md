@@ -9,6 +9,9 @@ Not released yet. It needs prism-gui 0.1.18.
   again where you left it. "Debug > Stop" ends the debugged program only, no longer one that runs beside it.
 - **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
   there. "View > Function Headers at the Top" turns it off.
+- **PDF files** open in a tab: chapters, words to find, links.
+- **LaTeX papers**: "Run File" makes the PDF and shows it beside the text. "Show in the PDF" goes from a line to its place, Ctrl+click in the PDF
+  goes back to the line. Errors are in Problems.
 - **Misspelt words**: "View > Misspelt Words" underlines them, "Quick Fix" corrects them, "Go > Misspelt Words of the Project" lists them all.
 - **Snippets of your own**: select code, "Edit > Insert Snippet…", give it a name; type the name to have it back, with places to fill in.
 - **"Run > My Commands…"** keeps commands of your own for a project, each a line for your shell, one click away.

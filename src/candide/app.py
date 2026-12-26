@@ -107,6 +107,7 @@ from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapS
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
 from candide.ui.chip_tab import CHIP_KEY, HOW as CHIP_HOW, ChipSide, part_rows, step_rows, use_rows
+from candide.ui.papers_side import PapersSide
 from candide.ui.profile_tab import HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
 from candide.ui.own_commands_window import OwnCommandsSide
 from candide.ui.run_window import RunSide
@@ -418,6 +419,7 @@ class _Window(prism.Model):
         self._place = AtCaret(core.code_model, self._post)
         self._looks = ServerLooks(core.code_model, core.documents, self._post)
         self._spelling = SpellingSide(self)
+        self._papers = PapersSide(self)
         self._jumps = navigation.History()
         self._quick = QuickOpenSide(self)
         self._last_panel = "files"  # folded out last
@@ -907,6 +909,7 @@ class _Window(prism.Model):
             "Show in symbol graph": self._show_in_symbol_graph,
             "Module map": self._show_module_map_here,
             "Show Assembly": self._assembly.show,
+            "Show in the PDF": self._papers.show_line,
             "Copy GitHub Link": self._copy_github_link,
             "Show in Waves": self._show_in_waves,
             "Show in Block Diagram": self._show_in_blocks,
@@ -1147,6 +1150,7 @@ class _Window(prism.Model):
         self._page_pictures.stop()
         self._looks.stop()
         self._spelling.close()
+        self._papers.close()
         if self._symbols is not None:
             self._symbols.close()
         if self._diagram_tabs is not None:
@@ -1854,6 +1858,7 @@ class _Window(prism.Model):
             blocks=self.core.hdl_design is not None and self._path is not None and is_source(self._path),
             chip=self.core.chip is not None and self.core.board.now is not None and self._path is not None and is_source(self._path),
             github=self._github is not None and self._path not in self._library,
+            latex=self._path is not None and self._path not in self._library and self._papers.takes(self._path),
             test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         )
 
@@ -2143,6 +2148,8 @@ class _Window(prism.Model):
                     vb.context_menu(self.editor_menu),
                 )
             )
+        elif document is not None and self._papers.takes(path):
+            vb.vstack(lambda: (self._papers.build(vb, path, document), vb.context_menu(self.editor_menu)))
         elif document is not None:
             vb.vstack(
                 lambda: (vb.code_editor(document), vb.context_menu(self.editor_menu))
@@ -2500,6 +2507,7 @@ class _Window(prism.Model):
             self._documents[path].close_find()
             self._looks.forget(path)
             self._spelling.forget(path)
+            self._papers.closed(path)
         self._tabs.closed(gone & self._documents.keys())
         kept = gone & self._modified
         for path in gone - kept:

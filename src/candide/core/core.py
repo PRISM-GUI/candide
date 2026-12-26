@@ -100,6 +100,8 @@ class Core:
         # What reads more facts when a chart needs them (its `reads`), called on a worker; True: there is more to read.
         self.fact_readers: dict[str, Callable[[], bool]] = {}
         self.local_history = None  # what the files were before; None when it cannot be kept
+        self.makers: dict[str, Callable[[str], str]] = {}  # by language: what Run File does with a file that is no program
+        self.papers = None  # makes the PDF of LaTeX papers
         self.spelling = None  # finds misspelt words
         self.change_review = None  # what an agent and the user review together, in a trusted repository
         # What Run Target runs beside what the build makes: the scripts of a package.json, each as a build_model.Target.

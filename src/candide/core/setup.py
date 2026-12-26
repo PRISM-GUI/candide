@@ -128,6 +128,7 @@ _PACKAGES = {
     "go": {"dnf": "golang", "apt": "golang-go", "pacman": "go", "brew": "go", "winget": "GoLang.Go"},
     "delve": {"dnf": "delve", "apt": "delve", "pacman": "delve", "brew": "delve"},
     "gopls": {"dnf": "gopls", "pacman": "gopls", "brew": "gopls"},
+    "latexmk": {"dnf": "latexmk texlive-scheme-medium", "apt": "latexmk texlive-latex-extra", "pacman": "tectonic", "brew": "tectonic"},
     "nvim": {"dnf": "neovim", "apt": "neovim", "pacman": "neovim", "brew": "neovim", "winget": "Neovim.Neovim"},
     "riscv-gcc": {"dnf": "gcc-riscv64-linux-gnu", "apt": "gcc-riscv64-unknown-elf", "pacman": "riscv64-elf-gcc", "brew": "riscv64-elf-gcc"},
 }
@@ -154,6 +155,7 @@ _PAGES = {
     "go": "https://go.dev/dl/",
     "delve": "https://github.com/go-delve/delve/tree/master/Documentation/installation",
     "gopls": "https://go.dev/gopls/",
+    "latexmk": "https://tectonic-typesetting.github.io/en-US/install.html",
     "nvim": "https://neovim.io/doc/install/",
     "riscv-gcc": "https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/docs/install/",
 }
