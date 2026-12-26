@@ -54,9 +54,26 @@ def test_a_long_answer_is_cut():
     assert tidy("\n".join(f"a{n}" for n in range(50)), _place("x\n|")).count("\n") == 11
 
 
-@pytest.mark.parametrize("path, may", [("src/a.py", True), (".env", False), ("a/.env.local", False), ("keys/server.pem", False), ("my_secrets.toml", False), ("environment.yml", True), ("id_rsa", False)])
-def test_a_file_with_passwords_is_not_sent(path, may):
-    assert may_be_sent(path) == may
+@pytest.mark.parametrize(
+    "path, may",
+    [
+        ("src/a.py", True), ("environment.yml", True), ("tokenizer.py", True), (".env", False), ("a/.env.local", False), ("keys/server.pem", False),
+        ("my_secrets.toml", False), ("id_rsa", False), ("secrets/server.txt", False), ("infra/prod.tfvars", False), ("home/.AWS/config", False), ("api_token.txt", False),
+    ],
+)
+def test_a_file_with_passwords_is_not_sent(tmp_path, path, may):
+    assert may_be_sent(tmp_path, path) == may
+
+
+def test_nor_one_that_a_link_leads_to(tmp_path):
+    (tmp_path / ".env").write_text("KEY=1")
+    (tmp_path / "notes.txt").symlink_to(tmp_path / ".env")
+    assert not may_be_sent(tmp_path, "notes.txt")
+
+
+def test_the_code_above_comes_first():
+    assert _place("x = |\n").under("import a\n") == Place("import a\n\nx = ", "\n")
+    assert _place("x|").under("  ") == Place("x", "") and len(_place("x|").under("a" * 9000).before) == 8000
 
 
 def test_a_server_is_named_by_the_user():
@@ -131,6 +148,11 @@ def test_another_server_gets_the_marks_its_model_knows_and_the_key(server, sugge
     assert suggester.ask(Server(server.url, "Qwen3-Coder", "MY_KEY"), _place("a{after}|b")).result(5) == "1 + 2"
     ((_path, asked, key),) = server.asked
     assert asked["prompt"] == "<|fim_prefix|>a{after}<|fim_suffix|>b<|fim_middle|>" and "suffix" not in asked and key == "Bearer k"
+
+
+def test_what_may_not_be_sent_is_not(server, suggester):
+    server.known = {"/v1/completions": _CHOICE}
+    assert suggester.ask(Server(server.url, "other"), PLACE, lambda: False).result(5) == "" and not server.asked
 
 
 def test_what_goes_wrong_is_said(server, suggester):

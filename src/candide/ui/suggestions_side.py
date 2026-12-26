@@ -6,6 +6,7 @@ from __future__ import annotations
 import functools
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import Future
 
 from candide.core.suggestions import NoAnswer, Place, Server, Suggester, may_be_sent
@@ -22,6 +23,7 @@ class SuggestionsSide:
         self._wait: threading.Timer | None = None
         self._said = ""  # what went wrong last: said once, not at each letter
         self._server: Server | None = None
+        self._shown_in = None  # the document that had the last one
 
     def close(self) -> None:
         self._forget()
@@ -33,8 +35,8 @@ class SuggestionsSide:
             return
         self._server, self._said = server, ""
         self._forget()
-        if server is None and (document := self.w._documents.get(self.w._path)) is not None:
-            document.suggest(0, 0, "")
+        if server is None and self._shown_in is not None:
+            self._shown_in.suggest(0, 0, "")
 
     def switch(self) -> None:
         settings = self.w.core.settings
@@ -51,36 +53,40 @@ class SuggestionsSide:
             self._suggester.forget()
 
     def edited(self, path: str) -> None:
+        if path != self.w._path or path in self.w._library or path == self.w._reloading or self.w._neovim.is_on:
+            self._forget()
+        else:
+            self.typed(path, self.w._documents[path])
+
+    def typed(self, path: str, document, above: Callable[[], str] = str) -> None:
+        """In a file, in a cell of one or in a line to try: `above` gives the code that comes before."""
+        self._forget()
         if self._server is None:
             return
-        self._forget()
-        if path != self.w._path or path in self.w._library or path == self.w._reloading or self.w._neovim.is_on or not may_be_sent(path):
-            return
-        wait = self._wait = threading.Timer(_REST_SECONDS, lambda: self.w._post(lambda: self._ask(path, wait)))
+        wait = self._wait = threading.Timer(_REST_SECONDS, lambda: self.w._post(lambda: self._ask(path, document, above, wait)))
         wait.daemon = True
         wait.start()
 
-    def _ask(self, path: str, wait: threading.Timer) -> None:
-        document = self.w._documents.get(path)
-        if self._wait is not wait or self._server is None or path != self.w._path or document is None:
-            return
-        if document.suggestion is not None or len(document.selections) > 1:
+    def _ask(self, path: str, document, above: Callable[[], str], wait: threading.Timer) -> None:
+        if self._wait is not wait or self._server is None or document.suggestion is not None or len(document.selections) > 1:
             return
         text, caret = document.text, document.caret
-        place = Place.at(text, *caret)
-        if place.is_open:
-            answer = self._suggester.ask(self._server, place)
-            answer.add_done_callback(lambda done: self.w._post(lambda: self._show(path, text, caret, wait, done)))
+        if caret is None or not (place := Place.at(text, *caret)).is_open:
+            return
+        root, git = self.w.core.workspace.root, self.w._git.git
+        may_send = lambda: may_be_sent(root, path) and not (git is not None and git.ignores(path))
+        answer = self._suggester.ask(self._server, place.under(above()), may_send)
+        answer.add_done_callback(lambda done: self.w._post(lambda: self._show(document, text, caret, wait, done)))
 
-    def _show(self, path: str, text: str, caret: tuple[int, int], wait: threading.Timer, done: Future) -> None:
+    def _show(self, document, text: str, caret: tuple[int, int], wait: threading.Timer, done: Future) -> None:
         if self._wait is not wait or done.cancelled():
             return
         if (error := done.exception()) is not None:
             self._say(error)
             return
         self._said = ""
-        document = self.w._documents.get(path)
-        if document is not None and path == self.w._path and document.caret == caret and document.text == text:
+        if document.caret == caret and document.text == text:
+            self._shown_in = document
             document.suggest(*caret, done.result())
 
     def _say(self, error: BaseException) -> None:

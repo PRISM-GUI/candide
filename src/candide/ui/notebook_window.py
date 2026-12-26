@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import hashlib
+import itertools
 import logging
 import pathlib
 import re
@@ -872,6 +873,12 @@ class NotebookSide:
             nb.set_source(view.cell, view.code.text)
             tab.at_hand = False
             self._touched(tab)
+            self.w._suggestions.typed(tab.path, view.code, lambda: "" if view.is_text else self._code_above(tab, view))
+
+    def _code_above(self, tab: _Tab, view: CellView) -> str:
+        """That of the cells before it."""
+        cells = tab.book.cells if tab.book is not None else []
+        return code_of(itertools.takewhile(lambda cell: cell is not view.cell, cells)).text
 
     def _touched(self, tab: _Tab) -> None:
         tab.edits += 1

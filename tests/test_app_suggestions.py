@@ -2,7 +2,9 @@
 
 import http.server
 import json
+import subprocess
 import threading
+import time
 
 import prism
 import pytest
@@ -10,6 +12,7 @@ import pytest
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.settings import user_only
+from candide.core.trust import Trust
 
 
 class _Fake(http.server.BaseHTTPRequestHandler):
@@ -101,6 +104,55 @@ def test_nothing_is_sent_of_a_file_with_passwords_and_an_error_is_said_once(make
     window.app.type_text("c")
     window.app.wait_until(lambda: window._documents["a.txt"].suggestion is not None, 20)
     assert "503" not in window.status.value
+
+
+def test_a_file_git_ignores_is_not_sent(make, server, tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text("mine.txt\n")
+    (tmp_path / "mine.txt").write_text("key =")
+    user_only().set("suggestion_server", server.named)
+    user_only().set("suggestions", True)
+    Trust().trust(tmp_path)
+    window = make()
+    window.app.wait_until(lambda: window._git.git is not None, 20)
+    _type(window, "mine.txt", " ")
+    window.app.wait_until(lambda: window._documents["mine.txt"].text == "key = ", 20)
+    time.sleep(0.6)
+    document = _type(window, "a.txt", " ")
+    window.app.wait_until(lambda: document.suggestion is not None, 20)
+    assert server.asked == ["total = "]
+
+
+def test_a_cell_is_suggested_what_follows_from_those_above(make, server, tmp_path):
+    cells = [{"cell_type": "code", "id": str(at), "metadata": {}, "outputs": [], "execution_count": None, "source": text} for at, text in enumerate(("a = 1", "b =", "c = 3"))]
+    (tmp_path / "n.ipynb").write_text(json.dumps({"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}))
+    user_only().set("suggestion_server", server.named)
+    user_only().set("suggestions", True)
+    window = make()
+    window._post(lambda: window._open("n.ipynb"))
+    window.app.wait_until(lambda: window._notebooks.shown() is not None and window._notebooks.shown().book is not None and window._notebooks.shown().views, 20)
+    tab = window._notebooks.shown()
+    code = tab.in_order()[1].code
+    window._post(lambda: (code.set_caret(0, 3), code.focus()))
+    window.app.wait_until(lambda: code.caret == (0, 3), 20)
+    window.app.type_text(" ")
+    window.app.wait_until(lambda: code.suggestion == (0, 4, "a + b\nprint(total)"), 20)
+    assert server.asked == ["a = 1\n\nb = "]
+    window.app.press_keys(["Tab"])
+    window.app.wait_until(lambda: code.text == "b = a + b\nprint(total)", 20)
+
+
+def test_a_line_to_try_is_suggested_what_follows_from_its_script(make, server, tmp_path):
+    (tmp_path / "s.py").write_text("# %%\nspeed = 1\n")
+    user_only().set("suggestion_server", server.named)
+    user_only().set("suggestions", True)
+    window = make()
+    window._post(lambda: window._open("s.py"))
+    window.app.wait_until(lambda: "s.py" in window._documents, 20)
+    line = window._scripts._script("s.py").line
+    window._post(lambda: (line.replace((0, 0), (0, 0), "x ="), line.set_caret(0, 3)))
+    window.app.wait_until(lambda: line.suggestion == (0, 3, "a + b\nprint(total)"), 20)
+    assert server.asked == ["# %%\nspeed = 1\n\nx ="]
 
 
 def test_a_server_is_named_and_tried_in_the_settings(make, server):

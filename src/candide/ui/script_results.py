@@ -171,6 +171,7 @@ class ScriptResults:
             line.set_language("python")
             line.set_completes_after(["."])
             line.set_completer(lambda at, byte: self.w._kernel_names.with_those_of(session, [], line, line.text, at, byte))
+            line.observe(lambda *_: self.w._suggestions.typed(path, line, lambda: self.w._documents[path].text if path in self.w._documents else ""))
             line.set_key_handler(lambda kind, value: kind == "key" and self._pressed_in_line(script, value))
             script = _Script(path, make("shown", prism.field(False)), make("state", prism.label("")), make("cells", prism.list_field([])), tools, session, line)
             for act, tool in tools.items():

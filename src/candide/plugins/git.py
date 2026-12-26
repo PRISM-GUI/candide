@@ -91,6 +91,11 @@ class Git:
         code, out, _ = self._run(["git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])
         return [path for path in out.split("\0") if path] if code == 0 else []
 
+    def ignores(self, path: str) -> bool:
+        """Also when git cannot tell."""
+        code, _out, _ = self._run(["git", "check-ignore", "-q", "--", path])
+        return code != 1
+
     def incoming(self, limit: int = 200) -> list[Commit]:
         """The upstream's commits that are not here yet."""
         return self._log("HEAD..@{u}", limit)

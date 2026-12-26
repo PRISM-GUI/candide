@@ -22,7 +22,11 @@ _MOST_LINES = 12
 _LONGEST_ANSWER = 1_000_000
 _CONNECT_TIMEOUT, _TIMEOUT = 3, 15
 # Of files that hold passwords and keys, nothing is sent.
-_PRIVATE = (".env*", "*.env", "*.pem", "*.key", "*.p12", "*.pfx", "id_*", "*secret*", "*credential*", "*password*", ".netrc", ".pypirc", ".npmrc")
+_PRIVATE = (
+    ".env*", "*.env", "*.pem", "*.key", "*.p12", "*.pfx", "*.ppk", "*.jks", "*.keystore", "*.kdbx", "*.tfvars", "*.tfstate", "*.token", "*token.txt", "*token.json",
+    "*tokens.txt", "*tokens.json", "id_*", "*secret*", "*credential*", "*passw*", ".htpasswd", ".pgpass", ".netrc", ".pypirc", ".npmrc", ".git-credentials", "kubeconfig*",
+)
+_PRIVATE_FOLDERS = frozenset({".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".secrets", "secrets", ".credentials", "credentials", "private_keys"})
 # How each family of models has the text before and after the hole.
 _HOLES = (
     (("qwen", "codegemma"), "<|fim_prefix|>{before}<|fim_suffix|>{after}<|fim_middle|>"),
@@ -70,15 +74,24 @@ class Place:
         after = "\n".join([here[byte:].decode(errors="ignore"), *lines[line + 1 :]])
         return cls(before[-_BEFORE:], after[:_AFTER])
 
+    def under(self, above: str) -> Place:
+        """`above`: the code that comes before, kept elsewhere."""
+        return Place(f"{above.rstrip()}\n\n{self.before}"[-_BEFORE:], self.after) if above.strip() else self
+
     @property
     def is_open(self) -> bool:
         """What follows on the line is nothing, or only closes: a text put there does not cut one in two."""
         return bool(self.before.strip()) and _ONLY_CLOSES.fullmatch(self.after.split("\n", 1)[0]) is not None
 
 
-def may_be_sent(path: str) -> bool:
-    name = pathlib.PurePath(path).name.lower()
-    return not any(fnmatch.fnmatchcase(name, pattern) for pattern in _PRIVATE)
+def may_be_sent(root: pathlib.Path, path: str) -> bool:
+    """By its name and the folders it is in, and by those of the file a link leads to."""
+    return not _is_private(pathlib.PurePath(path)) and not _is_private((root / path).resolve())
+
+
+def _is_private(path: pathlib.PurePath) -> bool:
+    *folders, name = (part.lower() for part in path.parts)
+    return not _PRIVATE_FOLDERS.isdisjoint(folders) or any(fnmatch.fnmatchcase(name, pattern) for pattern in _PRIVATE)
 
 
 def tidy(answer: str, place: Place) -> str:
@@ -136,13 +149,14 @@ class Suggester:
         self._connection: http.client.HTTPConnection | None = None
         self._ways: dict[Server, tuple[str, str]] = {}  # how each server is asked, and the model's name
 
-    def ask(self, server: Server, place: Place) -> Future:
-        """The text to suggest, "" for none; NoAnswer when the server gives none. Cancelled when another is asked."""
+    def ask(self, server: Server, place: Place, may_send: Callable[[], bool] = lambda: True) -> Future:
+        """The text to suggest, "" for none; NoAnswer when the server gives none. `may_send`, on another thread, says whether the text may
+        leave this program."""
         with self._lock:
             self._asked += 1
             asked = self._asked
             self._end_question()
-        return self._worker.submit(self._answer, asked, server, place)
+        return self._worker.submit(lambda: self._answer(asked, server, place) if may_send() else "")
 
     def forget(self) -> None:
         with self._lock:
