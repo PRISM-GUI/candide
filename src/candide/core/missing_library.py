@@ -1,4 +1,4 @@
-"""The library that Meson or CMake looked for and did not find, and the command that installs it here."""
+"""The library that Meson, CMake, the compiler or the linker looked for and did not find, and the command that installs it here."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ _SAID = (
     ("cmake", re.compile(r'package configuration file provided by "([^"]+)"')),
     ("cmake", re.compile(r"CMake Error at \S*FindPackageHandleStandardArgs\.cmake:\d+ \(message\): Could NOT find (\S+)")),
     ("pkgconfig", re.compile(r"The following required packages were not found: - (\S+)")),
+    ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|\bld: library ')([\w.+-]+)")),
+    ("header", re.compile(r"fatal error: '?([\w./+-]+)'?(?:: No such file or directory| file not found)")),
 )
 _MANAGERS = ("dnf", "apt", "pacman", "brew")
 _PACKAGES = {
@@ -67,6 +69,19 @@ _ALSO = {
 }
 
 
+# By the name the linker knows them by, where it is another; and by a header, or its folder.
+_LINKED = {
+    "z": "zlib", "ssl": "openssl", "crypto": "openssl", "sdl2main": "sdl2", "gtest_main": "gtest", "gmock_main": "gmock", "lzma": "liblzma", "bz2": "bzip2",
+    "usb-1.0": "libusb-1.0", "gtk-4": "gtk4", "glfw": "glfw3", "cblas": "blas", "fftw3f": "fftw3", "fftw3l": "fftw3",
+}
+_HEADERS = {
+    "zlib.h": "zlib", "png.h": "libpng", "curl": "curl", "openssl": "openssl", "fftw3.h": "fftw3", "hdf5.h": "hdf5", "netcdf.h": "netcdf", "mpi.h": "mpi",
+    "SDL2": "sdl2", "SDL3": "sdl3", "GLFW": "glfw3", "GL": "gl", "X11": "x11", "vulkan": "vulkan", "Eigen": "eigen3", "boost": "boost", "gtest": "gtest",
+    "gmock": "gmock", "catch2": "catch2", "doctest": "doctest", "fmt": "fmt", "spdlog": "spdlog", "nlohmann": "nlohmann_json", "yaml-cpp": "yaml-cpp",
+    "tbb": "tbb", "oneapi": "tbb", "pybind11": "pybind11", "glib.h": "glib-2.0", "gtk": "gtk4", "ft2build.h": "freetype2", "sqlite3.h": "sqlite3",
+    "google": "protobuf", "zstd.h": "libzstd", "lz4.h": "liblz4", "lzma.h": "liblzma", "bzlib.h": "bzip2", "libusb-1.0": "libusb-1.0", "Python.h": "python3",
+    "cblas.h": "blas",
+}
 _PARTS = re.compile(r"dependency (\S+) \(modules: ([^)]+)\) found: NO")
 # Qt's parts that come in packages of their own; Homebrew has all in one, and Fedora's say which part they bring.
 _QT_PARTS = {
@@ -77,13 +92,16 @@ _QT_PARTS = {
 
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library" or "header" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so
 
 
 def missing_library(lines: Iterable[str]) -> Missing | None:
     said = " ".join(" ".join(map(strip_ansi, lines)).split())
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
+    if found is not None and found[0] == "header":  # the project's own may be missing too: only one that is known
+        known = _HEADERS.get(found[1].partition("/")[0])
+        return Missing(known, "header") if known else None
     if found is None or not _PLAIN.fullmatch(found[1]):
         return None
     parts = next((each[2] for each in _PARTS.finditer(said) if each[1] == found[1]), "")
@@ -95,9 +113,11 @@ def command_for(library: Missing, manager: str | None) -> str | None:
     name = library.name.lower()
     if manager not in _MANAGERS:
         return None
+    if library.kind == "library":
+        name = "boost" if name.startswith("boost_") else _LINKED.get(name, name)
     package = _PACKAGES.get(_ALSO.get(name, name), (None,) * len(_MANAGERS))[_MANAGERS.index(manager)]
     if package is None and manager == "dnf":  # Fedora's packages say which of these files they bring
-        package = f"'{library.kind}({library.name})'"
+        package = f"/usr/lib64/lib{library.name}.so" if library.kind == "library" else f"'{library.kind}({library.name})'"
     return INSTALLS[manager].format(" ".join([package, *_qt_packages(library, manager)])) if package else None
 
 

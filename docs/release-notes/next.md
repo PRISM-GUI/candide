@@ -145,6 +145,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Builds.** "As the free memory allows" for the files compiled at once. A long build ends with the two files that took the most.
 - **XML and SVG files** have an outline of their elements, and xmllint formats them.
 - A right click on a diagram acts on what is under the pointer, not on what was chosen before.
+- **A missing library is named with the command that installs it** when the compiler lacks its header or the linker the library itself, as when Meson or
+  CMake looks for it.
 - **Arduino, from the first minute.** The first build asks for the board. A missing library or compiler is named, and one click installs it and
   builds again. "Build > Arduino Library…" and "Arduino Examples…" list what there is. Completion stopped after the first change of a file: it does not any more.
 - **PlatformIO projects.** A folder with a `platformio.ini` is built and loaded with `pio`: Ctrl+B builds, "Build > Board…" picks the environment, errors

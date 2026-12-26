@@ -23,6 +23,13 @@ CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:233 
         (CMAKE, Missing("Qt6Svg", "cmake"), "dnf", "sudo dnf install 'cmake(Qt6Svg)'"),
         (CMAKE, Missing("Qt6Svg", "cmake"), "brew", None),
         (MODULE, Missing("HDF5", "cmake"), "brew", "brew install hdf5"),
+        (["/usr/bin/ld: cannot find -lz: No such file or directory", "collect2: error: ld returned 1 exit status"], Missing("z", "library"), "apt", "sudo apt install zlib1g-dev"),
+        (["ld.lld: error: unable to find library -lboost_system"], Missing("boost_system", "library"), "dnf", "sudo dnf install boost-devel"),
+        (["ld: library 'png' not found"], Missing("png", "library"), "brew", "brew install libpng"),
+        (["/usr/bin/ld: cannot find -lcfitsio: No such file"], Missing("cfitsio", "library"), "dnf", "sudo dnf install /usr/lib64/libcfitsio.so"),
+        (["/usr/bin/ld: cannot find -lcfitsio: No such file"], Missing("cfitsio", "library"), "apt", None),
+        (["src/a.c:3:10: fatal error: curl/curl.h: No such file or directory"], Missing("curl", "header"), "dnf", "sudo dnf install libcurl-devel"),
+        (["a.cpp:1:10: fatal error: 'Eigen/Dense' file not found"], Missing("eigen3", "header"), "apt", "sudo apt install libeigen3-dev"),
         (["The following required packages were not found:", "", "   - gtk4", ""], Missing("gtk4", "pkgconfig"), "pacman", "sudo pacman -S gtk4"),
     ],
 )
@@ -50,6 +57,16 @@ def test_the_parts_of_qt_that_have_packages_of_their_own_come_with_it(manager, c
 @pytest.mark.parametrize("name", ["x; rm -rf ~", "$(id)", "a b", "-y", "x'"])
 def test_a_name_that_a_shell_would_read_is_not_offered(name):
     assert missing_library([f'ERROR: Dependency "{name}" not found']) is None
+
+
+def test_a_header_of_the_project_is_no_library():
+    assert missing_library(["src/a.c:3:10: fatal error: config.h: No such file or directory"]) is None
+
+
+@pytest.mark.parametrize("name", ["-lx; true", "$(id)"])
+def test_nothing_of_a_linkers_line_reaches_a_shell(name):
+    library = missing_library([f"ld: cannot find -l{name}: No such file"])
+    assert library is None or command_for(library, "dnf") in (None, "sudo dnf install /usr/lib64/libx.so")
 
 
 def test_a_build_that_fails_otherwise_lacks_no_library():
