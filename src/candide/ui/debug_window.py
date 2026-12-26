@@ -266,6 +266,20 @@ class DebugSide:
             )
         )
 
+    def debug_kernel(self, title: str, *, waits, again, stop, stop_at, began) -> None:
+        """As the plugin's `kernel`; `began` is given what ends the session."""
+        w = self.w
+        future = w.core.builder.submit(w.core.debug_kernel, title, waits, again, stop, stop_at)
+        future.add_done_callback(lambda done: w._post(lambda: self._kernel_asked(done, again, began)))
+
+    def _kernel_asked(self, done, again, began) -> None:
+        if done.exception() is not None:
+            self.w.status.value = str(done.exception())
+        elif isinstance(done.result(), NoDebugger):
+            self._offer_install(self.w.core.languages.get("python"), again)
+        else:
+            began(done.result())
+
     def _debugger_missing(self, done, language, command: str, args: dict) -> None:
         if (
             language is not None

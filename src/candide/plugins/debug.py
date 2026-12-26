@@ -65,6 +65,7 @@ class DebugPlugin:
         self._joined = False  # it ran already
         self._is_outside = False  # and was not started from here: it is not for an agent, until another session began
         self._again: Callable[[], str | None] | None = None  # the start the user made, for Restart
+        self._ending: Callable[[], None] | None = None  # ends what is debugged by itself, and the session with it
         for name, function, mutating in (
             ("debug.file", self.file, True),
             ("debug.target", self.target, True),
@@ -93,6 +94,7 @@ class DebugPlugin:
             core.commands.command(name, mutating=mutating)(function)
         core.commands.command("debug.running", always_asks=True)(self.running)
         core.attach_debugger = self.attach
+        core.debug_kernel = self.kernel
         core.breakpoints.observe(self._breakpoints_changed)
         core.exception_filters.observe(self._filters_changed)
 
@@ -216,6 +218,18 @@ class DebugPlugin:
         title = f"Debugging {program.name[:_MOST_TITLE]} ({pid})"
         return self._begin(adapter, {"request": "attach", **said}, self._core.workspace.root, title, joined=True, outside=not processes.is_started_here(pid))
 
+    def kernel(self, title: str, waits: Callable[[int], None], again: Callable[[], None], stop: Callable[[], None], stop_at: tuple[str, int] | None = None) -> str | Callable[[], None]:
+        """Debug code of a kernel, which connects to the port `waits` is told. `again`: starts over. `stop`: what Stop does. Returns what ends this session, and
+        no other, or why there is none."""
+        language = self._core.languages.get("python")
+        if (adapter := debug_adapters.first_available(language)) is None:
+            return not_installed(language.display_name)
+        launch = {"type": "python", "request": "attach", "listen": {"host": "127.0.0.1", "port": 0}, "justMyCode": True}
+        self._again = lambda: again() if CALLER.get() is None else "Not restarted: notebook.run_script runs a cell, and asks the user"
+        self._begin(adapter, launch, self._core.workspace.root, title, joined=True, waits=waits, stop_at=stop_at)
+        self._ending = stop
+        return self._session.stop
+
     def attach(
         self, adapter: Debugger, launch: dict, title: str, again: str, env: dict[str, str] | None = None, chip: Chip | str | None = None
     ) -> Callable[[], None]:
@@ -311,6 +325,9 @@ class DebugPlugin:
 
     def stop(self) -> str:
         """Stop the debugged program, or the build it waits for."""
+        if self._ending is not None and self._live() is not None:
+            self._ending()
+            return "stopped"
         return "stopped" if self.cancel_running() else "Nothing is running"
 
     def cancel_running(self) -> bool:
@@ -495,7 +512,8 @@ class DebugPlugin:
 
     def _begin(
         self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "", env: dict[str, str] | None = None, on_board: bool = False,
-        joined: bool = False, outside: bool = False, chip: Chip | str | None = None,
+        joined: bool = False, outside: bool = False, chip: Chip | str | None = None, waits: Callable[[int], None] | None = None,
+        stop_at: tuple[str, int] | None = None,
     ) -> None:
         """`joined`: it runs already, maybe from the Run panel: that one is not stopped then."""
         argv = debug_adapters.resolve(adapter)
@@ -518,8 +536,10 @@ class DebugPlugin:
             functools.partial(self._run_in_terminal, tab) if tab else None,
             reads_only=on_board,
             helper=adapter.helper,
+            waits=waits,
+            stop_at=stop_at,
         )
-        self._session, self._on_board, self._joined = session, on_board, joined
+        self._session, self._on_board, self._joined, self._ending = session, on_board, joined, None
         self._core.debugger.source = session if chip is None else WithRegisters(session, chip)
         session.start()
         self._is_outside = outside  # not sooner: until then the last session's state shows

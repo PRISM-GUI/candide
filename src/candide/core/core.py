@@ -88,6 +88,7 @@ class Core:
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
         self.server_settings: dict[str, Callable[[], dict]] = {}  # what the build tells a language's server, asked at its start
         self.programs = None  # what runs a file or a target, once its plugin is loaded
+        self.debug_kernel = None  # what debugs a cell of a script (DebugPlugin.kernel), the same way
         self.attach_debugger = None  # what debugs a program that is held elsewhere, as on a board (DebugPlugin.attach), the same way
         self.profiler = None  # what runs a program and says where its time went, the same way
         self.diagrams: "DiagramsPlugin | None" = None

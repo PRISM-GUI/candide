@@ -390,6 +390,7 @@ class _Window(prism.Model):
     def _set_up(self, core: Core, tree_source: FileTree, initial) -> None:
         self.core = core
         self.tree_source = tree_source
+        self._said: tuple[str, str] | None = None  # to say of a file that opens, and until another is the current one
         self._path: str | None = None
         self._modified = Unsaved(self._unsaved_changed)
         self._documents: dict[str, object] = {}
@@ -1889,7 +1890,7 @@ class _Window(prism.Model):
             self._debug.chosen(label)
         elif label in _TEST_ITEMS or label == "Run Selected Lines":
             self._run_chosen(label)
-        elif label == "Run Cell":
+        elif label in ("Run Cell", "Debug Cell"):
             self._scripts.act(label)
 
     def _clipboard_chosen(self, label: str) -> None:
@@ -2466,6 +2467,9 @@ class _Window(prism.Model):
         self._place.left()
         self._menu_bar.refresh()
         self._refresh_status()
+        self._said = self._said if self._said is not None and self._said[0] == path else None
+        if self._said is not None:
+            self.status.value = self._said[1]
         self._refresh_problems()
         self._neovim.show(self._path)
         self._show_caret(self._path)
@@ -2795,6 +2799,15 @@ class _Window(prism.Model):
         self.has_unsaved.value = count > 0
         if count:
             self.unsaved.text = f"{count} file{'s' if count > 1 else ''} not saved"
+
+    def _open_saying(self, path: str, text: str) -> None:
+        """The status line has a file's name once it is the current one, and again once a notebook is read: both come later."""
+        self._open(path)
+        self._say_of(path, text)
+
+    def _say_of(self, path: str, text: str) -> None:
+        self.status.value = text
+        self._said = (path, text)
 
     def _refresh_status(self) -> None:
         if self._notebooks.has(shown := self.current_file.value):

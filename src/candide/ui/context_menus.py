@@ -45,7 +45,7 @@ def editor_items(
     return [
         *(["Show Value as Table", "-"] if paused else []),
         *(["Run Test at Cursor", "Debug Test at Cursor", "-"] if test else []),
-        *(["Run Cell"] if cells else []),
+        *(["Run Cell", "Debug Cell"] if cells else []),
         *(["Run Selected Lines", "-"] if script else []),
         "Go to Definition",
         "Find References",

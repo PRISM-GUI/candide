@@ -126,8 +126,7 @@ class KeptVersions:
         w, path = self.w, version.path
         if not (w.core.workspace.root / path).exists():
             if self._write_again(path, data):
-                w._open(path)
-                w.status.value = f"{path} is back"
+                w._open_saying(path, f"{path} is back")
             return
         if is_notebook(path):
             self._take_back_notebook(version, data)
@@ -135,7 +134,7 @@ class KeptVersions:
         w._open(path)
         if path in w._documents and path not in w._library:
             w._replace_text(path, data.decode("utf-8").replace("\r\n", "\n"))
-            w.status.value = f"{path} as of {day(int(version.time))}, not saved yet: undo goes back"
+            w._say_of(path, f"{path} as of {day(int(version.time))}, not saved yet: undo goes back")
 
     def _take_back_notebook(self, version: Version, data: bytes) -> None:
         """On the disk: its tab reads it again. What it was is kept too, so this can be taken back as well."""
@@ -152,8 +151,7 @@ class KeptVersions:
                 w.status.value = f"Could not write {path}: {error.strerror or error}"
                 return
             self.saved(path)
-            w._open(path)
-            w.status.value = f"{path} is as of {day(int(version.time))}: its history has what it was"
+            w._open_saying(path, f"{path} is as of {day(int(version.time))}: its history has what it was")
 
     def _write_again(self, path: str, data: bytes) -> bool:
         """Never over a file."""

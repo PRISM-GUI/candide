@@ -1,5 +1,6 @@
 """A Python script whose `# %%` pieces run in a kernel, in a headless window; the kernel needs no Jupyter."""
 
+import os
 import pathlib
 import sys
 
@@ -9,6 +10,7 @@ import pytest
 from candide.app import build_window
 from candide.core import notebook as nb
 from candide.core.core import open_workspace
+from candide.core.notebook_kernel import HELPER
 from candide.core.trust import Trust
 from candide.ui import notebook_kernels
 
@@ -34,7 +36,8 @@ def fake_kernel(monkeypatch):
 class Shown:
     """The window and its script."""
 
-    def __init__(self, tmp_path, text=SCRIPT, trusted=True):
+    def __init__(self, tmp_path, text=SCRIPT, trusted=True, seconds=20):
+        self._seconds = seconds
         self.file = tmp_path / "a.py"
         self.file.write_text(text)
         if trusted:
@@ -42,7 +45,7 @@ class Shown:
         self.window = build_window(open_workspace(tmp_path), self.file)
 
     def __enter__(self):
-        self._running = prism.headless(self.window, timeout=20)
+        self._running = prism.headless(self.window, timeout=self._seconds)
         self.app = self._running.__enter__()
         self.until(lambda: self.window._path == "a.py")
         return self
@@ -235,7 +238,7 @@ def test_a_script_is_saved_as_a_notebook_with_its_results_and_back(tmp_path):
         book = nb.read((tmp_path / "a_2.ipynb").read_bytes())
         assert [nb.source_of(cell) for cell in book.cells][:3] == ["speed = 3", "## Twice", 'speed *= 2\nprint("twice", speed)']
         assert [len(nb.outputs_of(cell)) for cell in book.cells if cell["cell_type"] == "code"] == [0, 1, 0]
-        assert "1 changed since" in shown.window.status.value
+        shown.until(lambda: "1 changed since" in shown.window.status.value)
 
         shown.until(lambda: shown.window._notebooks.frozen("a_2.ipynb") is not None)
         shown.window._post(lambda: shown.window._cells_chosen("Save as a Python Script"))
@@ -301,3 +304,67 @@ def test_a_missing_package_is_offered_once_with_what_was_asked(tmp_path, monkeyp
         monkeypatch.setattr(notebook_kernels, "kernel_command", lambda root: [sys.executable, str(FAKE)])
         shown.window._post(offered[0][1])
         shown.until(lambda: shown.results() and shown.results()[0][0] == "[1]")
+
+
+REAL = os.environ.get("CANDIDE_KERNEL_PYTHON")
+WITH_A_FUNCTION = """\
+def half(x):
+    y = x / 2
+    return y
+
+# %% Use
+a = half(8)
+b = a + 1
+print(b)
+
+# %% Wrong
+half("x")
+"""
+
+
+@pytest.mark.skipif(REAL is None, reason="needs a Python with ipykernel: CANDIDE_KERNEL_PYTHON")
+def test_a_cell_is_debugged_in_its_real_kernel(tmp_path, monkeypatch):
+    pytest.importorskip("debugpy")
+    monkeypatch.setattr(notebook_kernels, "kernel_command", lambda root: [REAL, "-I", str(HELPER)])
+    with Shown(tmp_path, WITH_A_FUNCTION, seconds=170) as shown:
+        debugger = shown.window.core.debugger
+        paused = lambda line: debugger.state.status == "paused" and debugger.state.frames[0].line == line
+        wait = lambda reached: shown.app.wait_until(reached, 60)
+
+        shown.choose("Run Cell", line=0)
+        wait(lambda: shown.script.runs and not shown.script.session.busy)
+        shown.choose("Debug Cell", line=6)  # no breakpoint there: at its first line
+        wait(lambda: paused(5))
+        shown.window.core.commands.run("debug.step_over")
+        wait(lambda: paused(6))
+        shown.window.core.commands.run("debug.restart")
+        wait(lambda: paused(5))
+        shown.window.core.commands.run("debug.step_over")
+        wait(lambda: paused(6))
+        assert debugger.state.frames[0].path == "a.py" and len(debugger.state.frames) == 1
+        shown.window.core.commands.run("debug.continue")
+        wait(lambda: shown.results()[-1][2] == "5.0" and debugger.state.status == "ended" and not shown.script.session.busy)
+
+        shown.window.core.breakpoints.toggle("a.py", 1)  # in what another cell made, and a second time in this kernel
+        shown.window.core.breakpoints.toggle("a.py", 7)
+        shown.choose("Debug Cell", line=6)
+        wait(lambda: paused(1))
+        assert [frame.name for frame in debugger.state.frames][:1] == ["half"]
+        shown.window.core.commands.run("debug.stop")
+        wait(lambda: debugger.state.status == "ended" and not shown.script.session.busy)
+        assert "KeyboardInterrupt" in shown.results()[-1][2]
+
+        shown.choose("Run Cell", line=10)  # its error names the script
+        wait(lambda: not shown.script.session.busy and "a.py:2" in shown.results()[-1][2] and "a.py:11" in shown.results()[-1][2])
+
+
+@pytest.mark.skipif(REAL is None, reason="needs a Python with ipykernel: CANDIDE_KERNEL_PYTHON")
+def test_a_kernel_without_a_debugger_says_so(tmp_path, monkeypatch):
+    pytest.importorskip("debugpy")
+    monkeypatch.setattr(notebook_kernels, "kernel_command", lambda root: [REAL, "-I", str(HELPER)])
+    with Shown(tmp_path, "# %%\nimport sys\nsys.modules['debugpy'] = None\n\n# %%\nprint(1)\n", seconds=170) as shown:
+        shown.choose("Run Cell", line=1)
+        shown.app.wait_until(lambda: shown.script.runs and not shown.script.session.busy, 60)
+        shown.choose("Debug Cell", line=5)
+        shown.app.wait_until(lambda: "Not debugged" in shown.window.status.value and "debugpy" in shown.window.status.value, 60)
+        shown.app.wait_until(lambda: shown.window.core.debugger.state.status == "ended", 30)

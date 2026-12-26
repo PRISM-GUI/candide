@@ -26,6 +26,7 @@ from candide.dap.server_client import ServerClient
 _LOGGER = logging.getLogger(__name__)
 
 _TIMEOUT = 30.0  # a first launch loads a lot
+_CONNECTED_IN = 60.0  # a kernel is ready before it is asked to
 _STOP_GRACE = 2.0
 _TOLD_GRACE = 3.0  # between the answer to the launch and the program's events
 _LEAVE_GRACE = 6.0  # gdb waits 5 s for what it started, as the server of a board, to end
@@ -73,8 +74,11 @@ class DebugSession:
         in_terminal: Callable[[list[str], pathlib.Path, dict[str, str]], None] | None = None,
         reads_only: bool = False,
         helper: str = "",
+        waits: Callable[[int], None] | None = None,
+        stop_at: tuple[str, int] | None = None,
     ):
-        """`in_terminal`: starts the program for an adapter that was asked to have it there. `reads_only`: no expression but what
+        """`waits`: told the port of this machine where the adapter waits for the program to connect. `stop_at`: a line to stop at once, as well as
+        at the breakpoints. `in_terminal`: starts the program for an adapter that was asked to have it there. `reads_only`: no expression but what
         the user types changes anything, whoever wrote it and when."""
         self._argv, self._cwd, self._env = argv, cwd, env
         self._request, self._arguments = _launch_request(launch)
@@ -84,7 +88,7 @@ class DebugSession:
         self._on_state = on_state
         self._on_output = on_output
         self._in_terminal = in_terminal
-        self._reads_only, self._helper = reads_only, helper
+        self._reads_only, self._helper, self._waits = reads_only, helper, waits
         self._work = ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-debug")
         self._initialized = threading.Event()
         self._ended = threading.Event()
@@ -107,7 +111,7 @@ class DebugSession:
         self._sent: dict[str, dict] = {}  # the last request of each file, to send none twice
         self._asked: dict[int, tuple[str, int]] = {}  # an adapter's breakpoint id -> (file, line)
         self._sent_filters: list[str] | None = None  # the filters the adapter has, to send none twice
-        self._temporary: tuple[str, int] | None = None  # run to cursor's breakpoint: never saved or shown
+        self._temporary = stop_at  # run to cursor's breakpoint: never saved or shown
 
     @property
     def ended(self) -> bool:
@@ -184,7 +188,7 @@ class DebugSession:
         client = self._client
         if client is not None:
             try:
-                if self._request == "attach" and self._state.status == "running":
+                if self._request == "attach" and self._state.status == "running" and self._waits is None:
                     self._hold()
                 client.request("disconnect", {"terminateDebuggee": self._request == "launch"}).result(_STOP_GRACE)
                 if self._request == "attach":
@@ -298,11 +302,11 @@ class DebugSession:
         self._filters.offer(_offered_filters(self._capabilities))
         launched = self._client.request(self._request, self._arguments)
         launched.add_done_callback(lambda _future: self._initialized.set())  # a refusal ends the wait
-        if not self._initialized.wait(_TIMEOUT):
+        if not self._initialized.wait(_TIMEOUT if self._waits is None else _CONNECTED_IN):
             raise DapError("the debug adapter did not start")
         if launched.done():
             launched.result()
-        for path in self._breakpoints.paths():
+        for path in dict.fromkeys([*self._breakpoints.paths(), *([self._temporary[0]] if self._temporary else [])]):
             self._send_breakpoints(path)
         self._send_exception_filters()
         self._client.request("configurationDone").result(_TIMEOUT)
@@ -486,6 +490,8 @@ class DebugSession:
     def _event(self, name: str, body: dict) -> None:
         if name == "initialized":
             self._initialized.set()
+        elif name == "debugpyWaitingForServer" and self._waits is not None:
+            self._waits(int(body["port"]))
         elif name == "process":
             self._program_seen.set()
         elif name == "stopped":

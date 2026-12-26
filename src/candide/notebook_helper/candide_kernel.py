@@ -2,9 +2,10 @@
 folder, or the kernel its argument describes (a kernelspec's JSON, for R or Julia), and speaks for it, one JSON object
 a line. Only the standard library and what ipykernel brings.
 
-In:  {"do": "run", "code": "..."}, one at a time, with "profile": a file that tells afterwards where its time went; {"do": "interrupt"}; {"do": "answer", "text": "..."} to what the cell
+In:  {"do": "run", "code": "..."}, one at a time, with "profile": a file that tells afterwards where its time went, "file": the script the code is of, its lines
+     where they are in it, "debug": the port on this machine where a debugger waits for the kernel; {"do": "interrupt"}; {"do": "answer", "text": "..."} to what the cell
      asks. The end of the input ends the kernel.
-Out: {"say": ...}: ready, missing (package), failed (why), count (count), output (output, and its display when it has a
+Out: {"say": ...}: undebugged (why: the code did not run), ready, missing (package), failed (why), count (count), output (output, and its display when it has a
      name), late (output, and run: the number of the run that has ended, from 1, whose threads give it), update (display, output), ask (prompt, password), clear (wait), done, died.
 """
 
@@ -26,6 +27,20 @@ exec(compile(open(%(path)r, encoding="utf-8").read(), %(path)r, "exec"), __impor
     "candide_sampler", __import__("types").ModuleType("candide_sampler")).__dict__)
 __import__("sys").modules["candide_sampler"].start_here(%(out)r)
 """  # it leaves no name in the notebook
+# What Python says of the code names the script, and a breakpoint there is met. A debugger takes "<frozen" for what is not the user's: it never
+# pauses in the lines below, else it would do so at once where an interrupt has just ended a pause.
+_OURS = "# Candide's\n"
+_IN_FILE = "get_ipython().compile.cache = lambda code, *_, **__: '<frozen candide>' if code.startswith(%r) else %r\n"
+_DEBUGGED = _OURS + '__import__("debugpy").connect(("127.0.0.1", %d))'  # returns once the debugger has the breakpoints
+# Else a second debugger never connects, takes the thread for one that is still paused, and a cell that runs again, whose code is equal to
+# the last one's, for one it watches already. It leaves no name in the notebook.
+_LEFT = _OURS + """\
+__import__("debugpy.server.api", fromlist=["pydevd"]).pydevd.stoptrace()
+(lambda info: info and (setattr(info, "pydev_state", 1), setattr(info, "pydev_step_cmd", -1)))(
+    getattr(__import__("threading").current_thread(), "additional_info", None)
+)
+[vars(each).get("_code_to_func_code_info_cache", {}).clear() for name, each in [*__import__("sys").modules.items()] if "_pydevd_sys_mon" in name]
+"""
 _NOTED = '__import__("sys").modules["candide_sampler"].end_here()'
 _OUTPUTS = {
     "stream": ("name", "text"),
@@ -110,6 +125,7 @@ class _Conversation:
         self._can_note = can_note  # the kernel is a Python
         self._manager, self._client, self._asked, self._say = manager, client, asked, say
         self._waits_for_answer = False
+        self._file = None
         self._runs = {}  # the message that asked for each -> its number
         self._ran = 0
 
@@ -118,7 +134,7 @@ class _Conversation:
             while self._manager.is_alive():
                 self._hear_late()
                 wanted = self._next(_IDLE_SECONDS)
-                if wanted is not None and wanted["do"] == "run" and not self._run(wanted["code"], wanted.get("profile")):
+                if wanted is not None and wanted["do"] == "run" and not self._run(wanted["code"], **{name: wanted.get(name) for name in ("profile", "file", "debug")}):
                     break
         except _Ended:
             return
@@ -133,8 +149,15 @@ class _Conversation:
             raise _Ended
         return wanted
 
-    def _run(self, code, profile=None):
+    def _run(self, code, profile=None, file=None, debug=None):
         """False when the kernel ends first."""
+        if self._can_note and file and file != self._file:
+            self._aside(_IN_FILE % (_OURS, file))
+            self._file = file
+        if debug and (why := self._aside(_DEBUGGED % debug) if self._can_note else "only a Python can be debugged"):
+            self._say("undebugged", why=why)
+            self._say("done")
+            return True
         noted = profile and self._can_note
         if noted:
             self._aside(_NOTE % {"path": _SAMPLER, "out": profile})
@@ -148,7 +171,7 @@ class _Conversation:
                 message = self._client.get_iopub_msg(timeout=_TURN_SECONDS)
             except queue.Empty:
                 # A flood of outputs can lose the message that says the end: the reply says it too.
-                if self._replied(sent):
+                if self._replied(sent) is not None:
                     break
                 if not self._manager.is_alive():
                     return False
@@ -159,6 +182,8 @@ class _Conversation:
                 break
         if noted:
             self._aside(_NOTED)
+        if debug:
+            self._aside(_LEFT)
         self._say("done")
         return True
 
@@ -188,10 +213,13 @@ class _Conversation:
             self._say("late", run=run, output=_output(kind, content))
 
     def _aside(self, code):
-        """Runs what is no cell: it has no number and nothing of it shows."""
+        """Runs what is no cell: it has no number and nothing of it shows. Why it failed, if it did."""
         sent = self._client.execute(code, silent=True, store_history=False, allow_stdin=False)
-        while self._manager.is_alive() and not self._replied(sent, _TURN_SECONDS):
-            pass
+        while self._manager.is_alive():
+            self._obey(self._next(0))
+            if (reply := self._replied(sent, _TURN_SECONDS)) is not None:
+                return "%s: %s" % (reply.get("ename"), reply.get("evalue")) if reply.get("status") == "error" else ""
+        return ""
 
     def _obey(self, wanted):
         if wanted is None:
@@ -213,13 +241,14 @@ class _Conversation:
             self._say("ask", prompt=str(content.get("prompt", "")), password=bool(content.get("password")))
 
     def _replied(self, sent, seconds=0):
+        """What the kernel says of it once it has ended."""
         while True:
             try:
                 reply = self._client.get_shell_msg(timeout=seconds)
             except queue.Empty:
-                return False
+                return None
             if reply["parent_header"].get("msg_id") == sent:
-                return True
+                return reply.get("content") or {}
 
     def _pass_on(self, kind, content):
         """True when this message says that the code has ended."""

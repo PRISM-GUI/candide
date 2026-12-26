@@ -18,7 +18,7 @@ _HIDDEN = "\u2022" * 8  # for a password, however long
 
 
 class Runs(Protocol):
-    def run(self, code: str, profile: str = "") -> None: ...
+    def run(self, code: str, profile: str = "", debug: int = 0, file: str = "") -> None: ...
     def interrupt(self) -> None: ...
     def answer(self, text: str) -> None: ...
     def stop(self) -> None: ...
@@ -53,9 +53,13 @@ class _Display(NamedTuple):
 
 
 class Session:
-    """`start(hear)` starts a kernel, or raises OSError. `changed()` is called after each change."""
+    """`start(hear)` starts a kernel, or raises OSError. `changed()` is called after each change. `file_of(cell)`: the script
+    whose lines a cell has, "" for none."""
 
-    def __init__(self, start: Callable[[Hear], Runs], post: Callable[[Callable[[], None]], None], changed: Callable[[], None]):
+    def __init__(
+        self, start: Callable[[Hear], Runs], post: Callable[[Callable[[], None]], None], changed: Callable[[], None], file_of: Callable[[dict], str] = lambda _cell: "",
+    ):
+        self._file_of = file_of
         self._start, self._post, self._changed = start, post, changed
         self._kernel: Runs | None = None
         self._turn = 0  # of the kernel: what an ended one still says is not heard
@@ -68,7 +72,8 @@ class Session:
         self.ready = False
         self.running: dict | None = None
         self.waiting: list[dict] = []
-        self._profiled: tuple[dict, str] | None = None  # the cell to profile, and the file for it
+        self._apart: tuple[dict, dict] | None = None  # the cell to profile or to debug, and what that needs
+        self.undebugged = ""  # why the cell to debug did not run
         self.missing = ""  # the package the project's Python has not
         self.trouble = ""  # why there is no kernel any more
 
@@ -95,9 +100,23 @@ class Session:
 
     def profile(self, cell: dict, out: str) -> None:
         """Runs `cell`, and `out` tells afterwards where its time went."""
+        self._run_apart(cell, {"profile": out})
+
+    def debug(self, cell: dict, port: int) -> None:
+        """Runs `cell` for the debugger that waits there."""
+        self.undebugged = ""
+        self._run_apart(cell, {"debug": port})
+
+    def _run_apart(self, cell: dict, how: dict) -> None:
         if not self.waits(cell):
-            self._profiled = (cell, out)
+            self._apart = (cell, how)
             self.run([cell])
+
+    def open(self) -> None:
+        """Starts the kernel, for a cell to come."""
+        if self._kernel is None:
+            self._open()
+            self._changed()
 
     def waits(self, cell: dict) -> bool:
         """Whether it runs, or is going to."""
@@ -135,7 +154,7 @@ class Session:
 
     def _leave(self, trouble: str = "") -> None:
         self._kernel, self.ready, self.running, self.waiting = None, False, None, []
-        self._profiled = None
+        self._apart = None
         self.question, self._displays = None, {}
         self.trouble = trouble
 
@@ -160,10 +179,10 @@ class Session:
         self._runs += 1
         self._ran = {number: ran for number, ran in self._ran.items() if ran.shows} | {self._runs: _Ran(cell, self._results)}
         self.gave += 1
-        profiled, out = self._profiled or (None, "")
-        self._kernel.run(source_of(cell), out if profiled is cell else "")
-        if profiled is cell:
-            self._profiled = None
+        apart, how = self._apart or (None, {})
+        self._kernel.run(source_of(cell), file=self._file_of(cell), **(how if apart is cell else {}))
+        if apart is cell:
+            self._apart = None
 
     def _told(self, turn: int, messages: list[dict]) -> None:
         for message in _merged(messages):
@@ -177,6 +196,8 @@ class Session:
             case "ready":
                 self.ready = True
                 self._next()
+            case "undebugged":
+                self.undebugged = message["why"][:_WHY]
             case "count" if self.running is not None:
                 self.running["execution_count"] = message["count"]
                 self.gave += 1

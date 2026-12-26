@@ -74,6 +74,7 @@ def test_without_git_a_file_lists_what_it_was_and_takes_it_back(plain, tmp_path)
         assert plain._tab_menu(tab)[0] == TAKE_BACK
         _on_logic_thread(plain, app, lambda: plain._tab_menu_chosen(tab, TAKE_BACK))
         app.wait_until(lambda: plain._documents["a.txt"].text == "a.txt\n", 5)
+        app.wait_until(lambda: plain.current_path == "a.txt" and "undo goes back" in plain.status.value, 5)
         assert (tmp_path / "a.txt").read_text() == "mine\n" and "a.txt" in plain._modified  # the user saves it, or not
         _on_logic_thread(plain, app, plain._documents["a.txt"].undo)
         app.wait_until(lambda: plain._documents["a.txt"].text == "mine\n", 5)
@@ -89,6 +90,7 @@ def test_a_deleted_file_comes_back(plain, tmp_path):
         _choose(plain, app, "a.txt")
         app.wait_until(lambda: plain.current_path == "a.txt", 5)
         assert (tmp_path / "a.txt").read_text() == "a.txt\n"
+        app.wait_until(lambda: plain.status.value == "a.txt is back", 5)  # also once it is the current file
 
 
 def test_a_deleted_folder_comes_back_at_once_and_over_nothing(plain, tmp_path):

@@ -20,6 +20,7 @@ _WORDS = {
     "ready": {},
     "missing": {"package": str},
     "failed": {"why": str},
+    "undebugged": {"why": str},
     "count": {"count": int},
     "output": {"output": dict},
     "late": {"run": int, "output": dict},
@@ -46,9 +47,11 @@ class Kernel:
         self._complaining.start()
         threading.Thread(target=self._read, daemon=True).start()
 
-    def run(self, code: str, profile: str = "") -> None:
-        """`profile`: the file that tells afterwards where the time went, as candide/sampler.py writes it."""
-        self._ask({"do": "run", "code": code, **({"profile": profile} if profile else {})})
+    def run(self, code: str, profile: str = "", debug: int = 0, file: str = "") -> None:
+        """`profile`: the file that tells afterwards where the time went, as candide/sampler.py writes it. `debug`: the port
+        where a debugger waits. `file`: the script whose lines the code is."""
+        more = {"profile": profile, "debug": debug, "file": file}
+        self._ask({"do": "run", "code": code, **{name: value for name, value in more.items() if value}})
 
     def interrupt(self) -> None:
         self._ask({"do": "interrupt"})

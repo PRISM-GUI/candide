@@ -40,8 +40,7 @@ def _save(window, path: str, suffix: str, made: Callable[[], bytes], more: str) 
         if (error := saved.exception()) is not None:
             window.status.value = f"Could not write it: {getattr(error, 'strerror', None) or error}"
             return
-        window._open(saved.result())
-        window.status.value = f"Made {saved.result()}{more}"
+        window._open_saying(saved.result(), f"Made {saved.result()}{more}")
 
     root = window.core.workspace.root
     window._runner.submit(lambda: _write_new(root, path, suffix, made())).add_done_callback(lambda saved: window._post(lambda: done(saved)))

@@ -10,7 +10,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
   there. "View > Function Headers at the Top" turns it off.
 - **Python scripts part by part.** A line `# %%` begins a cell, as in Spyder and VS Code: Ctrl+Enter runs it, and its text, tables and plots show beside
-  the script. Alt+Shift+E runs the selected lines. A script is saved as a notebook, and back. The Notebook menu is the Cells menu now.
+  the script. Alt+Shift+E runs the selected lines, and "Debug Cell" stops in one with all that the others left in memory. A script is saved as a notebook, and back. The Notebook menu is the Cells menu now.
 - **PDF files** open in a tab: chapters, words to find, links, text to select and copy.
 - **"Debug It"** beside a program that failed runs it again and stops where it fails, with its variables.
 - **Show Value as Table**: while a program is paused, an array, a data frame, a list or a C++ vector opens in a tab with its plot, or as an image, and follows each step.

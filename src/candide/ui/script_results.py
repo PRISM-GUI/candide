@@ -18,8 +18,9 @@ from candide.ui.block_pictures import BlockPictures
 from candide.ui.cell_results import Calls, CellResults, cell_of
 from candide.ui.context_menus import selected_lines
 from candide.ui.notebook_kernels import state_of
+from candide.ui.script_debug import CellDebugging
 
-RUN, RUN_ABOVE = "Run Cell", "Run Above"  # the words above a piece
+RUN, RUN_ABOVE, DEBUG = "Run Cell", "Run Above", "Debug Cell"  # the words above a piece
 _SOON = 0.12  # seconds: what comes within them is drawn once
 _AFTER_TYPING = 0.4
 _NO_PIECES = "Write a line \"# %%\" above a part of the script to run it alone, or select lines and run them"
@@ -104,12 +105,14 @@ class ScriptResults:
         self._spare: list[_RunView] = []
         self._made = 0
         self._stopped = False
+        self._debugging = CellDebugging(window)
         self._actions: dict[str, Callable[[_Script], None]] = {
             "Run Cell": lambda script: self._run_here(script),
             "Run Cell and Go Down": lambda script: self._run_here(script, go_down=True),
             "Run Cells Above": lambda script: self._run_above(script, piece_at(script.pieces, self._line(script))),
             "Run All Cells": lambda script: self._run(script, range(len(script.pieces))),
             "Run Selected Lines": self._run_lines,
+            "Debug Cell": lambda script: self._debug(script, piece_at(script.pieces, self._line(script))),
             "Interrupt": lambda script: script.session.interrupt(),
             "Restart Kernel": self._restart,
             "Clear All Results": self._clear,
@@ -139,7 +142,7 @@ class ScriptResults:
             self._made += 1
             make = lambda what, made: self.w.new_field(made, f"script_{self._made}_{what}")
             tools = {act: make(f"tool{at}", prism.button(icon, flat=True, tooltip=words)) for at, (act, icon, words) in enumerate(_TOOLS)}
-            session = Session(lambda hear: self._start_kernel(script, hear), self.w._post, lambda: self._changed(script))
+            session = Session(lambda hear: self._start_kernel(script, hear), self.w._post, lambda: self._changed(script), lambda cell: self._file_of(script, cell))
             script = _Script(path, make("shown", prism.field(False)), make("state", prism.label("")), make("cells", prism.list_field([])), tools, session)
             for act, tool in tools.items():
                 tool.observe(lambda _clicks, act=act: self._actions[act](script))
@@ -180,6 +183,7 @@ class ScriptResults:
 
     def close(self) -> None:
         self._stopped = True
+        self._debugging.close()
         for script in self._scripts.values():
             if script.reading is not None:
                 script.reading.cancel()
@@ -228,14 +232,18 @@ class ScriptResults:
         if self.w._git.has_conflict(path):
             return
         document = self.w._documents[path]
-        document.set_phantom_lines([(piece.first, "header", [RUN, RUN_ABOVE] if at else [RUN], at) for at, piece in enumerate(now) if piece.is_code])
+        document.set_phantom_lines([(piece.first, "header", [RUN, RUN_ABOVE, DEBUG] if at else [RUN, DEBUG], at) for at, piece in enumerate(now) if piece.is_code])
         if now:
             document.set_phantom_click(lambda at, word: self._word_clicked(path, at, word))
 
     def _word_clicked(self, path: str, at: int, word: str) -> None:
         self.read(path)
         script = self._script(path)
-        if at < len(script.pieces):
+        if at >= len(script.pieces):
+            return
+        if word == DEBUG:
+            self._debug(script, at)
+        else:
             self._run_above(script, at) if word == RUN_ABOVE else self._run(script, [at])
 
     def _leave(self, script: _Script, run: _Run) -> None:
@@ -301,6 +309,21 @@ class ScriptResults:
             return []
         return self._start(script, lambda: [self._run_of(script, at) for at in wanted if at < len(script.pieces)])
 
+    def _debug(self, script: _Script, at: int | None) -> None:
+        if at is None or not script.pieces[at].is_code:
+            self.w.status.value = "There is no code to debug" if script.pieces else _NO_PIECES
+        elif as_sent(script.pieces[at].text, script.pieces[at].first).above:
+            self.w.status.value = "A cell that begins with %% is not Python alone: it cannot be debugged"
+        elif script.session.busy:
+            self.w.status.value = "Something runs in this kernel: debug the cell once it has ended"
+        else:
+            self._start(script, lambda: [self._run_of(script, at)] if at < len(script.pieces) else [], debug=True)
+
+    def _file_of(self, script: _Script, cell: dict) -> str:
+        """What Python calls the cell by, for its errors and breakpoints; "" for one whose lines are not the script's."""
+        moved = any(run.cell is cell and run.sent.above for run in script.in_order())
+        return "" if moved else str(self._root / script.path)
+
     def _run_of(self, script: _Script, at: int) -> _Run:
         run = script.runs.get(at) or self._new_run(script.pieces[at])
         script.runs[at], run.now = run, script.pieces[at]
@@ -320,12 +343,18 @@ class ScriptResults:
         run.piece, run.sent = piece, as_sent(piece.text, piece.first)
         nb.set_source(run.cell, run.sent.code)
 
-    def _start(self, script: _Script, runs: Callable[[], list[_Run]]) -> list[_Run]:
+    def _start(self, script: _Script, runs: Callable[[], list[_Run]], debug: bool = False) -> list[_Run]:
         if not Trust().trusts(self._root):
             self.w._git.ask_trust()
             self.w.status.value = "This runs a program: trust this folder first"
             return []
-        script.wanted = lambda: self._start(script, runs)
+        try:
+            self.w._tabs.save_edited()  # Python reads there what it says of an error, and what the script imports
+        except OSError as error:
+            self.w.status.value = str(error)
+            return []
+        self.read(script.path)
+        script.wanted = lambda: self._start(script, runs, debug)
         chosen = runs()
         if not chosen:
             return []
@@ -333,9 +362,11 @@ class ScriptResults:
             script.shown.value = True
             self.w.layout.auto_open = ""  # a panel opened from the side would lie over them
         script.last = chosen[0]
-        script.session.run([*self._told_file(script), *(run.cell for run in chosen)])
+        script.session.run([*self._told_file(script), *(run.cell for run in chosen if not debug)])
         script.told = script.session.turn if "__file__" in self.w._documents[script.path].text else script.told
         chosen[0].view.brought.value += 1
+        if debug:
+            self._debugging.start(script, chosen[0])
         return chosen
 
     def _told_file(self, script: _Script) -> list[dict]:
@@ -369,6 +400,7 @@ class ScriptResults:
     def _changed(self, script: _Script) -> None:
         if self._stopped:
             return
+        self._debugging.kernel_changed(script)
         if script.session.missing and script.wanted is not None and self.w._python is not None:
             again, script.wanted = script.wanted, None
             self.w._python.offer_package("ipykernel", again)
@@ -426,6 +458,11 @@ class ScriptResults:
     def _go_to(self, script: _Script, run: _Run) -> None:
         self.w._go_to_line(script.path, (run.now or run.piece).first)
 
+    def _now(self, script: _Script, line: int) -> int:
+        """Where a line of a cell that ran is, by what was written above it since."""
+        run = next((each for each in script.in_order() if each.now is not None and each.piece.first <= line <= each.piece.last), None)
+        return line if run is None else line + run.now.first - run.piece.first
+
     def _answer(self, script: _Script, run: _Run, text: str) -> None:
         if run.cell is script.session.running and script.session.question is not None:
             script.session.answer(text)
@@ -433,7 +470,12 @@ class ScriptResults:
     def _open_place(self, target: str, said: str, script: _Script, run: _Run) -> None:
         """That an error names: a line of the script, or of another file."""
         if (place := cell_of(target)) is None:
-            self.w._open_link(target, said)
+            path, _, rest = target.rpartition(f"{script.path}:")
+            line = rest.split(":")[0]
+            if path or not line.isdecimal():
+                self.w._open_link(target, said)
+            else:
+                self.w._go_to_line(script.path, self._now(script, int(line)))
             return
         number, line = place
         run = next((each for each in script.in_order() if each.cell.get("execution_count") == number), None)
