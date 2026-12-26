@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from candide.core.python_checks import is_a_guess, uses_a_type_checker
@@ -27,3 +29,24 @@ def test_what_a_loosely_typed_object_may_hold_is_a_guess():
     assert is_a_guess('Cannot access attribute "size" for class "ConfigSection"')
     assert not is_a_guess('"arrray" is not a known attribute of module "numpy"')
     assert not is_a_guess('Argument missing for parameter "b"')
+
+
+def test_a_configuration_that_is_too_large_or_no_file_of_the_project_is_not_read(tmp_path):
+    asks = "[tool.mypy]\nstrict = true\n"
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "pyproject.toml").write_text(asks + "#" * (1 << 20))
+    assert not uses_a_type_checker(root)
+
+    (tmp_path / "outside.toml").write_text(asks)
+    (root / "pyproject.toml").unlink()
+    (root / "pyproject.toml").symlink_to(tmp_path / "outside.toml")
+    assert not uses_a_type_checker(root)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+@pytest.mark.timeout(10)
+def test_a_pipe_in_place_of_a_configuration_does_not_wait(tmp_path):
+    os.mkfifo(tmp_path / "setup.cfg")
+    assert not uses_a_type_checker(tmp_path)
+

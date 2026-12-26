@@ -6,6 +6,8 @@ from __future__ import annotations
 import pathlib
 import tomllib
 
+from candide.core.files import read_regular
+
 # https://docs.basedpyright.com/latest/configuration/config-files/#type-check-rule-overrides
 _SURE = {
     "reportUndefinedVariable": "error",
@@ -30,6 +32,7 @@ QUIET = {"typeCheckingMode": "off", "diagnosticSeverityOverrides": _SURE}
 
 _OWN_FILES = ("pyrightconfig.json", "mypy.ini", ".mypy.ini", "ty.toml", "pyrefly.toml")
 _CHECKERS = ("pyright", "basedpyright", "mypy", "ty", "pyrefly")
+_MOST_BYTES = 1 << 20
 CONFIGURATIONS = frozenset({*_OWN_FILES, "pyproject.toml", "setup.cfg"})
 
 
@@ -55,6 +58,6 @@ def _tools(pyproject: pathlib.Path) -> dict:
 
 def _text(file: pathlib.Path) -> str:
     try:
-        return file.read_text(encoding="utf-8")
+        return read_regular(file, _MOST_BYTES, allow_symlink=False).decode("utf-8")
     except (OSError, ValueError):
         return ""
