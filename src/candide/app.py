@@ -63,6 +63,7 @@ from candide.ui.debug_panel import (
 from candide.ui.debug_window import DebugSide
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.compare_files import FileComparison
+from candide.ui.extract_side import ExtractSide
 from candide.ui.failures import FailureSide
 from candide.ui.go_to_place import LINE_PREFIX
 from candide.ui.grow_selection import GrowSelection
@@ -476,6 +477,7 @@ class _Window(prism.Model):
         self._tabs = TabsSide(self)
         self._kept = KeptVersions(self)
         self._grow = GrowSelection(self)
+        self._extract = ExtractSide(self)
         self._tidy_code = TidyCode(self)
         self._git = GitSide(self, core.workspace.root)
         self.light = is_light(core.settings.current)  # what pictures are drawn for
@@ -1579,6 +1581,7 @@ class _Window(prism.Model):
             "Format Selection": functools.partial(self._format_document, selection=True),
             "Organize Imports": self._tidy_code.organize_imports,
             "Quick Fix\u2026": self._quick_fix,
+            **{label: functools.partial(self._extract.act, label) for label in ("Extract Variable", "Extract Function")},
             "Insert Snippet\u2026": self._snippets.choose,
             "Show What the Call Takes": self._say_call,
             "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),
@@ -1699,7 +1702,8 @@ class _Window(prism.Model):
             self.status.value = f"Quick fixes failed: {error}"
             actions = []
         titles = distinct([action.title for action in actions])
-        rows = [*(self._spelling.fixes(path) if path == self._path else []), *((title, functools.partial(self._apply_fix, path, action)) for title, action in zip(titles, actions))]
+        here = [*self._spelling.fixes(path), *self._extract.fixes(path)] if path == self._path else []
+        rows = [*here, *((title, functools.partial(self._apply_fix, path, action)) for title, action in zip(titles, actions))]
         if rows:
             self._quick.choose(rows, "Fix it how?")
         elif not future.exception():

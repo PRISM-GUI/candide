@@ -29,6 +29,8 @@ _ALSO = {
     "Who Wrote Each Line": "blame annotate author commit",
     "Choose Python Environment…": "interpreter venv conda",
     "Python Environment…": "interpreter venv conda packages pip",
+    "Extract Variable": "refactor introduce constant local",
+    "Extract Function": "refactor extract method",
     "Run Cell": "jupyter script interactive",
     "Debug Cell": "breakpoint step jupyter script",
     "Save as a Notebook": "export convert ipynb jupyter",
