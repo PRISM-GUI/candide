@@ -148,7 +148,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Arduino, from the first minute.** The first build asks for the board. A missing library or compiler is named, and one click installs it and
   builds again. "Build > Arduino Library…" and "Arduino Examples…" list what there is. Completion stopped after the first change of a file: it does not any more.
 - **PlatformIO projects.** A folder with a `platformio.ini` is built and loaded with `pio`: Ctrl+B builds, "Build > Board…" picks the environment, errors
-  go to Problems, the board's messages show in the Board panel, and completion knows the framework after the first build.
+  go to Problems, the board's messages show in the Board panel, and completion knows the framework after the first build. Its tests run on this computer too,
+  in the chosen environment when its platform is `native`, else the first native one: "Run > Run All Tests", the Tests panel, or one test at the cursor.
 - **FPGA, from the first minute.** A folder of Verilog or VHDL files is a project, without a `fpga.toml`. A mistake shows as the file is saved, once and
   in plain words: a missing `;` gave twelve errors at the first simulation. "Run > New Test Bench" writes a first one, and "Build > Board…" asks for the
   board and writes which pin is which port.

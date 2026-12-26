@@ -32,6 +32,7 @@ BUILD_MENU = ["Run", "-", "Copy name", "Copy error"]
 ASK = "Ask an agent\u2026"
 _COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}", "fpga": "fpga.simulate {id}"}
 _COMMAND_OF = {"cargo": cargo_tests.command_of, "go": go_tests.command_of, "node": node_tests.command_of, "make": lambda _id: "make check"}
+_FROM_SOURCES = (*TOOLCHAINS, "platformio")  # whose tests are read from the sources, at the lines they are written on
 _BUILD, _PYTEST = "build", "pytest"  # who has tests
 NO_TESTS = "This project has no test Candide can run"
 _NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
@@ -42,6 +43,7 @@ _NO_TEST_OF = {
     "make": "No test: the Makefile has no \u201ccheck\u201d nor \u201ctest\u201d.",
     "node": "No test: package.json has no \u201ctest\u201d script.",
     "fpga": "No test bench yet: Run > New Test Bench writes a first one.",
+    "platformio": "No test: a RUN_TEST(name) in a source of a folder test/test_*.",
 }
 _NO_PLACE = "The build does not tell which lines a test is: run it from the Tests panel"
 
@@ -151,7 +153,7 @@ class TestsSide:
         only_found = self._system == "fpga" and not self._simulates and not (self.w.core.workspace.root / FPGA_FILE).is_file()  # among a Python project's own tests
         if self._system is None or ((declares_none or only_found) and self._pytest):
             return (_PYTEST,)
-        return (_BUILD, _PYTEST) if (self._system in TOOLCHAINS or self._simulates) and self._pytest else (_BUILD,)
+        return (_BUILD, _PYTEST) if (self._system in _FROM_SOURCES or self._simulates) and self._pytest else (_BUILD,)
 
     def _tests_of(self, runner: str) -> Tests:
         return self._build_tests if runner == _BUILD else self.w.core.tests.known()
@@ -220,7 +222,7 @@ class TestsSide:
             self._note_passed(runner)
         w.tests_by_pytest.value = _PYTEST in runners
         w.tests_counted.value = _PYTEST in runners or self._system in COUNT_LINES
-        w.tests_source.show(tests, w.tests_failed_only.value, flat=runners == (_BUILD,) and self._system not in TOOLCHAINS, suites=suites_of(self._model))
+        w.tests_source.show(tests, w.tests_failed_only.value, flat=runners == (_BUILD,) and self._system not in _FROM_SOURCES, suites=suites_of(self._model))
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
         if failed - self._unfolded:
@@ -317,7 +319,7 @@ class TestsSide:
 
     def _at_caret(self) -> str | None:
         runners = self._runners()
-        if _BUILD in runners and self._system not in TOOLCHAINS:
+        if _BUILD in runners and self._system not in _FROM_SOURCES:
             self.w.status.value = _NO_PLACE
             return None
         here = self.w._caret_line()
@@ -359,7 +361,7 @@ class TestsSide:
 
     def _open(self, test: Test) -> None:
         """Where it failed, else where it is written; a test of Meson, CMake or a simulator that did not say runs."""
-        if test.failed_at is None and self._system not in TOOLCHAINS and self._by_build(test.id):
+        if test.failed_at is None and self._system not in _FROM_SOURCES and self._by_build(test.id):
             self.run([test.id])
             return
         self.w._go_to_line(*(test.failed_at or (test.path, test.line)))

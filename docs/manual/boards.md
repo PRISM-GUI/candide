@@ -194,7 +194,9 @@ Board panel. They are those of the program as last built: load it again after a 
   is picked. Ctrl+B builds that environment and says how full the flash and the RAM are; errors go to Problems, but not the warnings of the
   libraries below `.pio`. "Build > Load into the Board" writes the program to the board's flash, through the port open in the Board panel, else
   the only one plugged in. The Board panel listens at the speed of the environment's `monitor_speed`. With `clangd` on your `PATH`, the C and C++ files
-have completion and errors while you type after the first build. Nothing runs in a folder you have not
+have completion and errors while you type after the first build. The tests of the `test/test_*` folders run on this computer, in the chosen environment when
+its platform is `native`, else in the first native one: "Run > Run All Tests", the Tests panel, or one test at the cursor. A test runs its whole suite, and a
+failed check is marked on its line. Nothing runs in a folder you have not
   trusted: a `platformio.ini` may run Python scripts. Set Up Tools looks for `pio` on your `PATH` and says how to get it.
 
 `board.toml` makes a Meson or CMake project one for a board:

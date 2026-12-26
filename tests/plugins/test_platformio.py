@@ -2,6 +2,7 @@
 
 import json
 import os
+import pathlib
 import sys
 
 import pytest
@@ -28,9 +29,16 @@ with open(here / "environment", "a") as environment:
     print(os.environ.get("PLATFORMIO_NO_ANSI", ""), file=environment)
 said = here / "said"
 if said.exists():
-    text = said.read_text()
-    print(text, end="")
-    sys.exit(1 if "error:" in text else 0)
+    print(said.read_text(), end="")
+if "test" in args:
+    report = here / "report.json"
+    if report.exists():
+        text = report.read_text()
+        pathlib.Path(args[args.index("--json-output-path") + 1]).write_text(text)
+        sys.exit(1 if "FAILED" in text or "ERRORED" in text else 0)
+    sys.exit(1 if said.exists() and "error:" in said.read_text() else 0)
+if said.exists():
+    sys.exit(1 if "error:" in said.read_text() else 0)
 print("RAM:   [=         ]   9.2% (used 188 bytes from 2048 bytes)")
 print("Flash: [          ]   2.9% (used 924 bytes from 32256 bytes)")
 """
@@ -49,6 +57,65 @@ board = nano
 framework = arduino
 monitor_speed = 115200
 """
+
+TEST_INI = """[platformio]
+default_envs = uno
+
+[env:uno]
+platform = atmelavr
+board = uno
+
+[env:pc]
+platform = native
+"""
+
+NATIVE_INI = """[platformio]
+default_envs = second
+
+[env:first]
+platform = native
+
+[env:second]
+platform = native
+
+[env:uno]
+platform = atmelavr
+board = uno
+"""
+
+SUM_CPP = '''#include <unity.h>
+
+void test_two_and_two() {
+  TEST_ASSERT_EQUAL(4, 2 + 2);
+}
+
+void test_wrong() {
+  TEST_ASSERT_EQUAL(5, 2 + 2);
+}
+
+int main() {
+  RUN_TEST(test_two_and_two);
+  RUN_TEST(test_wrong);
+  return UNITY_END();
+}
+'''
+
+TWO_AND_TWO, WRONG = "test/test_sum/test_main.cpp::test_two_and_two", "test/test_sum/test_main.cpp::test_wrong"
+
+REPORT = {"test_suites": [{"env_name": "pc", "test_name": "test_sum", "status": "ERRORED", "duration": 3.58, "test_cases": [
+    {"name": "test_two_and_two", "status": "PASSED", "message": None, "stdout": "...", "duration": 0, "exception": None,
+     "source": {"file": "test/test_sum/test_main.cpp", "line": 12}},
+    {"name": "test_wrong", "status": "FAILED", "message": "Expected 5 Was 4. sums",
+     "stdout": "test/test_sum/test_main.cpp:8:test_wrong:FAIL: Expected 5 Was 4. sums", "duration": 0, "exception": None,
+     "source": {"file": "test/test_sum/test_main.cpp", "line": 8}},
+    {"name": "pc:test_sum", "status": "ERRORED", "message": None, "stdout": None,
+     "exception": "UnitTestError: Program received signal SIGHUP (Hangup)", "source": None},
+]}]}
+
+CRASH_REPORT = {"test_suites": [{"env_name": "pc", "test_name": "test_sum", "status": "ERRORED", "duration": 1.2, "test_cases": [
+    {"name": "pc:test_sum", "status": "ERRORED", "message": None, "stdout": None,
+     "exception": "UnitTestError: Program received signal SIGHUP (Hangup)", "source": None},
+]}]}
 
 
 @pytest.fixture
@@ -69,6 +136,14 @@ def made(tmp_path, text=INI, trusted=True):
     (root / "src" / "main.cpp").write_text("int main() {\n  bad\n  return 0;\n}\n")
     if trusted:
         Trust().trust(root)
+    return root
+
+
+def made_with_tests(tmp_path, text=TEST_INI):
+    root = made(tmp_path, text=text)
+    folder = root / "test" / "test_sum"
+    folder.mkdir(parents=True)
+    (folder / "test_main.cpp").write_text(SUM_CPP)
     return root
 
 
@@ -182,10 +257,12 @@ def test_nothing_runs_in_a_folder_that_is_not_trusted(tmp_path, tools):
         ("platformio.build", {}),
         ("platformio.load", {}),
         ("platformio.use_board", {"board": "nano"}),
+        ("platformio.test", {}),
     ):
         with pytest.raises(PlatformioError, match="trust this folder first"):
             core.commands.run(command, **arguments)
     assert list(core.commands.run("platformio.boards")) == ["uno", "nano"]  # reading the file runs nothing
+    assert core.commands.run("platformio.tests") == []  # reading the sources runs nothing too
     assert _asked(tools) == []
     core.close()
 
@@ -252,4 +329,91 @@ def test_a_program_for_this_computer_only_builds_too(tmp_path, tools):
     core = opened(made(tmp_path, "[base]\nplatform = native\ntargets = upload\n\n[env:pc]\nextends = base\n"))
     core.commands.run("platformio.build")
     assert _asked(tools)[0] == "run --environment pc --jobs 4 --target checkprogsize"
+    core.close()
+
+
+def test_the_tests_are_read_from_the_sources(tmp_path, tools):
+    core = opened(made_with_tests(tmp_path))
+    assert core.commands.run("platformio.tests") == [TWO_AND_TWO, WRONG]
+    model = core.commands.run("platformio.model")
+    assert [(test.name, test.path, test.line) for test in model.tests] == [
+        (TWO_AND_TWO, "test/test_sum/test_main.cpp", 2),
+        (WRONG, "test/test_sum/test_main.cpp", 6),
+    ]
+    assert model.results == ()
+    core.close()
+
+
+def test_a_run_tests_the_whole_suite_and_keeps_its_results(tmp_path, tools):
+    (tools / "report.json").write_text(json.dumps(REPORT))
+    core = opened(made_with_tests(tmp_path))
+    result = core.commands.run("platformio.test")
+    asked = _asked(tools)[-1]
+    assert asked.startswith("test --environment pc --without-uploading --json-output-path ") and "--filter" not in asked
+    report = pathlib.Path(asked.split("--json-output-path ")[1])
+    assert not report.is_relative_to(core.workspace.root)  # outside the project
+    assert (result.exit_code, result.failed_tests) == (1, (WRONG,))
+    found = {each.name: each for each in core.commands.run("platformio.model").results}
+    assert set(found) == {TWO_AND_TWO, WRONG}  # the case pio adds for the program is left out: one FAILED
+    assert found[TWO_AND_TWO].result == "OK"
+    failed = found[WRONG]
+    assert (failed.result, failed.message, failed.failed_at) == ("FAIL", "Expected 5 Was 4. sums", ("test/test_sum/test_main.cpp", 7))
+    core.close()
+
+
+def test_one_test_runs_its_whole_suite(tmp_path, tools):
+    (tools / "report.json").write_text(json.dumps(REPORT))
+    core = opened(made_with_tests(tmp_path))
+    core.commands.run("platformio.test_one", name=TWO_AND_TWO)
+    assert _asked(tools)[-1].endswith("--filter test_sum")
+    found = {each.name: each for each in core.commands.run("platformio.model").results}
+    assert set(found) == {TWO_AND_TWO, WRONG}  # all the results of the suite are kept, not only the one asked
+    core.close()
+
+
+def test_an_unknown_test_is_refused(tmp_path, tools):
+    core = opened(made_with_tests(tmp_path))
+    with pytest.raises(PlatformioError, match="no test named"):
+        core.commands.run("platformio.test", names=["-exec=sh"])
+    assert _asked(tools) == []
+    core.close()
+
+
+def test_the_chosen_environment_is_used_when_it_is_native(tmp_path, tools):
+    (tools / "report.json").write_text(json.dumps(REPORT))
+    core = opened(made_with_tests(tmp_path, text=NATIVE_INI))
+    core.commands.run("platformio.test")
+    assert _asked(tools)[-1].startswith("test --environment second ")
+    core.close()
+
+
+def test_the_first_native_environment_is_used_when_the_chosen_one_is_not(tmp_path, tools):
+    (tools / "report.json").write_text(json.dumps(REPORT))
+    core = opened(made_with_tests(tmp_path, text=NATIVE_INI.replace("default_envs = second", "default_envs = uno")))
+    core.commands.run("platformio.test")
+    assert _asked(tools)[-1].startswith("test --environment first ")
+    core.close()
+
+
+def test_the_tests_are_refused_without_a_native_environment(tmp_path, tools):
+    core = opened(made_with_tests(tmp_path, text=INI))  # only atmelavr environments
+    with pytest.raises(PlatformioError, match="platformio.ini needs an environment with platform = native"):
+        core.commands.run("platformio.test")
+    assert _asked(tools) == []
+    core.close()
+
+
+def test_a_suite_that_does_not_compile_is_a_problem_and_a_failed_suite(tmp_path, tools):
+    (tools / "said").write_text("test/test_sum/test_main.cpp:3:5: error: 'TEST_ASSERT_EQUAL' was not declared in this scope\n")
+    (tools / "report.json").write_text(json.dumps(CRASH_REPORT))
+    core = opened(made_with_tests(tmp_path))
+    result = core.commands.run("platformio.test")
+    assert (result.exit_code, result.errors, result.failed_tests) == (1, 1, ("test_sum",))
+    (fact,) = core.facts.all("diagnostic")
+    assert (fact.location.path, fact.location.range.start.line) == ("test/test_sum/test_main.cpp", 2)
+    model = core.commands.run("platformio.model")
+    found = {each.name: each for each in model.results}
+    assert set(found) == {"test_sum"}  # the suite itself: the program did not run
+    assert found["test_sum"].result == "ERROR" and "SIGHUP" in found["test_sum"].message
+    assert "test_sum" in [test.name for test in model.tests]
     core.close()

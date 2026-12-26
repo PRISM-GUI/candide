@@ -15,11 +15,11 @@ that make sense to that person) and for what the UI and UX can do better. Make C
 - [x] An FPGA expert: language servers and formatting for Verilog and VHDL, assertions proved, test benches in Python with cocotb
 - [x] A C++ expert: errors in templates on the project's own line, memory errors, leaks and data races looked for, clang-tidy, macros replaced and the
       optimizer's reasons beside the code
-- [x] A C expert: projects with only a Makefile or a `configure`, stopping when a value changes, memory, crashes, `man` pages. Left: stepping by
-      instruction, how a structure is laid out
+- [x] A C expert: projects with only a Makefile or a `configure`, stopping when a value changes, memory, crashes, `man` pages. How a structure is laid out,
+      stepping by instruction
 - [x] An embedded expert: crash addresses with their lines, why an ARM chip faulted, FreeRTOS tasks, what the linker says at the project's line, STM32CubeMX
-      projects, a board by its chip, what fills the flash and the RAM, how deep the stack goes. Left: logs through the probe (RTT, SWO), stepping by
-      instruction, Zephyr projects, the tests of a PlatformIO project (`pio test`), the chip's register file (SVD) found and fetched
+      projects, a board by its chip, what fills the flash and the RAM, how deep the stack goes. Stepping by instruction.
+      Left: logs through the probe (RTT, SWO), Zephyr projects, the chip's register file (SVD) found and fetched
 - [x] A C++ developer who knows PRISM well: the window of the program beside its code, drawn again after each save, also for an agent. Left: a click on a
       widget of the picture that goes to its code, the picture at another size or with the light theme, the tree of widgets
 - [x] A hard-core software optimizer: the time of each line beside the code, what the processor counted (instructions a cycle, branches, caches), the change since the profile before.
