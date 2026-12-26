@@ -5,9 +5,10 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Waves** closer to GTKWave: rows with colours, curves for numbers, marks, headings, values in hexadecimal, decimal, binary, octal or
   text. A value that has a name in the code shows it, as the states of a machine: from VHDL types, Verilog constants, SystemVerilog
   enumerations, packages and included files.
-- **Memory errors, leaks and data races** in C and C++: "Run > Find Memory Errors\u2026" runs the tests with the compiler's checks in a build folder
+- **Memory errors, leaks and data races** in C and C++: "Run > Find Memory Errors…" runs the tests with the compiler's checks in a build folder
   of their own, or a program under valgrind. Each error is in Problems, on your line, with where the memory was freed and asked for.
 - **Check the Code** is there for C and C++ too: clang-tidy reads the files you changed, the open one or the whole project, several at once. Candide installs it in one click.
+- **The Assembly tab shows two more things** of the lines you ask for: the code with its macros replaced, and what the optimizer did or could not do (loops vectorized or not, and why; calls inlined). The assembly of files full of templates, once refused as too long, is shown.
 - **Errors in templates** are on the line of your code that uses the template, not in the library's header, and the hundreds of lines the compiler says about one are
   under it, the reason first. What a compiler notes elsewhere shows under any problem.
 - **Debugging** has its buttons over the code: continue or pause, step over, into and out, restart, stop. Drag the bar by its dots; it is found

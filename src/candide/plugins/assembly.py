@@ -8,16 +8,17 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from candide.core import programs
-from candide.core.assembly import Function, Listing, holding, lines_around, listing, mangled, parse, readable, starting_in
+from candide.core import compiler_views, programs
+from candide.core.assembly import Function, Listing, about, holding, lines_around, listing, mangled, parse, readable, starting_in
 from candide.core.compile_flags import (
-    entry_words, expanded, is_msvc, is_plain, said, split_command, with_level, without_outputs,
+    entry_words, expanded, is_msvc, is_optimized, is_plain, said, split_command, with_level, without_outputs,
 )
 from candide.core.core import Core
 from candide.core.files import read_regular
@@ -26,15 +27,22 @@ from candide.core.trust import Trust
 from candide.plugins.compile_commands import nearest_compiled, read_entries, users_of
 
 Level = Literal["", "-O0", "-O1", "-O2", "-O3", "-Os", "-Og"]
+View = Literal["assembly", "macros", "optimizer"]
 SECONDS = 60.0  # to compile one file
 _SYMBOL_SECONDS = 3.0
 _NAMES_SECONDS = 10.0
-_MOST_BYTES = 64_000_000  # of assembly
+_MOST_BYTES = 300_000_000  # of assembly: 74 of one file full of templates, not optimized
 _MOST_SAID = 200  # lines of errors
+_MOST_REMARKS = 50_000  # lines of an optimizer
 _MOST_ROWS = 20_000  # shown
 _FUNCTIONS = frozenset({"function", "method", "constructor", "operator"})
 _ERROR = re.compile(r"\berror: ")
 _UNKNOWN = re.compile(r"error: (?:unknown|unsupported) (?:argument|option):? '([^']+)'")
+_OPTIMIZED = "-O2"
+_NOTHING = {
+    "macros": "Nothing of these lines is left once the macros are replaced: they are comments, or left out by an #if.",
+    "optimizer": "The optimizer says nothing of these lines. Of a template, or of a static function that nothing uses, it never does.",
+}
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -49,6 +57,7 @@ class Asked:
     first: int  # the lines, from 1
     last: int
     level: Level = ""  # empty: the project's own
+    view: View = "assembly"
     compiler: str = ""  # empty: the project's own
     more: tuple[str, ...] = ()  # flags after the project's
     function: bool = False  # these lines are a whole function
@@ -91,11 +100,12 @@ class Assembler:
         self._agreed: set[tuple] = set()  # compilers the user ran, and where
         core.commands.command("code.assembly")(self.for_agent)
 
-    def for_agent(self, path: str, line: int, level: Level = "", limit: int = 150) -> str:
-        """The assembly of the C or C++ function at the 1-based `line` of `path`, each instruction after the source
-        line it comes from. By the project's own flags; `level` (-O2) for another optimisation. `limit`: lines."""
+    def for_agent(self, path: str, line: int, level: Level = "", view: View = "assembly", limit: int = 150) -> str:
+        """What the compiler makes of the C or C++ function at the 1-based `line` of `path`, each part after the source line it comes from.
+        `view`: its "assembly", its code with the "macros" replaced, or what the "optimizer" did (vectorized, inlined) and what it could not
+        do, and why. By the project's own flags; `level` (-O2) for another optimisation. `limit`: lines."""
         try:
-            answer = self.compile(replace(self.asked_at(self._inside(path), line, level), unasked=True))
+            answer = self.compile(replace(self.asked_at(self._inside(path), line, level), unasked=True, view=view))
         except (NoAssembly, OSError, ValueError) as error:
             return f"unavailable: {error}"
         return _as_text(answer, os.path.realpath(self._root / path), max(1, limit))
@@ -119,13 +129,19 @@ class Assembler:
         compiler = self._program(asked.compiler or project_compiler, folder)
         own, more = (self._flags(some, folder, source) for some in (project_flags, asked.more))
         flags = [*with_level(own, asked.level), *more]
+        note = f"Compiled in {source}, with this file as saved." if source != asked.path else ""
+        if asked.view == "optimizer" and not is_optimized(flags):
+            flags = with_level(flags, _OPTIMIZED)
+            note = " ".join(filter(None, (f"The project does not optimize here: this is with {_OPTIMIZED}.", note)))
         self._check(asked, source, folder, compiler, flags)
+        if asked.view != "assembly":
+            made = self._viewed(compiler, flags, folder, source, asked, stop)
+            return Answer(made, said(compiler, flags), note if made.text else " ".join(filter(None, (_NOTHING[asked.view], note))), source)
         functions = self._compiled(compiler, flags, folder, source, asked, stop)
-        found, note = _chosen(functions, os.path.realpath(self._root / asked.path), asked)
+        found, known = _chosen(functions, os.path.realpath(self._root / asked.path), asked)
         names = self._readable_names(found)
-        if source != asked.path:
-            note = " ".join(filter(None, (note, f"Compiled in {source}, with this file as saved.")))
-        return Answer(listing(found, names, _MOST_ROWS), said(compiler, flags), readable(note, names), source)
+        known = " ".join(filter(None, (readable(known, names), note)))
+        return Answer(listing(found, names, _MOST_ROWS), said(compiler, flags), known, source)
 
     def times(self, path: str, run: Callable[[list[str], pathlib.Path, Callable[[str], None]], bool]) -> tuple[bytes, str]:
         """What clang does while it compiles `path` as its project does (its `-ftime-trace`), and the command in a few
@@ -263,25 +279,47 @@ class Assembler:
         return [flag for flag in flags if os.path.basename(flag) != name or os.path.realpath(folder / flag) != whole]
 
     def _compiled(self, compiler: str, flags: list[str], folder: pathlib.Path, source: str, asked: Asked, stop: Stop) -> list[Function]:
-        """The compiler gets a copy of the text, which says whose copy it is: errors and lines name the file itself."""
+        text, _said = self._written(["-g1", "-S"], compiler, flags, folder, source, asked, stop)
+        return parse(about(text, os.path.basename(asked.path)), str(folder), os.path.realpath)
+
+    def _viewed(self, compiler: str, flags: list[str], folder: pathlib.Path, source: str, asked: Asked, stop: Stop) -> Listing:
+        """Of the lines asked for; of the whole file when that is one line, and no function is known there."""
+        file = os.path.realpath(self._root / asked.path)
+        lines = (asked.first, asked.last) if asked.function or asked.first != asked.last else (1, sys.maxsize)
+        if asked.view == "macros":
+            text, _said = self._written(compiler_views.EXPAND, compiler, flags, folder, source, asked, stop)
+            return compiler_views.expanded(text, file, lines, str(folder), os.path.realpath)
+        is_clang = _is_clang(compiler)
+        ours = [*compiler_views.optimizer_flags(is_clang), "-S"]
+        _text, told = self._written(ours, compiler, flags, folder, source, asked, stop, most=_MOST_REMARKS, says_whose=not is_clang)
+        found = compiler_views.remarks(self.demangled("\n".join(told)).splitlines(), str(folder), os.path.realpath)
+        return compiler_views.told(found, asked.text.splitlines(), file, lines)
+
+    def _written(
+        self, ours: list[str], compiler: str, flags: list[str], folder: pathlib.Path, source: str, asked: Asked, stop: Stop, most: int = _MOST_SAID,
+        says_whose: bool = True,
+    ) -> tuple[str, list[str]]:
+        """What it writes in its file, and its first lines, `most` of them. The compiler gets a copy of the text, which says whose copy it is:
+        errors and lines name the file itself. Clang's remarks lose their lines by that: without `says_whose` they are renamed here."""
         whole = self._root / source
         text = asked.text if source == asked.path else self.text_of(source)
         with tempfile.TemporaryDirectory(prefix="candide-assembly-") as place:
-            copy, out = pathlib.Path(place) / whole.name, pathlib.Path(place) / "out" / "assembly.s"
+            copy, out = pathlib.Path(place) / whole.name, pathlib.Path(place) / "out" / "made"
             out.parent.mkdir()
-            copy.write_text(f"#line 1 {_quoted(str(whole))}\n{text.removeprefix(chr(0xFEFF))}", encoding="utf-8")
-            ours = ["-g1", "-w", "-fdiagnostics-color=never", "-S", "-o", str(out), str(copy)]
-            self._run([compiler, "-iquote", str(whole.parent), *flags, *ours], folder, place, stop)
+            first = f"#line 1 {_quoted(str(whole))}\n" if says_whose else ""
+            copy.write_text(first + text.removeprefix(chr(0xFEFF)), encoding="utf-8")
+            argv = [compiler, "-iquote", str(whole.parent), *flags, "-w", "-fdiagnostics-color=never", *ours, "-o", str(out), str(copy)]
+            told = self._run(argv, folder, place, stop, most, (str(copy), str(whole)))
             if out.stat().st_size > _MOST_BYTES:
-                raise NoAssembly(f"its assembly is too long to read ({out.stat().st_size / 1e6:.0f} MB)")
-            return parse(out.read_text(encoding="utf-8", errors="replace"), str(folder), os.path.realpath)
+                raise NoAssembly(f"what the compiler makes is too long to read ({out.stat().st_size / 1e6:.0f} MB)")
+            return out.read_text(encoding="utf-8", errors="replace"), told
 
-    def _run(self, argv: list[str], folder: pathlib.Path, place: str, stop: Stop) -> None:
+    def _run(self, argv: list[str], folder: pathlib.Path, place: str, stop: Stop, most: int, copy_of: tuple[str, str]) -> list[str]:
         lines: list[str] = []
 
         def keep(line: str) -> None:
-            if len(lines) < _MOST_SAID:
-                lines.append(line[:1000])
+            if len(lines) < most:
+                lines.append(line.replace(*copy_of)[:1000])
 
         try:
             handle = self._core.runner.run(argv, folder, keep, env=dict.fromkeys(("TMPDIR", "TMP", "TEMP"), place))
@@ -297,6 +335,7 @@ class Assembler:
             raise NoAssembly("stopped")
         if code != 0:
             raise NoAssembly(self._errors(lines) or f"{os.path.basename(argv[0])} ended with code {code}")
+        return lines
 
     def _errors(self, lines: list[str]) -> str:
         """The errors alone, a line each, files named as in the project."""
@@ -327,6 +366,11 @@ def _state(program: str) -> tuple[int, ...]:
     except OSError:  # it does not start either, which is said then
         return ()
     return status.st_ctime_ns, status.st_ino, status.st_dev, status.st_size
+
+
+def _is_clang(compiler: str) -> bool:
+    """Apple's `c++` and `g++` are clang, as others' `c++` may be."""
+    return sys.platform == "darwin" and not re.search(r"-\d+$", compiler) or "clang" in os.path.basename(os.path.realpath(compiler))
 
 
 def _quoted(path: str) -> str:

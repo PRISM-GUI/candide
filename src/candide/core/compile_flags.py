@@ -118,6 +118,11 @@ def with_level(flags: list[str], level: str) -> list[str]:
     return [*(flag for flag in flags if _LEVEL.fullmatch(flag) is None), level] if level else flags
 
 
+def is_optimized(flags: Iterable[str]) -> bool:
+    levels = [flag for flag in flags if _LEVEL.fullmatch(flag)]
+    return bool(levels) and levels[-1] not in ("-O0", "-Og")
+
+
 def is_msvc(compiler: str) -> bool:
     return pathlib.PureWindowsPath(compiler).stem.lower() in ("cl", "clang-cl")
 

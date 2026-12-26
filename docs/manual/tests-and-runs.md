@@ -34,7 +34,7 @@ Once the tests are listed, a saved test file is looked at again by itself, in a 
 
 ## Memory errors, leaks and data races
 
-"Run > Find Memory Errors\u2026" is for C and C++ programs that Meson or CMake builds. It asks what to watch:
+"Run > Find Memory Errors…" is for C and C++ programs that Meson or CMake builds. It asks what to watch:
 
 - **All tests, for memory errors.** They are built once more with the compiler's checks (AddressSanitizer and UndefinedBehaviorSanitizer), in
   a folder of their own, `build-memory`, with the options and compilers of your build folder. Memory used after it was freed, access outside a

@@ -176,6 +176,12 @@ Right-click in a C or C++ file > Show Assembly: what the compiler makes of the f
 the code and kept up to date while you type. A line chosen on one side lights up the other. Choose the optimisation level, another compiler
 or more flags there; Compare puts a second result beside the first and marks what differs. Nothing is written in the build folder.
 
+The first choice of that tab shows something else of the same lines:
+
+- **Macros replaced**: the code as the compiler reads it, once the macros and the `#if`s are gone.
+- **Optimizer**: below each line, what GCC or clang did (✓: a loop vectorized or unrolled, a call inlined) and which loops it could
+  not vectorize, and why (✗). When the project does not optimize, it is shown as if it did, with `-O2`.
+
 The Edit menu also sorts the selected lines, joins them, and makes the selection (or the word at the caret) upper or lower case.
 The status bar says how much is selected.
 

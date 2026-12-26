@@ -1,5 +1,5 @@
-"""The Assembly tab: what the compiler makes of some lines of a C or C++ file, beside them and kept up to date while
-the user types. A line chosen on one side lights up the other. A second result, made with other flags or another
+"""The Assembly tab: what the compiler makes of some lines of a C or C++ file (its assembly, the code with its macros replaced, what the
+optimizer did and could not do), beside them and kept up to date while the user types. A line chosen on one side lights up the other. A second result, made with other flags or another
 compiler, stands beside the first with what differs marked."""
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ ASSEMBLY_KEY = "assembly:"  # its tab among the files; no file in the workspace 
 AS_PROJECT = "As the project"
 PROJECT_COMPILER = "Its compiler"
 LEVELS = [AS_PROJECT, "-O0", "-O1", "-O2", "-O3", "-Os", "-Og"]
+VIEWS = {"Assembly": "assembly", "Macros replaced": "macros", "Optimizer": "optimizer"}
 _COMPILING = "Compiling\u2026"
 _PAUSE = 0.6  # seconds without a key before compiling again; as long as the last compile took, when that is more
 
@@ -46,13 +47,13 @@ class _Column:
     def choices(self) -> tuple[str | None, str | None]:
         return self.level.value, self.compiler.value
 
-    def asked(self, path: str, text: str, lines: tuple[int, int], function: bool, again: bool) -> Asked:
+    def asked(self, path: str, text: str, lines: tuple[int, int], function: bool, again: bool, view: str) -> Asked:
         """ValueError when a quote is left open in the flags."""
         more = shlex.split(self.flags.value)
         typed = more.pop(0) if more and not more[0].startswith("-") else ""
         chosen = "" if self.compiler.value in (None, PROJECT_COMPILER) else self.compiler.value
         level = "" if self.level.value in (None, AS_PROJECT) else self.level.value
-        return Asked(path, text, *lines, level, typed or chosen, tuple(more), function, again=again)
+        return Asked(path, text, *lines, level, view, typed or chosen, tuple(more), function, again=again)
 
     def show(self, answer: Answer) -> None:
         self.answer = answer
@@ -65,7 +66,7 @@ class _Column:
     def show_problem(self, problem: str) -> None:
         """While one types, the text is wrong half of the time: the last good result stays."""
         if self.answer is not None:
-            self.note.value = f"{problem.splitlines()[0]}\nThis is the assembly from before."
+            self.note.value = f"{problem.splitlines()[0]}\nThis is what was made before."
         else:
             self.note.value = "" if "\n" in problem else problem
             self._show_text(Listing(problem if "\n" in problem else ""))
@@ -91,6 +92,11 @@ class AssemblySide:
         self.w = window
         self._columns = [_Column(window, 0, AS_PROJECT), _Column(window, 1, "-O2")]
         self._compare = window.new_field(prism.checkbox(False, "Compare", tooltip="Another result beside this one"), "as_compare")
+        self._view = window.new_field(
+            prism.choice(list(VIEWS), default="Assembly", tooltip="What to show: the instructions, the code once its macros are replaced, or what the optimizer did, could not do, and why"),
+            "as_view",
+        )
+        self._shown_view = "Assembly"
         self._alone = window.new_field(prism.checkbox(True), "as_alone")  # not comparing
         self._sizes = [700.0, 700.0]  # pixels: a pane not shown yet keeps its own
         self._worker = concurrent.futures.ThreadPoolExecutor(4, thread_name_prefix="candide-assembly")
@@ -102,6 +108,7 @@ class AssemblySide:
         self._shows = 0  # what an older one still finds is let go
         self._unsubscribe = window.core.workspace.observe(lambda paths: window._post(lambda: self._saved(paths)))
         self._compare.observe(lambda _on: self._compare_changed())
+        self._view.observe(lambda _view: self._view_changed())
         for column in self._columns:
             self._wire(column)
 
@@ -145,13 +152,26 @@ class AssemblySide:
         self._open_beside(path)
         for column in self._columns:
             column.forget()
-            column.document.set_language(prism.syntax_for("a.s") or "" if prism.has_syntax else "")
+            self._colour(column)
         start, end = document.selection
         if start == end:
             self._worker.submit(self._find_function, self._shows, path, self._lines[0])
         else:
             self._compile_all()
         self._worker.submit(self._find_compilers, path)
+
+    def _colour(self, column: _Column) -> None:
+        name = {"Assembly": "a.s", "Macros replaced": "a.cpp"}.get(self._view.value or "", "")
+        column.document.set_language(prism.syntax_for(name) or "" if prism.has_syntax and name else "")
+
+    def _view_changed(self) -> None:
+        if self._view.value == self._shown_view:
+            return
+        self._shown_view = self._view.value
+        for column in self._columns:
+            column.forget()
+            self._colour(column)
+        self._compile_all()
 
     def _open_beside(self, path: str) -> None:
         """The file keeps the keyboard, unless the user put both in one group."""
@@ -195,7 +215,7 @@ class AssemblySide:
             vb.widget(column.compiler, visible=visible)
             vb.widget(column.flags, visible=visible)
 
-        vb.hstack(lambda: (vb.widget(column.level), made_with(self._alone), is_first and vb.widget(self._compare)))
+        vb.hstack(lambda: (is_first and vb.widget(self._view), vb.widget(column.level), made_with(self._alone), is_first and vb.widget(self._compare)))
         vb.visible_if(self._compare, lambda: vb.hstack(lambda: made_with(self._compare)))
         vb.widget(column.note)
         vb.code_editor(column.document, read_only=True, minimap=False)
@@ -230,7 +250,7 @@ class AssemblySide:
         if not self._path or column not in self._in_sight():
             return
         try:
-            asked = column.asked(self._path, self._text, self._lines, self._function, again)
+            asked = column.asked(self._path, self._text, self._lines, self._function, again, VIEWS[self._view.value or "Assembly"])
         except ValueError as error:
             column.show_problem(f"The flags: {error}")
             return

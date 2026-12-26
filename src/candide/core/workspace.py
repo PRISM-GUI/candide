@@ -21,6 +21,8 @@ _PACKAGE_FOLDERS = {"site-packages", "dist-packages"}
 def is_library(root: pathlib.Path, path: str) -> bool:
     """Whether `path` (relative to `root`, or absolute) is somebody else's code: outside the
     root, in a virtualenv folder (found by its pyvenv.cfg) or in a site-packages folder."""
+    if is_network_path(path) and not pathlib.PurePath(path).is_relative_to(root):
+        return True  # by its text: asked for a file, that computer would be told who the user is
     try:
         relative = (root / path).resolve().relative_to(root)
     except ValueError:

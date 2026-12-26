@@ -69,6 +69,18 @@ def test_the_function_at_the_caret_opens_beside_the_code(window):
         app.wait_until(lambda: window._assembly._path == "", 5)
 
 
+def test_the_macros_and_the_optimizer_are_other_views_of_it(window):
+    with prism.headless(window, timeout=40) as app:
+        _document, first = _show(app, window, 3)
+        window._assembly._view.value = "Macros replaced"
+        app.wait_until(lambda: "int total(" in first.listing.text and "ret" in first.listing.text and "mov" not in first.listing.text, 20)
+        assert first.note.value == "g++ -O2"
+        window._assembly._view.value = "Optimizer"
+        app.wait_until(lambda: "\u2713" in first.listing.text or "\u2717" in first.listing.text or "says nothing" in first.note.value, 20)
+        window._assembly._view.value = "Assembly"
+        app.wait_until(lambda: first.document.text.startswith("total(int, int):"), 20)
+
+
 def test_selected_lines_show_the_function_that_holds_them(window):
     with prism.headless(window, timeout=40) as app:
         document, first = _show(app, window, 3)

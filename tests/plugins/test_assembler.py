@@ -299,3 +299,42 @@ def test_without_clang_nothing_is_timed(tmp_path, monkeypatch):
     monkeypatch.setattr("candide.core.programs.find", lambda name, outside=(): None)
     with pytest.raises(NoAssembly, match="only clang says"):
         assembler.times("src/shapes.cpp", _runs)
+
+
+LOOPS = """#define SQUARE(x) ((x) * (x))
+static float half(float x) { return x / 2; }
+void scale(float* a, const float* b, int n) {
+    // a comment
+    for (int i = 0; i < n; ++i)
+        a[i] = half(b[i]) * SQUARE(3);
+}
+int find(const int* a, int n, int what) {
+    for (int i = 0; i < n; ++i)
+        if (a[i] == what) return i;
+    return -1;
+}
+"""
+
+
+@pytest.mark.parametrize("compiler", COMPILERS)
+def test_the_macros_replaced_and_what_the_optimizer_did(tmp_path, compiler):
+    _core_of, assembler = _project(tmp_path, compiler, "-O3")
+    ask = lambda view, first, last, **more: assembler.compile(Asked("src/shapes.cpp", LOOPS, first, last, view=view, **more))  # noqa: E731
+    macros = ask("macros", 3, 7)
+    assert macros.listing.text.split("\n")[1:3] == ["    for (int i = 0; i < n; ++i)", "        a[i] = half(b[i]) * ((3) * (3));"]
+    assert [place[1] for place in macros.listing.places] == [3, 5, 6, 7]
+    done = ask("optimizer", 3, 7).listing.text
+    assert "5: for (int i = 0; i < n; ++i)\n" in done and "vectorized" in done and "\u2713 half() is inlined" in done
+    assert done.count("\u2713") >= 2 and "find" not in done
+    refused = ask("optimizer", 8, 12).listing.text
+    assert "\u2717" in refused and "vectoriz" in refused.partition("\u2717")[2]
+    assert "Nothing of these lines" in ask("macros", 4, 4, function=True).note and ask("macros", 4, 4).listing.text.count("\n") > 8
+
+
+@needs_compiler
+def test_what_is_not_optimized_is_shown_as_if_it_were(tmp_path):
+    _core_of, assembler = _project(tmp_path, COMPILERS[0], "-O0")
+    answer = assembler.compile(Asked("src/shapes.cpp", LOOPS, 3, 7, view="optimizer"))
+    assert answer.note.startswith("The project does not optimize here: this is with -O2.") and "-O2" in answer.said
+    told = assembler.for_agent("src/shapes.cpp", 6, view="macros")
+    assert "return" in told

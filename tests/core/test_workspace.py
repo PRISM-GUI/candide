@@ -496,3 +496,9 @@ def test_an_arduino_build_folder_is_skipped(tmp_path):
     (tmp_path / "build" / "arduino" / "build.options.json").write_text("{}")
     (tmp_path / "build" / "arduino" / "sketch" / "blink.ino.cpp").write_text("")
     assert Workspace(tmp_path).files() == ["blink.ino"]
+
+
+@pytest.mark.parametrize("path", ["//server/share/a.cpp", "\\\\server\\share\\a.cpp"], ids=["slashes", "backslashes"])
+def test_a_file_of_another_computer_is_a_librarys_without_asking_that_computer(tmp_path, monkeypatch, path):
+    monkeypatch.setattr(pathlib.Path, "resolve", lambda *_a, **_k: pytest.fail("the disk was asked"))
+    assert is_library(tmp_path, path)

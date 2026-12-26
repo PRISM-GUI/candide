@@ -4,6 +4,7 @@ import pathlib
 
 import pytest
 
+from candide.core import assembly
 from candide.core.assembly import (
     Listing, differences, holding, lines_around, listing, mangled, moved, parse, readable, starting_in,
 )
@@ -109,3 +110,15 @@ def test_what_differs_between_two_results():
 ])
 def test_the_lines_asked_for_follow_the_edits(after, lines):
     assert moved((2, 3), "a\nb\nc\nd\ne", after) == lines
+
+
+@pytest.mark.parametrize("mach_o", [False, True])
+def test_of_a_file_full_of_functions_only_those_of_the_source_are_read(monkeypatch, mach_o):
+    monkeypatch.setattr(assembly, "_WORTH_CUTTING", 2)
+    one = '{0}:\n{1}\t.loc 2 3 1\n\tret\n\t.cfi_endproc\n'
+    head = "\t.build_version macos, 14, 0\n" if mach_o else '\t.file "a.cpp"\n'
+    text = head + one.format("f1", '\t.file 2 "/usr/x.h"\n') + one.format("f2", '\t.file 1 "src/a.cpp"\n\t.loc 1 7 2\n\tnop\n') + "\t.section .rodata\n.LJTI0_0:\n\t.long .LBB0\n" + one.format("f3", "") + one.format("f4", "")
+    found = assembly.parse(assembly.about(text, "a.cpp"), "/p")
+    assert [one.name for one in found] == ["f2", "f3"]  # the one after it may begin with its table
+    assert [row.place for row in found[0].rows] == [("/p/src/a.cpp", 7), ("/usr/x.h", 3)] and ".LBB0" in found[0].tables
+    assert assembly.about(text, "other.cpp") == text

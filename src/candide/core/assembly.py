@@ -18,6 +18,7 @@ _COMMENT = ("#", "//", "@", ";", "/*")
 _LABEL = re.compile(r'("[^"]*"|[\w.$@?]+):\s*(.*)')
 _SETS = re.compile(r"[\w.$]+\s*=")
 _FILE = re.compile(r'\.file\s+(\d+)\s+"((?:[^"\\]|\\.)*)"(?:\s+"((?:[^"\\]|\\.)*)")?')
+_WORTH_CUTTING = 200  # functions
 _LOC = re.compile(r"\.loc\s+(\d+)\s+(\d+)")
 _DATA = re.compile(r"\.(long|quad|[hx]?word|byte|short|value|zero|string\d*|ascii|asciz|octa|single|double|float|skip|space|[1248]byte|[us]leb128)\b")
 _ADDRESSES = re.compile(r"\.(long|quad|[hx]?word|byte|value|[1248]byte)\b")  # what a table of places to jump to is made of
@@ -66,6 +67,21 @@ def parse(text: str, folder: str, resolve: Callable[[str], str] = os.path.normpa
     for line in text.splitlines():
         reader.read(line.strip())
     return [_without_unused_labels(function) for function in reader.functions if function.instructions]
+
+
+def about(text: str, name: str) -> str:
+    """The functions of an assembly file that have lines of a source file called `name` (its last part): of a file full of templates, a
+    hundredth of it. A clang's table of places to jump to comes after its function: what follows one is kept too."""
+    files = list(_FILE.finditer(text))
+    numbers = {file[1] for file in files if _unescaped(file[3] or file[2]).replace("\\", "/").rpartition("/")[2] == name}
+    parts = text.split("\t.cfi_endproc\n")
+    if not numbers or len(parts) < _WORTH_CUTTING:
+        return text
+    of_it = re.compile(rf"\.loc\s+(?:{'|'.join(numbers)})\s")
+    kept = [of_it.search(part) is not None for part in parts]
+    chosen = [part for at, part in enumerate(parts) if kept[at] or at and kept[at - 1]]
+    whose = _MACH_O.search(parts[0])  # which assembler it is for
+    return "\n".join([whose[0] if whose else "", *(file[0] for file in files), *chosen])
 
 
 class _Reader:
