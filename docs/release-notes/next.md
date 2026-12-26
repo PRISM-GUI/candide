@@ -32,6 +32,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - The errors a C++ file had before its project was configured go away when it is, instead of staying until the file is edited. So do those of any
   language whose server starts again.
 - In a window too narrow, a long message is cut with "…" and no longer pushes the rest of the status bar out; the pointer over it shows it whole.
+- Tests that read what a program prints no longer fail in Candide only: it asked every program for colours, and now asks the tests' runner alone.
 - "Run All Tests" leaves out the tests of the libraries kept in the project (`subprojects/`, `third_party/`…); one can still be run by its name.
 - The colours of the languages, fetched when Candide starts the first time, come in a few seconds, and go on at the next start when the window was closed meanwhile:
   some languages could stay without any.

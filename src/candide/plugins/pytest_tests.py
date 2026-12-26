@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from candide.core.ansi import OWN_COLOURS
 from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.core.trust import Trust
@@ -178,7 +179,7 @@ class PytestPlugin:
         python = str(project_python(root))
         # --rootdir: else a test's name would depend on the tests asked for.
         going_on = ["--continue-on-collection-errors"]  # one broken file must not hide the others
-        argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", *going_on, *options]
+        argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", "--color=yes", *going_on, *options]
         if not chosen:
             argv += [f"--ignore={folder}" for folder in vendored_folders(root)]
         with tempfile.TemporaryDirectory(prefix="candide-tests-") as folder:
@@ -310,8 +311,8 @@ def reporter_env(core: Core) -> dict[str, str]:
     return {"PYTHONPATH": os.pathsep.join(filter(None, paths))}
 
 
-def _env(core: Core, report: pathlib.Path) -> dict[str, str]:
-    return {**reporter_env(core), "CANDIDE_PYTEST_REPORT": str(report)}
+def _env(core: Core, report: pathlib.Path) -> dict[str, str | None]:
+    return {**OWN_COLOURS, **reporter_env(core), "CANDIDE_PYTEST_REPORT": str(report)}
 
 
 def _short_enough(ids: list[str]) -> list[str]:

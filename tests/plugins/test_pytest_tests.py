@@ -93,6 +93,14 @@ def test_every_result_of_a_run_and_where_each_failure_is(make):
     assert "not two" in problem.message and problem.data == {"severity": "error"}
 
 
+def test_a_test_that_reads_what_a_program_prints_is_not_given_colours_it_did_not_ask_for(make):
+    from candide.core.ansi import COLOUR_ENV
+
+    names = [name for name in COLOUR_ENV if name not in os.environ]
+    core = make({"test_env.py": f"import os\n\n\ndef test_env():\n    assert not [name for name in {names} if name in os.environ]\n"})
+    assert core.commands.run("tests.run").summary == "1 passed"
+
+
 def test_the_tests_are_found_without_running(make):
     core = make()
     answer = core.commands.run("tests.find")

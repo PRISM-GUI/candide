@@ -1,9 +1,11 @@
 """Terminal escapes: what tools are asked to print, and how to take it out again."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
 COLOUR_ENV = {"CLICOLOR_FORCE": "1", "FORCE_COLOR": "1", "PY_COLORS": "1", "PYTHON_COLORS": "1"}
+# For tests: a program that colours what it prints fails those that read it, and passes them everywhere else.
+OWN_COLOURS: dict[str, str | None] = dict.fromkeys(COLOUR_ENV)
 
 _FINAL = range(0x40, 0x7F)
 _LOOK = re.compile(r"\x1b\[([\d;:]*)m")
@@ -14,6 +16,11 @@ _SETS = {1: "bold", 2: "dim", 3: "italic", 4: "underline", 7: "inverse"} | {
     for slot, codes in {"colour": (*range(30, 39), *range(90, 98)), "background": (*range(40, 49), *range(100, 108))}.items()
     for code in codes
 }
+
+
+def with_colours(env: Mapping[str, str | None]) -> dict[str, str]:
+    """What a program gets beside the user's own environment: colours are asked for, unless `env` says None of them."""
+    return {name: value for name, value in {**COLOUR_ENV, **env}.items() if value is not None}
 
 
 def strip_ansi(line: str) -> str:

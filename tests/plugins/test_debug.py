@@ -280,7 +280,7 @@ def test_a_test_of_the_build_is_debugged_as_the_build_tool_runs_it(tmp_path, log
 
     assert calls == ["hello"]
     launch = next(each["arguments"] for each in log() if each["command"] == "launch")
-    assert launch == {"program": hello, "cwd": str(build / "data"), "args": ["--fast"], "env": {**COLOUR_ENV, "MODE": "x"}}
+    assert launch == {"program": hello, "cwd": str(build / "data"), "args": ["--fast"], "env": {"MODE": "x"}}
 
 
 JS_LAUNCH = {"request": "launch", "program": "{path}", "cwd": "{root}", "runtimeExecutable": "{node}"}

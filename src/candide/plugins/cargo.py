@@ -11,6 +11,7 @@ import time
 import tomllib
 
 from candide.core import programs, rust_coverage
+from candide.core.ansi import OWN_COLOURS
 from candide.core.rust_coverage import Counter
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
@@ -331,7 +332,7 @@ class CargoPlugin(ToolchainPlugin):
             runs.append(self._docs(docs))  # cargo-llvm-cov leaves them out
         done = []
         for argv_of in runs:
-            done.append(self._cargo_run(argv_of, env=counter.env))
+            done.append(self._cargo_run(argv_of, env={**OWN_COLOURS, **counter.env}))
             if done[-1][0].cancelled:
                 return done[-1][0]
         lines = [line for _result, finished in done if finished is not None for line in finished.lines]

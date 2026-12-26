@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable, Iterable
 
 from candide.core import build_limit
+from candide.core.ansi import OWN_COLOURS
 from candide.core.commands import CALLER
 from candide.core.facts import Fact
 from candide.core.files import read_json
@@ -244,7 +245,7 @@ class BuildPlugin:
             failed = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, counted.facts)])
             return result_of(finished, failed_tests=failed, coverage=counted.said)
 
-        return self._on_active(argv_of, True, facts)
+        return self._on_active(argv_of, True, facts, env=OWN_COLOURS)
 
     def _lines_run(self, folder: pathlib.Path, started: float) -> tuple[list[Fact], str]:
         gcov = gcov_coverage.gcov_of(*self._compiler(folder))

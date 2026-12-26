@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 
 from candide.core import debug_adapters, processes
+from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.chip_registers import Chip
 from candide.core.commands import CALLER
@@ -145,7 +146,7 @@ class DebugPlugin:
         del launch["program"]
         launch["module"] = "pytest"
         launch["args"] = ["-p", "candide_pytest", "--rootdir=.", "-s", id]
-        launch["env"] = {**reporter_env(self._core), "CANDIDE_PYTEST_ONE_PROCESS": "1"}
+        launch["env"] = {**OWN_COLOURS, **reporter_env(self._core), "CANDIDE_PYTEST_ONE_PROCESS": "1"}
         return self._begin(adapter, launch, root, f"Debugging {id} with {launch['python']}")
 
     def target(self, target: str) -> str | None:
@@ -197,7 +198,7 @@ class DebugPlugin:
                 return failure
         folder = model.folder / test.folder
         launch = debug_adapters.fill(adapter.launch, {"exe": test.command[0], "build": str(folder), "root": str(self._core.workspace.root)})
-        said = {"args": list(test.command[1:]), "env": dict(test.environment)}
+        said = {"args": list(test.command[1:]), "env": {**OWN_COLOURS, **dict(test.environment)}}
         return self._begin(adapter, {**launch, **{key: value for key, value in said.items() if value}}, folder, f"Debugging {name}")
 
     def running(self, pid: int) -> str | None:
@@ -245,7 +246,7 @@ class DebugPlugin:
         return self._core.commands.run(command, **arguments)
 
     def _node_command(self, script: Target, options: str = "", tab: str = "") -> str | None:
-        """Debug what a command starts of JavaScript. `options`: whose the user's own are, and `tab` its terminal's name."""
+        """Debug what a command starts of JavaScript. `options`: whose the user's own are ("" for a test), and `tab` its terminal's name."""
         root, language = self._core.workspace.root, self._core.languages.get("javascript")
         if not Trust().trusts(root):
             return f"{script.name} is the project's code: trust this folder first"
@@ -255,7 +256,7 @@ class DebugPlugin:
             return not_installed(language.display_name)
         launch = debug_adapters.fill(adapter.launch, {"path": "", "root": str(root), "node": script.command[0]})
         del launch["program"]
-        cwd, env = pathlib.Path(script.folder), dict(script.environment)
+        cwd, env = pathlib.Path(script.folder), {**({} if options else OWN_COLOURS), **dict(script.environment)}
         launch |= {"runtimeArgs": list(script.command[1:]), "cwd": str(cwd), "env": env}
         if options:
             launch, cwd = self._as_wanted(options, launch, cwd, env)

@@ -12,7 +12,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
-from candide.core.ansi import COLOUR_ENV
+from candide.core.ansi import with_colours
 from candide.core.breakpoints import Breakpoint, Breakpoints
 from candide.core.debugger import MOST_LISTED, DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
 from candide.core.exception_filters import MAX_ID, ExceptionFilter, ExceptionFilters
@@ -706,7 +706,7 @@ def _launch_request(launch: dict) -> tuple[str, dict]:
     request = launch.get("request", "launch")
     env = launch.get("env", {})
     if request == "launch" and isinstance(env, dict):  # a list is an adapter's own format: left alone
-        arguments["env"] = {**COLOUR_ENV, **env}
+        arguments["env"] = with_colours(env)
     return request, arguments
 
 

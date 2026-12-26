@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable, Iterable
 
 from candide.core import npm, programs
+from candide.core.ansi import OWN_COLOURS
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.js_moves import JS_SUFFIXES
@@ -233,7 +234,7 @@ class NodePlugin(ToolchainPlugin):
             argv, env = self._these(package, framework, words, names or every, report, counting)
         else:
             argv, env = self._every(package, framework, report, counting)
-        result, ended = self._plain_run(argv, env, self._folder(package))
+        result, ended = self._plain_run(argv, {**OWN_COLOURS, **env}, self._folder(package))
         if ended is None:
             return Tested(result, ())
         ran = [each for each in self._reported(package, framework, report) if each[0].result != "SKIP" or not names or each[0].name in names]
@@ -259,7 +260,7 @@ class NodePlugin(ToolchainPlugin):
 
     def _test_script(self, package: NodeProject, uncounted: str) -> Tested:
         argv, env = self._manager(package)
-        result, ended = self._plain_run([*argv, "run", "test"], env, self._folder(package))
+        result, ended = self._plain_run([*argv, "run", "test"], {**OWN_COLOURS, **env}, self._folder(package))
         told = () if ended is None else (node_tests.of_script(of_script_in(package.file), result.exit_code == 0, ended.lines, result.seconds),)
         return Tested(result, told, uncounted=uncounted)
 

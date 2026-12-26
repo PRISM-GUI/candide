@@ -7,7 +7,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from candide.core.ansi import COLOUR_ENV, strip_ansi
+from candide.core.ansi import strip_ansi, with_colours
 from candide.core.output import Output
 from candide.core.runner import RunHandle, Runner
 
@@ -171,7 +171,7 @@ class Jobs:
         title: str = "",
         read: Callable[[str], list[str]] | None = None,
     ) -> Finished:
-        """`title`: the command as it is shown. `read`: what to show of each line it prints."""
+        """`title`: the command as it is shown. `read`: what to show of each line it prints. `env`: OWN_COLOURS among it for tests."""
         slot = _Slot(cancellable)  # before the lock: a newer command can cancel this one while it waits
         for handle in self._enter(folder, slot):
             handle.cancel(self._grace)
@@ -209,7 +209,7 @@ class Jobs:
         batcher = _Batcher(self._output, run)
         start = time.monotonic()
         try:
-            handle = self._runner.run(argv, cwd, _reading(read, batcher.add), env={**COLOUR_ENV, **self._environment(), **(env or {})})
+            handle = self._runner.run(argv, cwd, _reading(read, batcher.add), env=with_colours({**self._environment(), **(env or {})}))
         except OSError as error:  # not installed, not executable: said in the output
             batcher.add(_not_started(argv[0], error))
             batcher.close()

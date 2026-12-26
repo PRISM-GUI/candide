@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from candide.core import perf, processes, profiles, setup, trace_events
+from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import COMPILED, build_system
 from candide.core.commands import CALLER
 from candide.core.core import Core
@@ -196,7 +197,7 @@ class Profiler:
     def _sample_test(self, python: pathlib.Path, id: str) -> str:
         out = self._new_file()
         argv = [str(python), str(SAMPLER), str(out), "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", id]
-        env = {**python_env(self._core), **reporter_env(self._core), "CANDIDE_PYTEST_ONE_PROCESS": "1"}
+        env = {**OWN_COLOURS, **python_env(self._core), **reporter_env(self._core), "CANDIDE_PYTEST_ONE_PROCESS": "1"}
         return self._run_sampled(out, id, Program(argv, self._root, env), shown=without_pytest)
 
     def _run_sampled(self, out: pathlib.Path, title: str, program: Program, shown: Callable[[str], str] = str, name: str = "") -> str:

@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Callable
 
 from candide.core import programs
+from candide.core.ansi import OWN_COLOURS
 from candide.core.workspace import BuildFolder
 from candide.plugins import go_tests
 from candide.plugins.below import folders_with, typed_in
@@ -208,7 +209,7 @@ class GoPlugin(ToolchainPlugin):
         asked = [f"-run={go_tests.pattern_of(test.name for test in chosen)}", *packages] if names else self._everything
         counting = [f"{_LINES}{report}", f"-coverpkg={','.join(self._everything)}"] if report else []  # a test counts for every package
         messages, started = GoMessages(self._root, folder=self._home), time.time()
-        result = self._go_run(["test", "-json", *counting, *asked], messages)
+        result = self._go_run(["test", "-json", *counting, *asked], messages, env=OWN_COLOURS)
         if result.cancelled:
             return result
         written = [self._sources[test.name] for test in self._written]

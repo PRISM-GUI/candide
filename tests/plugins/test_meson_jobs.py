@@ -195,13 +195,15 @@ class _RecordsEnv:
 
 
 def test_jobs_pass_colour_env_under_the_callers_own(tmp_path):
-    from candide.plugins.meson_jobs import COLOUR_ENV
+    from candide.core.ansi import COLOUR_ENV, OWN_COLOURS
 
     runner = _RecordsEnv()
     Jobs(runner, Output()).run("f", ["prog"], tmp_path, cancellable=True)
     assert runner.env == COLOUR_ENV
     Jobs(runner, Output()).run("f", ["prog"], tmp_path, cancellable=True, env={"FORCE_COLOR": "0", "X": "1"})
     assert runner.env == {**COLOUR_ENV, "FORCE_COLOR": "0", "X": "1"}
+    Jobs(runner, Output()).run("f", ["prog"], tmp_path, cancellable=True, env={**OWN_COLOURS, "X": "1"})
+    assert runner.env == {"X": "1"}, "what runs tests prints as in the user's own terminal"
 
 
 class _HoldsFirst:
