@@ -97,6 +97,13 @@ def arguments_of(function: Function) -> list[str]:
     return [arg.arg for arg in _args(function.args)]
 
 
+def read_when_run(node: Function | ast.ClassDef | ast.Lambda) -> frozenset[str]:
+    """What its body takes from outside, without its decorators and defaults, which are read where it is written."""
+    found = _Names(True)
+    found._scope([node.body] if isinstance(node, ast.Lambda) else node.body, set() if isinstance(node, ast.ClassDef) else {arg.arg for arg in _args(node.args)})
+    return frozenset(found.read)
+
+
 def bodies_of(statement: ast.stmt) -> list[list[ast.stmt]]:
     """The lists of statements it holds."""
     holders = [statement, *getattr(statement, "handlers", []), *getattr(statement, "cases", [])]

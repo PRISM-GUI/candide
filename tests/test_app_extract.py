@@ -1,4 +1,4 @@
-"""Edit > Extract Variable and Extract Function."""
+"""Edit > Extract Variable, Extract Function and Inline Variable."""
 
 import dataclasses
 
@@ -79,3 +79,15 @@ def test_another_language_asks_its_server(shown):
         window._apply_fix = lambda path, action: made.append((path, action.title))
         window._extract._answered("Extract Variable", "a.cpp", server.code_actions_async(None))
         assert made == [("a.cpp", "Extract subexpression to variable")]
+
+
+def test_a_variable_is_inlined_from_quick_fix(shown):
+    window = shown({"a.py": "a = 1\nb = a + 1\nprint(b * 2)\n"})
+    with prism.headless(window, timeout=20) as app:
+        _select(window, app, "a.py", (2, 7), (2, 7))
+        app.press_keys(["Ctrl+."])
+        app.wait_until(lambda: window.quick_open.open, 5)
+        assert window.quick_results.to_list() == ["Inline Variable"]
+        app.press_keys(["Down", "Enter"])
+        app.wait_until(lambda: window._documents["a.py"].text == "a = 1\nprint((a + 1) * 2)\n", 5)
+        app.wait_until(lambda: window._documents["a.py"].caret == (1, 6) and window.status.value == "Inlined", 5)

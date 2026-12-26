@@ -32,6 +32,7 @@ _ALSO = {
     "Switch Code/Test": "go to tests of this file implementation unit",
     "Extract Variable": "refactor introduce constant local",
     "Extract Function": "refactor extract method",
+    "Inline Variable": "refactor replace by its value remove",
     "Run Cell": "jupyter script interactive",
     "Debug Cell": "breakpoint step jupyter script",
     "Save as a Notebook": "export convert ipynb jupyter",

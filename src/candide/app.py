@@ -1584,7 +1584,7 @@ class _Window(prism.Model):
             "Format Selection": functools.partial(self._format_document, selection=True),
             "Organize Imports": self._tidy_code.organize_imports,
             "Quick Fix\u2026": self._quick_fix,
-            **{label: functools.partial(self._extract.act, label) for label in ("Extract Variable", "Extract Function")},
+            **{label: functools.partial(self._extract.act, label) for label in ("Extract Variable", "Extract Function", "Inline Variable")},
             "Insert Snippet\u2026": self._snippets.choose,
             "Show What the Call Takes": self._say_call,
             "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),

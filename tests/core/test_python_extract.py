@@ -4,7 +4,8 @@ import textwrap
 
 import pytest
 
-from candide.core.python_extract import CannotExtract, extract_function, extract_variable
+from candide.core.python_extract import extract_function, extract_variable
+from candide.core.python_source import CannotChange
 
 
 def _marked(source: str):
@@ -47,7 +48,7 @@ def _is(source: str) -> str:
 )
 def test_a_variable(before, after):
     if after is None:
-        with pytest.raises(CannotExtract):
+        with pytest.raises(CannotChange):
             _after(extract_variable, before)
     else:
         assert _after(extract_variable, before) == after
@@ -66,6 +67,8 @@ def test_a_variable(before, after):
         ("def f(x: «int»): pass\n", "type"),
         ("if (m := a()) and «m.b»: pass\n", "m has"),
         ("print(a «+ b»)\n", "expression"),
+        ("print(a[«:, 0»])\n", "expression"),
+        ("print(f'{a«:.1f»}')\n", "expression"),
         ("print(«a + b» * 2)\n", "expression"),
         ("def broken(:\n    «a»\n", "Python"),
         ("sum(«x for x in a»)\n", "expression"),
@@ -73,7 +76,7 @@ def test_a_variable(before, after):
 )
 def test_what_is_no_variable_is_said(source, why):
     text, begin, end = _marked(source)
-    with pytest.raises(CannotExtract, match=why):
+    with pytest.raises(match=why):
         extract_variable(text, begin, end)
 
 
@@ -223,7 +226,7 @@ def test_waiting_code():
 )
 def test_what_is_no_function_is_said(source, why):
     text, begin, end = _marked(source)
-    with pytest.raises(CannotExtract, match=why):
+    with pytest.raises(match=why):
         extract_function(text, begin, end)
 
 

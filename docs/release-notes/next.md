@@ -10,7 +10,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
   there. "View > Function Headers at the Top" turns it off.
 - **Switch Code/Test** (Ctrl+Alt+Shift+T) goes from a file to its tests, and back.
-- **Extract Variable and Extract Function** (Ctrl+Alt+V, Ctrl+Alt+M), for Python without any tool to install, and for C, C++, Rust, Go and TypeScript
+- **Extract Variable, Extract Function, Inline Variable** (Ctrl+Alt+V, Ctrl+Alt+M, Ctrl+Alt+I), for Python without any tool to install, and for C, C++, Rust, Go and TypeScript
   through their language servers. The new name is selected where it is used too: type a better one.
 - **Python scripts part by part.** A line `# %%` begins a cell, as in Spyder and VS Code: Ctrl+Enter runs it, and its text, tables and plots show beside
   the script. Alt+Shift+E runs the selected lines, and "Debug Cell" stops in one with all that the others left in memory; one is profiled

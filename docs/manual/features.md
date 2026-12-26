@@ -99,7 +99,10 @@ While you scroll in a long function, its first line stays at the top of the edit
 Select an expression, then "Edit > Extract Variable" (Ctrl+Alt+V): it gets a name, on a line of its own above. Select statements, then "Edit >
 Extract Function" (Ctrl+Alt+M): they become a function above the one they were in, or a method of the same class when they use `self`. It takes what
 they read, and gives back what is read after them. The new name is selected in both places: type a better one. When it cannot be done without
-changing what the program does, the status bar says why. Both are in Quick Fix too.
+changing what the program does, the status bar says why.
+
+"Edit > Inline Variable" (Ctrl+Alt+I) is the way back: with the caret on a variable, its value is written wherever it is read, and its line goes. The status
+bar says so when that value is now computed later, or more than once. The three are in Quick Fix too.
 
 Candide does this itself for Python. For the other languages it asks the language server: clangd, rust-analyzer, gopls and TypeScript's know how.
 

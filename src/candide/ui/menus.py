@@ -78,6 +78,7 @@ EDIT_MENU = (
     Item("Quick Fix\u2026", "edit.quick_fix", "Ctrl+.", needs="file"),
     Item("Extract Variable", "edit.extract_variable", "Ctrl+Alt+V", needs="file"),
     Item("Extract Function", "edit.extract_function", "Ctrl+Alt+M", needs="file"),
+    Item("Inline Variable", "edit.inline_variable", "Ctrl+Alt+I", needs="file"),
     Item("Insert Snippet\u2026", "edit.insert_snippet", needs="file"),
     Item("Show What the Call Takes", "edit.show_call", "Ctrl+Shift+Space", needs="file"),
     SEPARATOR,

@@ -6,7 +6,7 @@ import time
 import pytest
 
 from candide.core.location import Location, Position, Range
-from candide.ui.extract_side import _WORDS, _is_one
+from candide.ui.extract_side import _is_one
 from tests.plugins.test_symbol_graph_real import project  # noqa: F401
 
 pytestmark = pytest.mark.skipif(shutil.which("clangd") is None, reason="clangd is not installed")
@@ -21,4 +21,4 @@ def test_clangd_offers_one(project, label, start, end):  # noqa: F811
     until = time.monotonic() + 30
     while not (offered := core.code_model.code_actions_async(here).result(30)) and time.monotonic() < until:
         time.sleep(0.3)
-    assert len([action for action in offered if _is_one(action, _WORDS[label])]) == 1, [(action.title, action.kind) for action in offered]
+    assert len([action for action in offered if _is_one(action, label)]) == 1, [(action.title, action.kind) for action in offered]
