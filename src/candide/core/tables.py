@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import itertools
 import pathlib
 import re
 import sqlite3
@@ -23,6 +24,7 @@ _NOTHING = "\\N"  # what stands for no value in the text handed to DuckDB
 _MOST_XML = 1 << 30  # bytes of a sheet, unpacked
 _MOST_TEXT = 2 << 30  # letters copied: a small file can hold a view, or a sheet, that never ends
 _MOST_VALUE = 64 << 20  # bytes of a value in a SQLite database
+_LONGEST = 10_000  # letters of a cell
 _MOST_SECONDS = 60
 _STEPS = 100_000  # of SQLite's, between two looks at the time
 _DAY_ZERO = datetime.datetime(1899, 12, 30)  # of Excel's dates, but for the first two months of 1900
@@ -59,13 +61,9 @@ def copy(path: pathlib.Path, name: str, into: duckdb.DuckDBPyConnection, most: i
         into.execute("detach other")
     else:
         with closing(_sqlite(path)) as database:
-            rows = database.execute(f"select * from {_quoted(name)}")
-            _typed_in(into, _with_head([each[0] for each in rows.description], rows), most)
-
-
-def _with_head(head: list[str], rows: Iterable) -> Iterator[list]:
-    yield head
-    yield from rows
+            columns = [each[0] for each in database.execute(f"select * from {_quoted(name)} limit 0").description]
+            rows = database.execute(f"select {', '.join(map(_shortened, columns))} from {_quoted(name)}")
+            _typed_in(into, itertools.chain([columns], rows), most)
 
 
 def _typed_in(into: duckdb.DuckDBPyConnection, rows: Iterator[Iterable], most: int) -> None:
@@ -102,9 +100,7 @@ def _heads(names: Iterable) -> list[str]:
 
 
 def _as_text(value) -> str:
-    if value is None:
-        return _NOTHING
-    return f"({len(value)} bytes)" if isinstance(value, bytes) else str(value)
+    return _NOTHING if value is None else str(value)
 
 
 # Databases
@@ -127,6 +123,7 @@ def _sqlite(path: pathlib.Path) -> sqlite3.Connection:
     try:
         database.text_factory = lambda text: text.decode("utf-8", errors="replace")
         database.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MOST_VALUE)
+        database.setlimit(sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 100)  # a long one takes for ever, in one of SQLite's steps
         end = time.monotonic() + _MOST_SECONDS
         database.set_progress_handler(lambda: time.monotonic() > end, _STEPS)
         database.execute("pragma trusted_schema = off")  # its views and tables call nothing but SQLite's own harmless functions
@@ -135,6 +132,12 @@ def _sqlite(path: pathlib.Path) -> sqlite3.Connection:
         database.close()
         raise TablesError(f"{path.name}: {error}") from error
     return database
+
+
+def _shortened(column: str) -> str:
+    """Cut by SQLite, one value at a time: a row may hold hundreds of large ones."""
+    name = _quoted(column)
+    return f"case typeof({name}) when 'blob' then '(' || length({name}) || ' bytes)' when 'text' then substr({name}, 1, {_LONGEST}) else {name} end"
 
 
 def _attach(database: duckdb.DuckDBPyConnection, path: pathlib.Path) -> None:

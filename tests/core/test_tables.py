@@ -50,6 +50,18 @@ def test_a_database_that_a_program_is_writing(database):
     made.close()
 
 
+def test_a_long_value_is_cut_and_columns_of_one_name_stay_apart(tmp_path):
+    path = tmp_path / "a.sqlite"
+    with sqlite3.connect(path) as made:
+        made.execute("create table t (v text, w text)")
+        made.execute("insert into t values (?, 'x')", ["a" * 100_000])
+        made.execute("create view two as select v as n, w as n from t")
+    made.close()
+    file = DataFile(path, "t")
+    assert file.where("length(v) = 10000 and w = 'x'") == 1
+    assert len(DataFile(path, "two").columns) == 2
+
+
 def test_a_column_that_changes_its_kind_late(tmp_path):
     path = tmp_path / "a.sqlite"
     with sqlite3.connect(path) as made:
