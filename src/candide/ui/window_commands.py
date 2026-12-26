@@ -128,6 +128,7 @@ _POSTED = {
         lambda w: w._toggle_breakpoint(),
         "Toggles a breakpoint on the caret's line.",
     ),
+    "window.code_notes": (lambda w: w._search.show_notes(), "Lists the project's TODO, FIXME and HACK notes in the Search panel."),
     "window.toggle_bookmark": (lambda w: w._bookmarks.toggle(), "Puts a bookmark on the caret's line, or takes it off."),
     "window.next_bookmark": (lambda w: w._bookmarks.go(1), "Goes to the next bookmark, in this file and then in the others."),
     "window.previous_bookmark": (lambda w: w._bookmarks.go(-1), "Goes to the bookmark before, in this file and then in the others."),

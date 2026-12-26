@@ -14,6 +14,7 @@ from candide.ui.clipboard import copy_text
 from candide.ui.context_menus import selected_text
 from candide.ui.editor_keys import undone_apart
 from candide.core.edits import changed_span
+from candide.plugins.git_facts import WORDS as NOTE_WORDS
 from candide.ui.search import (
     BadPattern,
     Hit,
@@ -99,6 +100,15 @@ class SearchSide:
             self.w.se_replacing.checked = self.w.se_replace_row.value = True
         self.w._reveal_panel(PANEL)
         (self.w.se_replace_with if replacing and text else self.w.se_query).focus()
+
+    def show_notes(self) -> None:
+        """The TODO, FIXME and HACK notes of the project, a search like another: narrowed, stepped through."""
+        w = self.w
+        w.se_regex.checked = w.se_words.checked = w.se_case.checked = True
+        w.se_where.value = ""
+        w.se_query.value = "|".join(NOTE_WORDS)
+        self.refresh()  # the words may be there already, with other options
+        w._reveal_panel(PANEL)
 
     def show_places(self, hits: list[Hit], said: str) -> None:
         """Lines found otherwise, the uses of a name: they stay until the next search."""

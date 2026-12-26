@@ -76,7 +76,7 @@ for each job at once: what the others waited for stands alone at the end. A clic
 Warnings are counted on full builds only: a build of the changed files does not repeat the others'.
 
 In a git repository you trust, "Hot spots" lists the files that changed often in the last year and have problems now: where a
-clean-up pays most. "TODO, FIXME and HACK notes" lists the notes, a double-click opens the line, and "Notes over time"
+clean-up pays most. "TODO, FIXME and HACK notes" lists the notes (as "Go > Notes Left in the Code" does in the Search panel), a double-click opens the line, and "Notes over time"
 counts them. Folders of somebody else's code (`subprojects`, `third_party`, `vendor`, `node_modules`…) and files
 git ignores are left out. Agents have the same as `facts.hot_spots` and `facts.notes`.
 

@@ -56,6 +56,15 @@ def test_the_options_and_the_files_asked_for_narrow_the_search(window):
         app.wait_until(lambda: window.se_summary.value == "" and _rows(window) == [], 5)
 
 
+@pytest.mark.parametrize("window", [{"c.py": "a = 1  # TODO: name it\ntodo = 2\nTODOS = []\n# FIXME\n"}], indirect=True)
+def test_the_notes_left_in_the_code_are_listed(window):
+    with prism.headless(window, timeout=10) as app:
+        window.se_query.value, window.se_where.value = "needle", "src"
+        window.core.commands.run("window.code_notes")
+        app.wait_until(lambda: _rows(window) == ["c.py", "1  a = 1  # TODO: name it", "4  # FIXME"], 5)
+        assert "search" in window.layout.shown
+
+
 def test_lines_show_before_the_search_is_over(window, monkeypatch):
     go_on = threading.Event()
 

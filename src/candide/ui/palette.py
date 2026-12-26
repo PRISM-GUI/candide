@@ -38,6 +38,8 @@ _ALSO = {
     "Go to File…": "open file quick open",
     "Toggle Comment": "uncomment",
     "Copy GitHub Link": "permalink share url",
+    "Function Headers at the Top": "sticky scroll lines context",
+    "Notes Left in the Code": "todo fixme hack",
     "Upper Case": "capitals uppercase",
     "Lower Case": "lowercase",
     "Search": "find in files",

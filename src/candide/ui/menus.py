@@ -100,6 +100,7 @@ GO_MENU = (
     Item("Bookmarks\u2026", "window.bookmarks", "Ctrl+Alt+Shift+B", needs="bookmarks"),
     Item("Next Problem", "window.next_problem", "F4"),
     Item("Previous Problem", "window.previous_problem", "Shift+F4"),
+    Item("Notes Left in the Code", "window.code_notes"),
     Item("Commit of This Line", "window.line_commit", needs="panel.git"),
     Item("Switch Branch\u2026", "window.switch_branch", needs="panel.git"),
     Item("New Branch\u2026", "window.new_branch", needs="panel.git"),
