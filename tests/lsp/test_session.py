@@ -1215,6 +1215,28 @@ def test_a_failed_result_conversion_resolves_the_future(session):
 
 
 @pytest.mark.timeout(30)
+def test_what_a_stopped_server_leaves_unanswered_is_no_error(session, caplog):
+    server, _, _ = session
+    assert _wait(lambda: server._client is not None)
+
+    async def cut_off(_client):
+        while not server._stopping:
+            await asyncio.sleep(0.01)
+        raise RuntimeError("Server process 1 exited with return code: -9")
+
+    async def failing(_client):
+        raise RuntimeError("a fault")
+
+    server._request_async(failing, lambda result: result, []).result(10)
+    assert [record.getMessage() for record in caplog.records] == ["language server request failed"]
+    caplog.clear()
+    future = server._request_async(cut_off, lambda result: result, [])
+    server.stop()
+    assert future.result(1) == []
+    assert not caplog.records
+
+
+@pytest.mark.timeout(30)
 def test_shutdown_resolves_tracked_pending_requests(project):
     server = LspSession(
         [sys.executable, "-c", "import time; time.sleep(60)"],

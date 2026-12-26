@@ -1231,8 +1231,13 @@ class LspSession:
             future.cancel()
             _LOGGER.warning("language server request timed out")
         except Exception:
-            _LOGGER.exception("language server request failed")
+            self._log_failure("language server request failed")
         return default
+
+    def _log_failure(self, what: str, error: BaseException | bool = True) -> None:
+        """Not what a server being stopped leaves without an answer."""
+        if not self._stopping:
+            _LOGGER.error(what, exc_info=error)
 
     def _request_async(self, make, convert, default, errors=False):
         future: concurrent.futures.Future = concurrent.futures.Future()
@@ -1255,7 +1260,7 @@ class LspSession:
             error = done.exception()
             if error is not None:
                 if not isinstance(error, Unavailable):  # an answer ("not supported"), not a fault
-                    _LOGGER.error("language server request failed", exc_info=error)
+                    self._log_failure("language server request failed", error)
                 if errors:
                     self._settle(future, None, errors(str(error)))
                 else:
