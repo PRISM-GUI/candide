@@ -29,7 +29,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Check the Code** is there for C and C++ too: clang-tidy reads the files you changed, the open one or the whole project, several at once. Candide installs it in one click.
 - **Show Structure Layout**: right-click in a struct or a class of C or C++. Each field says where it starts, its size and the bytes lost after it; the
   first line says how small the structure would be in another order.
-- **The Assembly tab shows two more things** of the lines you ask for: the code with its macros replaced, and what the optimizer did or could not do (loops vectorized or not, and why; calls inlined). The assembly of files full of templates, once refused as too long, is shown.
+- **The Assembly tab says how long the inner loops take**, with `llvm-mca`: the cycles of a turn, whether it waits for the turn before or fills the processor, and how long each
+  instruction takes. It also shows two more things of the lines you ask for: the code with its macros replaced, and what the optimizer did or could not do (loops vectorized or not, and why; calls inlined). The assembly of files full of templates, once refused as too long, is shown.
 - **Errors in templates** are on the line of your code that uses the template, not in the library's header, and the hundreds of lines the compiler says about one are
   under it, the reason first. What a compiler notes elsewhere shows under any problem.
 - **Debugging** has its buttons over the code: continue or pause, step over, into and out, restart, stop. Drag the bar by its dots; it is found

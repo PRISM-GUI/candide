@@ -20,6 +20,7 @@ from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, Workspace
+from candide.plugins import assembly
 from candide.plugins.assembly import Asked, Assembler, NoAssembly, Stop, installed_compilers
 
 SOURCE = """#include "twice.hpp"
@@ -53,6 +54,13 @@ target_compile_options(shapes PRIVATE -O2 -save-temps -fstack-usage)
 """
 COMPILERS = [name for name in ("g++", "clang++") if shutil.which(name)]
 needs_compiler = pytest.mark.skipif(not COMPILERS, reason="no compiler")
+_FIND_LLVM_MCA = assembly._llvm_mca
+
+
+@pytest.fixture(autouse=True)
+def without_llvm_mca(monkeypatch):
+    """The notes are the same on a machine that has it."""
+    monkeypatch.setattr(assembly, "_llvm_mca", lambda _project: None)
 
 
 def _core(root):
@@ -338,3 +346,49 @@ def test_what_is_not_optimized_is_shown_as_if_it_were(tmp_path):
     assert answer.note.startswith("The project does not optimize here: this is with -O2.") and "-O2" in answer.said
     told = assembler.for_agent("src/shapes.cpp", 6, view="macros")
     assert "return" in told
+
+
+SUMS = """float sum(const float* x, int n) {
+    float s = 0;
+    for (int i = 0; i < n; ++i)
+        s += x[i];
+    return s;
+}
+"""
+
+
+@needs_compiler
+@pytest.mark.skipif(_FIND_LLVM_MCA(None) is None, reason="needs llvm-mca")
+@pytest.mark.parametrize("compiler", COMPILERS)
+def test_how_many_cycles_a_loop_takes(tmp_path, monkeypatch, compiler):
+    monkeypatch.setattr(assembly, "_llvm_mca", _FIND_LLVM_MCA)
+    _core_, assembler = _project(tmp_path, compiler)
+    answer = assembler.compile(_asked(1, 6, text=SUMS))
+    rows = answer.listing.text.split("\n")
+    turns = [rows[row] for row, note in answer.listing.notes if "waits for the turn before" in note]
+    assert turns and all(row.endswith(":") for row in turns)
+    assert any("add" in rows[row] and note.endswith(" cycles") for row, note in answer.listing.notes)
+    assert answer.note.startswith("Cycles: llvm-mca's estimate for ")
+    (tmp_path / "src" / "shapes.cpp").write_text(SUMS)
+    assert "a turn: waits" in assembler.for_agent("src/shapes.cpp", 1)
+
+
+@needs_compiler
+def test_an_llvm_mca_that_fails_leaves_the_assembly(tmp_path, monkeypatch):
+    monkeypatch.setattr(assembly, "_llvm_mca", lambda _project: sys.executable)
+    answer = _project(tmp_path)[1].compile(_asked(1, 6, text=SUMS))
+    assert answer.listing.instructions and not answer.listing.notes
+    assert answer.note.startswith("No cycles for its loops: ")
+
+
+@pytest.mark.parametrize("machine, flags, said", [
+    ("arm-none-eabi", ["-mcpu=cortex-m7", "-mthumb"], ["-mtriple=thumb-none-eabi", "-mcpu=cortex-m7"]),
+    ("here-linux-gnu", ["-march=native"], []),
+    ("here-linux-gnu", ["-march=x86-64-v3"], []),
+    ("x86_64-linux-gnu", ["-march=znver4"], ["-mtriple=x86_64-linux-gnu", "-mcpu=znver4"]),
+    ("riscv32-esp-elf", ["-march=rv32imc"], ["-mtriple=riscv32-esp-elf", "-mcpu=generic"]),
+    ("aarch64-linux-gnu", ["-mcpu=neoverse-n1+crypto"], ["-mtriple=aarch64-linux-gnu", "-mcpu=neoverse-n1"]),
+])
+def test_the_processor_compiled_for(monkeypatch, machine, flags, said):
+    monkeypatch.setattr(assembly.platform, "machine", lambda: "here")
+    assert assembly._processor(machine, flags) == said

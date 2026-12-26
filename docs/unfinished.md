@@ -178,6 +178,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - Microsoft's compiler is not read. With link-time optimisation, what is shown is the code before the linker changes it.
 - A header is compiled in a file that includes it, with the header as saved: it follows saving, not typing.
+- The cycles of a loop: none for a Cortex-M0, a RISC-V chip without a model of its own, or a loop that calls a function; which instruction the turn waits for is not said.
 - For agents, a compiler that is neither on the PATH nor out of the user's reach, or a compiler plugin, is refused.
 - Never run on macOS or Windows; for a Mac, only stored output of clang was read.
 

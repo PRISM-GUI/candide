@@ -180,6 +180,11 @@ Right-click in a struct or a class > Show Structure Layout: the end of each line
 it. The first line has the whole size, and the size it would have with the most aligned fields first. "Cache line 2" marks the field that starts
 the second 64 bytes. It follows your edits, for the machine the project is built for, a microcontroller too. The same item takes it away.
 
+With `llvm-mca` installed (it comes with LLVM), the inner loops say how long they take: "~16 cycles a turn: waits for the turn before
+(else 3)" means that each turn needs a result of the previous one, as a sum of floats does, and that its instructions alone would take 3.
+"The processor is full" means that it cannot start more of them at once. The cycles after an instruction are those until its result is ready.
+It is an estimate, for the processor compiled for (yours, if the flags name none), when the memory never makes it wait.
+
 The first choice of the Assembly tab shows something else of the same lines:
 
 - **Macros replaced**: the code as the compiler reads it, once the macros and the `#if`s are gone.

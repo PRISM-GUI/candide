@@ -83,6 +83,7 @@ class _Column:
         span = changed_span(self.document.text, listing.text)
         if span is not None:
             self.document.replace(*span)
+        self.document.set_line_notes(list(listing.notes))
 
 
 class AssemblySide:

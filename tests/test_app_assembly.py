@@ -60,7 +60,7 @@ def test_the_function_at_the_caret_opens_beside_the_code(window):
     with prism.headless(window, timeout=40) as app:
         _document, first = _show(app, window, 3)
         assert first.document.text.startswith("total(int, int):") and "twice" not in first.document.text
-        assert first.note.value.startswith("g++ -O2 \u00b7 ") and first.note.value.endswith("instructions")
+        assert first.note.value.startswith("g++ -O2 \u00b7 ") and first.note.value.partition("\n")[0].endswith("instructions")
         assert window.open_files.to_list() == ["a.cpp", ASSEMBLY_KEY] and window._tab_title(ASSEMBLY_KEY) == "Assembly"
         app.wait_until(lambda: window.layout.value["parts"], 5)
         assert not in_one_group(window.layout.value, "a.cpp", ASSEMBLY_KEY)

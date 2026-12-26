@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import os
 import pathlib
+import platform
 import re
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from candide.core import compiler_views, programs
+from candide.core import compiler_views, loop_cycles, programs
 from candide.core.assembly import Function, Listing, about, holding, lines_around, listing, mangled, parse, readable, starting_in
 from candide.core.compile_flags import (
     entry_words, expanded, is_msvc, is_optimized, is_plain, said, split_command, with_level, without_outputs,
@@ -30,6 +31,8 @@ Level = Literal["", "-O0", "-O1", "-O2", "-O3", "-Os", "-Og"]
 View = Literal["assembly", "macros", "optimizer"]
 SECONDS = 60.0  # to compile one file
 _SYMBOL_SECONDS = 3.0
+_CYCLES_SECONDS = 10.0
+_LLVM_PLACES = ("/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin")  # Homebrew keeps it off the PATH
 _NAMES_SECONDS = 10.0
 _MOST_BYTES = 300_000_000  # of assembly: 74 of one file full of templates, not optimized
 _MOST_SAID = 200  # lines of errors
@@ -37,6 +40,7 @@ _MOST_REMARKS = 50_000  # lines of an optimizer
 _MOST_ROWS = 20_000  # shown
 _FUNCTIONS = frozenset({"function", "method", "constructor", "operator"})
 _ERROR = re.compile(r"\berror: ")
+_ERROR_WORDS = re.compile(r"\berror: (.{1,200}?)\.?$", re.MULTILINE)
 _UNKNOWN = re.compile(r"error: (?:unknown|unsupported) (?:argument|option):? '([^']+)'")
 _OPTIMIZED = "-O2"
 _NOTHING = {
@@ -140,8 +144,28 @@ class Assembler:
         functions = self._compiled(compiler, flags, folder, source, asked, stop)
         found, known = _chosen(functions, os.path.realpath(self._root / asked.path), asked)
         names = self._readable_names(found)
-        known = " ".join(filter(None, (readable(known, names), note)))
-        return Answer(listing(found, names, _MOST_ROWS), said(compiler, flags), known, source)
+        cycles, reckoned = self._cycles(found, compiler, flags)
+        known = " ".join(filter(None, (readable(known, names), note, reckoned)))
+        return Answer(listing(found, names, _MOST_ROWS, cycles), said(compiler, flags), known, source)
+
+    def _cycles(self, functions: list[Function], compiler: str, flags: list[str]) -> tuple[dict[tuple[int, int], str], str]:
+        """What llvm-mca reckons of their loops, and what to know of it. Nothing where it is not installed."""
+        found, program = loop_cycles.loops(functions), _llvm_mca(self._root)
+        if not found or program is None:
+            return {}, ""
+        try:
+            machine = _first_line([compiler, *_targets(flags), "-dumpmachine"])
+            whose = _processor(machine, flags)
+            argv = [program, "-json", f"-iterations={loop_cycles.TURNS}", "-resource-pressure=false", *whose]
+            text = loop_cycles.written(found, is_arm=machine.startswith("arm"))
+            done = subprocess.run(argv, input=text, capture_output=True, text=True, timeout=_CYCLES_SECONDS)
+            if done.returncode != 0:
+                raise ValueError(_why_no_cycles(done.stderr))
+            cycles, processor = loop_cycles.notes(done.stdout, found)
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            return {}, f"No cycles for its loops: {error}."
+        whom = "an average one, since the flags name none" if processor == "generic" else processor
+        return cycles, f"Cycles: llvm-mca's estimate for {whom}, when the memory never makes it wait. After an instruction: until its result is ready."
 
     def times(self, path: str, run: Callable[[list[str], pathlib.Path, Callable[[str], None]], bool]) -> tuple[bytes, str]:
         """What clang does while it compiles `path` as its project does (its `-ftime-trace`), and the command in a few
@@ -359,6 +383,38 @@ class Assembler:
         return done.stdout if done.returncode == 0 else text
 
 
+def _llvm_mca(project: pathlib.Path | None) -> str | None:
+    names = ["llvm-mca", *(f"llvm-mca-{version}" for version in range(30, 13, -1))]
+    places = [*os.environ.get("PATH", os.defpath).split(os.pathsep), *_LLVM_PLACES]
+    return next(filter(None, (programs.find(name, places, outside=[project] if project else []) for name in names)), None)
+
+
+def _why_no_cycles(told: str) -> str:
+    said = next(iter(_ERROR_WORDS.findall(told)), "")
+    return said if said and "scheduling information" not in said else "llvm-mca has no figures for this processor"
+
+
+def _first_line(argv: list[str]) -> str:
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=_NAMES_SECONDS, stdin=subprocess.DEVNULL)
+    return next(iter(done.stdout.splitlines()), "").strip()
+
+
+def _targets(flags: list[str]) -> list[str]:
+    """Those of clang that name the machine compiled for."""
+    return [flag for at, flag in enumerate(flags) if flag.startswith("--target=") or "-target" in (flag, flags[at - 1] if at else "")]
+
+
+def _processor(machine: str, flags: list[str]) -> list[str]:
+    """llvm-mca's words for the processor compiled for; none for this computer's own, which it finds by itself."""
+    kind = machine.partition("-")[0]
+    said_of = {word: value for word, _, value in (flag.partition("=") for flag in flags)}
+    named = said_of.get("-mcpu") or (said_of.get("-march", "") if kind.startswith(("x86", "i")) else "")
+    known = [f"-mcpu={named.partition('+')[0]}"] if named and named != "native" and not named.startswith("x86-64") else []
+    here = platform.machine().lower().replace("amd64", "x86_64").replace("arm64", "aarch64")
+    is_here = kind.replace("arm64", "aarch64") == here
+    return known if is_here else [f"-mtriple={machine.replace('arm', 'thumb', 1) if kind == 'arm' else machine}", *(known or ["-mcpu=generic"])]
+
+
 def _state(program: str) -> tuple[int, ...]:
     """Another one in its place has another: nobody sets a file's ctime."""
     try:
@@ -401,10 +457,11 @@ def _named(functions: list[Function]) -> str:
 
 def _as_text(answer: Answer, file: str, limit: int) -> str:
     """`12 | mov ...`: the source line stands before the first of the instructions it gave; of another file, its name too."""
-    rows, before = [], None
-    for text, place in zip(answer.listing.text.split("\n"), answer.listing.places):
+    rows, before, notes = [], None, dict(answer.listing.notes)
+    for at, (text, place) in enumerate(zip(answer.listing.text.split("\n"), answer.listing.places)):
         where = "" if place is None or place == before else str(place[1]) if place[0] == file else f"{os.path.basename(place[0])}:{place[1]}"
-        rows.append(f"{where:>6} | {text}" if text else "")
+        note = f"  ; {notes[at]}" if at in notes else ""
+        rows.append(f"{where:>6} | {text}{note}" if text else "")
         before = place or before
     more = len(rows) - limit + answer.listing.left_out
     return "\n".join([

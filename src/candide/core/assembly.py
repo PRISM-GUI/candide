@@ -7,6 +7,7 @@ import os
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from typing import NamedTuple
 
 from candide.core.line_match import steps
@@ -55,6 +56,7 @@ class Listing:
     places: tuple[Place | None, ...] = ()
     instructions: int = 0
     left_out: int = 0  # lines past the most that were asked for
+    notes: tuple[tuple[int, str], ...] = ()  # words after some of its lines, by row
 
     def rows_of(self, place: Place) -> list[int]:
         return [row for row, one in enumerate(self.places) if one == place]
@@ -192,18 +194,20 @@ def readable(text: str, names: Mapping[str, str]) -> str:
     return _MANGLED.sub(lambda found: names.get(found[0], found[0]), text)
 
 
-def listing(functions: Iterable[Function], names: Mapping[str, str], most: int) -> Listing:
-    """At most `most` lines of them."""
+def listing(functions: Iterable[Function], names: Mapping[str, str], most: int, notes: Mapping[tuple[int, int], str] = MappingProxyType({})) -> Listing:
+    """At most `most` lines of them. `notes`: what to say after a function's row, by the number of both."""
     functions = list(functions)
     lines: list[tuple[str, Place | None]] = []
-    for one in functions:
+    said: list[tuple[int, str]] = []
+    for number, one in enumerate(functions):
         lines += [("", None)] if lines else []
         lines.append((f"{readable(one.name, names)}:", one.start))
+        said += [(len(lines) + row, notes[number, row]) for row in range(len(one.rows)) if (number, row) in notes]
         lines += [(_shown(row, names), row.place) for row in one.rows]
     kept = lines[:most]
     return Listing(
         "\n".join(text for text, _place in kept), tuple(place for _text, place in kept),
-        sum(one.instructions for one in functions), len(lines) - len(kept),
+        sum(one.instructions for one in functions), len(lines) - len(kept), tuple(note for note in said if note[0] < len(kept)),
     )
 
 
