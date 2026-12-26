@@ -1721,8 +1721,7 @@ def test_a_step_leaves_the_other_threads_collapsed_again(long_project, monkeypat
 
             window._debug.chosen("Step Over")
 
-            app.wait_until(lambda: window.core.debugger.state.stop == 2 and window._debug._shown_frame is not None, 10)
-            assert _stack(window)[-1] == "> Worker"
+            app.wait_until(lambda: window.core.debugger.state.stop == 2 and _stack(window)[-1] == "> Worker", 10)
             assert _picked(window) == 1
     finally:
         window.close()
