@@ -50,6 +50,8 @@ def _said(shell, line, root, shown=_ODD):
         ("printf '<%s>' \"out/{file}s it's\" end", "<out/{}s it's><end>"),
         ("printf '<%s>' 'say \"{file}\"' end", "<say \"{}\"><end>"),
         ("printf '<%s>' \"$(printf %s {file})\" end", "<{}><end>"),
+        ("printf '<%s>' \"\\$({file})\" end", "<$({})><end>"),
+        ("printf '<%s>' \"\\$(\" {file}", "<$(><{}>"),
         ("printf '<%s>' \"$( (printf %s) ; printf %s {file})\"", "<{}>"),
         ("printf '<%s>' \"$(printf %s \"{file}\")\" \\\"{file}", "<{0}><\"{0}>"),
     ],

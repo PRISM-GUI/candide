@@ -103,7 +103,10 @@ def _quoted_in(before: str, escape: str) -> str:
             opened[-1] = ""
         elif letter in "'\"" and not quote:
             opened[-1] = letter
-        elif letter == "(" and (not quote or (quote == '"' and before[at - 1 : at] == "$")):
+        elif before.startswith("$(", at) and quote != "'":
+            opened.append("")
+            at += 1
+        elif letter == "(" and not quote:
             opened.append("")
         elif letter == ")" and not quote and len(opened) > 1:
             opened.pop()
