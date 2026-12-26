@@ -488,3 +488,11 @@ def test_a_link_to_a_folder_is_neither_listed_nor_followed(tmp_path: pathlib.Pat
     (tmp_path / "one.py").symlink_to(tmp_path / "real" / "a.py")
     workspace = Workspace(tmp_path)
     assert workspace.files() == ["one.py", "real/a.py", "round"] and workspace.folders() == ["real"]
+
+
+def test_an_arduino_build_folder_is_skipped(tmp_path):
+    (tmp_path / "blink.ino").write_text("")
+    (tmp_path / "build" / "arduino" / "sketch").mkdir(parents=True)
+    (tmp_path / "build" / "arduino" / "build.options.json").write_text("{}")
+    (tmp_path / "build" / "arduino" / "sketch" / "blink.ino.cpp").write_text("")
+    assert Workspace(tmp_path).files() == ["blink.ino"]

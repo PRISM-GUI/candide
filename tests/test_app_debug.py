@@ -1144,6 +1144,7 @@ def test_the_menu_removes_the_selected_watch(prog_project):
 
 
 def test_the_debug_console_and_watch_commands_are_in_the_registry(tmp_path):
+    (tmp_path / "a.py").write_text("")
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:

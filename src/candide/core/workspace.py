@@ -120,9 +120,9 @@ def is_network_path(path: str) -> bool:
     return path.replace("\\", "/").startswith(("//", "/??/"))
 
 
-# In a folder nobody looks into: a Meson build folder, a CMake one, a virtualenv, whatever their names, and
+# In a folder nobody looks into: a Meson build folder, a CMake one, an Arduino one, a virtualenv, whatever their names, and
 # a cache as pytest, ruff and cargo mark theirs.
-_MARKS = ("meson-info", "CMakeCache.txt", "pyvenv.cfg", "CACHEDIR.TAG")
+_MARKS = ("meson-info", "CMakeCache.txt", "build.options.json", "pyvenv.cfg", "CACHEDIR.TAG")
 _CMAKE_SOURCES = "CMakeLists.txt"  # beside its cache: sources built in place, which stay in the project
 
 

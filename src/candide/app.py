@@ -68,6 +68,7 @@ from candide.ui.compare_files import FileComparison
 from candide.ui.editor_settings import follow_settings
 from candide.ui.extract_side import ExtractSide
 from candide.ui.failures import FailureSide
+from candide.ui.fitting_panels import FittingPanels
 from candide.ui.go_to_place import LINE_PREFIX
 from candide.ui.grow_selection import GrowSelection
 from candide.ui.files import FileTree
@@ -538,6 +539,7 @@ class _Window(prism.Model):
         self._page_pictures = PagePictures(self)
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
+        self._fitting = FittingPanels(self)
         self.layout.value, places = self._initial_layout()
         places["closed"] = self._closed_with_held_back(self.layout.value, places)
         for part, value in places.items():
@@ -1377,6 +1379,7 @@ class _Window(prism.Model):
     def _reveal_panel(self, name: str) -> None:
         """Brings panel `name` to the front: reopens it if closed, opens it over the dock if it
         sits on a side bar, else shows its tab."""
+        self.let_in_panel(name)
         if name in self.layout.closed:
             self._reopen_panel(name)
         if any(entry["name"] == name for entry in self.layout.auto_hidden):
@@ -2274,12 +2277,12 @@ class _Window(prism.Model):
         )
 
     def _closed_with_held_back(self, layout: dict, places: dict) -> list[str]:
-        """The dock would put a panel it is told nothing of among the files. One in the saved layout was there: it stays."""
+        """The dock would put a panel it is told nothing of among the files. One that the user docked or let float stays."""
         panels = self.core.panels
-        there = {*places["floating"], *(entry["name"] for entry in places["auto_hidden"])}
         for name in panels.held_back:
-            if name in there or holds(layout, name):
+            if name in places["floating"] or holds(layout, name):
                 panels.let_in(name)
+        places["auto_hidden"] = [entry for entry in places["auto_hidden"] if entry["name"] not in panels.held_back]
         return [*(name for name in places["closed"] if name not in panels.held_back), *panels.held_back]
 
     def let_in_panel(self, name: str) -> None:
@@ -2795,6 +2798,7 @@ class _Window(prism.Model):
         self.files.refresh()
         self._files.listed()
         self._menu_bar.files_changed()
+        self._fitting.look()
         self._start.project.refresh()
         self._git.refresh()
 

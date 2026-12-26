@@ -57,7 +57,7 @@ class MenuBar:
         there = self._there()
         self.w._trends.offer(there)
         for menu, items in menus.BAR.items():
-            shown = menus.prism_items(items, self._keys, there)
+            shown = menus.prism_items(items, self._keys, there) if menu != "debug_menu" or "panel.debug" in there else []
             if menu == "cells_menu" and "notebook" in there:
                 shown += self.w._notebooks.kernel_items()
             if shown != self._shown.get(menu):
