@@ -91,6 +91,24 @@ def test_an_empty_chart_says_how_to_fill_it(make):
         assert not window.tr_has_plot.value
 
 
+def test_the_tab_opens_on_the_first_chart_that_has_something(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._post(window._show_trends)
+        app.wait_until(lambda: window.tr_note.value == "Nothing kept yet: build the project or run its tests, then look here.", 5)
+        assert window.tr_chart.value not in window._trends.names()
+
+        window.core.facts.record("meson.build", [_compile("a.c", 1.0), _compile("b.c", 2.0)], complete=False)
+        window._post(window._show_trends)
+        app.wait_until(lambda: window.tr_chart.value == "Compile time per file" and len(_labels(window)) == 2, 5)
+
+        window.core.commands.run("trends.show", name="Failed tests")
+        app.wait_until(lambda: "No whole test run yet" in window.tr_note.value, 5)
+        window._post(window._show_trends)  # the user's choice stays
+        window._runner.submit(lambda: None).result(5)
+        app.wait_until(lambda: window.tr_chart.value == "Failed tests", 5)
+
+
 def test_a_query_is_plotted_and_a_wrong_one_refused(make):
     window = make()
     with prism.headless(window, timeout=20) as app:

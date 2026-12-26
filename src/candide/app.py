@@ -1382,6 +1382,7 @@ class _Window(prism.Model):
 
     def _show_trends(self) -> None:
         self._open_tool_tab(TRENDS_KEY)
+        self._trends.start()
 
     def _toggle_panel(self) -> None:
         """The one folded out over the files; the keyboard returns to the text as it goes."""

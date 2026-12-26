@@ -16,6 +16,7 @@ from candide.core.trust import user_settings
 
 TRENDS_KEY = "trends:"  # its tab among the files; no file in the workspace is named so
 _READING = "Reading the project\u2026"
+_NOTHING_KEPT = "Nothing kept yet: build the project or run its tests, then look here."
 _ONE_POINT = "One run so far: the line starts with the second."
 
 
@@ -80,6 +81,20 @@ class TrendsSide:
         window.tr_plot.observe_click(lambda item: self._open_point(item.index))
         self._unsubscribe = window.core.facts.observe_runs(lambda _run: window._post(self.refresh))
         window.tr_note.value = self._problem or "Pick a chart."
+
+    def start(self) -> None:
+        """Shows the first chart that has something, unless one is shown."""
+        if self._shown is None:
+            found = self.w._runner.submit(_first_filled, self.w.core.facts, list(self._charts.values()))
+            found.add_done_callback(lambda found: found.cancelled() or self.w._post(lambda: self._start_with(found.result())))
+
+    def _start_with(self, name: str | None) -> None:
+        if self._shown is not None:  # picked meanwhile
+            return
+        if name is not None:
+            self._pick(name)
+        else:
+            self.w.tr_note.value = self._problem or _NOTHING_KEPT
 
     def stop(self) -> None:
         self._unsubscribe()
@@ -261,6 +276,18 @@ class TrendsSide:
 
 
 _SHAPES = {"line": series, "rows": series, "bars": bars, "timeline": spans}
+
+
+def _first_filled(facts, charts: list[Chart]) -> str | None:
+    """Of those that need no reading first."""
+    return next((chart.name for chart in charts if not chart.hidden and not chart.reads and _has_rows(facts, chart)), None)
+
+
+def _has_rows(facts, chart: Chart) -> bool:
+    try:
+        return bool(facts.query(chart.sql))
+    except Exception:  # a query of the user's own that DuckDB refuses: said when it is picked
+        return False
 
 
 def _nothing() -> None:

@@ -77,7 +77,7 @@ and read `run.hottest`.
 ## Trends
 
 Candide keeps the result of each build and of each test run in `.candide/facts.duckdb`. The command
-`facts.snapshot` keeps the current problems too. "View > Trends" shows a chart; double-click a row
+`facts.snapshot` keeps the current problems too. "View > Trends" opens on the first chart that has something; double-click a row
 to follow one test or one file over time.
 
 "Compile time per file" is a bar for each file, the slowest first; "Steps of the last build" shows what ninja ran and when, a row
