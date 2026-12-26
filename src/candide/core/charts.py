@@ -161,7 +161,7 @@ def summary(chart: Chart, rows: list[dict]) -> str:
     whole = sum(values)
     if whole <= 0:
         return ""
-    said = f"{len(values)} rows, {_text(column, whole)} {column} in all"
+    said = f"{len(values)} {'row' if len(values) == 1 else 'rows'}, {_text(column, whole)} {column} in all"
     if len(values) <= _LARGEST:
         return said
     return f"{said}; the {_LARGEST} largest make {100 * sum(values[:_LARGEST]) / whole:.0f} %"

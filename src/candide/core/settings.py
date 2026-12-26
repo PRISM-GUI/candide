@@ -42,6 +42,7 @@ class Settings(pydantic.BaseModel):
     wrap: Wrap = "prose"  # the files whose long lines go on in the next row
     close_pairs: bool = True  # a bracket or a quote typed brings the one that closes it
     code_hints: bool = False  # types and names of arguments, from the language server, within the lines
+    python_types: bool = False  # type errors of a Python project that has no type checker of its own
     spelling: bool = False  # misspelt words are underlined
     suggestions: bool = False  # what the server below would write next is greyed at the caret
     kept_headers: bool = True  # the first lines of the class, the function and the loops one reads stay at the top

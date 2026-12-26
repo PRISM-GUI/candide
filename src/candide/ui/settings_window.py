@@ -212,6 +212,7 @@ class SettingsSide:
         window.st_organize_imports.observe(lambda on: self._set("organize_imports_on_save", bool(on)))
         window.st_close_pairs.observe(lambda on: self._set("close_pairs", bool(on)))
         window.st_code_hints.observe(lambda on: self._set("code_hints", bool(on)))
+        window.st_python_types.observe(lambda on: self._set("python_types", bool(on)))
         window.st_spelling.observe(lambda on: self._set("spelling", bool(on)))
         window.st_kept_headers.observe(lambda on: self._set("kept_headers", bool(on)))
         window.st_indent_guides.observe(lambda on: self._set("indent_guides", bool(on)))
@@ -252,6 +253,7 @@ class SettingsSide:
                 vb.widget(w.st_code_hints),
                 vb.widget(w.st_kept_headers),
                 vb.widget(w.st_indent_guides),
+                vb.widget(w.st_python_types),
                 vb.widget(w.st_spelling),
                 vb.widget(w.st_web_pictures),
                 vb.widget(w.st_notify_label),
@@ -289,6 +291,7 @@ class SettingsSide:
         self.w.st_code_hints.value = settings.code_hints
         self.w.st_kept_headers.value = settings.kept_headers
         self.w.st_indent_guides.value = settings.indent_guides
+        self.w.st_python_types.value = settings.python_types
         self.w.st_spelling.value = settings.spelling
         self.w.st_neovim.value = settings.neovim
         self.w.st_web_pictures.value = settings.web_pictures

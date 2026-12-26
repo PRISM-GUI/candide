@@ -7,12 +7,14 @@ import pathlib
 import sys
 import threading
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from candide.core.code_model import HierarchyItem
 from candide.core.core import Core
 from candide.core.files import project_text
 from candide.core.languages import Server
 from candide.core.location import Location
+from candide.core.python_checks import CONFIGURATIONS, EVERYTHING, QUIET, is_a_guess, uses_a_type_checker
 from candide.core.python_classes import subclasses
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, project_python
@@ -26,6 +28,9 @@ from candide.plugins.lsp_language import (
 )
 from candide.plugins.open_scripts import OpenScripts
 
+if TYPE_CHECKING:
+    from candide.lsp.session import Diagnostic
+
 LANGUAGE = "python"
 # the servers whose analysis.extraPaths comes from the build folder
 EXTRA_PATHS_SERVERS = ("basedpyright", "pyright")
@@ -36,12 +41,29 @@ class PythonLanguage(LspLanguage):
         self._scripts = OpenScripts(core, self.restart)
         self._stopping = threading.Event()
         self._reader = concurrent.futures.ThreadPoolExecutor(1)
+        self._everything = _wants_everything(core)
         super().__init__(core, Spec(LANGUAGE, settings=self._settings))
+        self._unsubscribe_settings = core.settings.observe(lambda _settings: self._follow_the_wish())
 
     def _settings(self, core: Core, folder: BuildFolder | None, server: Server) -> dict:
-        return _settings(core, folder, server, self._scripts.packages())
+        self._everything = _wants_everything(core)
+        return _settings(core, folder, server, self._scripts.packages(), self._everything)
+
+    def _files_changed(self, paths: set[str]) -> None:
+        super()._files_changed(paths)
+        if not CONFIGURATIONS.isdisjoint(paths):
+            self._follow_the_wish()
+
+    def _follow_the_wish(self) -> None:
+        if _wants_everything(self._core) != self._everything and not self._stopping.is_set():
+            self._everything = not self._everything
+            self._reader.submit(self.restart)
+
+    def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
+        super()._publish_diagnostics(path, version, items if self._everything else [item for item in items if not is_a_guess(item.message)])
 
     def stop(self) -> None:
+        self._unsubscribe_settings()
         self._stopping.set()
         self._scripts.stop()
         super().stop()
@@ -60,8 +82,14 @@ class PythonLanguage(LspLanguage):
         return subclasses(workspace.files(), read, loc.path, loc.range.start.line, self._stopping.is_set)
 
 
-def _settings(core: Core, folder: BuildFolder | None, server: Server, of_scripts: Sequence[pathlib.Path] = ()) -> dict:
-    """`of_scripts`: folders of packages, for a project without an environment."""
+def _wants_everything(core: Core) -> bool:
+    return core.settings.current.python_types or uses_a_type_checker(core.workspace.root)
+
+
+def _settings(
+    core: Core, folder: BuildFolder | None, server: Server, of_scripts: Sequence[pathlib.Path] = (), everything: bool = True
+) -> dict:
+    """`of_scripts`: folders of packages, for a project without an environment. `everything`: type errors too."""
     settings = copy.deepcopy(server.settings)
     if server.name not in EXTRA_PATHS_SERVERS:
         return settings
@@ -75,6 +103,7 @@ def _settings(core: Core, folder: BuildFolder | None, server: Server, of_scripts
     for section in ("basedpyright", "python"):
         analysis = settings.setdefault(section, {}).setdefault("analysis", {})
         analysis["extraPaths"] = paths
+        analysis.update(EVERYTHING if everything else QUIET)  # what the project itself says still wins
     return settings
 
 

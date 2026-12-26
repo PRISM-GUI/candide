@@ -36,6 +36,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - The colours of the languages, fetched when Candide starts the first time, come in a few seconds, and go on at the next start when the window was closed meanwhile:
   some languages could stay without any.
 - The Trends tab opens on the first chart that has something to show, not on an empty page.
+- **Python problems worth reading**: type errors are reported only in a project that sets up a type checker (pyright, mypy, ty…). In the others, code that works
+  was full of them; now one sees the names that do not exist, the imports not found, the missing arguments and the forgotten `await`. Settings > "Report the type
+  errors of every Python project" gives them all back.
 - **The Variables panel** lists what a script's cells or a notebook have in memory, after each cell; a double click opens an array, a data frame or a list as a table with its plot.
 - **PDF files** open in a tab: chapters, words to find, links, text to select and copy.
 - **"Debug It"** beside a program that failed runs it again and stops where it fails, with its variables.

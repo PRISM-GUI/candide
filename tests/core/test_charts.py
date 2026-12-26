@@ -123,6 +123,7 @@ def test_the_numbers_of_a_column_show_the_same_decimals():
 def test_a_chart_that_adds_up_says_its_total_and_what_the_largest_make():
     chart = Chart(name="n", sql="", kind="bars", y=("seconds",), total=True)
     assert summary(chart, [{"seconds": 1.0}] * 2) == "2 rows, 2 seconds in all"
+    assert summary(chart, [{"seconds": 1.0}]) == "1 row, 1 seconds in all"
     assert summary(chart, [{"seconds": 9.0}] * 10 + [{"seconds": 1.0}] * 10) == (
         "20 rows, 100 seconds in all; the 10 largest make 90 %"
     )

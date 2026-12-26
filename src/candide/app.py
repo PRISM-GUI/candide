@@ -3134,6 +3134,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_organize_imports = prism.checkbox(False, "Organize imports on save, in every language")
         st_close_pairs = prism.checkbox(True, "Close brackets and quotes")
         st_code_hints = prism.checkbox(False, "Show types and names of arguments within the code")
+        st_python_types = prism.checkbox(
+            False, "Report the type errors of every Python project",
+            tooltip="Without this, only those of a project that sets up a type checker (pyright, mypy, ty…); in the others, what is surely wrong",
+        )
         st_spelling = prism.checkbox(False, "Underline misspelt words", tooltip="Found by typos, which knows the usual mistakes of English. Quick Fix corrects one")
         st_kept_headers = prism.checkbox(True, "Keep the header of the function one reads at the top")
         st_indent_guides = prism.checkbox(True, "Show the steps of the indentation as thin lines")

@@ -1,4 +1,5 @@
 import importlib.metadata
+import queue
 import time
 
 import pytest
@@ -16,7 +17,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, Workspace
 from candide.plugins.python_lang import _settings, activate
 
-BAD = 'x: int = "a"\n'
+BAD = "x: int = nowhere\n"
 GOOD = "x: int = 1\n"
 DEFS = "def f():\n    return 1\n\nf()\n"
 
@@ -297,3 +298,46 @@ def test_a_trusted_projects_own_python_is_the_checkers(tmp_path):
     assert settings["python"]["pythonPath"] == str(project_python(core.workspace.root))
     assert settings["basedpyright"]["analysis"]["typeCheckingMode"] == "standard"
     core.close()
+
+
+def _checker(core, plugin) -> dict:
+    server = next(s for s in core.languages.for_path("a.py").servers if s.name == "basedpyright")
+    return plugin._settings(core, None, server)["basedpyright"]["analysis"]
+
+
+def test_type_errors_are_told_where_the_project_checks_types_or_the_user_wants_them(tmp_path):
+    from candide.lsp.session import Diagnostic
+    from candide.plugins.python_lang import PythonLanguage
+
+    core = _core(tmp_path)
+    plugin = PythonLanguage(core)
+    restarts = queue.Queue()
+    plugin.restart = lambda: restarts.put(1)
+    at = Range(Position(0, 0), Position(0, 1))
+    items = [
+        Diagnostic(at, "error", 'Cannot access attribute "size" for class "Config"', "reportAttributeAccessIssue"),
+        Diagnostic(at, "error", '"arrray" is not a known attribute of module "numpy"', "reportAttributeAccessIssue"),
+    ]
+
+    def told() -> int:
+        plugin._publish_diagnostics("a.py", 1, items)
+        return len(core.facts.of("a.py", "diagnostic"))
+
+    try:
+        assert _checker(core, plugin)["typeCheckingMode"] == "off" and told() == 1
+
+        core.settings.set("python_types", True)
+        restarts.get(timeout=5)
+        assert _checker(core, plugin)["typeCheckingMode"] == "standard" and told() == 2
+        core.settings.set("python_types", False)
+        restarts.get(timeout=5)
+
+        (tmp_path / "pyproject.toml").write_text("[tool.mypy]\nstrict = true\n")
+        plugin._files_changed({"pyproject.toml"})
+        restarts.get(timeout=5)
+        assert _checker(core, plugin)["typeCheckingMode"] == "standard" and told() == 2
+        plugin._files_changed({"pyproject.toml"})  # changed in something else: the server goes on
+        assert restarts.empty()
+    finally:
+        plugin.stop()
+

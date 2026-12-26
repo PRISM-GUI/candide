@@ -17,6 +17,10 @@
 | XML, SVG | none; the Outline shows the elements | xmllint | |
 | Markdown | none; the Outline shows the headings | Candide aligns the tables | |
 
+In a Python project, Candide reports type errors when the project sets up a type checker (`[tool.pyright]`, `[tool.mypy]`, `ty.toml`…). In the others it reports
+what is surely wrong: a name that does not exist, an import that is not found, a missing argument, a forgotten `await`. Settings > "Report the type errors of every
+Python project" gives all of them everywhere.
+
 "Choose Language Server…" says what the shown file can use. Candide installs those that come from PyPI or npm, once you agree, in its
 own tools environment; for the others (rust-analyzer, gopls, texlab, neocmakelsp) it gives the command to type or the page to go to. The
 settings, build and data files of the last rows are formatted on save only when you chose a formatter for them. rust-analyzer, gopls, texlab, the
