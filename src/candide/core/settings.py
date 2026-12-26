@@ -42,6 +42,7 @@ class Settings(pydantic.BaseModel):
     wrap: Wrap = "prose"  # the files whose long lines go on in the next row
     close_pairs: bool = True  # a bracket or a quote typed brings the one that closes it
     code_hints: bool = False  # types and names of arguments, from the language server, within the lines
+    kept_headers: bool = True  # the first lines of the class, the function and the loops one reads stay at the top
     line_authors: bool = False  # who wrote each line, left of the line numbers
     review_talk_below: bool = False  # a review's conversation is under the changes, not beside them
     keymap: Keymap = "candide"

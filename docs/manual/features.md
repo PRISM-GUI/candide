@@ -80,6 +80,9 @@ definition and declaration, references, symbols, rename, problems as you type, a
 Types, functions and macros have the colour the server gives them. "View > Types and Argument Names" shows, within the lines, what the
 code leaves out. A function picked from the completions brings its arguments: Tab goes from one to the next.
 
+While you scroll in a long function, its first line stays at the top of the editor, below that of its class. A click on it goes there.
+"View > Function Headers at the Top" turns this off. With Neovim's keys it is always off.
+
 ## Renaming files
 
 Rename or move a file from the Files panel: its tab (with what can be undone), its breakpoints, its open diff and what names it follow: Python's

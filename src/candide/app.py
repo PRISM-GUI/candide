@@ -212,6 +212,9 @@ def status_line(path: str, saved: bool) -> str:
     return f"{path}" + ("" if saved else " (modified)")
 
 
+_MOST_HEADERS = 4  # kept at the top of an editor: a class, a function, and two blocks
+
+
 def highlight_of(core: Core, path: str) -> str:
     language = core.languages.for_path(path)
     if language is not None and language.highlight:
@@ -2334,6 +2337,7 @@ class _Window(prism.Model):
         source = self.new_document(text)
         source.set_language(highlight_of(self.core, path))
         source.set_sections_by_indent()
+        source.kept_heads = self._kept_heads(path)
         if not library:
             self._folded.fold_again(source, path)
         name = self._names[path] = OpenName(path)
@@ -2427,6 +2431,15 @@ class _Window(prism.Model):
         """What the language server knows of the file's text may have changed."""
         if path in self._documents and path not in self._library:
             self._looks.look(path, self._documents[path], self.core.settings.current.code_hints, after)
+
+    def _kept_heads(self, path: str) -> int:
+        """Not in prose, whose indented lists are no functions, nor with Neovim's keys: Neovim puts the caret on the lines they
+        would cover."""
+        settings = self.core.settings.current
+        return _MOST_HEADERS if settings.kept_headers and not settings.neovim and not wraps(path, "prose") else 0
+
+    def toggle_kept_headers(self) -> None:
+        self.core.settings.set("kept_headers", not self.core.settings.current.kept_headers)
 
     def toggle_code_hints(self) -> None:
         self.core.settings.set("code_hints", not self.core.settings.current.code_hints)
@@ -2567,6 +2580,8 @@ class _Window(prism.Model):
         self._code_font.show(settings.font)
         self._set_light(is_light(settings))
         self._set_typing_everywhere()
+        for path, document in self._documents.items():
+            document.kept_heads = self._kept_heads(path)
         for path in self._open_paths:
             self._look_again(path, after=0.0)
         self._notebooks.settings_changed()
@@ -2945,6 +2960,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_organize_imports = prism.checkbox(False, "Organize imports on save, in every language")
         st_close_pairs = prism.checkbox(True, "Close brackets and quotes")
         st_code_hints = prism.checkbox(False, "Show types and names of arguments within the code")
+        st_kept_headers = prism.checkbox(True, "Keep the header of the function one reads at the top")
         st_neovim = prism.checkbox(False, "Neovim keys: your own Neovim edits the text", tooltip="With its configuration, in the folders you trust. Needs nvim")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust. On GitHub's pages, those GitHub hosts")
         st_notify_label = prism.label("When I am in another program, notify me of")

@@ -68,6 +68,27 @@ def test_hints_come_and_go_with_the_menu(window):
     window.app.wait_until(lambda: document.inlay_hints == [], 10)
 
 
+def test_the_headers_kept_at_the_top_go_with_the_menu_and_the_settings(window, tmp_path):
+    document = window._documents["a.py"]
+    window.app.wait_until(lambda: document.kept_heads == 4, 10)
+    window._post(lambda: window.core.commands.run("window.kept_headers"))
+    window.app.wait_until(lambda: document.kept_heads == 0, 10)
+    (tmp_path / "b.py").write_text(TEXT)
+    (tmp_path / "c.md").write_text("* one\n  * two\n")
+    window._post(lambda: window.open_file("b.py"))
+    window.app.wait_until(lambda: "b.py" in window._documents, 10)
+    assert window._documents["b.py"].kept_heads == 0
+    window._post(lambda: window._settings.show())
+    window.app.wait_until(lambda: not window.st_kept_headers.value, 10)
+    window.st_kept_headers.value = True
+    window.app.wait_until(lambda: window._documents["b.py"].kept_heads == 4, 10)
+    window._post(lambda: window.open_file("c.md"))
+    window.app.wait_until(lambda: "c.md" in window._documents, 10)
+    assert window._documents["c.md"].kept_heads == 0
+    window._post(lambda: window.core.settings.set("neovim", True))
+    window.app.wait_until(lambda: document.kept_heads == 0, 10)
+
+
 def test_a_completion_with_places_to_fill_in(window, monkeypatch):
     document = window._documents["a.py"]
     monkeypatch.setattr(

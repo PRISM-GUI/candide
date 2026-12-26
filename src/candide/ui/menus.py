@@ -187,6 +187,7 @@ VIEW_MENU = (
     Item("Move Tab to the Other Side", "window.move_tab", "Ctrl+Alt+\\", needs="file"),
     Item("Wrap Long Lines", "window.wrap_lines", "Alt+Z", needs="file"),
     Item("Types and Argument Names", "window.code_hints"),
+    Item("Function Headers at the Top", "window.kept_headers"),
     Item("Who Wrote Each Line", "window.authors", needs="panel.git"),
     Item("Zoom In", "window.zoom_in", "Ctrl+Alt+="),
     Item("Zoom Out", "window.zoom_out", "Ctrl+Alt+-"),

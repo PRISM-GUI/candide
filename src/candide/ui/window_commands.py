@@ -70,6 +70,10 @@ _POSTED = {
         lambda w: w.toggle_code_hints(),
         "Shows types and the names of arguments within the code, as the language server knows them, or not.",
     ),
+    "window.kept_headers": (
+        lambda w: w.toggle_kept_headers(),
+        "Keeps the first lines of the class, the function and the loops one reads at the top of the editor, or not.",
+    ),
     "window.authors": (
         lambda w: w._of_git(lambda git: git.authors.toggle()),
         "Shows who wrote each line, and when, left of the line numbers, or not.",
