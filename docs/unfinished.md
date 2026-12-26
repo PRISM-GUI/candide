@@ -89,7 +89,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - Another kernel (R, Julia) needs `jupyter_client` in the project's Python, and gets no hover or problems; its completions are
   those the kernel knows, once it runs. Tried with a bash kernel only. One that is inside the project must be chosen again in each window.
-- Widgets and plots in JavaScript do not show. Formulas are not numbered.
+- Widgets in JavaScript do not show. Plotly's figures are drawn without what follows the pointer, and not its 3D ones, maps, violins and the like; Altair's
+  and Bokeh's are not (a line says what to run for Plotly's and Altair's). Formulas are not numbered.
 - The Variables panel: of a Python kernel only. Of an object of a class it does not know it says the type, since reading more would run the class's code.
 - A name renamed in a cell (F2) stays in the lines only IPython reads (`%time f()`), and the status bar says so. The problems of a notebook are
   known while it is open only.

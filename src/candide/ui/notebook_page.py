@@ -6,17 +6,20 @@ import base64
 import binascii
 import hashlib
 import itertools
+import json
 import re
 import urllib.parse
 from collections.abc import Callable, Iterable
 from html.parser import HTMLParser
 from typing import NamedTuple
 
+from candide.core import plotly_svg
 from candide.core.ansi import strip_ansi
 from candide.core.formulas import picture as formula_picture
 from candide.core.formulas import escaped, readable
 from candide.core.page_drawings import with_drawings
 from candide.core.notebook import source_of, text_of
+from candide.core.plotly_figure import MIME as PLOTLY
 
 PICTURE = "candide-picture:"  # begins the address of one that is in the notebook
 _PICTURES = ("image/png", "image/jpeg", "image/gif", "image/svg+xml")
@@ -24,17 +27,23 @@ _HEAD, _TAIL = 80, 20  # lines of a long text that show
 _WIDEST = 2000  # characters of a line
 _MOST_HTML = 500_000
 _MOST_ROWS, _MOST_COLUMNS = 100, 40
+_AS_PICTURE = {  # what to run for a chart that only a browser draws, by what its result has
+    PLOTLY: '`fig.show("png")` shows it here, with the package kaleido',
+    "vegaEmbed": '`alt.renderers.enable("png")` shows it here, with the package vl-convert-python',
+}
 _ATTACHED = re.compile(r"\]\(attachment:([^)\s]+)")
 
 
 class Picture(NamedTuple):
     mime: str
-    data: str  # base64, or an SVG's own text
+    data: str  # base64, an SVG's own text, or that of a Plotly figure
 
     def content(self) -> bytes:
         """ValueError when it is not what it says."""
         if self.mime == "image/svg+xml":
             return self.data.encode()
+        if self.mime == PLOTLY:
+            return plotly_svg.drawn(self.data).encode()
         try:
             return base64.b64decode(self.data)
         except binascii.Error as error:
@@ -112,7 +121,7 @@ def _words_alone(output: dict) -> bool:
     data = output.get("data")
     if output.get("output_type") in ("stream", "error") or not isinstance(data, dict):
         return True
-    if _picture_in(data) is not None or text_of(data.get("text/markdown")) or _formula_in(data):
+    if _picture_in(data) is not None or text_of(data.get("text/markdown")) or _formula_in(data) or PLOTLY in data or _how_to_see(data):
         return False
     return bool(text_of(data.get("text/plain"))) and table_of(text_of(data.get("text/html"))) is None
 
@@ -133,6 +142,10 @@ def _shown(output: dict, picture: Callable[[str, str], str]) -> str:
         return f"![{escaped(text_of(data.get('text/plain')).strip().partition(chr(10))[0][:80]) or 'picture'}]({picture(*found)})"
     if (table := table_of(text_of(data.get("text/html")))) is not None:
         return table
+    if (figure := _figure_in(data)) is not None:
+        return f"![{escaped(plotly_svg.about(figure)[:200])}]({picture(PLOTLY, json.dumps(figure))})"
+    if how := _how_to_see(data):
+        return f"*A chart that a browser draws.* {how}"
     if formula := _formula_in(data):
         return formula_picture(formula, escaped)
     return with_drawings(text_of(data.get("text/markdown")), escaped) or f"*{escaped(nothing_shown(data))}*"
@@ -149,6 +162,8 @@ def as_text(output: dict) -> str:
         return ""
     if (found := _picture_in(data)) is not None:
         return f"[a picture: {found[0]}, {len(found[1]) * 3 // 4096 + 1} kB] {shortened(text_of(data.get('text/plain')))}".rstrip()
+    if isinstance(figure := data.get(PLOTLY), dict):
+        return f"[{plotly_svg.about(figure)[:1000]}]"
     plain = text_of(data.get("text/plain"))
     text = (readable(_formula_in(data)) if not plain or plain.startswith("<") else plain) or text_of(data.get("text/markdown"))
     return shortened(text) if text else nothing_shown(data)
@@ -170,6 +185,17 @@ def traceback_of(output: dict) -> str:
 
 def _picture_in(data: dict) -> tuple[str, str] | None:
     return next(((mime, text) for mime in _PICTURES if (text := text_of(data.get(mime)))), None)
+
+
+def _figure_in(data: dict) -> dict | None:
+    """A Plotly figure of the kinds that are drawn."""
+    figure = data.get(PLOTLY)
+    return figure if isinstance(figure, dict) and not plotly_svg.not_drawn(figure) else None
+
+
+def _how_to_see(data: dict) -> str:
+    page = text_of(data.get("text/html"))[:_MOST_HTML]
+    return next((how for sign, how in _AS_PICTURE.items() if sign in data or sign in page), "")
 
 
 def _formula_in(data: dict) -> str:

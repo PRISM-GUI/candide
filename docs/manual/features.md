@@ -336,7 +336,8 @@ Agents can read cells, and change and run them once you agree (`notebook.*`). In
 
 A line `# %%` in a Python file begins a cell, as in Spyder and VS Code; what follows it on the line is its name (`# %% Plot`).
 "Run Cell", "Run Above" and "Debug Cell" are written over each. Ctrl+Enter runs the cell of the caret, Ctrl+Shift+Enter goes on to the next one; the Cells menu has the rest.
-The results show beside the script, one under another in its order: text, tables, plots, errors. They stay with their cell while you edit,
+The results show beside the script, one under another in its order: text, tables, plots, errors. A figure of Plotly is drawn too,
+without a browser (not its 3D ones nor its maps: a line then says what to run to see it as a picture). They stay with their cell while you edit,
 and say "changed since" when its code is no longer what ran. A click on a name goes to the cell, and an error has the line numbers of the script.
 A text cell (`# %% [markdown]`, its lines written as comments) reads as a page among them. What a cell leaves in memory is there for the next ones, until "Restart Kernel". The edited files are saved before a cell runs.
 The results are back when the script is opened again, on this computer only and outside the project; "Clear All Results" forgets them.

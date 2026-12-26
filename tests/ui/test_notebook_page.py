@@ -106,3 +106,27 @@ def test_other_html_shows_the_plain_text():
 
 def test_a_text_without_words_says_so():
     assert text_page(_text(" \n"), "*nothing*").text == "*nothing*" and text_page(_text("a"), "*nothing*").text == "a"
+
+
+
+def _given(data):
+    return {"output_type": "display_data", "data": data, "metadata": {}}
+
+
+_FIGURE = {"data": [{"type": "bar", "x": ["a"], "y": [1], "name": "n"}], "layout": {"title": {"text": "Speeds [km/s]"}}}
+
+
+def test_a_plotly_figure_is_drawn_and_told_to_an_agent():
+    output = _given({"application/vnd.plotly.v1+json": _FIGURE, "text/html": "<div></div><script></script>"})
+    ((kind, page),) = results_of([output])
+    ((address, picture),) = page.pictures.items()
+    assert kind == "page" and address in page.text and picture.content().startswith(b"<svg")
+    assert as_text(output) == "[Plotly figure; Speeds [km/s]; bar n]"
+
+
+def test_a_chart_that_a_browser_alone_draws_says_how_to_see_it():
+    surface = _given({"application/vnd.plotly.v1+json": {"data": [{"type": "surface"}]}})
+    altair = _given({"text/plain": "alt.Chart(...)", "text/html": "<script>vegaEmbed(spec)</script>"})
+    ((_kind, page),) = results_of([surface, altair])
+    assert "`fig.show(\"png\")`" in page.text and "`alt.renderers.enable(\"png\")`" in page.text and not page.pictures
+

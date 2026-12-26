@@ -2,7 +2,9 @@ import textwrap
 
 import pytest
 
-from candide.core.script_cells import as_sent, piece_at, pieces, same_pieces
+from candide.core.facts import Fact
+from candide.core.location import Location, Position, Range
+from candide.core.script_cells import as_sent, piece_at, pieces, same_pieces, without_shown_values
 
 SCRIPT = textwrap.dedent('''\
     """Of the wind."""
@@ -84,3 +86,13 @@ def test_a_mark_inside_a_string_begins_no_piece():
 
 def test_a_string_one_has_just_begun_hides_no_piece():
     assert [piece.title for piece in pieces('# %% One\ntext = """\n# %% Two\n')] == ["One", "Two"]
+
+
+def test_the_last_value_of_a_piece_is_not_called_unused():
+    """It is what the piece shows; a value above it is still of no use."""
+    text = "a = 1\n\n# %%\na\na.b\n# seen\n\n# %%\na + (\n  1)\n"
+    problems = [Fact("diagnostic", Location("a.py", Range(Position(*start), Position(*end))), "basedpyright", None, "unused", data={"code": code}) for start, end, code in (
+        ((3, 0), (3, 1), "reportUnusedExpression"), ((4, 0), (4, 3), "reportUnusedExpression"), ((4, 0), (4, 3), "other"), ((8, 0), (9, 4), "B018"))]
+    assert without_shown_values(problems, text) == [problems[0], problems[2]]
+    assert without_shown_values(problems, text.replace("%%", "")) == problems
+

@@ -34,6 +34,7 @@ from candide.core.documents import Document
 from candide.core.facts import Fact
 from candide.core.languages import Formatter, Language, Server
 from candide.core.location import Location, Position, Range, byte_to_utf16
+from candide.core.script_cells import without_shown_values
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 
@@ -650,4 +651,6 @@ class LspLanguage:
             )
             for item in items
         ]
+        if path.endswith(".py") and (document := self._core.documents.get(path)) is not None:
+            facts = without_shown_values(facts, document.text)
         self._core.facts.replace(self._spec.source, path, facts)

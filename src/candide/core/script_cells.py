@@ -10,11 +10,13 @@ from collections.abc import Callable, Sequence
 from difflib import SequenceMatcher
 from typing import NamedTuple
 
+from candide.core.facts import Fact
 from candide.core.python_source import inside_texts, parsed
 
 _MARK = re.compile(r"^#\s*(?:%%+|In\s*\[[ \d*]*\]\s*:?)(?P<title>.*)$")  # the second as nbconvert writes it
 _KIND = re.compile(r"\[(?P<kind>\w+)\]")
 _LONGEST_NAME = 60
+_UNUSED = ("reportUnusedExpression", "reportUnusedCallResult", "B018")  # how pyright and ruff call a value that nothing takes
 
 
 class Piece(NamedTuple):
@@ -66,6 +68,23 @@ def _piece(lines: list[str], first: int, last: int) -> Piece:
     kind = _KIND.search(said)
     is_code = kind is None or kind["kind"].lower() not in ("markdown", "md", "raw")
     return Piece(_KIND.sub("", said).strip(), first, last, "\n".join(lines[first : last + 1]), is_code)
+
+
+def without_shown_values(problems: list[Fact], text: str) -> list[Fact]:
+    """Without those that call the last value of a piece unused: it shows among the results."""
+    if not any(map(_is_of_no_use, problems)):
+        return problems
+    ends = {_last_code_line(piece) for piece in pieces(text) if piece.is_code}
+    return [problem for problem in problems if not _is_of_no_use(problem) or problem.location.range.end.line not in ends]
+
+
+def _is_of_no_use(problem: Fact) -> bool:
+    return (problem.data or {}).get("code") in _UNUSED
+
+
+def _last_code_line(piece: Piece) -> int:
+    lines = piece.text.split("\n")
+    return piece.first + max((at for at, line in enumerate(lines) if line.strip() and not line.lstrip().startswith("#")), default=0)
 
 
 def own_text(piece: Piece) -> str:
