@@ -54,7 +54,8 @@ def test_what_is_no_sample_is_passed_over():
 
 def test_the_commands_name_the_program_last():
     data = perf.pathlib.Path("/x/a.perf")
-    assert perf.record_command("/bin/perf", data, ["/b/prog"])[-4:] == ["-o", str(data), "--", "/b/prog"]
+    recorded = perf.record_command("/bin/perf", data, perf.pathlib.Path("/x/a.counts"), ["/b/prog"])
+    assert recorded[-2:] == ["--", "/b/prog"] and recorded[recorded.index("--") + 1 :][:5] == ["/bin/perf", "stat", "-x,", "-o", "/x/a.counts"]
     assert perf.script_command("/bin/perf", data)[:4] == ["/bin/perf", "script", "-i", str(data)]
 
 
@@ -67,3 +68,11 @@ def test_a_refusal_is_said_in_plain_words(tmp_path, monkeypatch):
     level.write_text("2\n")
     assert "container" in perf.refused(said)
     assert perf.refused(["the program printed this"]) == ""
+
+
+def test_what_the_processor_counted_is_said_in_words():
+    said = "# started on Sat\n\n4200,,instructions:u,527,83.00,,\n2100,,cycles:u,5,83.00,,\n310,,branches:u,5,83.00,,\n31,,branch-misses:u,5,83.00,,\n21,,cache-misses:u,5,1,,\n"
+    assert perf.counted(said) == "2.0 instructions a cycle \u00b7 10.0% of the branches guessed wrong \u00b7 5 cache misses in 1,000 instructions"
+    two_kinds = "300,,cpu_core/instructions/u,1,1,,\n100,,cpu_atom/instructions/u,1,1,,\n100,,cpu_core/cycles/u,1,1,,\n<not counted>,,cpu_atom/cycles/u,0,0,,\n"
+    assert perf.counted(two_kinds) == "4.0 instructions a cycle"
+    assert perf.counted("<not supported>,,instructions:u,0,100.00,,\n<not supported>,,cycles:u,0,100.00,,\n") == "" == perf.counted("")

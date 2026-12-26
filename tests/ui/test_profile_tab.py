@@ -7,7 +7,7 @@ from candide.agents.issue_prompt import profile_task
 from candide.core.code_model import Symbol
 from candide.core.location import Location, Position, Range
 from candide.core.profiles import read
-from candide.ui.profile_tab import FunctionRows, ProfileSide, defined, title
+from candide.ui.profile_tab import BY_FUNCTION, BY_LINE, FunctionRows, ProfileSide, defined, title
 
 
 def _symbol(name, kind, container, line):
@@ -55,6 +55,9 @@ def test_a_click_on_a_box_of_the_graph_names_its_function_and_one_more_opens_it(
         pf_has_when, pf_by_time = prism.field(False), prism.field(False)
         pf_when, pf_how_long = prism.link("When"), prism.link("How long")
         pf_rows = prism.table_field(FunctionRows())
+        pf_by, pf_has_lines = prism.choice([BY_FUNCTION, BY_LINE], default=BY_FUNCTION), prism.field(False)
+        pf_counts, pf_has_counts = prism.label(""), prism.field(False)
+        open_files = prism.list_field([])
 
         def view(self, vb):
             vb.canvas(self.pf_plot)

@@ -14,14 +14,21 @@ from candide.core.location import Location, Position, Range
 from candide.core.profiles import Function, Profile
 from candide.plugins.diagrams import workspace_key
 from candide.ui.debug_window import choose_running
+from candide.ui.line_times import LineTimes
 
 PROFILE_KEY = "profile:"  # its tab among the files; no file in the workspace is named so
 HOW = (
     "Each box is a function, as wide as the time it took with what it calls, which is under it; or as its bytes, in a program or on the stack. "
     "A click on one goes in and names it above the list: \"Open its code\" there, or a double click on a row, goes to it"
 )
-_EMPTY = "Run > Profile File runs the shown Python file and shows here where its time went"
+BY_FUNCTION, BY_LINE = "By function", "By line"
+COUNTED = (
+    "What the processor counted. Instructions a cycle: a recent one does 4 or more at best, and less than 1 most often means that it waits for the memory. "
+    "A branch guessed wrong costs about 15 cycles, a cache miss up to some hundreds"
+)
+_EMPTY = "Run > Profile > Profile File runs the shown Python file and shows here where its time went"
 _COLUMNS = ("Function", "Own", "Total", "Share", "Where")
+_OF_LINES = ("Line", "Time", "", "Share", "Where")
 _WIDTHS = (0, 100, 100, 70, 320)
 _FOR_AGENTS = 20
 _WAIT_SECONDS = 20.0
@@ -34,12 +41,22 @@ class FunctionRows:
     def __init__(self) -> None:
         self.functions: list[Function] = []
         self._cells: list[tuple[str, ...]] = []
+        self._columns = _COLUMNS
 
     def show(self, profile: Profile, root: pathlib.Path) -> None:
+        self._columns = _COLUMNS
         self.functions = [row.function for row in profile.rows]
         self._cells = [
             (row.label, one_unit(row.own, profile), one_unit(row.total, profile) + ("+" if row.is_least else ""), f"{row.share:.1%}", profiles.place(row.function, root))
             for row in profile.rows
+        ]
+
+    def show_lines(self, profile: Profile, root: pathlib.Path) -> None:
+        self._columns = _OF_LINES
+        self.functions = [Function(each.text, each.path, each.line) for each in profile.lines]
+        self._cells = [
+            (line.text, one_unit(line.own, profile), "", f"{line.own / profile.total:.1%}", profiles.place(function, root))
+            for line, function in zip(profile.lines, self.functions)
         ]
 
     def column_count(self) -> int:
@@ -49,7 +66,7 @@ class FunctionRows:
         return len(self._cells)
 
     def header(self, col: int) -> str:
-        return _COLUMNS[col]
+        return self._columns[col]
 
     def column_width(self, col: int) -> float:
         return _WIDTHS[col]
@@ -69,7 +86,7 @@ def one_unit(value: float, profile: Profile) -> str:
 
 
 def title(profile: Profile) -> str:
-    whole = f"{profile.title}: {profiles.amount(profile.total, profile.unit)}"
+    whole = ", ".join(filter(None, [f"{profile.title}: {profiles.amount(profile.total, profile.unit)}", profiles.change(profile)]))
     return f"{whole} ({profile.note})" if profile.note else whole
 
 
@@ -92,6 +109,7 @@ class ProfileSide:
         self._profile: Profile | None = None
         self._chosen = ""  # the label of the function clicked in the graph
         self._profiler = window.core.profiler
+        self.lines = LineTimes(window)
         window.pf_can_ask.value = False
         window.pf_title.value = _EMPTY
         window.pf_plot.observe_click(lambda hit: self.choose(getattr(hit, "name", "") or getattr(hit, "label", "")))
@@ -99,6 +117,7 @@ class ProfileSide:
         window.pf_how_long.observe(lambda _clicks: self._plot(by_time=False))
         window.pf_open.observe(lambda _clicks: self.open_label(self._chosen))
         window.pf_rows.observe_activate(self._row_opened)
+        window.pf_by.observe(lambda _by: self._list())
         window.pf_ask.observe(lambda _clicks: self.ask())
         if self._profiler is not None:
             window._unsubscribers.append(self._profiler.observe(self._arrived))
@@ -117,14 +136,26 @@ class ProfileSide:
                         vb.visible_if(w.pf_can_ask, lambda: vb.widget(w.pf_ask)),
                     )
                 ),
+                vb.visible_if(w.pf_has_counts, lambda: vb.widget(w.pf_counts)),
                 vb.visible_if(w.pf_there, lambda: vb.canvas(w.pf_plot)),
                 vb.visible_if(w.pf_has_chosen, lambda: vb.hstack(lambda: (vb.widget(w.pf_chosen), vb.widget(w.pf_open)))),
+                vb.visible_if(w.pf_has_lines, lambda: vb.hstack(lambda: (vb.widget(w.pf_by), vb.spacer()))),
                 vb.visible_if(w.pf_there, lambda: vb.table(w.pf_rows, filter=True, stretch=0)),
             )
         )
 
     def show(self) -> None:
         self.w._open_tool_tab(PROFILE_KEY)
+        if self._profile is not None:
+            self.lines.show(self._profile)
+
+    def show_line(self, path: str, line: int) -> None:
+        """Of a file, from 0: in the list of lines."""
+        self.w._open_tool_tab(PROFILE_KEY)
+        self.w.pf_by.value = BY_LINE
+        self._list()
+        root = self.w.core.workspace.root
+        self.w.pf_rows.selection = [at for at, each in enumerate(self._profile.lines) if each.line == line + 1 and pathlib.PurePath(each.path) == root / path]
 
     # What the user runs
 
@@ -213,11 +244,23 @@ class ProfileSide:
         w.pf_has_chosen.value = False
         w.pf_can_ask.value = w.core.agents is not None
         self._plot(by_time=False)
-        w.pf_rows_source.show(profile, w.core.workspace.root)
-        w.pf_rows.sort = None
-        w.pf_rows.refresh()
+        w.pf_counts.value, w.pf_has_counts.value = profile.counts, bool(profile.counts)
+        w.pf_has_lines.value = bool(profile.lines)
+        if not profile.lines:
+            w.pf_by.value = BY_FUNCTION
+        self._list()
         if asked:
             self.show()
+        elif PROFILE_KEY in w.open_files.to_list():
+            self.lines.show(profile)
+
+    def _list(self) -> None:
+        if self._profile is None:
+            return
+        source = self.w.pf_rows_source
+        (source.show_lines if self.w.pf_by.value == BY_LINE else source.show)(self._profile, self.w.core.workspace.root)
+        self.w.pf_rows.sort = None
+        self.w.pf_rows.refresh()
 
     def _plot(self, by_time: bool) -> None:
         w, profile = self.w, self._profile
@@ -250,7 +293,8 @@ class ProfileSide:
         self._chosen = label
         where = profiles.place(row.function, self.w.core.workspace.root)
         self.w.pf_chosen.value = f"{label}  {where}".strip()
-        self.w.pf_rows.selection = [self._profile.rows.index(row)]
+        if self.w.pf_by.value != BY_LINE:
+            self.w.pf_rows.selection = [self._profile.rows.index(row)]
 
     def open_label(self, label: str) -> None:
         function = self._profile.functions.get(label) if self._profile is not None else None

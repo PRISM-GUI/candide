@@ -1,4 +1,5 @@
 import pathlib
+from dataclasses import replace
 
 import pytest
 
@@ -98,3 +99,12 @@ def test_a_file_on_another_computer_is_known_by_its_name():
         assert not elsewhere(Function("f", path, 1), pathlib.PureWindowsPath(path).parent)  # a project that is there
     for path in ("a.py", "/usr/lib/a.py", r"C:\python\a.py", "../a.py"):
         assert not elsewhere(Function("f", path, 1), root)
+
+
+def test_a_second_profile_says_what_changed():
+    def said(unit, total, before):
+        return profiles.change(replace(profiles.read(f"f {total}", "x", unit=unit), before=before))
+
+    assert said("s", 3, 4.0) == "25% less than before (4.00 s)" and said("s", 5, 4.0) == "25% more than before (4.00 s)"
+    assert said("s", 400, 401.0) == "as before" and said("s", 4, 0.0) == ""
+    assert said("bytes", 5000, 5100.0) == "100 bytes less than before" and said("bytes", 5000, 5000.0) == "as before"

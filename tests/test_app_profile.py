@@ -12,7 +12,7 @@ from candide.core.core import open_workspace
 from candide.core.location import Location, Position, Range
 from candide.core.stack_use import Frame, stack_profile
 from candide.core.trust import Trust
-from candide.ui.profile_tab import PROFILE_KEY
+from candide.ui.profile_tab import BY_LINE, PROFILE_KEY
 
 SLOW = """\
 import time
@@ -159,4 +159,33 @@ def test_the_bytes_of_a_program_are_asked_for_and_shown(window, monkeypatch):
         window.app.wait_until(lambda asked=asked: (asked, {"target": "app"}) in ran and window.current_file.value == PROFILE_KEY, 20)
     source = window.pf_rows_source
     assert _labels(window) == ["main", "deep"] and [source.cell_text(row, 2) for row in (0, 1)] == ["20488+", "20480+"]
-    assert window.pf_title.value == "The stack of app: 20.0 KB"
+    assert window.pf_title.value == "The stack of app: 20.0 KB, as before"
+
+
+def test_the_time_of_each_line_stands_beside_it_while_the_tab_is_there(window):
+    _on_ui(window, lambda: window._open("a.py"))
+    window.app.wait_until(lambda: window.current_path == "a.py", 20)
+    _on_ui(window, lambda: window._run_chosen("Profile File"))
+    window.app.wait_until(lambda: PROFILE_KEY in window.open_files.to_list() and window._documents["a.py"].margin_texts, 30)
+    document = window._documents["a.py"]
+    hottest = max(document.margin_texts, key=lambda each: float(each[2].rstrip("% ")))
+    assert hottest[0] in (4, 5) and "of " in hottest[3]
+    _on_ui(window, lambda: document.replace((0, 0), (0, 0), "# new\n"))
+    window.app.wait_until(lambda: hottest[0] + 1 in [each[0] for each in document.margin_texts], 10)
+    _on_ui(window, lambda: window._margin_clicked("a.py", hottest[0]))
+    window.app.wait_until(lambda: window.pf_by.value == BY_LINE and window.pf_rows.selection, 10)
+    assert window.pf_rows_source.cell_text(window.pf_rows.selection[0], 0) in ("while time.perf_counter() < end:", "pass")
+    _on_ui(window, lambda: window.open_files.erase(window.open_files.to_list().index(PROFILE_KEY)))
+    window.app.wait_until(lambda: not document.margin_texts, 10)
+
+
+def test_lines_of_a_file_written_since_are_not_shown_in_it(window):
+    root = window.core.workspace.root
+    (root / "y.folded").write_text(f"# line {root / 'b.cpp'}:2 3\n# line /usr/include/x.h:9 5\nmain;f 3\n")
+    _on_ui(window, lambda: window._profile.open_file("y.folded"))
+    window.app.wait_until(lambda: window.pf_has_lines.value, 20)
+    assert [each.text for each in window.core.profiler.latest.lines] == ["void step() {}"]
+    (root / "b.cpp").write_text("// other\n// lines\nvoid step() {}\n")
+    _on_ui(window, lambda: window._open("b.cpp"))
+    window.app.wait_until(lambda: "b.cpp" in window._documents, 20)
+    assert not window._documents["b.cpp"].margin_texts and not window._profile.lines.has("b.cpp")

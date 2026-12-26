@@ -54,7 +54,7 @@ class AuthorsMargin:
         folder that is not trusted: git would run the programs its configuration names."""
         document = self.w._documents.get(path) if path else None
         commit = self._side.log.now
-        if not self._on or self._side.git is None or document is None or path in self.w._library or self._shown.get(path) == commit:
+        if not self._on or self._side.git is None or document is None or path in self.w._library or self._shown.get(path) == commit or self.w._profile.lines.has(path):
             return
         text = document.text
         if len(text) > MOST_BYTES:
@@ -62,6 +62,10 @@ class AuthorsMargin:
             return
         answer = self._git.whole(path, text)
         answer.add_done_callback(lambda done: self.w._post(lambda: self._answered(path, text, commit, done)))
+
+    def forget(self, path: str) -> None:
+        """Something else took the column of this file."""
+        self._shown.pop(path, None)
 
     def clicked(self, path: str, block: int) -> None:
         for first, count, _text, tooltip in self.w._documents[path].margin_texts:
@@ -73,7 +77,7 @@ class AuthorsMargin:
 
     def _answered(self, path: str, text: str, commit: str, done) -> None:
         document = self.w._documents.get(path)
-        if not self._on or document is None or done.cancelled() or done.exception() is not None or done.result() is None:
+        if not self._on or document is None or self.w._profile.lines.has(path) or done.cancelled() or done.exception() is not None or done.result() is None:
             return
         if document.text != text:  # edited meanwhile: the lines are others
             self.look(path)

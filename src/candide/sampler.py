@@ -6,7 +6,8 @@ of Candide's. `python sampler.py OUT --join PID SECONDS` notes a program that ru
 runs in. In a notebook's kernel, `start_here(OUT)` and `end_here()` note what a cell does, and the processes it starts in
 the folder `OUT.processes`. A thread looks at every thread's stack about every 5 ms and gives it the time gone since its last look; so a
 C function that keeps the others from running counts for as long as it took. OUT gets a line a stack, from the outside in:
-`thread;function (file:first line);... microseconds`.
+`thread;function (file:first line);... microseconds`. Before them, for each line of code that is of no library, the time while it ran, with what
+it called in libraries: `# line file:line microseconds`.
 
 When CANDIDE_PROFILE_PROCESSES names a folder, each Python process the program starts writes the same in a file of it: a copy
 made by fork, or another Python, which sampler_start/sitecustomize.py brings here."""
@@ -32,6 +33,8 @@ _CUT = "..."
 _OVER = ".over"  # after the name of OUT: a program that was joined is noted to the end
 _ANSWERS = 5.0  # seconds a program has to let us in
 _OWN = (lambda: 0).__code__.co_filename
+_LIBRARIES = tuple({os.path.join(each, "") for each in (sys.prefix, sys.base_prefix, os.path.dirname(os.__file__))} - {os.sep})
+_PACKAGES = ("site-packages", "dist-packages")
 _FOLDER = "CANDIDE_PROFILE_PROCESSES"
 _LAST = -1000  # of what multiprocessing does at the end of a process
 _ASKS = {"start_here", "end_here"}  # what Candide runs before and after a cell is no part of it
@@ -47,8 +50,10 @@ class Sampler:
         self._start = os.getcwd()  # the program may go elsewhere, and its files are named from here
         self._process = os.getpid()
         self._stacks = {}
+        self._code_lines = {}
         self._seen = {}  # thread: what it ran at the last look
         self._names = {}
+        self._files = {}
         self._lock = threading.RLock()  # a signal may come while its thread writes
         self._thread = threading.Thread(target=self._look, name="sampler", daemon=True)
         self._last = perf_counter()
@@ -57,6 +62,7 @@ class Sampler:
         self._thread.start()
         with self._lock:  # on a busy machine it has seen this very start
             self._stacks.clear()
+            self._code_lines.clear()
             self._seen.clear()
             self._last = perf_counter()
 
@@ -85,9 +91,12 @@ class Sampler:
             if thread != self._thread.ident and thread not in self._ignored:
                 stack = self._stack(frame, self._inside.get(thread))
                 if stack:
-                    self._seen[thread] = stack
+                    self._seen[thread] = stack, self._line(frame)
                 # Nothing of the program runs there any more: on a busy machine this look may come long after the end.
-                self._add(stack or seen.get(thread), thread, gone)
+                stack, line = self._seen.get(thread) or seen.get(thread) or ((), None)
+                self._add(stack, thread, gone)
+                if line is not None and (line in self._code_lines or len(self._code_lines) < _MOST_NAMES):
+                    self._code_lines[line] = self._code_lines.get(line, 0.0) + gone
 
     def _add(self, stack, thread, gone):
         if not stack:
@@ -116,6 +125,27 @@ class Sampler:
             found[half:-half] = [_CUT]
         return tuple(found)
 
+    def _line(self, frame):
+        """The innermost one that is of no library: `file:line`."""
+        while frame is not None:
+            file = self._file(frame.f_code)
+            if file:
+                return "%s:%d" % (file, frame.f_lineno or frame.f_code.co_firstlineno)
+            frame = frame.f_back
+        return None
+
+    def _file(self, code):
+        """"" for one of a library."""
+        known = self._files.get(code.co_filename)
+        if known is None:
+            if len(self._files) >= _MOST_NAMES:
+                self._files.clear()
+            file = self._place(code.co_filename)
+            cell = self._cell_of is not None and self._cell_of(code.co_filename) is not None
+            is_library = not cell and (code.co_filename in (_OWN, "") or file.startswith(("<",) + _LIBRARIES) or any(each in file for each in _PACKAGES))
+            known = self._files[code.co_filename] = "" if is_library else _clean(file)
+        return known
+
     def _name(self, code):
         """`function (file:first line)`; "" for what the program did not call: this file, and the import machinery."""
         known = self._names.get(id(code))  # two functions of different files can be equal
@@ -129,12 +159,13 @@ class Sampler:
         file = code.co_filename
         if file == _OWN or file.startswith("<frozen importlib") or _ASKS.intersection(code.co_names):
             return ""
+        return _clean("%s (%s:%d)" % (getattr(code, "co_qualname", code.co_name), self._place(file), code.co_firstlineno))
+
+    def _place(self, file):
         cell = self._cell_of(file) if self._cell_of is not None else None
         if cell is not None:
-            file = cell
-        elif not file.startswith("<"):
-            file = os.path.normpath(os.path.join(self._start, file))
-        return _clean("%s (%s:%d)" % (getattr(code, "co_qualname", code.co_name), file, code.co_firstlineno))
+            return cell
+        return file if file.startswith("<") else os.path.normpath(os.path.join(self._start, file))
 
     def write(self):
         """All that is known, in one go: who reads OUT never sees half of it."""
@@ -147,6 +178,8 @@ class Sampler:
 
     def _lines(self):
         """The longest first: those left out when there are too many are the shortest."""
+        for line, seconds in sorted(self._code_lines.items(), key=lambda each: each[1], reverse=True):
+            yield "# line %s %d\n" % (line, seconds * 1e6)
         size = 0
         for stack, seconds in sorted(self._stacks.items(), key=lambda each: each[1], reverse=True):
             line = "%s %d\n" % (";".join(stack), seconds * 1e6)

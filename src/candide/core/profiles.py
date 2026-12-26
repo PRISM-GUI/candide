@@ -12,12 +12,16 @@ from dataclasses import dataclass, replace
 from itertools import groupby
 from typing import NamedTuple
 
+from candide.core import hot_lines
+from candide.core.hot_lines import Line
+
 SUFFIXES = (".folded", ".collapsed")
 MOST_BYTES = 32 * 1024 * 1024
 MOST_STACKS = 100_000
 _DEEPEST = 1000
 _LONGEST_NAME = 160
 _MANY_BYTES = 10 * 1024  # from there on, as KB
+_SAME = 0.02  # a time that changes by less says nothing
 _CELL = re.compile(r"In\[(\d{1,9})\]")
 _COMPILERS_OWN = re.compile(r" ?\[clone |\.(?:isra|part|constprop|cold|lto_priv|llvm)\b")
 
@@ -60,6 +64,9 @@ class Profile:
     note: str = ""  # what the times are, and what is missing
     timeline: tuple[tuple[str, list[tuple[float, float, str]]], ...] = ()  # for set_timeline; empty when only sums are known
     notebook: str = ""  # whose cells the functions of `In[3]` are in
+    lines: tuple[Line, ...] = ()  # of the project, the most time first: with what each called elsewhere
+    counts: str = ""  # what the processor counted, in words
+    before: float = 0.0  # the total of the profile of the same thing before this one
     outside: bool = False  # of a program that was not started from here: not for an agent to read
 
 
@@ -83,6 +90,7 @@ def read(
     weights: dict[tuple[Function, ...], float] = defaultdict(float)
     known: dict[str, Function] = {}
     left_out = 0
+    text, lines = hot_lines.split(text)
     for line in text.splitlines():
         found = _stack(line, threads, known)
         if found is None:
@@ -92,7 +100,8 @@ def read(
             weights[stack] += weight / per_unit
         else:
             left_out += 1
-    return of_weights(weights, title, unit, "; ".join(filter(None, [note, f"{left_out} stacks more are not counted" if left_out else ""])))
+    profile = of_weights(weights, title, unit, "; ".join(filter(None, [note, f"{left_out} stacks more are not counted" if left_out else ""])))
+    return replace(profile, lines=hot_lines.read(lines, per_unit))
 
 
 def of_weights(weights: dict[tuple[Function, ...], float], title: str, unit: str, note: str = "") -> Profile:
@@ -248,10 +257,27 @@ def amount(value: float, unit: str) -> str:
     return f"{value:.2f} s" if value >= 1 else f"{value * 1000:.1f} ms"
 
 
+def change(profile: Profile) -> str:
+    """Since the profile of the same thing before this one."""
+    if profile.before <= 0:
+        return ""
+    if profile.unit == "bytes":
+        more = round(profile.total - profile.before)
+        return f"{amount(abs(more), 'bytes')} {'more' if more > 0 else 'less'} than before" if more else "as before"
+    ratio = profile.total / profile.before
+    if abs(ratio - 1) < _SAME:
+        return "as before"
+    return f"{abs(ratio - 1):.0%} {'more' if ratio > 1 else 'less'} than before ({amount(profile.before, profile.unit)})"
+
+
 def cell_number(function: Function) -> int | None:
     """Of a function written in a notebook's cell: the number the cell had when it ran."""
     found = _CELL.fullmatch(function.path)
     return int(found[1]) if found else None
+
+
+def is_cell(path: str) -> bool:
+    return _CELL.fullmatch(path) is not None
 
 
 def place(function: Function, root: pathlib.Path) -> str:
@@ -272,13 +298,16 @@ def elsewhere(function: Function, root: pathlib.Path) -> bool:
 
 def hottest(profile: Profile, root: pathlib.Path, limit: int) -> str:
     """The functions with the most time of their own, a line each."""
-    said = f"{profile.title}: {amount(profile.total, profile.unit)} in all{f' ({profile.note})' if profile.note else ''}"
+    said = ", ".join(filter(None, [f"{profile.title}: {amount(profile.total, profile.unit)} in all", change(profile)])) + (f" ({profile.note})" if profile.note else "")
     lines = [
         f"{amount(row.own, profile.unit)} own ({row.own / profile.total:.0%}), {'at least ' if row.is_least else ''}{amount(row.total, profile.unit)} "
         f"with what {'is under it' if profile.unit == 'bytes' else 'it calls'} ({row.share:.0%}): {row.label}{_at(place(row.function, root))}"
         for row in profile.rows[: max(limit, 1)]
     ]
-    return "\n".join([said, *lines])
+    by_line = [f"{amount(each.own, profile.unit)} ({each.own / profile.total:.0%}): {place(Function('', each.path, each.line), root)}  {each.text}".rstrip() for each in profile.lines[: max(limit, 1)]]
+    if by_line:
+        by_line.insert(0, "By line of the project, with what each calls elsewhere:")
+    return "\n".join(filter(None, [said, profile.counts, *lines, *by_line]))
 
 
 def _at(where: str) -> str:

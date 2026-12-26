@@ -124,11 +124,12 @@ from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
 from candide.ui.chip_tab import CHIP_KEY, HOW as CHIP_HOW, ChipSide, part_rows, step_rows, use_rows
 from candide.ui.papers_side import PapersSide
-from candide.ui.profile_tab import HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
+from candide.ui.profile_tab import BY_FUNCTION, BY_LINE, COUNTED as PROFILE_COUNTED, HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
 from candide.ui.own_commands_window import OwnCommandsSide
 from candide.ui.run_window import RunSide
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
 from candide.ui.window_commands import register_window_commands
+from candide.ui.window_tab import COMMAND as _WINDOW_PICTURE, WINDOW_KEY, WindowSide
 from candide.ui.window_tools import WindowTools
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.compiler_column import column_said
@@ -2521,6 +2522,7 @@ class _Window(prism.Model):
             self._wire_project_document(source, name)
             self._show_project_file(path)
             self._scripts.read(path)
+            self._profile.lines.look(path)
         return source
 
     def _wire_project_document(self, source, name: OpenName) -> None:
@@ -2531,8 +2533,14 @@ class _Window(prism.Model):
         source.set_completer(lambda block, byte: self._offered(name.path, block, byte))
         source.observe_completing(lambda item: self._completed(name.path, item))
         source.set_completion_about(lambda item: self._lsp.about(name.path, source, item), markdown=True)
-        source.set_margin_click(lambda block: self._git.authors.clicked(name.path, block))
+        source.set_margin_click(lambda block: self._margin_clicked(name.path, block))
         source.set_paste_image(lambda mime, data: self._picture_pasted(name.path, mime, data))
+
+    def _margin_clicked(self, path: str, block: int) -> None:
+        if self._profile.lines.has(path):
+            self._profile.show_line(path, block)
+        else:
+            self._git.authors.clicked(path, block)
 
     def _picture_pasted(self, path: str, mime: str, data: bytes) -> None:
         if not pasted_pictures.takes(path):
@@ -2675,6 +2683,8 @@ class _Window(prism.Model):
         names = self._file_pages.tabs_closed(names)
         if ASSEMBLY_KEY not in names:
             self._assembly.leave()
+        if PROFILE_KEY not in names:
+            self._profile.lines.leave()
         names = self._without_diagram_tabs(names) - _TOOL_TITLES.keys()
         for key in self._library - names:
             self._library.discard(key)
@@ -2688,6 +2698,7 @@ class _Window(prism.Model):
             self._papers.closed(path)
             self._scripts.closed(path)
         self._tabs.closed(gone & self._documents.keys())
+        self._profile.lines.closed(gone)
         kept = gone & self._modified
         for path in gone - kept:
             self.core.documents.close(path)
@@ -3376,6 +3387,10 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pf_has_when, pf_by_time = prism.field(False), prism.field(False)
         pf_when = prism.link("When each step ran")
         pf_how_long = prism.link("Where the time went")
+        pf_by = prism.choice([BY_FUNCTION, BY_LINE], default=BY_FUNCTION, tooltip="Each function, or each line of the project with what it calls elsewhere")
+        pf_has_lines = prism.field(False)
+        pf_counts = prism.label("", wrap=True, tooltip=PROFILE_COUNTED)
+        pf_has_counts = prism.field(False)
         pf_rows_source = timed
         pf_rows = prism.table_field(timed)
         tr_chart = prism.choice([], placeholder="Chart")

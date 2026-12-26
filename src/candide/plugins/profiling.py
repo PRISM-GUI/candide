@@ -3,6 +3,7 @@ The last profile stays, for the Profile tab and for agents."""
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import pathlib
@@ -10,15 +11,16 @@ import re
 import shutil
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 
-from candide.core import perf, processes, profiles, program_map, setup, trace_events
+from candide.core import hot_lines, perf, processes, profiles, program_map, setup, trace_events
 from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import COMPILED, build_system
 from candide.core.commands import CALLER
 from candide.core.core import Core
-from candide.core.files import read_regular
+from candide.core.files import folder_in, read_regular
 from candide.core.profile_processes import FOLDER, with_processes
 from candide.core.profiles import Profile
 from candide.core.programs import find
@@ -26,7 +28,7 @@ from candide.core.python_env import names_its_needs
 from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.trust import Trust
-from candide.core.workspace import project_python
+from candide.core.workspace import is_library, is_vendored, project_python
 from candide.plugins.assembly import NoAssembly
 from candide.plugins.meson_jobs import Finished
 from candide.plugins.program_sizes import read_sizes
@@ -40,6 +42,8 @@ _KEPT = 10  # profiles in the project's folder; the older ones go
 _CLOCK = "the time that went by: waiting counts"
 _WORK = "time at work: waiting does not count"
 _MOST_TITLE = 60
+_LONGEST_COUNTS = 100_000
+_MOST_WITH_TEXT, _LONGEST_FILE, _LONGEST_TEXT = 500, 4_000_000, 120
 _LOGGER = logging.getLogger(__name__)
 
 Observer = Callable[[Profile, bool], None]
@@ -55,6 +59,7 @@ class Profiler:
         self._root = core.workspace.root
         self._observers: list[Observer] = []
         self.latest: Profile | None = None
+        self._totals: dict[tuple[str, str], float] = {}  # by title and unit
         for name, function, mutating in (
             ("run.profile_file", self.file, True),
             ("run.profile_target", self.target, True),
@@ -244,20 +249,20 @@ class Profiler:
         outside = not processes.is_started_here(pid)
         out = _aside() if outside else self._new_file()  # an agent reads what is in the project
         try:
-            about, refused = (self._sample_running if program.is_python else self._record_running)(program, out)
-            return self._joined(out, program, about, refused, outside)
+            about, counted, refused = (self._sample_running if program.is_python else self._record_running)(program, out)
+            return self._joined(out, program, about, counted, refused, outside)
         finally:
             if outside and not out.with_name(out.name + ".py").exists():  # one that did not answer may still run it: nobody else is to write one there
                 shutil.rmtree(out.parent, ignore_errors=True)
 
-    def _sample_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str]:
-        """Only the Python it runs in can bring something into it. What the times are, and why there may be none."""
+    def _sample_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str, str]:
+        """Only the Python it runs in can bring something into it. What the times are, what was counted, and why there may be nothing."""
         if (python := processes.executable(program.pid)) is None:
-            return "", "Its Python was not found"
+            return "", "", "Its Python was not found"
         said: list[str] = []
         argv = [python, "-I", str(SAMPLER), str(out), "--join", str(program.pid), str(_JOINED_SECONDS)]
         self._run.aside(argv, self._root, said.append)
-        return _CLOCK, " ".join(said)
+        return _CLOCK, "", " ".join(said)
 
     # C and C++
 
@@ -272,30 +277,64 @@ class Profiler:
     def _record(self, title: str, started: Program, name: str = "") -> str:
         program = self._perf() or "perf"
         out = self._new_file()
-        data = out.with_suffix(".perf")
+        data, counts = out.with_suffix(".perf"), out.with_suffix(".counts")
         try:
-            finished = self._run.answered(name, replace(started, argv=perf.record_command(program, data, started.argv)))
-            reader = perf.Reader()
-            if data.is_file():
-                self._run.aside(perf.script_command(program, data), started.cwd, reader.line)
-            out.write_text(reader.folded(), encoding="utf-8")
+            finished = self._run.answered(name, replace(started, argv=perf.record_command(program, data, counts, started.argv)))
+            counted = _counted(counts)
+            reader = self._read_perf(program, data)
+            out.write_text(self._lines_of(reader) + reader.folded(), encoding="utf-8")
         finally:
             data.unlink(missing_ok=True)  # it can be as large as gigabytes
+            counts.unlink(missing_ok=True)
         about = "; ".join(filter(None, [_WORK, reader.note]))
-        return self._read(out, _text_of(out), title, finished, about, perf.refused(list(finished.lines)))
+        return self._read(out, _text_of(out), title, finished, about, perf.refused(list(finished.lines)), counted)
 
-    def _record_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str]:
+    def _record_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str, str]:
         perf_program, said = self._perf() or "perf", []
-        data = out.with_suffix(".perf")
-        reader = perf.Reader()
+        data, counts = out.with_suffix(".perf"), out.with_suffix(".counts")
         try:
-            self._run.aside(perf.join_command(perf_program, data, program.pid, _JOINED_SECONDS), self._root, said.append)
-            if data.is_file():
-                self._run.aside(perf.script_command(perf_program, data), self._root, reader.line)
-            out.write_text(reader.folded(), encoding="utf-8")
+            self._run.aside(perf.join_command(perf_program, data, counts, program.pid, _JOINED_SECONDS), self._root, said.append)
+            counted = _counted(counts)
+            reader = self._read_perf(perf_program, data)
+            out.write_text(self._lines_of(reader) + reader.folded(), encoding="utf-8")
         finally:
             data.unlink(missing_ok=True)
-        return "; ".join(filter(None, [_WORK, reader.note])), perf.refused(said)
+            counts.unlink(missing_ok=True)
+        return "; ".join(filter(None, [_WORK, reader.note])), counted, perf.refused(said)
+
+    def _read_perf(self, program: str, data: pathlib.Path) -> perf.Reader:
+        reader = perf.Reader(self._is_built_here)
+        for offsets in (True, False):  # a perf before 6.4 says nothing at all when asked for them
+            if data.is_file() and not reader.stacks:
+                self._run.aside(perf.script_command(program, data, offsets), self._root, reader.line)
+        return reader
+
+    def _is_built_here(self, file: str) -> bool:
+        return file.startswith("/") and not is_library(self._root, file)
+
+    def _lines_of(self, reader: perf.Reader) -> str:
+        """Which lines of the project's own code the samples were in, for a program with its debug information; "" without."""
+        tool = find("addr2line", outside=[self._root]) or find("llvm-addr2line", outside=[self._root])
+        if not reader.hits or tool is None:
+            return ""
+        wanted = dict.fromkeys(place for places, _ in reader.hits.most_common() for place in places)
+        found: dict[tuple[str, int], tuple[str, int] | None] = {}
+        for binary, places in _by_binary(list(wanted)[: hot_lines.MOST_PLACES]).items():
+            address_of = hot_lines.loaded_at(pathlib.Path(binary))
+            addresses = {place: address for place in places if (address := address_of(place[1])) is not None}
+            said: list[str] = []
+            if addresses and self._run.aside([tool, "-a", "-i", "-e", binary, *map(hex, addresses.values())], self._root, said.append):
+                chains = hot_lines.places(said)
+                found |= {place: next(filter(self._is_own_line, chains.get(address, [])), None) for place, address in addresses.items()}
+        lines: Counter[tuple[str, int]] = Counter()
+        for places, samples in reader.hits.items():
+            if (line := next(filter(None, map(found.get, places)), None)) is not None:
+                lines[line] += round(samples * 1_000_000 / perf.RATE)
+        return hot_lines.written(lines)
+
+    def _is_own_line(self, place: tuple[str, int]) -> bool:
+        path = pathlib.PurePath(place[0])
+        return path.is_relative_to(self._root) and not is_vendored(path.relative_to(self._root).as_posix()) and not is_library(self._root, place[0])
 
     def _tool_checks(self) -> list[setup.Check]:
         if sys.platform != "linux" or build_system(self._core) not in COMPILED:
@@ -309,31 +348,45 @@ class Profiler:
 
     # What they leave
 
-    def _read(self, out: pathlib.Path, text: str, title: str, finished: Finished, about: str, refused: str = "") -> str:
+    def _read(self, out: pathlib.Path, text: str, title: str, finished: Finished, about: str, refused: str = "", counted: str = "") -> str:
         """The run's outcome, once its profile is shown."""
         profile = profiles.read(text, title, unit="s", per_unit=1e6, threads=True, note=about)
         ended = exit_line(finished)
         if not profile.stacks:
             out.unlink(missing_ok=True)
             return f"{ended}. {refused or 'It was too short to profile'}"
-        self._show(profile, asked=False)
+        self._show(replace(profile, counts=counted), asked=False)
         return f"{ended}. Profiled: {profiles.amount(profile.total, 's')}, {len(profile.rows)} functions"
 
-    def _joined(self, out: pathlib.Path, program: processes.Running, about: str, refused: str, outside: bool) -> str:
+    def _joined(self, out: pathlib.Path, program: processes.Running, about: str, counted: str, refused: str, outside: bool) -> str:
         profile = profiles.read(_text_of(out), f"{program.name[:_MOST_TITLE]} ({program.pid})", unit="s", per_unit=1e6, threads=True, note=about)
         if not profile.stacks:
             out.unlink(missing_ok=True)
             return refused or "It did nothing: it waits. Debug > Debug a Running Program shows where"
-        self._show(replace(profile, outside=outside), asked=False)
+        self._show(replace(profile, outside=outside, counts=counted), asked=False)
         return f"Profiled for {_JOINED_SECONDS} seconds: {len(profile.rows)} functions. The program goes on"
 
     def _show(self, profile: Profile, asked: bool) -> None:
-        self.latest = profile
+        own = tuple(each for each in profile.lines if profiles.is_cell(each.path) or self._is_own_line((each.path, each.line)))
+        measured = profile.title, profile.unit
+        self.latest = profile = replace(profile, lines=self._with_text(own), before=0.0 if asked else self._totals.get(measured, 0.0))
+        if not asked:  # one that is opened was not measured now
+            self._totals[measured] = profile.total
         for callback in list(self._observers):
             try:
                 callback(profile, asked)
             except Exception:
                 _LOGGER.exception("a profile's observer failed")
+
+    def _with_text(self, lines: tuple[hot_lines.Line, ...]) -> tuple[hot_lines.Line, ...]:
+        """The hottest, with what is written there."""
+        known: dict[str, list[str]] = {}
+        for path in dict.fromkeys(each.path for each in lines[:_MOST_WITH_TEXT] if not profiles.is_cell(each.path)):
+            with contextlib.suppress(OSError):
+                known[path] = read_regular(pathlib.Path(path), _LONGEST_FILE, allow_symlink=False).decode("utf-8", "replace").split("\n")
+        return tuple(
+            each._replace(text=known[each.path][each.line - 1].strip()[:_LONGEST_TEXT]) if each.line <= len(known.get(each.path, ())) else each for each in lines
+        )
 
     def _new_file(self) -> pathlib.Path:
         """In the project's own `.candide`, or a temporary folder nobody else can write in: others are made beside it."""
@@ -344,14 +397,9 @@ class Profiler:
         return pathlib.Path(name)
 
     def _folder(self) -> pathlib.Path | None:
-        kept = self._core.persist_dir
-        if kept is None:
+        if (folder := folder_in(self._core.persist_dir, "profiles")) is None:
             return None
-        folder = kept / "profiles"
         try:
-            folder.mkdir(exist_ok=True)
-            if folder.resolve() != kept.resolve() / "profiles":  # a link the project brought
-                return None
             _forget_old(folder)
         except OSError:
             return None
@@ -362,6 +410,20 @@ def _aside() -> pathlib.Path:
     out = pathlib.Path(tempfile.mkdtemp(prefix="candide-profile-")) / "profile-.folded"
     out.touch()
     return out
+
+
+def _counted(counts: pathlib.Path) -> str:
+    try:
+        return perf.counted(read_regular(counts, _LONGEST_COUNTS, allow_symlink=False).decode("utf-8", "replace"))
+    except OSError:
+        return ""
+
+
+def _by_binary(places: list[tuple[str, int]]) -> dict[str, list[tuple[str, int]]]:
+    found: dict[str, list[tuple[str, int]]] = {}
+    for place in places:
+        found.setdefault(place[0], []).append(place)
+    return found
 
 
 def _text_of(out: pathlib.Path) -> str:

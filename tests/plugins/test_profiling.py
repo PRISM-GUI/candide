@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -59,7 +60,7 @@ def test_a_python_file_is_run_and_its_hottest_functions_are_said(core):
     answer = core.commands.run("run.profile_file", path="a.py")
     assert answer.startswith("exited with code 2. Profiled: ") and shown == [("a.py", False)]
     said = core.commands.run("run.hottest", limit=1).splitlines()
-    assert len(said) == 2 and said[1].endswith(": busy, a.py:2")
+    assert len(said) == 4 and said[1].endswith(": busy, a.py:2") and ": a.py:4  while time" in said[3]
     start, lines, summary = core.output.last("run")
     assert (list(lines), summary) == (["hello"], "exited with code 2")
     assert not (core.workspace.root / "out.folded").exists() and len(_kept(core)) == 1
@@ -211,11 +212,13 @@ def test_a_target_is_built_run_with_perf_and_read(core, target):
     assert core.commands.run("run.profile_target", target="prog") == "exited with code 3. Profiled: 2.0 ms, 2 functions"
     _, lines, _ = core.output.last("run")
     assert list(lines) == ["from the program"]
-    record, script = map(json.loads, (target / "asked.txt").read_text().splitlines())
+    record, stat, script = map(json.loads, (target / "asked.txt").read_text().splitlines())
     assert record[:5] == ["record", "-F", "999", "--call-graph", "dwarf"]
-    assert record[-2:] == ["--", str(core.workspace.root / "build" / "prog")] and script[0] == "script"
+    assert record[-2:] == ["--", str(core.workspace.root / "build" / "prog")] and stat[0] == "stat" and script[0] == "script"
     assert core.profiler.latest.rows[0].label in ("app::fill", "main")
     assert [name.rpartition(".")[2] for name in _kept(core)] == ["folded"]  # perf's own file is large
+    core.commands.run("run.profile_target", target="prog")
+    assert "prog: 2.0 ms in all, as before" in core.commands.run("run.hottest")
 
 
 def test_a_test_of_the_build_is_profiled_as_the_build_tool_runs_it(core, target):
@@ -228,6 +231,57 @@ def test_a_test_of_the_build_is_profiled_as_the_build_tool_runs_it(core, target)
     assert core.profiler.latest.title == "quick"
     recorded = json.loads((target / "asked.txt").read_text().splitlines()[0])
     assert recorded[-2:] == [str(build / "prog"), "--fast"]
+
+
+def test_the_lines_of_the_project_are_told_with_what_they_call_elsewhere(core):
+    _write(core, "a.py", BUSY + "import subprocess, sys\ndef waits():\n    subprocess.run([sys.executable, '-c', 'import time; time.sleep(0.4)'])\nbusy(0.2)\nwaits()\n")
+    core.commands.run("run.profile_file", path="a.py")
+    lines = {each.line: each.own for each in core.profiler.latest.lines}
+    assert {each.path for each in core.profiler.latest.lines} == {str(core.workspace.root / "a.py")}
+    assert lines[7] > 0.3 > lines[4] > 0.05 and max(lines) <= 9  # the wait is inside the standard library
+    assert "By line of the project" in (said := core.commands.run("run.hottest")) and "a.py:7" in said
+
+
+_HOT = """\
+#include <algorithm>
+#include <cmath>
+#include <vector>
+static double weigh(const std::vector<double>& v, int k) {
+    double sum = 0;
+    for (std::size_t i = 0; i < v.size(); ++i)
+        sum += std::sqrt(v[i] * k);
+    return sum;
+}
+int main() {
+    std::vector<double> v(100000, 2.0);
+    double total = 0;
+    for (int k = 0; k < 4000; ++k)
+        total += weigh(v, k);
+    return total < 0;
+}
+"""
+
+
+@pytest.mark.skipif(not all(map(shutil.which, ("perf", "g++", "addr2line"))), reason="needs perf, GCC and binutils")
+def test_the_real_perf_says_the_lines_of_a_compiled_program(core):
+    root = core.workspace.root
+    _write(core, "hot.cpp", _HOT)
+    (root / "build").mkdir()
+    subprocess.run(["g++", "-g", "-O2", "../hot.cpp", "-o", "prog"], cwd=root / "build", check=True)
+    core.commands.command("meson.model")(lambda: BuildModel(root / "build", targets=(Target("prog", "executable", "id", ("prog",)),)))
+    core.commands.command("meson.build_target")(lambda target: RunResult("meson compile", 0, False, 0.1))
+    answer = core.commands.run("run.profile_target", target="prog")
+    if "Profiled" not in answer:
+        pytest.skip(answer)
+    lines = core.profiler.latest.lines
+    assert {each.path for each in lines} == {str(root / "hot.cpp")}
+    assert sum(each.own for each in lines if each.line in (6, 7)) > 0.7 * core.profiler.latest.total
+
+
+def test_a_perf_that_knows_no_offsets_is_asked_without(core, target):
+    text = (target / "perf").read_text()
+    (target / "perf").write_text(text.replace('if said[0] == "script":', 'if said[0] == "script" and "dsoff" in said[-1]:\n    sys.exit("Invalid field requested.")\nelif said[0] == "script":'))
+    assert "2 functions" in core.commands.run("run.profile_target", target="prog") and core.profiler.latest.lines == ()
 
 
 @pytest.fixture

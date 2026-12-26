@@ -6,6 +6,7 @@ import pathlib
 import re
 
 from candide.core.files import read_regular
+from candide.core import hot_lines
 from candide.core.profiles import MOST_BYTES
 
 FOLDER = "CANDIDE_PROFILE_PROCESSES"  # the variable that names it, for the sampler
@@ -17,6 +18,7 @@ _HELPS = re.compile(r"[\\/]multiprocessing[\\/](?:resource_tracker|forkserver)\.
 def with_processes(text: str, folder: pathlib.Path) -> tuple[str, str]:
     """The folded `text` of the program with that of the processes it started, under one name; and what is to be said."""
     files = sorted(folder.glob("*.folded"), key=lambda path: path.lstat().st_size, reverse=True)
+    of_code: list[str] = []  # the lines of code each says
     found, left_out, room = [], len(files[_MOST:]), MOST_BYTES
     for path in files[:_MOST]:
         try:
@@ -25,14 +27,16 @@ def with_processes(text: str, folder: pathlib.Path) -> tuple[str, str]:
             left_out += 1
             continue
         room -= len(data)
-        if work := _work(data.decode("utf-8", "replace")):
+        stacks, lines = hot_lines.split(data.decode("utf-8", "replace"))
+        if work := _work(stacks):
             found.append(work)
+            of_code += lines.splitlines()
     if not found and not left_out:
         return text, ""
     name = "1 process it started" if len(found) == 1 else f"{len(found)} processes it started"
     lines = [f"{name if thread == 'MainThread' else f'{thread}, in {name}'};{rest}" for work in found for thread, rest in work]
     said = [f"with {name}, whose times add up" if found else "", f"{left_out} processes more are not counted" if left_out else ""]
-    return "\n".join([text.rstrip("\n"), *lines]), "; ".join(filter(None, said))
+    return "\n".join([text.rstrip("\n"), *lines, *of_code]), "; ".join(filter(None, said))
 
 
 def _work(text: str) -> list[tuple[str, str]]:
