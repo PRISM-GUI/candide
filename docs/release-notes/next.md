@@ -48,6 +48,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - CMake with Makefiles no longer compiles every file at the same time: as many as there are processors.
 - A build that fails because a Python package is missing offers to install it, or to use the project's environment when CMake was set up with another Python.
 - When a `meson.build` or `CMakeLists.txt` changes after the build was set up (you edited it, or pulled), one line offers to configure again. Until then C and C++ files may show old errors. A build does it too.
+- Git submodules: one line offers to fetch those a clone left empty, and to update those a pull left behind.
+- Firmware: what a board's compiler defines by itself (`_POSIX_THREADS` in one built for threads) is known to the editor, which showed errors without it.
 - C and C++ headers are read with the command of a file that includes them. They no longer show errors, a missing file or a missing definition say, that no build has.
 - Building a CMake project no longer starts the language servers again each time. They start again when the build changed how the files are compiled.
 - Python files find the modules that the project's tests find: the folders the build puts on `PYTHONPATH` for them count.

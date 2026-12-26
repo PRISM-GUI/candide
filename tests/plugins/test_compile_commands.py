@@ -1,7 +1,10 @@
+import json
 import pathlib
 import types
 
-from candide.plugins.compile_commands import HeaderCommands, for_header, nearest_compiled, users_of
+from conftest import write_program
+
+from candide.plugins.compile_commands import FileCommands, for_header, nearest_compiled, said_features, users_of
 
 
 def test_the_nearest_compiled_file_that_includes_a_header_is_found():
@@ -22,8 +25,17 @@ def test_a_header_is_compiled_as_the_file_that_includes_it(tmp_path):
     assert for_header(tmp_path, "a.h", {"directory": str(tmp_path), "file": "a.cpp", "arguments": ["cl.exe", "/DX", "a.cpp"]})["compilationCommand"][-2] == "/TP"
 
 
+def _compiler(tmp_path):
+    return str(write_program(tmp_path, "arm-g++", 'import sys; sys.stdin.read(); print("#define _POSIX_THREADS 1\\n#define _GNU_SOURCE \\n#define __arm__ 1\\n#define _LP64 1")'))
+
+
+def test_what_a_compiler_turns_on_by_itself(tmp_path):
+    assert said_features(_compiler(tmp_path)) == ["-D_POSIX_THREADS=1", "-D_GNU_SOURCE="]
+    assert said_features(str(tmp_path / "none")) == []
+
+
 def test_the_commands_are_told_once_and_again_when_they_change(tmp_path):
-    told, users = [], [("a.cpp", "a.hpp")]
+    asked, told, users = [], [], [("a.cpp", "a.hpp")]
     file = tmp_path / "compile_commands.json"
 
     def write(flag):
@@ -37,7 +49,7 @@ def test_the_commands_are_told_once_and_again_when_they_change(tmp_path):
         workspace=types.SimpleNamespace(active_build=None, root=tmp_path, observe_model=keep),
         runner=types.SimpleNamespace(read_text=pathlib.Path.read_text),
     )
-    commands = HeaderCommands(core, told.append)
+    commands = FileCommands(core, told.append, lambda: asked)
 
     def settled():
         commands._worker.submit(lambda: None).result()
@@ -53,7 +65,14 @@ def test_the_commands_are_told_once_and_again_when_they_change(tmp_path):
         readers[0]()
         assert settled() == ["-DA", "-DB"]
         assert len(commands.of_open()) == 1
+        asked.append(_compiler(tmp_path))
+        file.write_text(json.dumps([{"directory": str(tmp_path), "file": "a.cpp", "arguments": [asked[0], "-c", "a.cpp"]}]))
+        readers[0]()
+        settled()
+        assert {name: each["compilationCommand"][1:3] for name, each in told[-1].items()} == dict.fromkeys(
+            (str(tmp_path / "a.hpp"), str(tmp_path / "a.cpp")), ["-D_POSIX_THREADS=1", "-D_GNU_SOURCE="])
         commands.closed("a.hpp")
+        commands.closed("a.cpp")
         assert commands.of_open() == {}
     finally:
         commands.stop()

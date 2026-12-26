@@ -12,7 +12,7 @@ from candide.core.core import Core
 from candide.core.workspace import BuildFolder
 from candide.plugins.assembly import Assembler
 from candide.plugins.binary_sizes import BinarySizes
-from candide.plugins.compile_commands import HeaderCommands, commands_file
+from candide.plugins.compile_commands import FileCommands, commands_file
 from candide.plugins.lsp_language import LspLanguage, Spec
 
 if TYPE_CHECKING:
@@ -28,27 +28,27 @@ _OF_THE_COMMAND = ("drv_unknown_argument", "drv_unsupported_opt", "-Wunknown-war
 
 class CppLanguage(LspLanguage):
     def __init__(self, core: Core, spec: Spec):
-        self._headers = HeaderCommands(core, self._tell_commands)
+        self._commands = FileCommands(core, self._tell_commands, partial(_compilers, core))
         self._told: LspSession | None = None  # the newest session, also while it starts
         super().__init__(core, spec)
 
     def stop(self) -> None:
-        self._headers.stop()
+        self._commands.stop()
         super().stop()
 
     def _document_event(self, event: str, document: Document | None) -> None:
         if document is not None and document.language == self._spec.language and self._core.documents.is_file(document.path):
             if event == "open":
-                self._headers.opened(document.path)  # before the server reads it
+                self._commands.opened(document.path)  # before the server reads it
             elif event == "close":
-                self._headers.closed(document.path)
+                self._commands.closed(document.path)
         super()._document_event(event, document)
 
     def _start_session(self) -> LspSession | None:
         session = super()._start_session()
         if session is not None:
             self._told = session
-            self._tell_commands(self._headers.of_open())
+            self._tell_commands(self._commands.of_open())
         return session
 
     def _read_of_build(self) -> str:
@@ -69,7 +69,15 @@ def _arguments(core: Core, folder: BuildFolder | None) -> list[str]:
         return [] if said is None else _told(said.folder, said.compilers)
     if folder.compile_commands is None:  # Cargo writes none
         return []
-    return _told(folder.path, [] if core.firmware is None else core.firmware.compilers(folder.path))
+    return _told(folder.path, _compilers(core))
+
+
+def _compilers(core: Core) -> Sequence[str]:
+    """Those of another processor, which may be run."""
+    folder = core.workspace.active_build
+    if folder is None:
+        return core.compile_commands.compilers if core.compile_commands is not None else []
+    return core.firmware.compilers(folder.path) if core.firmware is not None else []
 
 
 def _told(folder: pathlib.Path, compilers: Sequence[str]) -> list[str]:

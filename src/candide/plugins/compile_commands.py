@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
+import subprocess
 from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
@@ -17,6 +19,8 @@ if TYPE_CHECKING:
     from candide.core.core import Core
 
 Users = Mapping[str, list[str]]  # file -> those that include it
+_ASK_SECONDS = 10.0
+_FEATURE = re.compile(r"^#define (_(?:POSIX|UNIX98|XOPEN|GNU|BSD|REENT)\w*) (\w*)$", re.MULTILINE)
 _SOURCES = (".c", ".cc", ".cpp", ".cxx", ".c++")
 
 
@@ -58,6 +62,11 @@ def nearest_compiled(path: str, entries: Mapping[str, dict], users: Users) -> st
     return None
 
 
+def as_told(entry: dict) -> dict:
+    """As clangd takes a command."""
+    return {"workingDirectory": entry["directory"], "compilationCommand": entry_words(entry)}
+
+
 def for_header(root: pathlib.Path, header: str, entry: dict) -> dict:
     """As clangd takes a command: `entry`, made to compile `header` instead of its own file."""
     folder, source = entry["directory"], os.path.realpath(os.path.join(entry["directory"], entry["file"]))
@@ -71,13 +80,31 @@ def for_header(root: pathlib.Path, header: str, entry: dict) -> dict:
     return {"workingDirectory": folder, "compilationCommand": [compiler, *kept, *language, str(root / header)]}
 
 
-class HeaderCommands:
-    """Tells clangd how to compile the open headers. By itself it borrows the command of a file with a similar name, which
-    may be another target's: the header then shows errors that no build has. `tell`, called from any thread, is given
-    commands by the whole path of their file."""
+def said_features(compiler: str) -> list[str]:
+    """The flags for the features of the C library that this compiler turns on by itself, as one built for threads does.
+    clangd asks a compiler where its headers are, not what it defines."""
+    try:
+        asked = subprocess.run(
+            [compiler, "-dM", "-E", "-x", "c++", "-"], input="", capture_output=True, encoding="utf-8", errors="replace", timeout=_ASK_SECONDS, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [f"-D{name}={value}" for name, value in _FEATURE.findall(asked.stdout)]
 
-    def __init__(self, core: Core, tell: Callable[[dict[str, dict]], None]):
-        self._core, self._tell = core, tell
+
+class FileCommands:
+    """Tells clangd how to compile the open files it is wrong about.
+
+    - A header: by itself it borrows the command of a file with a similar name, which may be another target's. The header
+      then shows errors that no build has.
+    - A file whose compiler defines more than clang does.
+
+    `tell`, called from any thread, is given commands by the whole path of their file. `may_ask`: the compilers that may be
+    run to ask them."""
+
+    def __init__(self, core: Core, tell: Callable[[dict[str, dict]], None], may_ask: Callable[[], Iterable[str]] = tuple):
+        self._core, self._tell, self._may_ask = core, tell, may_ask
+        self._features: dict[str, list[str]] = {}  # by the real path of a compiler
         self._open: set[str] = set()
         self._told: dict[str, dict] = {}
         self._entries: dict[str, dict] = {}
@@ -124,6 +151,9 @@ class HeaderCommands:
         except ValueError:
             self._entries = {}
         self._users = users_of(self._core.module_map.uses())
+        for compiler in self._may_ask():
+            if (real := os.path.realpath(compiler)) not in self._features:
+                self._features[real] = said_features(compiler)
         self._say()
 
     def _say(self) -> None:
@@ -135,5 +165,14 @@ class HeaderCommands:
 
     def _commands(self) -> dict[str, dict]:
         entries, users, root = self._entries, self._users, self._core.workspace.root
-        found = {path: nearest_compiled(path, entries, users) for path in list(self._open) if path not in entries}
-        return {str(root / path): for_header(root, path, entries[source]) for path, source in found.items() if source is not None}
+        found = {path: nearest_compiled(path, entries, users) for path in list(self._open)}
+        told = {path: for_header(root, path, entries[source]) if path != source else as_told(entries[source]) for path, source in found.items() if source}
+        return {str(root / path): self._with_features(command) for path, command in told.items() if path not in entries or self._features_of(command)}
+
+    def _features_of(self, command: dict) -> list[str]:
+        compiler, _flags = split_command(command["compilationCommand"])
+        return self._features.get(os.path.realpath(os.path.join(command["workingDirectory"], compiler)), [])
+
+    def _with_features(self, command: dict) -> dict:
+        compiler, flags = split_command(command["compilationCommand"])
+        return {**command, "compilationCommand": [compiler, *self._features_of(command), *flags]}
