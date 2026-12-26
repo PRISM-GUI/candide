@@ -6,6 +6,7 @@ which of its packages come from which is not to be guessed."""
 from __future__ import annotations
 
 import itertools
+import os
 import pathlib
 import re
 import shlex
@@ -16,14 +17,15 @@ from candide.core.python_env import PythonProject, pyproject_of
 from candide.core.python_packages import canonical, name_in, needs_named, requirement
 
 _NOT_FOUND = re.compile(r"No module named '([^'\n]{1,200})'")
-_INSTALLS = re.compile(r"\bpip3?[ \t]+install[ \t]+(?P<words>[^\n]{1,4000})")
+_INSTALLS = re.compile(r"\bpip3?[ \t]+install[ \t]+(?P<words>[^\n]{1,2000})")
 _ENDS = re.compile(r"\s(?:&&|\|\|?|;|#)\s|;\s")  # what follows is another command
 _WITH_A_FILE = ("-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target")
+_A_FOLDER = ("-f", "--find-links")
 _ANOTHER_INDEX = re.compile(r"index[-_]?url|--(?:default-|no-)?index\b|find[-_]links|\b(?:PIP|UV)_\w*INDEX|\bpip3?[ \t]+config\b|\bpip\.(?:conf|ini)\b", re.IGNORECASE)
 _SHORT_FOR_IT = re.compile(r"(?<!\S)[\"']?-[A-Za-z]*[if]")  # of "pip install"
 _CI = (".github/workflows/*.yml", ".github/workflows/*.yaml", ".gitlab-ci.yml")
 _REQUIREMENTS = ("*requirements*.txt", "*requirements*.in", "requirements/*", "constraints*.txt")
-_MOST_FILES, _MOST_BYTES = 50, 500_000
+_MOST_FILES, _MOST_BYTES, _MOST_COMMANDS = 50, 500_000, 200  # read while the window waits
 _CALLED = {  # those whose package has another name
     "attr": "attrs", "bs4": "beautifulsoup4", "cv2": "opencv-python", "dateutil": "python-dateutil", "docx": "python-docx", "dotenv": "python-dotenv",
     "fitz": "pymupdf", "git": "gitpython", "jose": "python-jose", "jwt": "pyjwt", "magic": "python-magic", "OpenSSL": "pyopenssl", "PIL": "pillow",
@@ -44,11 +46,14 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
     where the Python project is, `root` or below it."""
     places = [folder, *(each for each in folder.parents if each.is_relative_to(root))]  # uv reads its settings in those above too
     ci, others = _texts(root, _CI), [_texts(place, _REQUIREMENTS) for place in places]
-    if ci is None or None in others or any(map(_has_its_own_index, places)) or _uses_another_index([*ci, *itertools.chain.from_iterable(others)]):
+    if ci is None or None in others or any(map(_has_its_own_index, places)) or sum(len(_INSTALLS.findall(text)) for text in ci) > _MOST_COMMANDS:
+        return {}
+    wheels = [command for text in ci for command in _commands(text) if _is_of_wheels(command)]
+    if _uses_another_index([*(_without_wheels(text) for text in ci), *itertools.chain.from_iterable(others)]):
         return {}
     wanted = {canonical(_CALLED.get(module, module)): module for module in modules}
     needs = [*(need for _place, need in needs_named(folder, project)), *itertools.chain.from_iterable(map(_installed_by, ci))]
-    elsewhere = {name_in(need) for need in needs if "@" in need}.union(*map(_sources, places))
+    elsewhere = {name_in(need) for need in needs if "@" in need}.union(*map(_sources, places), *(map(name_in, _packages_in(command)) for command in wheels))
     found: dict[str, str] = {}
     for need in needs:
         name = name_in(need)
@@ -58,16 +63,31 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
     return {module: found[module] for module in wanted.values() if module in found}
 
 
+def _is_of_wheels(command: str) -> bool:
+    """Installs packages by their names from a folder, the project's own just built most often: no index is asked."""
+    said = _words(command)
+    return "--no-index" in said and not any(word in _WITH_A_FILE or word.startswith((".", "-r", "-c", "-e")) for word in said)
+
+
+def _without_wheels(text: str) -> str:
+    def left(line: re.Match) -> str:
+        return line["words"].removeprefix(command) if _is_of_wheels(command := _command_in(line)) else line[0]
+
+    return _INSTALLS.sub(left, text)
+
+
 def _uses_another_index(texts: Iterable[str]) -> bool:
     return any(_ANOTHER_INDEX.search(text) or any(map(_SHORT_FOR_IT.search, _commands(text))) or re.search(r"^\s*-[if]", text, re.MULTILINE) for text in texts)
 
 
 def _has_its_own_index(folder: pathlib.Path) -> bool:
-    """As uv, Poetry and PDM have it."""
-    tools = _table(pyproject_of(folder), "tool")
+    """As uv, Poetry and PDM have it; or what is not read might say so."""
+    said = pyproject_of(folder)
+    tools = _table(said, "tool")
     uv = _table(tools, "uv")
     asked = (uv.get("index"), uv.get("index-url"), uv.get("extra-index-url"), uv.get("find-links"), _table(uv, "pip"), _table(tools, "poetry").get("source"), _table(tools, "pdm").get("source"))
-    return any(asked) or (folder / "uv.toml").exists()
+    unread = os.path.lexists(folder / "pyproject.toml") and not said
+    return any(asked) or unread or os.path.lexists(folder / "uv.toml")
 
 
 def _sources(folder: pathlib.Path) -> set[str]:
@@ -101,7 +121,11 @@ def _plain(need: str) -> str:
 
 def _commands(text: str) -> list[str]:
     """What each "pip install" of `text` is given."""
-    return [_ENDS.split(line["words"])[0] for line in _INSTALLS.finditer(text)]
+    return [_command_in(line) for line in _INSTALLS.finditer(text)]
+
+
+def _command_in(line: re.Match) -> str:
+    return _ENDS.split(line["words"])[0]
 
 
 def _installed_by(text: str) -> Iterator[str]:
@@ -109,8 +133,11 @@ def _installed_by(text: str) -> Iterator[str]:
 
 
 def _packages_in(words: str) -> list[str]:
+    return [word for before, word in itertools.pairwise(["", *_words(words)]) if not word.startswith("-") and before not in (*_WITH_A_FILE, *_A_FOLDER)]
+
+
+def _words(command: str) -> list[str]:
     try:
-        said = shlex.split(words)
+        return shlex.split(command)
     except ValueError:  # a quote that the shell closes on another line
-        said = words.split()
-    return [word for before, word in itertools.pairwise(["", *said]) if not word.startswith("-") and before not in _WITH_A_FILE]
+        return command.split()

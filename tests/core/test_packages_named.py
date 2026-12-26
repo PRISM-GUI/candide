@@ -63,6 +63,14 @@ def test_nothing_is_offered_of_a_project_with_its_own_server(tmp_path, line):
     assert packages_for(tmp_path, tmp_path, project, ("ddt", "cdflib", "cyclopts")) == {}
 
 
+def test_a_wheel_just_built_is_installed_without_an_index(tmp_path):
+    project = _project(tmp_path, "pip install --no-index --find-links $W/dist cdflib\npip install ddt cdflib\n")
+    assert packages_for(tmp_path, tmp_path, project, ("ddt", "cdflib", "dist")) == {"ddt": "ddt"}
+    for all_of_them in (".", "-r x.txt", "-e .", "./demo"):
+        (tmp_path / ".github" / "workflows" / "ci.yml").write_text(f"pip install --no-index --find-links wheels {all_of_them}\npip install ddt\n")
+        assert packages_for(tmp_path, tmp_path, project, ("ddt",)) == {}
+
+
 def test_a_package_from_an_address_is_never_taken_from_pypi(tmp_path):
     project = _project(tmp_path, "pip install 'ddt @ git+https://own.example/ddt'\npip install ddt cdflib\n")
     assert packages_for(tmp_path, tmp_path, project, ("ddt", "cdflib")) == {"cdflib": "cdflib"}
@@ -100,6 +108,18 @@ def test_what_the_folders_above_the_python_project_say_counts(tmp_path, more):
     assert packages_for(tmp_path, below, project, ("ddt",)) == {}
 
 
+@pytest.mark.parametrize("text", ["[project\n", "# " + "x" * 1_100_000])
+def test_nothing_is_offered_when_a_pyproject_is_not_read(tmp_path, text):
+    below = tmp_path / "python"
+    below.mkdir()
+    project = _project(below)
+    (tmp_path / "requirements.txt").write_text("")
+    (below / "requirements.txt").write_text("ddt\n")
+    assert packages_for(tmp_path, below, project, ("cyclopts",)) == {"cyclopts": "cyclopts>=4"}
+    (tmp_path / "pyproject.toml").write_text(text)
+    assert packages_for(tmp_path, below, project, ("cyclopts",)) == {}
+
+
 def test_nothing_is_offered_when_a_file_is_not_read(tmp_path):
     project = _project(tmp_path)
     (tmp_path / "requirements.txt").write_text("ddt\n" * 200_000)
@@ -108,6 +128,7 @@ def test_nothing_is_offered_when_a_file_is_not_read(tmp_path):
 
 def test_a_large_workflow_is_read_fast(tmp_path):
     project = _project(tmp_path, "pip install " * 40_000)
+    (tmp_path / ".github" / "workflows" / "b.yml").write_text("pip install --no-index a\n" * 18_000)
     started = time.process_time()
     packages_for(tmp_path, tmp_path, project, ("ddt",))
     assert time.process_time() - started < 1
