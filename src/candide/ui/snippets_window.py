@@ -41,7 +41,7 @@ class SnippetsSide:
             )
         )
 
-    def offered(self, language: str | None, document, line: int, byte: int) -> list[tuple[str, str, str, bool]]:
+    def offered(self, language: str | None, document, line: int, byte: int) -> list[tuple]:
         """For the editor's list, with the caret there."""
         if not (kept := self.w.core.snippets.all()):
             return []

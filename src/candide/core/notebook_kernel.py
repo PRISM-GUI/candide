@@ -64,6 +64,10 @@ class Kernel:
         """Its value, a string, is told once no cell runs."""
         self._ask({"do": "ask", "number": number, "code": expression})
 
+    def complete(self, number: int, code: str, at: int) -> None:
+        """What could go at the caret, told as the value of an `ask` is; refused while a cell runs."""
+        self._ask({"do": "complete", "number": number, "code": code, "at": at})
+
     def stop(self) -> None:
         """Returns at once. The helper ends its kernel, and is ended with it when it does not."""
         threading.Thread(target=self._end, daemon=True).start()

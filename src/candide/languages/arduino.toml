@@ -1,6 +1,7 @@
 name = "arduino"
 display = "Arduino"
 patterns = ["*.ino"]
+members = [".", "->", "::"]
 highlight = "cpp"
 
 # clangd alone does not know what arduino-cli adds to a sketch, and would underline all of it: this one gives it the file

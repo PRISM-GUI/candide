@@ -323,6 +323,12 @@ class LspLanguage:
             return _answered([])
         return self._session.completions_async(loc)
 
+    def completion_edits_async(self, path: str, completion: Completion) -> concurrent.futures.Future[list[TextEdit]]:
+        return self._session.completion_edits_async(path, completion) if self._session is not None else _answered([])
+
+    def completion_about_async(self, path: str, completion: Completion) -> concurrent.futures.Future[str]:
+        return self._session.completion_about_async(path, completion) if self._session is not None else _answered("")
+
     def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]:
         return self._session.signature_async(loc) if self._session is not None else _answered(None)
 

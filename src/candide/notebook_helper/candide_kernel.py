@@ -4,9 +4,11 @@ a line. Only the standard library and what ipykernel brings.
 
 In:  {"do": "run", "code": "..."}, one at a time, with "profile": a file that tells afterwards where its time went, "file": the script the code is of, its lines
      where they are in it, "debug": the port on this machine where a debugger waits for the kernel; {"do": "interrupt"}; {"do": "answer", "text": "..."} to what the cell
-     asks; {"do": "ask", "number": n, "code": an expression}, between two cells: nothing of it shows. The end of the input ends the kernel.
+     asks; {"do": "ask", "number": n, "code": an expression}, between two cells: nothing of it shows;
+     {"do": "complete", "number": n, "code": "...", "at": the caret's character}, between two cells too. The end of the input ends the kernel.
 Out: {"say": ...}: undebugged (why: the code did not run), ready, missing (package), failed (why), count (count), output (output, and its display when it has a
-     name), late (output, and run: the number of the run that has ended, from 1, whose threads give it), update (display, output), ask (prompt, password), clear (wait), done, told (number, text: the string the expression gave, or why: it gave none), died.
+     name), late (output, and run: the number of the run that has ended, from 1, whose threads give it), update (display, output), ask (prompt, password), clear (wait), done, told (number, text: the string the expression gave, or why: it gave none; for "complete", JSON:
+     "names", "types" beside them, "start" and "end" of what they replace), died.
 """
 
 import ast
@@ -23,6 +25,7 @@ _READY_SECONDS = 60
 _LONGEST_FOLDER = 90  # the name of a socket has at most 103 bytes on macOS, 107 on Linux
 _TURN_SECONDS = 0.2
 _IDLE_SECONDS = 0.5  # between two looks at what an ended cell's threads say
+_MOST_NAMES = 2000  # that could go at the caret
 _MOST_RUNS = 1000  # whose threads are still heard
 _LATE = ("stream", "display_data")
 _MOST_OF_A_MESSAGE = 24_000_000  # characters; Candide reads no longer line
@@ -159,6 +162,8 @@ class _Conversation:
                 wanted = self._held.popleft() if self._held else self._next(_IDLE_SECONDS)
                 if wanted is not None and wanted["do"] == "ask":
                     self._tell(wanted["number"], wanted["code"])
+                if wanted is not None and wanted["do"] == "complete":
+                    self._complete(wanted["number"], wanted["code"], wanted["at"])
                 if wanted is not None and wanted["do"] == "run" and not self._run(wanted["code"], **{name: wanted.get(name) for name in ("profile", "file", "debug")}):
                     break
         except _Ended:
@@ -251,8 +256,17 @@ class _Conversation:
         else:
             self._say("told", number=number, why="%s: %s" % (given.get("ename", "no answer"), given.get("evalue", "")))
 
+    def _complete(self, number, code, at):
+        given = self._reply(self._client.complete(code, at))
+        names = given.get("matches", [])[:_MOST_NAMES]
+        said = {(each.get("text"), each.get("start")): each.get("type") for each in given.get("metadata", {}).get("_jupyter_types_experimental", [])}
+        start, end = given.get("cursor_start", at), given.get("cursor_end", at)
+        self._say("told", number=number, text=json.dumps({"names": names, "types": [said.get((name, start)) for name in names], "start": start, "end": end}))
+
     def _reply_to(self, code, expressions=None):
-        sent = self._client.execute(code, silent=True, store_history=False, allow_stdin=False, user_expressions=expressions)
+        return self._reply(self._client.execute(code, silent=True, store_history=False, allow_stdin=False, user_expressions=expressions))
+
+    def _reply(self, sent):
         while self._manager.is_alive():
             self._obey(self._next(0))
             if (reply := self._replied(sent, _TURN_SECONDS)) is not None:
@@ -266,6 +280,9 @@ class _Conversation:
             self._client.input(wanted["text"])
         elif wanted["do"] == "interrupt":
             self._manager.interrupt_kernel()
+        elif wanted["do"] == "complete":  # a cell runs, or another question: the caret is elsewhere by then
+            self._say("told", number=wanted["number"], why="the kernel is busy")
+            return
         elif wanted["do"] in ("run", "ask"):
             self._held.append(wanted)
             return

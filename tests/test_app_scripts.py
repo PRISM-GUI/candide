@@ -444,12 +444,14 @@ def test_a_line_that_is_not_in_the_script_is_tried(tmp_path):
         shown.window._post(lambda: side._try(shown.script, "speed / 0"))
         shown.until(lambda: "ZeroDivisionError" in shown.results()[-1][2])
         assert [name for _count, name, _text in shown.results()] == ["speed = 3", "speed * 2", "speed / 0"]
-        assert line.value == "" and shown.document.text == SCRIPT and side._recall(shown.script, "Up") and line.value == "speed / 0"
+        assert line.text == "" and shown.document.text == SCRIPT
+        shown.window._post(lambda: side._pressed_in_line(shown.script, "Up"))
+        shown.until(lambda: line.text == "speed / 0")
 
         shown.window._post(lambda: side._go_to(shown.script, shown.script.tries[0]))
-        shown.until(lambda: line.value == "speed * 2")
+        shown.until(lambda: line.text == "speed * 2")
         shown.window._post(lambda: side._open_place("In[3]:0", "", shown.script, shown.script.tries[1]))
-        shown.until(lambda: line.value == "speed / 0")
+        shown.until(lambda: line.text == "speed / 0")
         shown.choose("Clear All Results")
         shown.until(lambda: shown.results() == [] and shown.script.tries == [])
     with Shown(tmp_path) as shown:
@@ -466,6 +468,49 @@ def test_the_oldest_tries_leave(tmp_path, monkeypatch):
 
 def test_a_line_is_not_lost_when_the_folder_is_not_trusted(tmp_path):
     with Shown(tmp_path, trusted=False) as shown:
-        shown.window._post(lambda: (setattr(shown.script.line, "value", "1"), shown.window._scripts._try(shown.script, "1")))
+        shown.window._post(lambda: (shown.script.line.set_text("1"), shown.window._scripts._try(shown.script, "1")))
         shown.until(lambda: "trust" in shown.window.status.value)
-        assert shown.script.line.value == "1" and shown.results() == []
+        assert shown.script.line.text == "1" and shown.results() == []
+
+
+MADE = """\
+class Table: pass
+
+table = Table()
+setattr(table, "pri" + "ce", 3)
+
+# %% Next
+table
+"""
+
+
+def test_the_completions_have_what_the_kernel_knows(tmp_path):
+    with Shown(tmp_path, text=MADE) as shown:
+        shown.choose("Run Cell", line=0)
+        shown.until(lambda: len(shown.results()) == 1 and not shown.script.session.busy)
+        shown.window._post(lambda: (shown.document.set_caret(6, 5), shown.document.focus()))
+        shown.until(lambda: shown.document.caret == (6, 5))
+        shown.app.type_text(".")
+        shown.until(lambda: shown.window._kernel_names._found)
+        shown.app.press_keys(["Enter"])
+        shown.until(lambda: shown.document.text.endswith("table.price\n"))
+
+
+def test_the_line_to_try_has_completions_and_several_lines(tmp_path):
+    with Shown(tmp_path, text=MADE) as shown:
+        line = shown.script.line
+        shown.choose("Run Cell", line=0)
+        shown.until(lambda: len(shown.results()) == 1 and not shown.script.session.busy)
+        shown.window._post(line.focus)
+        shown.app.type_text("table")
+        shown.app.type_text(".")
+        shown.until(lambda: shown.window._kernel_names._found)
+        shown.app.press_keys(["Enter"])
+        shown.until(lambda: line.text == "table.price")
+        shown.app.press_keys(["Shift+Enter"])
+        shown.until(lambda: line.text == "table.price\n")
+        shown.app.type_text("7")
+        shown.app.press_keys(["Enter"])
+        shown.until(lambda: shown.results()[-1][2] == "7" and line.text == "")
+        shown.app.press_keys(["Up"])
+        shown.until(lambda: line.text == "table.price\n7" and line.caret == (1, 1))

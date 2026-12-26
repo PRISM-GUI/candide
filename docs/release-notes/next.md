@@ -10,6 +10,12 @@ Not released yet. It needs prism-gui 0.1.18.
 - **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
   there. "View > Function Headers at the Top" turns it off.
 - **Go to Implementation** (Ctrl+Alt+F12) and **Go to Type Definition**: from a method to those that override it, from a class to those made from it, from a variable to its class.
+- **A name from the completions brings its import**, or its `#include`: Python, C, C++, Go, TypeScript, Rust. The list says which module each comes from.
+- **The completions open after a dot**, `->` and `::`, with nothing typed yet, in the order the language server means. The list scrolls with the wheel, and what the name
+  picked is, its signature and its documentation, shows beside it.
+- **The completions know what is in memory** once a cell of a script or of a notebook has run: the columns of a data frame, the keys of a dictionary. The line
+  under a script's results has them too, and takes several lines (Shift+Enter).
+- A completion replaces all of what it stands for: `"./big-f` no longer becomes `"./big-big-file`, nor `d["a-k"]` a key with four quotes.
 - **Switch Code/Test** (Ctrl+Alt+Shift+T) goes from a file to its tests, and back.
 - **Extract Variable, Extract Function, Inline Variable** (Ctrl+Alt+V, Ctrl+Alt+M, Ctrl+Alt+I), for Python without any tool to install, and for C, C++, Rust, Go and TypeScript
   through their language servers. The new name is selected where it is used too: type a better one.
@@ -28,6 +34,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - **LaTeX papers**: "Run File" makes the PDF and shows it beside the text. "Show in the PDF" goes from a line to its place, Ctrl+click in the PDF
   goes back to the line. Errors are in Problems.
 - **Misspelt words**: "View > Misspelt Words" underlines them, "Quick Fix" corrects them, "Go > Misspelt Words of the Project" lists them all.
+- **Document the Function** (Ctrl+K Ctrl+D) writes a documentation to fill in, with the parameters, the result and the exceptions, in the style the
+  project has already: numpy, Google or Sphinx for Python, Doxygen or JSDoc for the others.
 - **Snippets of your own**: select code, "Edit > Insert Snippet…", give it a name; type the name to have it back, with places to fill in.
 - **"Run > My Commands…"** keeps commands of your own for a project, each a line for your shell, one click away.
 - **Tests** run again each time you save a file, if you tick "Run on save" in the Tests panel: what ran last, one test or all.

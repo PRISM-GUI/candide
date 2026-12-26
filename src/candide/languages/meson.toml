@@ -1,6 +1,7 @@
 name = "meson"
 display = "Meson"
 patterns = ["meson.build", "meson.options", "meson_options.txt"]
+members = ["."]
 aside = true
 
 # No server: mesonlsp, the only one, is no longer maintained.

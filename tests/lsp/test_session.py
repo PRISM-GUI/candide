@@ -2167,10 +2167,47 @@ def test_a_hint_in_parts_with_room_round_it():
 
 def test_a_completion_says_whether_it_has_places_to_fill_in():
     def one(**what):
-        return _completions([types.CompletionItem("area", **what)])[0]
+        return _completions([types.CompletionItem("area", **what)], "file:///p/a.py", _Places(pathlib.Path("/p")))[0]
 
     assert one(insert_text="area($1)$0", insert_text_format=types.InsertTextFormat.Snippet) == Completion("area", "area($1)$0", "", True)
     assert not one(insert_text="area").snippet
+
+
+def test_a_completion_brings_what_its_name_needs_and_says_from_where():
+    def one(label, **what):
+        return _completions([types.CompletionItem(label, **what)], "file:///p/a.py", _Places(pathlib.Path("/p")))[0]
+
+    top = types.Range(types.Position(1, 0), types.Position(1, 0))
+    python = one("sqrt", detail="Auto-import", label_details=types.CompletionItemLabelDetails(description="math"),
+                 additional_text_edits=[types.TextEdit(top, "from math import sqrt\n")])
+    assert python.edits == (TextEdit("a.py", Range(Position(1, 0), Position(1, 0)), "from math import sqrt\n"),)
+    assert python.detail == "Auto-import math" and python.asked_later is None
+
+    cpp = one("\u2022vector<typename Tp>", insert_text="vector<${1:typename Tp}>", additional_text_edits=[types.TextEdit(top, "#include <vector>\n")])
+    assert (cpp.label, cpp.detail) == ("vector<typename Tp>", "#include <vector>")
+
+    assert one("myHelper", data=1, detail="./b").asked_later.label == "myHelper"
+    assert one("myHelper").asked_later is None
+    assert one(" size").label == "size" and one("\u2022").label == "\u2022"
+
+
+def test_a_completion_has_its_documentation():
+    def one(**what):
+        return _completions([types.CompletionItem("area", **what)], "file:///p/a.go", _Places(pathlib.Path("/p")))[0]
+
+    markdown = types.MarkupContent(types.MarkupKind.Markdown, "The *area*.\n")
+    assert one(documentation=markdown, detail="func(a int) int").about == "```go\nfunc(a int) int\n```\n\nThe *area*."
+    assert one(documentation=markdown, detail="int").about == "The *area*."
+    assert one(documentation="a_b * c\n```").about == "```text\na_b * c\n'''\n```"
+    signed = types.MarkupContent(types.MarkupKind.Markdown, "```go\nfunc(a int) int\n```")
+    assert one(documentation=signed, detail="func(a int) int").about == signed.value
+    later = one(detail="func(a int) int")
+    assert later.about == "" and later.about_later.label == "area" and one(documentation="x").about_later is None
+
+
+def test_completions_are_in_the_order_the_server_means():
+    items = [types.CompletionItem("__init__", sort_text="z"), types.CompletionItem("b"), types.CompletionItem("size", sort_text="a")]
+    assert [each.label for each in _completions(items, "file:///p/a.py", _Places(pathlib.Path("/p")))] == ["size", "b", "__init__"]
 
 
 def test_a_servers_answer_about_a_call():
@@ -2216,5 +2253,33 @@ def test_organize_imports_is_the_servers_own_action_for_it(project, how, written
         assert [change.new_text for change in changes if isinstance(change, TextEdit)] == ([written] if written else [])
         asked = json.loads((project / "codeactions.log").read_text().splitlines()[0])
         assert asked["context"]["only"] == ["source.organizeImports"]
+    finally:
+        server.stop()
+
+
+IN_ORDER_SERVER = FAKE_SERVER[: FAKE_SERVER.index("while True:\n    message = read_message()")] + """
+while (message := read_message()) is not None:
+    with open(log, "a", encoding="utf-8") as told:
+        told.write(message.get("method", "") + "\\n")
+    if "id" in message and "method" in message:
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {}} if message["method"] == "initialize" else {"label": "a"}})
+"""
+
+
+@pytest.mark.timeout(60)
+def test_a_question_reaches_the_server_before_the_change_made_after_it(tmp_path):
+    (tmp_path / "server.py").write_text(IN_ORDER_SERVER, encoding="utf-8")
+    log = tmp_path / "log"
+    server = LspSession([sys.executable, str(tmp_path / "server.py"), str(log)], tmp_path, {}, lambda *_: None, lambda *_: None)
+    server.start()
+    try:
+        server.open("a.py", "python", "a", 0)
+        assert _wait(lambda: log.exists() and "textDocument/didOpen" in log.read_text())
+        server._loop.call_soon_threadsafe(time.sleep, 0.3)  # both wait for its thread
+        asked = server.completion_edits_async("a.py", Completion("a", asked_later=types.CompletionItem("a")))
+        server.change("a.py", "ab", 1)
+        assert asked.result(20) == []
+        told = _wait(lambda: (lines := log.read_text().split()) and "textDocument/didChange" in lines and lines)
+        assert told.index("completionItem/resolve") < told.index("textDocument/didChange")
     finally:
         server.stop()

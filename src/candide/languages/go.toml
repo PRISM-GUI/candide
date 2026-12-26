@@ -1,6 +1,7 @@
 name = "go"
 display = "Go"
 patterns = ["*.go"]
+members = ["."]
 run = ["go", "run", "{path}"]
 
 [[servers]]

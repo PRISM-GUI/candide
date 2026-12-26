@@ -33,10 +33,11 @@ def shape(document, name: str) -> None:
         document.set_caret_shape(name)
 
 
-def complete(document) -> None:
-    """The completions of the word at the caret, as after a typed letter."""
-    if hasattr(document, "complete"):
-        document.complete()
+def complete(document, members: tuple[str, ...] = ()) -> None:
+    """The completions of the word at the caret, as after a typed letter; after one of `members` there is none yet."""
+    line, byte = document.caret
+    before = document.text.split("\n")[line].encode()[:byte].decode(errors="ignore")
+    document.complete(before.endswith(members))
 
 
 def select(document, ranges: list) -> None:

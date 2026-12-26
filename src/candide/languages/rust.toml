@@ -1,6 +1,7 @@
 name = "rust"
 display = "Rust"
 patterns = ["*.rs"]
+members = [".", "::"]
 compile = ["rustc", "-g", "--color=always", "-o", "{exe}", "{path}"]
 
 [[servers]]

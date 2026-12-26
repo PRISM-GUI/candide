@@ -35,7 +35,7 @@ from candide.core.serial_port import SPEEDS
 from candide.core.syntax_download import DownloadError, default_folder, download
 from candide.core.workspace import is_library, is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
-from candide.ui import breakpoint_marks, cell_exports, hints, menus, panel_icons
+from candide.ui import breakpoint_marks, cell_exports, describe_side, hints, menus, panel_icons
 from candide.ui.at_caret import AtCaret
 from candide.ui.bookmarks_window import BookmarksSide
 from candide.ui.clipboard import copy_text
@@ -61,6 +61,7 @@ from candide.ui.debug_panel import (
     WatchesSource,
 )
 from candide.ui.debug_window import DebugSide
+from candide.ui.describe_side import DescribeSide
 from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 from candide.ui.compare_files import FileComparison
 from candide.ui.extract_side import ExtractSide
@@ -88,6 +89,8 @@ from candide.ui.files_window import FilesSide
 from candide.ui.folded_code import FoldedCode
 from candide.ui.log_window import ChangedFiles, LogTable
 from candide.ui.git_window import ChangeRows, GitSide, tab_title
+from candide.ui.kernel_names import KernelNames
+from candide.ui.needed_imports import NeededImports
 from candide.ui.neovim_window import NeovimSide
 from candide.ui.board_window import BoardSide
 from candide.ui.memory_window import MemorySide, VariableTable
@@ -482,8 +485,11 @@ class _Window(prism.Model):
         self._kept = KeptVersions(self)
         self._grow = GrowSelection(self)
         self._extract = ExtractSide(self)
+        self._describe = DescribeSide(self)
         self._test_switch = TestSwitch(self)
         self._other_places = OtherPlaces(self)
+        self._imports = NeededImports(self)
+        self._kernel_names = KernelNames(self._post)
         self._tidy_code = TidyCode(self)
         self._git = GitSide(self, core.workspace.root)
         self.light = is_light(core.settings.current)  # what pictures are drawn for
@@ -1591,6 +1597,7 @@ class _Window(prism.Model):
             "Quick Fix\u2026": self._quick_fix,
             **{label: functools.partial(self._extract.act, label) for label in ("Extract Variable", "Extract Function", "Inline Variable")},
             "Insert Snippet\u2026": self._snippets.choose,
+            describe_side.LABEL: self._describe.act,
             "Show What the Call Takes": self._say_call,
             "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),
             "Unfold": lambda: self._at_caret(lambda document, line: document.open_section(line)),
@@ -1645,6 +1652,8 @@ class _Window(prism.Model):
         settings = self.core.settings.current
         self._documents[path].set_close_pairs(settings.close_pairs)
         self._documents[path].set_wrap(self._wrapped.get(path, wraps(path, settings.wrap)))
+        language = self.core.languages.for_path(path)
+        self._documents[path].set_completes_after(language.members if language is not None else [])
         self._set_indent(path)
 
     def _toggle_wrap(self) -> None:
@@ -1710,7 +1719,7 @@ class _Window(prism.Model):
             self.status.value = f"Quick fixes failed: {error}"
             actions = []
         titles = distinct([action.title for action in actions])
-        here = [*self._spelling.fixes(path), *self._extract.fixes(path)] if path == self._path else []
+        here = [*self._spelling.fixes(path), *self._extract.fixes(path), *self._describe.fixes(path)] if path == self._path else []
         rows = [*here, *((title, functools.partial(self._apply_fix, path, action)) for title, action in zip(titles, actions))]
         if rows:
             self._quick.choose(rows, "Fix it how?")
@@ -2415,11 +2424,17 @@ class _Window(prism.Model):
         source.set_gutter_hover(lambda block: self._gutter_hover(name.path, block), markdown=True)
         source.observe_follow(lambda at: self._post(lambda: self._followed(name.path, at)))
         source.set_completer(lambda block, byte: self._offered(name.path, block, byte))
+        source.observe_completing(lambda item: self._completed(name.path, item))
+        source.set_completion_about(lambda item: self._lsp.about(name.path, source, item), markdown=True)
         source.set_margin_click(lambda block: self._git.authors.clicked(name.path, block))
 
-    def _offered(self, path: str, block: int, byte: int) -> list[tuple[str, str, str, bool]]:
+    def _offered(self, path: str, block: int, byte: int) -> list[tuple]:
         document = self._documents[path]
-        return [*self._snippets.offered(self._snippets.language_of(path), document, block, byte), *self._lsp.completions(path, document, block, byte)]
+        known = [*self._snippets.offered(self._snippets.language_of(path), document, block, byte), *self._lsp.completions(path, document, block, byte)]
+        return self._scripts.with_kernel_names(path, known, block, byte)
+
+    def _completed(self, path: str, item: tuple) -> None:
+        self._imports.taken(path, item, lambda: self._documents[path].text, lambda edits: self._apply_edits(path, edits))
 
     def document_renamed(self, old: str, new: str) -> None:
         """The document stays, with its caret, its unsaved edits and what can be undone."""

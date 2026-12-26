@@ -162,7 +162,7 @@ class Session:
         keys = typed(value) if kind == "text" else for_neovim(value, self.mode, self.own_keys)
         if keys is None:
             return False
-        self._word_typed = kind == "text" and self.mode.startswith("i") and (value[-1:].isalnum() or value[-1:] == "_")
+        self._word_typed = kind == "text" and self.mode.startswith("i") and (value[-1:].isalnum() or value.endswith(("_", ".", ">", ":", "%")))
         self._match_view()
         self._type(keys)
         if keys == "<CR>":  # a command may show another file: the next keys are for that one

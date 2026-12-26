@@ -3,7 +3,7 @@ import time
 import pytest
 
 from candide.core.code_model import TextEdit
-from candide.core.edits import _unit_to_index, apply_edits, indentation_found
+from candide.core.edits import _unit_to_index, apply_edits, indentation_found, still_fit
 from candide.core.location import Position, Range
 
 
@@ -118,3 +118,13 @@ def test_the_beginning_of_a_long_text_says_how_it_is_indented():
     started = time.process_time()
     assert indentation_found("if a:\n  b\n" * 300_000) == (2, True)
     assert time.process_time() - started < 0.1
+
+
+def test_edits_that_come_late_fit_when_the_text_above_is_as_it_was():
+    old, typed = "import os\n\nx = my", "import os\n\nx = myHelper(1)\ny = 2"
+    above, extends = _edit((1, 0), (1, 0), "import b\n"), _edit((0, 9), (0, 9), ", b")
+    assert still_fit([above, extends], old, typed, 2)
+    assert not still_fit([above], old, "import sys\n\nx = myHelper", 2)
+    assert still_fit([_edit((0, 0), (0, 0), "import b\n")], old, "# new\n" + typed, 2)
+    assert not still_fit([_edit((2, 0), (2, 1), "y")], old, typed, 2)
+    assert still_fit([], old, typed, 2)

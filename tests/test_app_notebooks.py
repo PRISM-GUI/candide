@@ -854,3 +854,17 @@ def test_a_side_is_taken_above_a_conflict_in_a_cell(tmp_path):
         assert "a.ipynb" in shown.window._modified
         code.undo()
         shown.until(lambda: len(code.phantom_lines) == 1)
+
+
+def test_the_completions_of_a_cell_have_what_the_kernel_knows(tmp_path):
+    made = "class Table: pass\ntable = Table()\nsetattr(table, 'pri' + 'ce', 3)"
+    with Shown(tmp_path, ("code", made), ("code", "table")) as shown:
+        shown.act("Run All Cells")
+        shown.finished()
+        code = shown.tab.in_order()[1].code
+        shown.window._post(lambda: (code.set_caret(0, 5), code.focus()))
+        shown.until(lambda: code.caret == (0, 5))
+        shown.app.type_text(".")
+        shown.until(lambda: shown.window._kernel_names._found)
+        shown.app.press_keys(["Enter"])
+        shown.until(lambda: code.text == "table.price")

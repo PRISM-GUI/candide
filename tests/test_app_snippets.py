@@ -63,7 +63,7 @@ def test_one_is_offered_while_its_name_is_typed_where_no_server_answers(window):
     window.core.snippets.keep("python:deer", Snippet("deer", "python"))
     document = _open(window, "a.txt")
     window._post(document.focus)
-    assert window._offered("a.txt", 0, 0) == [("dear", "Dear ${1:you},$0", "your snippet", True)]
+    assert window._offered("a.txt", 0, 0) == [("dear", "Dear ${1:you},$0", "your snippet", True, None, False)]
     window.app.wait_until(lambda: window.app.type_text("de") or True, 5)
     wait(lambda: document.text == "de", 20)
     window.app.press_keys(["Enter"])

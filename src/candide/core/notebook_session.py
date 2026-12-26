@@ -23,6 +23,7 @@ class Runs(Protocol):
     def interrupt(self) -> None: ...
     def answer(self, text: str) -> None: ...
     def ask(self, number: int, expression: str) -> None: ...
+    def complete(self, number: int, code: str, at: int) -> None: ...
     def stop(self) -> None: ...
 
 
@@ -148,13 +149,20 @@ class Session:
 
     def ask(self, expression: str) -> concurrent.futures.Future[str]:
         """What a Python expression that gives a string gives, once no cell runs; nothing of it shows. RuntimeError with why there is none."""
+        return self._question(lambda kernel, number: kernel.ask(number, expression))
+
+    def complete(self, code: str, at: int) -> concurrent.futures.Future[str]:
+        """What the kernel knows to go at the `at`th character of `code` (`kernel_completions.read`). RuntimeError while a cell runs."""
+        return self._question(lambda kernel, number: kernel.complete(number, code, at))
+
+    def _question(self, put: Callable[[Runs, int], None]) -> concurrent.futures.Future[str]:
         future: concurrent.futures.Future[str] = concurrent.futures.Future()
         if self._kernel is None:
             future.set_exception(RuntimeError("no kernel runs"))
             return future
         self._questions += 1
         self._asked[self._questions] = future
-        self._kernel.ask(self._questions, expression)
+        put(self._kernel, self._questions)
         return future
 
     def restart(self) -> None:

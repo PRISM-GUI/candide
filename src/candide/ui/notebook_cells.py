@@ -52,6 +52,8 @@ class Acts:
     open_place: Callable[[CellView, str, str], None]
     bases: Callable[[CellView], list[pathlib.Path]]
     complete: Callable[[CellView, int, int], list]
+    completed: Callable[[CellView, tuple], None]
+    about: Callable[[CellView, tuple], str]
     hover: Callable[[CellView, int, int], str | None]
     answer: Callable[[CellView, str], None]
     ask_agent: Callable[[CellView, Conflict], None]
@@ -87,6 +89,8 @@ class CellView:
         self.code.observe_caret(lambda _at: acts.moved(self))
         self.code.set_phantom_click(self._take_side)
         self.code.set_completer(lambda line, byte: acts.complete(self, line, byte))
+        self.code.observe_completing(lambda item: acts.completed(self, item))
+        self.code.set_completion_about(lambda item: acts.about(self, item), markdown=True)
         self.code.set_hover(lambda line, byte: acts.hover(self, line, byte), markdown=True)
         self.code.observe(lambda *_: None if self._loading else acts.typed(self))
 
@@ -155,6 +159,7 @@ class CellView:
         if language != self._language:
             self._language = language
             self.code.set_language(language)
+            self.code.set_completes_after([] if self.is_text else [".", "$"] if language == "r" else ["."])
             self.code.set_semantic_spans([])
             self.code.set_inlay_hints([])
             self.code.set_wrap(wraps("cell.md" if self.is_text else "cell.py", self._window.core.settings.current.wrap))

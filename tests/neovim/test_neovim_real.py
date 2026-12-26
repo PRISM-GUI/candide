@@ -367,6 +367,8 @@ def test_words_typed_ask_for_completions(window):
     assert w.completed == ["a.py"]
     w.type(" ")
     assert w.completed == ["a.py"]
+    w.type(".")  # the window looks whether a member's name follows
+    assert w.completed == ["a.py"] * 2
 
 
 def test_the_lines_in_sight_are_the_same(window):

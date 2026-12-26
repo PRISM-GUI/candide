@@ -61,7 +61,12 @@ def from_code(text: str, width: int) -> str:
     """A piece of code as a snippet: without its margin, with a tab for each step of indentation (it becomes the file's own),
     and with what means something in a snippet written as itself."""
     plain = textwrap.dedent(text).strip("\n")
-    return "\n".join(_with_tabs(re.sub(r"([\\$}])", r"\\\1", line), width) for line in plain.split("\n"))
+    return "\n".join(_with_tabs(escaped(line), width) for line in plain.split("\n"))
+
+
+def escaped(text: str) -> str:
+    """What means something in a snippet, written as itself."""
+    return re.sub(r"([\\$}])", r"\\\1", text)
 
 
 def _with_tabs(line: str, width: int) -> str:

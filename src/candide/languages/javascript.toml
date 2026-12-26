@@ -1,6 +1,7 @@
 name = "javascript"
 display = "JavaScript and TypeScript"
 patterns = ["*.js", "*.mjs", "*.cjs", "*.jsx", "*.ts", "*.mts", "*.cts", "*.tsx"]
+members = ["."]
 ids = { "*.tsx" = "typescriptreact", "*.jsx" = "javascriptreact", "*.ts" = "typescript", "*.[mc]ts" = "typescript" }
 run = ["{node}", "{path}"]
 

@@ -2,6 +2,7 @@
 
 import collections
 import itertools
+from collections.abc import Iterable
 
 from candide.core.code_model import TextEdit
 from candide.core.location import Position
@@ -26,6 +27,12 @@ def apply_edits(text: str, edits: list[TextEdit]) -> str:
         end = _offset(lines, offsets, edit.range.end)
         text = text[:start] + edit.new_text + text[end:]
     return text
+
+
+def still_fit(edits: Iterable[TextEdit], old: str, new: str, line: int) -> bool:
+    """Whether they are all above `line`, where the text is as it was."""
+    last = max((edit.range.end.line + (edit.range.end.character > 0) for edit in edits), default=0)
+    return last <= line and old.split("\n", last)[:last] == new.split("\n", last)[:last]
 
 
 _READ_LINES = 5000  # a long file is indented as its beginning is

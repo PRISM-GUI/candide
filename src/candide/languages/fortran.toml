@@ -4,6 +4,7 @@ patterns = [
   "*.f90", "*.f95", "*.f03", "*.f08", "*.f18", "*.for", "*.ftn", "*.f", "*.fpp",
   "*.F90", "*.F95", "*.F03", "*.F08", "*.F18", "*.FOR", "*.FTN", "*.F", "*.FPP",
 ]
+members = ["%"]
 compile = ["gfortran", "-g", "-fbacktrace", "-J", "{made}", "-o", "{exe}", "{path}"]
 
 [[servers]]

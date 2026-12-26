@@ -22,6 +22,7 @@ from candide.ui.block_pictures import BlockPictures
 from candide.ui.cell_results import Calls, CellResults, cell_of
 from candide.ui.console import History
 from candide.ui.context_menus import selected_lines
+from candide.ui.editor_lsp import line_of
 from candide.ui.notebook_kernels import state_of
 from candide.ui.script_debug import CellDebugging
 
@@ -155,7 +156,8 @@ class ScriptResults:
             lambda: (
                 vb.hstack(lambda: (vb.widget(script.state), vb.spacer(), *(vb.widget(tool) for tool in script.tools.values()))),
                 vb.vstack(lambda: vb.scroll(cells, scrollbar="always")),
-                vb.widget(script.line),
+                vb.code_editor(script.line, minimap=False, grows=True, tinted=True),
+                vb.when_empty("Try a line with what is in memory"),
             )
         )
 
@@ -165,10 +167,12 @@ class ScriptResults:
             make = lambda what, made: self.w.new_field(made, f"script_{self._made}_{what}")
             tools = {act: make(f"tool{at}", prism.button(icon, flat=True, tooltip=words)) for at, (act, icon, words) in enumerate(_TOOLS)}
             session = Session(lambda hear: self._start_kernel(script, hear), self.w._post, lambda: self._changed(script), lambda cell: self._file_of(script, cell))
-            line = make("line", prism.text_field("", placeholder="Try a line with what is in memory"))
+            line = self.w.new_document("")
+            line.set_language("python")
+            line.set_completes_after(["."])
+            line.set_completer(lambda at, byte: self.w._kernel_names.with_those_of(session, [], line, line.text, at, byte))
+            line.set_key_handler(lambda kind, value: kind == "key" and self._pressed_in_line(script, value))
             script = _Script(path, make("shown", prism.field(False)), make("state", prism.label("")), make("cells", prism.list_field([])), tools, session, line)
-            line.on_submit(lambda text: self._try(script, text))
-            line.on_key(lambda key: self._recall(script, key))
             for act, tool in tools.items():
                 tool.observe(lambda _clicks, act=act: self._actions[act](script))
             self._scripts[path] = script
@@ -360,7 +364,7 @@ class ScriptResults:
         """A line that is not in the script, nor written there."""
         if code.strip() and self._start(script, lambda: [self._try_of(script, code)]):
             script.history.add(code)
-            script.line.value = ""
+            script.line.set_text("")
 
     def _try_of(self, script: _Script, code: str) -> _Run:
         if len(script.tries) >= _MOST_TRIES:
@@ -370,11 +374,29 @@ class ScriptResults:
         script.tries.append(run)
         return run
 
-    def _recall(self, script: _Script, key: str) -> bool:
-        if key not in ("Up", "Down"):
+    def _pressed_in_line(self, script: _Script, key: str) -> bool:
+        """Shift+Enter breaks the line; Up and Down go through its lines first."""
+        text, at = script.line.text, script.line.caret[0]
+        if key == "Enter":
+            self._try(script, text)
+        elif key == "Up" and at == 0:
+            self._write_line(script, script.history.older(text))
+        elif key == "Down" and at == text.count("\n"):
+            self._write_line(script, script.history.newer())
+        else:
             return False
-        script.line.value = script.history.older(script.line.value) if key == "Up" else script.history.newer()
         return True
+
+    def _write_line(self, script: _Script, text: str) -> None:
+        script.line.set_text(text)
+        script.line.set_caret(text.count("\n"), len(text.rpartition("\n")[2].encode()))
+
+    def with_kernel_names(self, path: str, known: list[tuple], line: int, byte: int) -> list[tuple]:
+        """The completions of the script, and what its kernel adds."""
+        if (script := self._scripts.get(path)) is None:
+            return known
+        document = self.w._documents[path]
+        return self.w._kernel_names.with_those_of(script.session, known, document, line_of(document.text, line), 0, byte)
 
     def run_cells(self, path: str, places: Sequence[int]) -> list[_Run]:
         """Of an open script: what runs, or is going to."""
@@ -575,7 +597,7 @@ class ScriptResults:
 
     def _go_to(self, script: _Script, run: _Run) -> None:
         if script.has_tried(run):
-            script.line.value = run.piece.text
+            self._write_line(script, run.piece.text)
             script.line.focus()
             return
         self.w._go_to_line(script.path, (run.now or run.piece).first)

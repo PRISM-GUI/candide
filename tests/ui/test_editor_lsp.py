@@ -11,6 +11,7 @@ from candide.core.workspace import Workspace
 from candide.ui.editor_lsp import (
     EditorLsp,
     byte_position,
+    completion_items,
     is_outside,
     location_at,
     mark_kind,
@@ -111,12 +112,16 @@ class _Document:
     def __init__(self):
         self.hover_refreshes = 0
         self.completion_refreshes = 0
+        self.about_refreshes = 0
 
     def refresh_hover(self):
         self.hover_refreshes += 1
 
     def refresh_completion(self):
         self.completion_refreshes += 1
+
+    def refresh_completion_about(self):
+        self.about_refreshes += 1
 
 
 def _lsp(tmp_path):
@@ -155,16 +160,52 @@ def test_completions_are_converted_to_editor_items(tmp_path):
 
     assert lsp.completions("a.py", document, 1, 5) == []
     provider.pending[0].set_result(
-        [Completion("path", "", "module"), Completion("join", "join($1)$0", "str", snippet=True)]
+        [Completion("path", "", "module"), Completion("join", "join($1)$0", "str", snippet=True, replaces=_range(1, 2, 1, 5))]
     )
     for call in posted:
         call()
 
     assert document.completion_refreshes == 1
     assert lsp.completions("a.py", document, 1, 5) == [
-        ("path", "path", "module", False),
-        ("join", "join($1)$0", "str", True),
+        ("path", "path", "module", False, None, False),
+        ("join", "join($1)$0", "str", True, (3, 0), False),
     ]
+
+
+def test_what_a_completion_is_is_asked_for_once(tmp_path):
+    lsp, provider, _documents, posted = _lsp(tmp_path)
+    document, asked = _Document(), []
+
+    def about(path, completion):
+        asked.append((path, completion.label))
+        provider.pending.append(concurrent.futures.Future())
+        return provider.pending[-1]
+
+    def run():
+        while posted:
+            posted.pop(0)()
+
+    provider.completion_about_async = about
+    lsp.completions("a.py", document, 1, 5)
+    provider.pending[0].set_result([Completion("path", about="A *module*."), Completion("join", about_later=1), Completion("sep")])
+    run()
+    lsp.completions("a.py", document, 1, 5)
+    said = lambda label: lsp.about("a.py", document, (label, label, "", False))  # noqa: E731
+    assert (said("path"), said("sep"), said("a snippet"), asked) == ("A *module*.", "", "", [])
+    assert said("join") == said("join") == "" and asked == [("a.py", "join")]
+    provider.pending[-1].set_result("Joins.")
+    run()
+    assert document.about_refreshes == 1 and said("join") == "Joins." and len(asked) == 1
+
+
+def test_what_a_completion_replaces_is_counted_in_bytes_from_the_caret():
+    def around(*places):
+        return completion_items([Completion("a", replaces=_range(*places))], '\nd["é𝄞k"]', 1, 10)[0][4]
+
+    assert around(1, 2, 1, 8) == (8, 1)
+    assert around(1, 7, 1, 7) == (0, 0)
+    assert around(1, 8, 1, 8) is None  # not at the caret
+    assert around(0, 0, 1, 8) is None  # two lines
 
 
 def test_forget_drops_the_cache(tmp_path):

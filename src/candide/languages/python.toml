@@ -1,5 +1,6 @@
 name = "python"
 patterns = ["*.py", "*.pyi"]
+members = ["."]
 highlight = "python"
 # -u: a pipe would otherwise hold the output back until the program ends
 run = ["{python}", "-u", "{path}"]

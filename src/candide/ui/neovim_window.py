@@ -287,7 +287,8 @@ class NeovimSide:
         return editor_keys.in_sight(self.w._documents[path])
 
     def complete(self, path: str) -> None:
-        editor_keys.complete(self.w._documents[path])
+        language = self.w.core.languages.for_path(path)
+        editor_keys.complete(self.w._documents[path], tuple(language.members) if language is not None else ())
 
     def mode(self, letter: str, name: str) -> None:
         several = self._session is not None and self._session.shown is not None and self._types_at_several_places(self._session.shown)

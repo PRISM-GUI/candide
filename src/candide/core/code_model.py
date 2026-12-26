@@ -1,18 +1,10 @@
 import concurrent.futures
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from candide.core.documents import Documents
 from candide.core.location import Location, Position, Range
-
-
-@dataclass(frozen=True)
-class Completion:
-    label: str
-    insert: str = ""
-    detail: str = ""
-    snippet: bool = False  # `insert` has places to fill in: "for ${1:x} in ${2:xs}:$0"
 
 
 @dataclass(frozen=True)
@@ -40,6 +32,19 @@ class TextEdit:
     path: str
     range: Range  # LSP positions: line and UTF-16 character, like Location
     new_text: str
+
+
+@dataclass(frozen=True)
+class Completion:
+    label: str
+    insert: str = ""
+    detail: str = ""
+    snippet: bool = False  # `insert` has places to fill in: "for ${1:x} in ${2:xs}:$0"
+    replaces: Range | None = None  # the text around the caret, `"a-k"` with its quotes; None: the word typed
+    edits: tuple[TextEdit, ...] = ()  # what the name needs elsewhere: its import, for the text it was offered in
+    asked_later: object = field(default=None, compare=False, repr=False)  # of the provider, which knows the edits once asked
+    about: str = ""  # its signature and its documentation, in Markdown
+    about_later: object = field(default=None, compare=False, repr=False)  # of the provider, which knows `about` once asked
 
 
 @dataclass(frozen=True)
@@ -141,6 +146,10 @@ class CodeProvider(Protocol):
     def completions_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[Completion]]: ...
+
+    def completion_edits_async(self, path: str, completion: Completion) -> concurrent.futures.Future[list[TextEdit]]: ...
+
+    def completion_about_async(self, path: str, completion: Completion) -> concurrent.futures.Future[str]: ...
 
     def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]: ...
 
@@ -262,6 +271,16 @@ class CodeModel:
         if provider is None:
             return _answered([])
         return provider.completions_async(loc)
+
+    def completion_edits_async(self, path: str, completion: Completion) -> concurrent.futures.Future[list[TextEdit]]:
+        """The edits of one that has `asked_later`."""
+        provider = self._provider(Location(path, Range(Position(0, 0), Position(0, 0))))
+        return provider.completion_edits_async(path, completion) if provider is not None else _answered([])
+
+    def completion_about_async(self, path: str, completion: Completion) -> concurrent.futures.Future[str]:
+        """The `about` of one that has `about_later`."""
+        provider = self._provider(Location(path, Range(Position(0, 0), Position(0, 0))))
+        return provider.completion_about_async(path, completion) if provider is not None else _answered("")
 
     def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]:
         provider = self._provider(loc)

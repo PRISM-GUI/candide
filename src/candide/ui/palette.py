@@ -35,6 +35,7 @@ _ALSO = {
     "Extract Variable": "refactor introduce constant local",
     "Extract Function": "refactor extract method",
     "Inline Variable": "refactor replace by its value remove",
+    "Document the Function": "docstring doxygen jsdoc comment numpydoc parameters",
     "Run Cell": "jupyter script interactive",
     "Debug Cell": "breakpoint step jupyter script",
     "Save as a Notebook": "export convert ipynb jupyter",

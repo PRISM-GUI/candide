@@ -84,6 +84,7 @@ class Language:
     compile: list[str] = field(default_factory=list)
     # Beside the code (settings, build files): nobody is told that its server is missing, and no search starts it.
     aside: bool = False
+    members: list[str] = field(default_factory=list)  # what is written before a member's name: the completions open after it
     ids: dict[str, str] = field(default_factory=dict)  # what the protocol calls the files of a pattern, when not `name`
 
     @property

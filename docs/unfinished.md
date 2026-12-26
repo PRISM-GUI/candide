@@ -87,11 +87,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Notebooks
 
-- Another kernel (R, Julia) needs `jupyter_client` in the project's Python, and gets no completions, hover or problems. Tried with a
-  bash kernel only. One that is inside the project must be chosen again in each window.
+- Another kernel (R, Julia) needs `jupyter_client` in the project's Python, and gets no hover or problems; its completions are
+  those the kernel knows, once it runs. Tried with a bash kernel only. One that is inside the project must be chosen again in each window.
 - Widgets and plots in JavaScript do not show. Formulas are not numbered.
-- The Variables panel: of a Python kernel only. Of an object of a class it does not know it says the type, since reading more would run the class's code. The line under a
-  script's results has no completions.
+- The Variables panel: of a Python kernel only. Of an object of a class it does not know it says the type, since reading more would run the class's code.
 - A name renamed in a cell (F2) stays in the lines only IPython reads (`%time f()`), and the status bar says so. The problems of a notebook are
   known while it is open only.
 - In a review a notebook's text cells have no colours with a PRISM that has `set_semantic_spans`, those of its code before. Beside Keep and Drop its

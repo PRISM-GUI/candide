@@ -45,6 +45,7 @@ from candide.lsp.text_change import text_change
 _LOGGER = logging.getLogger(__name__)
 
 _REQUEST_TIMEOUT = 10.0
+_SIGNATURE = 12  # characters: a shorter detail, a type or a module, is read whole in the list
 _MOST_NOTE = 200  # characters of what a function says of itself
 _KILL_SECONDS = 2.0
 _FIRST_LOOK_SECONDS = 120.0  # a server has read a large project by then
@@ -331,7 +332,7 @@ class LspSession:
             ),
             None,
         )
-        return _completions(result)
+        return _completions(result, self._uri(loc.path), self._path)
 
     def definition_async(
         self, loc: Location
@@ -358,9 +359,27 @@ class LspSession:
             lambda client: client.text_document_completion_async(
                 self._completion_params(loc)
             ),
-            _completions,
+            lambda result: _completions(result, self._uri(loc.path), self._path),
             [],
         )
+
+    def completion_edits_async(self, path: str, completion: Completion) -> concurrent.futures.Future[list[TextEdit]]:
+        return self._request_async(
+            lambda client: client.completion_item_resolve_async(completion.asked_later),
+            lambda item: _text_edits(self._uri(path), item.additional_text_edits or (), self._path),
+            [],
+        )
+
+    def completion_about_async(self, path: str, completion: Completion) -> concurrent.futures.Future[str]:
+        item = completion.about_later
+
+        async def request(client: _Client) -> types.CompletionItem | None:
+            provider = self._capabilities.completion_provider if self._capabilities is not None else None
+            # rust-analyzer answers for what has `data`, though it says it does not
+            asked = provider is not None and (provider.resolve_provider or item.data is not None)
+            return await client.completion_item_resolve_async(item) if asked else None
+
+        return self._request_async(request, lambda found: _documentation(found or item, path), "")
 
     def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]:
         async def request(client: _Client) -> types.SignatureHelp | None:
@@ -1038,7 +1057,10 @@ class LspSession:
                     ),
                     completion=types.CompletionClientCapabilities(
                         completion_item=types.ClientCompletionItemOptions(
-                            snippet_support=True
+                            snippet_support=True,
+                            # rust-analyzer offers what is not imported only to one that can ask for it
+                            resolve_support=types.ClientCompletionItemResolveOptions(["additionalTextEdits", "documentation", "detail"]),
+                            documentation_format=[types.MarkupKind.Markdown, types.MarkupKind.PlainText],
                         )
                     ),
                     signature_help=types.SignatureHelpClientCapabilities(
@@ -1214,13 +1236,12 @@ class LspSession:
         if self._stopping or client is None or loop is None or loop.is_closed():
             _answer(future, default)
             return future
-        try:
-            source = asyncio.run_coroutine_threadsafe(make(client), loop)
-        except RuntimeError:
-            _answer(future, default)
-            return future
         with self._pending_lock:
             self._pending.append((future, default))
+        request = make(client)
+
+        def start() -> None:  # run_coroutine_threadsafe would send it a turn later: after a change that was made after it
+            asyncio.eager_task_factory(loop, request).add_done_callback(finished)
 
         def finished(done: asyncio.Future) -> None:
             if done.cancelled():
@@ -1245,7 +1266,11 @@ class LspSession:
                 value = default
             self._settle(future, value)
 
-        source.add_done_callback(finished)
+        try:
+            loop.call_soon_threadsafe(start)
+        except RuntimeError:
+            request.close()
+            self._settle(future, default)
         return future
 
     def _settle(
@@ -1493,11 +1518,36 @@ def _first_words(documentation: str | types.MarkupContent | None) -> str:
     return words if len(words) <= _MOST_NOTE else f"{words[:_MOST_NOTE].rsplit(' ', 1)[0]}\u2026"
 
 
-def _completion(item: types.CompletionItem) -> Completion:
-    edit = item.text_edit
-    insert = getattr(edit, "new_text", None) or item.insert_text or item.label
+def _completion(item: types.CompletionItem, edits: tuple[TextEdit, ...], path: str) -> Completion:
+    label = item.label.lstrip("\u2022 ") or item.label  # clangd puts a dot before what needs an #include, a space before the others
+    insert = getattr(item.text_edit, "new_text", None) or item.insert_text or label
     snippet = item.insert_text_format == types.InsertTextFormat.Snippet
-    return Completion(label=item.label, insert=insert, detail=item.detail or "", snippet=snippet)
+    asked_later = item if item.data is not None and not edits else None  # rust-analyzer answers, though it says it does not
+    replaces = _range(item.text_edit) if isinstance(item.text_edit, types.TextEdit) else None
+    about = _documentation(item, path) if item.documentation else ""
+    return Completion(label, insert, _beside(item, edits), snippet, replaces, edits, asked_later, about, None if about else item)
+
+
+def _documentation(item: types.CompletionItem, path: str) -> str:
+    """In Markdown. The detail comes first when it is a signature: some servers put it in the documentation too."""
+    said = item.documentation
+    words = said if isinstance(said, str) else said.value if said is not None else ""
+    if words.strip() and getattr(said, "kind", types.MarkupKind.PlainText) == types.MarkupKind.PlainText:
+        words = _fenced(words.strip(), "text")
+    detail = item.detail or ""
+    signature = _fenced(detail, "python" if is_notebook(path) else pathlib.PurePath(path).suffix[1:])
+    return "\n\n".join(filter(None, (signature if len(detail) >= _SIGNATURE and detail not in words else "", words.strip())))
+
+
+def _fenced(text: str, language: str) -> str:
+    return f"```{language}\n{text.replace('```', "'''")}\n```"
+
+
+def _beside(item: types.CompletionItem, edits: tuple[TextEdit, ...]) -> str:
+    """Python's says "Auto-import" of each, and the module beside it."""
+    module = item.label_details.description if item.label_details else None
+    said = " ".join(dict.fromkeys(filter(None, (item.detail, module))))
+    return said or next((line.strip() for edit in edits for line in edit.new_text.splitlines() if line.strip()), "")
 
 
 def _coloured(data: list[int], kinds: list[str]) -> list[Coloured]:
@@ -1516,11 +1566,11 @@ def _hint(item: types.InlayHint) -> Hint:
     return Hint(_position(item.position), f"{before}{' '.join(said.split())}{after}")
 
 
-def _completions(result) -> list[Completion]:
+def _completions(result, uri: str, to_path: _Places) -> list[Completion]:
     if result is None:
         return []
-    items = result.items if isinstance(result, types.CompletionList) else result
-    return [_completion(item) for item in items]
+    items = sorted(result.items if isinstance(result, types.CompletionList) else result, key=lambda item: item.sort_text or item.label)
+    return [_completion(item, tuple(_text_edits(uri, item.additional_text_edits or (), to_path)), to_path(uri)) for item in items]
 
 
 def _text_edits(uri: str, items, to_path: _Places) -> list[TextEdit]:

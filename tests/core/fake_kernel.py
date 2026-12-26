@@ -8,6 +8,7 @@ import contextlib
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -28,6 +29,7 @@ class Out:
 
 real = sys.stdout
 answers = queue.Queue()
+ended = threading.Event()  # the input: nobody answers any more
 
 
 def say(what, **more):
@@ -50,6 +52,8 @@ def late(run, text):
 def ask(prompt="", password=False):
     say("ask", prompt=prompt, password=password)
     while answers.empty():
+        if ended.is_set():
+            os._exit(0)
         time.sleep(0.01)
     return answers.get()
 
@@ -62,6 +66,16 @@ def run(code, names, count):
     value = None if last is None else eval(compile(ast.Expression(last.value), "cell", "eval"), names)
     if value is not None:
         say("output", output={"output_type": "execute_result", "data": {"text/plain": repr(value)}, "metadata": {}, "execution_count": count})
+
+
+def complete(question, names):
+    """As ipykernel does, and nothing of a type."""
+    typed = question["code"][: question["at"]]
+    owner, dot, start = re.search(r"(?:(\w+)(\.))?(\w*)$", typed).groups()
+    known = dir(names.get(owner)) if dot else names
+    found = [name for name in known if name.startswith(start) and not name.startswith("_")]
+    at = question["at"]
+    say("told", number=question["number"], text=json.dumps({"names": found, "types": [None] * len(found), "start": at - len(start), "end": at}))
 
 
 def tell(question, names, own):
@@ -80,11 +94,12 @@ def listen(asked):
             _thread.interrupt_main()
         elif what["do"] == "answer":
             answers.put(what["text"])
-        elif what["do"] == "ask":
+        elif what["do"] in ("ask", "complete"):
             asked.put((what, None))
         else:
             asked.put((what["code"], what.get("profile")))
     asked.put(None)
+    ended.set()
 
 
 def main():
@@ -100,7 +115,7 @@ def main():
     while (what := asked.get()) is not None:
         code, profile = what
         if isinstance(code, dict):
-            tell(code, names, own)
+            complete(code, names) if code["do"] == "complete" else tell(code, names, own)
             continue
         count += 1
         try:

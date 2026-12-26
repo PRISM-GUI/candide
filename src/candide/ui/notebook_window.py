@@ -492,7 +492,7 @@ class NotebookSide:
             self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._pressed_in, self._build_tools,
             lambda view, block, page: self._pictures.show(self._tab_of(view).path, block, page), self._open_place,
             lambda view: [self._file(self._tab_of(view).path).parent, self._root],
-            self._complete, self._hover, self._answer,
+            self._complete, self._completed, self._about, self._hover, self._answer,
             self._ask_agent,
         )
         view = CellView(self.w, f"cell{len(self._views)}", acts)
@@ -615,7 +615,17 @@ class NotebookSide:
     def _complete(self, view: CellView, line: int, byte: int) -> list:
         code, tab = self._told_code(view), self._tab_of(view)
         own = self.w._snippets.offered(tab.book.language, view.code, line, byte) if tab is not None and tab.book is not None else []
-        return [*own, *(self.w._lsp.completions(code[0], view.code, code[1] + line, byte) if code else [])]
+        known = [*own, *(self.w._lsp.completions(code[0], view.code, code[1] + line, byte) if code else [])]
+        return self.w._kernel_names.with_those_of(tab.session, known, view.code, view.code.text, line, byte) if tab is not None and not view.is_text else known
+
+    def _completed(self, view: CellView, item: tuple) -> None:
+        tab = self._tab_of(view)
+        if tab is not None and tab.book is not None:
+            self.w._imports.taken(code_name(tab.path), item, lambda: code_of(tab.book.cells).text, self.edit_cells)
+
+    def _about(self, view: CellView, item: tuple) -> str:
+        code = self._told_code(view)
+        return self.w._lsp.about(code[0], view.code, item) if code else ""
 
     def _hover(self, view: CellView, line: int, byte: int) -> str | None:
         code = self._told_code(view)

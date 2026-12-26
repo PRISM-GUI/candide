@@ -89,7 +89,10 @@ C and C++ through clangd with the active build folder's `compile_commands.json`,
 [Languages](languages.md). Hover, go to
 definition and declaration, implementation (the methods that override this one, the classes made from this one: Ctrl+Alt+F12), type definition, references, symbols, rename, problems as you type, and the quick fixes and refactorings each server knows (Ctrl+.). One that creates, renames or deletes files is shown first, and Edit > Undo File Changes takes it back.
 Types, functions and macros have the colour the server gives them. "View > Types and Argument Names" shows, within the lines, what the
-code leaves out. A function picked from the completions brings its arguments: Tab goes from one to the next.
+code leaves out. The completions open as you type a name, after a dot (`->` and `::` in C++), and with Ctrl+Space. Beside the list is what the name picked is: its signature and its documentation, which
+the wheel scrolls. A function picked from the completions brings its arguments: Tab goes from one to the next. A name that is not
+imported yet is among them too, with where it comes from beside it: taking it adds the import, or the `#include`, at the top of the file. One Ctrl+Z
+takes both back (in TypeScript and Rust, two). In a notebook the import goes to the cell that has the others.
 
 While you scroll in a long function, its first line stays at the top of the editor, below that of its class. A click on it goes there.
 "View > Function Headers at the Top" turns this off. With Neovim's keys it is always off.
@@ -114,6 +117,11 @@ are found by [typos](https://github.com/crate-ci/typos), which Candide offers to
 of English rather than every word there is, so names and other languages are left alone. A `typos.toml` in the project is followed.
 
 ## Snippets
+
+"Edit > Document the Function" (Ctrl+K Ctrl+D, and in the list of Ctrl+.) writes the documentation of the function or the class at the caret, to fill in: Tab
+goes from one place to the next. In Python it has the parameters with their types, what is returned, yielded and raised, in the way of the
+file or of its folder: numpy's, Google's or Sphinx's (numpy's when nothing says). In C, C++, JavaScript and TypeScript it is a comment above, with
+`@param` or `\param`, `/** */` or `///` as the file does; in Rust and Go, a comment to write in.
 
 What you write often comes back under a short name. Select it, then "Edit > Insert Snippet…" and "New Snippet from the Selection…": give it a
 name, and the language it is for. From then on the name is in the completions while you type it, and in that list. `${1:name}` is a place
@@ -314,8 +322,12 @@ and say "changed since" when its code is no longer what ran. A click on a name g
 A text cell (`# %% [markdown]`, its lines written as comments) reads as a page among them. What a cell leaves in memory is there for the next ones, until "Restart Kernel". The edited files are saved before a cell runs.
 The results are back when the script is opened again, on this computer only and outside the project; "Clear All Results" forgets them.
 
-The line under the results tries something with what is in memory, without writing it in the script; Up and Down bring back the ones before, and so does a
-click on one's name. The **Variables** panel, at the bottom once a cell of a script or of a notebook has run, lists what is in memory: type, size, value. A
+The line under the results tries something with what is in memory, without writing it in the script: Enter runs it, Shift+Enter goes to a new line, Up and
+Down bring back the ones before, and so does a click on one's name.
+
+Once a cell has run, the completions also have what its kernel knows: the columns of a data frame (`table.pri`, `table["pri`), the keys of a dictionary, the
+names a cell made. It is so in a notebook, in a script with cells and in the line under its results, and for the kernels of other languages. A kernel that is
+running a cell is not asked. The **Variables** panel, at the bottom once a cell of a script or of a notebook has run, lists what is in memory: type, size, value. A
 double click opens an array, a data frame or a list as a table with its plot, which follows the cells that run.
 
 "Debug Cell" runs one cell under the debugger, with all that the cells before it left in memory. It stops at the breakpoints of the cell, or at its first

@@ -91,3 +91,31 @@ def test_a_variable_is_inlined_from_quick_fix(shown):
         app.press_keys(["Down", "Enter"])
         app.wait_until(lambda: window._documents["a.py"].text == "a = 1\nprint((a + 1) * 2)\n", 5)
         app.wait_until(lambda: window._documents["a.py"].caret == (1, 6) and window.status.value == "Inlined", 5)
+
+
+def test_a_function_is_documented_in_the_way_of_its_neighbours(shown):
+    window = shown({"a.py": "def f(side: int):\n    return side\n", "b.py": 'def g(a):\n    """It.\n\n    Args:\n        a: b\n    """\n'})
+    with prism.headless(window, timeout=20) as app:
+        _select(window, app, "a.py", (1, 4), (1, 4))
+        window._post(lambda: window._edit_chosen("Document the Function"))
+        document = window._documents["a.py"]
+        app.wait_until(lambda: "Args:" in document.text, 5)
+        app.type_text("Doubles.")
+        app.press_keys(["Tab"])
+        app.type_text("the side")
+        app.wait_until(lambda: "the side" in document.text, 5)
+        assert document.text == (
+            'def f(side: int):\n    """Doubles.\n\n    Args:\n        side (int): the side\n\n    Returns:\n        ...\n    """\n    return side\n'
+        )
+        window._post(lambda: window._edit_chosen("Document the Function"))
+        app.wait_until(lambda: "documented already" in window.status.value, 5)
+
+
+def test_the_quick_fixes_offer_to_document(shown):
+    window = shown({"a.cpp": "int area(int side) {\n"})
+    with prism.headless(window, timeout=20) as app:
+        _select(window, app, "a.cpp", (0, 5), (0, 5))
+        app.press_keys(["Ctrl+."])
+        app.wait_until(lambda: "Document the Function" in window.quick_results.to_list(), 5)
+        app.press_keys(["Enter"])
+        app.wait_until(lambda: window._documents["a.cpp"].text == "/**\n * What it does.\n * @param side ...\n * @return ...\n */\nint area(int side) {\n", 5)
