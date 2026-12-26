@@ -1,12 +1,15 @@
 """What one does with a build folder beside building in it, with the real Meson and CMake."""
 
+import contextlib
 import pathlib
 import shutil
 import subprocess
+import threading
 
 import pytest
 
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 
 pytestmark = pytest.mark.timeout(180)
 
@@ -45,6 +48,7 @@ def built(request, tmp_path):
     _git(root, "init", "-q")
     _git(root, "add", ".")
     _git(root, "commit", "-qm", "all")
+    Trust().trust(root)
     core = open_workspace(root)
 
     def run(command, /, **arguments):
@@ -94,6 +98,18 @@ def test_what_the_project_offers_before_it_is_set_up(built):
         assert next(option.value for option in choices.options if option.name == "warning_level") == "3"
 
 
+def test_meson_is_not_run_to_read_the_options_of_a_folder_nobody_trusts(tmp_path, monkeypatch):
+    (tmp_path / "meson.build").write_text(MESON)
+    (tmp_path / "gcc.ini").write_text("[binaries]\nc = 'gcc'\n")
+    core = open_workspace(tmp_path)
+    monkeypatch.setattr(core.runner, "run", lambda *_args, **_more: pytest.fail("a program was started"))
+    try:
+        choices = core.commands.run("meson.setup_choices")
+        assert choices.options == () and choices.native_files == ("gcc.ini",)
+    finally:
+        core.close()
+
+
 def test_a_folder_is_deleted_and_the_next_one_is_used(built):
     assert built("setup", name="c").exit_code == 0 and built.core.workspace.active_build.name == "c"
     built("delete_folder", name="c")
@@ -102,6 +118,27 @@ def test_a_folder_is_deleted_and_the_next_one_is_used(built):
         built("delete_folder", name="../demo")
     built("delete_folder", name="b")
     assert built("folders") == [] and built.core.workspace.active_build is None and (built.root / "hello.c").is_file()
+
+
+def test_a_folder_that_something_still_writes_in_is_deleted(built):
+    folder, stopped = built.root / "b", threading.Event()
+
+    def write() -> None:
+        while not stopped.is_set():
+            for number in range(50):
+                with contextlib.suppress(OSError):
+                    (folder / f"late{number}").write_text("x")
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        for _ in range(3):
+            built("delete_folder", name="b")
+            assert not folder.exists() and list(built.root.glob("*deleted*")) == []
+            assert built("setup", name="b").exit_code == 0
+    finally:
+        stopped.set()
+        writer.join()
 
 
 def test_a_link_to_a_build_folder_elsewhere_is_not_deleted(built, tmp_path):

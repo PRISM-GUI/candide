@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pathlib
 import re
-import shutil
+import tempfile
 
 from candide.core.files import project_text
 from candide.plugins.build_plugin import BuildPlugin
@@ -78,7 +78,10 @@ class SetUpPlugin(BuildPlugin):
         active = self._core.workspace.active_build
         if active is not None and active.name == name:
             self._jobs.cancel_all()
-        shutil.rmtree(self._inside(name))
+        there = self._inside(name)
+        # Aside first: ctest, a language server or a build that stops may still write in it, by its name.
+        with tempfile.TemporaryDirectory(prefix=f"{there.name}.deleted-", dir=there.parent, ignore_cleanup_errors=True) as aside:
+            there.rename(pathlib.Path(aside) / there.name)
         if self._activate(None if active is None or active.name == name else active.name) is None:
             self._core.post(lambda: self._core.workspace.set_active_build(None))
         return name

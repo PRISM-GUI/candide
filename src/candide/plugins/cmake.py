@@ -371,6 +371,8 @@ class CMakePlugin(SetUpPlugin):
         return name
 
     def _look_at(self, folder: pathlib.Path) -> None:
+        if not folder.is_dir():  # deleted meanwhile: asking would make it again
+            return
         self._ask(folder)
         self._list_tests(folder)
         self._publish(folder)

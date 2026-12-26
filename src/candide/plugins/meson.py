@@ -5,6 +5,7 @@ import shutil
 import sys
 
 from candide.core.files import save_text
+from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins import gcov_coverage
 from candide.plugins.meson_jobs import Finished, RunResult
@@ -195,8 +196,11 @@ class MesonPlugin(SetUpPlugin):
         return [*meson_program(), "dist", "-C", str(folder), "--no-tests"]
 
     def setup_choices(self) -> SetupChoices:
-        """The project's options with their defaults, and its machine files. Its meson.build is read, not run."""
+        """The project's options with their defaults, and its machine files. No option in a folder that is not trusted: Meson has to be
+        started there to tell them, and the panel asks by itself."""
         native, cross = machine_files(self._core.workspace.files(), self._own_text)
+        if not Trust().trusts(self._core.workspace.root):
+            return SetupChoices((), native, cross)
         argv = [*meson_program(), "introspect", "--buildoptions", "meson.build"]
         said = self._jobs.run("choices", argv, self._core.workspace.root, cancellable=False, channel=WRAPS_CHANNEL)
         options = meson_options(next((line for line in said.lines if line.startswith("[")), ""), self._own_text("meson.build") or "")

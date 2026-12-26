@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 import prism
 
+from candide.core.trust import Trust
 from candide.plugins.setup_choices import SetupChoices
 
 _LOGGER = logging.getLogger(__name__)
@@ -17,6 +18,7 @@ _NO_PRESET = "No preset"
 _MACHINE_FILES = [("Machine files", "*.ini *.txt"), ("All files", "*")]
 _TOOLCHAIN_FILES = [("Toolchain files", "*.cmake"), ("All files", "*")]
 _READING = "Reading the project's options\u2026"
+_UNTRUSTED = "The options of the project are listed here once the folder is trusted"
 _ASKED_ABOVE = ("buildtype", "debug", "optimization", "CMAKE_BUILD_TYPE")  # the kind of build says them
 
 
@@ -112,7 +114,7 @@ class SetupForm:
         w.setup_table.refresh()
         w.setup_has_options.value = bool(options)
         own = sum(option.section == "user" and ":" not in option.name for option in options)
-        w.setup_said.value = f"Options ({own} of the project)" if own else "Options" if options else ""
+        w.setup_said.value = f"Options ({own} of the project)" if own else "Options" if options else "" if Trust().trusts(w.core.workspace.root) else _UNTRUSTED
 
     def _preset_changed(self, name) -> None:
         self.w.setup_by_hand.value = name in (None, _NO_PRESET)
