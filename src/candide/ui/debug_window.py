@@ -3,13 +3,15 @@ values and exception in the editors."""
 
 from __future__ import annotations
 
+import prism
+
 from candide.core import debug_adapters, processes
 from candide.core.build_system import NO_TARGETS
 from candide.core.debugger import Frame, ThreadInfo
 from candide.plugins.build_model import SCRIPT
 from candide.plugins.debug import NoDebugger, language_of_running
 from candide.plugins.run import language_of_build
-from candide.ui import hints, panel_icons
+from candide.ui import hints, menus, panel_icons
 from candide.ui.console import History
 from candide.ui.debug_panel import open_thread
 from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception
@@ -23,6 +25,17 @@ _BREAKPOINT_ITEMS = {
     "Add Log Point\u2026": "log_message",
 }
 _MOST_COMMAND = 100
+# The bar over the code while a program is debugged: the window's button, its name in the menu, and whether it needs a
+# paused program.
+_STEPS = (
+    ("debug_continue", "Continue", True),
+    ("debug_pause", "Pause", False),
+    ("debug_step_over", "Step Over", True),
+    ("debug_step_into", "Step Into", True),
+    ("debug_step_out", "Step Out", True),
+    ("debug_restart", "Restart", False),
+    ("debug_stop", "Stop", False),
+)
 _BREAKPOINT_PROMPTS = {"condition": "Condition", "hit_condition": "Hit count", "log_message": "Log message"}
 
 
@@ -67,6 +80,9 @@ class DebugSide:
         self._selecting = False
         core.panels.add("debug", "Debug", self.build_panel, area="bottom", icon=panel_icons.DEBUG)
         core.panels.add("debug_console", "Debug Console", self.build_console, area="bottom", icon=panel_icons.DEBUG_CONSOLE)
+        for field, name, _paused in _STEPS:
+            getattr(window, field).observe(lambda _clicks, name=name: self.chosen(name))
+        self.set_keys(window._keys)
         window.debug_stack_source.changed = window.debug_stack.refresh
         window.debug_stack_source.on_loaded = self._thread_loaded
         window.debug_vars_source.changed = window.debug_vars.refresh
@@ -87,6 +103,28 @@ class DebugSide:
     def close(self) -> None:
         for unsubscribe in self._unsubscribers:
             unsubscribe()
+
+    def set_keys(self, keys: dict[str, str]) -> None:
+        for field, name, _paused in _STEPS:
+            key = keys.get(menus.id_of("debug_menu", name) or menus.id_of("run_menu", name), "")
+            self.w.set_tooltip(getattr(self.w, field), f"{name} ({prism.shortcut_text(key)})" if key else name)
+
+    def build_bar(self, vb) -> None:
+        # Built when it shows: its tooltips name the keys as they are then.
+        vb.visible_if(self.w.debugging, lambda: vb.hstack(lambda: self._build_steps(vb)))
+
+    def _build_steps(self, vb) -> None:
+        w = self.w
+        for field, _name, paused in _STEPS:
+            button = getattr(w, field)
+            if field == "debug_continue":  # one place for the two: only one of them makes sense
+                vb.visible_if(w.debug_paused, lambda button=button: vb.widget(button))
+            elif field == "debug_pause":
+                vb.visible_if(w.debug_running, lambda button=button: vb.widget(button))
+            elif paused:
+                vb.enabled_if(w.debug_paused, lambda button=button: vb.widget(button))
+            else:
+                vb.widget(button)
 
     def build_panel(self, vb):
         vb.vstack(lambda: (self._hint.build(vb), vb.hstack(lambda: self._build_columns(vb))))
@@ -148,7 +186,7 @@ class DebugSide:
             "Pause": "debug.pause",
             "Restart": "debug.restart",
             "Run to Cursor": "debug.run_to_cursor",
-            "Stop": "window.stop",
+            "Stop": "debug.stop",
             "Debug on the Board": "mcu.debug",
         }
         if label in commands:
@@ -292,6 +330,8 @@ class DebugSide:
             self.w.debug_vars_source.show(None)
             self.w.debug_watches_source.show(None)
         self.w.debug_paused.value = state.status == "paused"
+        self.w.debug_running.value = state.status not in ("idle", "ended", "paused")
+        self.w.debugging.value = self.w.debug_bar.value = state.status not in ("idle", "ended")
         self.w.status.value = state.text  # last: opening the file would show its name
 
     def _reveal_first_stop(self) -> None:

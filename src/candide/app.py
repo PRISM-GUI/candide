@@ -612,18 +612,7 @@ class _Window(prism.Model):
                 self._python and vb.popup(self.py_popup, self._python.build),
                 vb.popup(self.ro_popup, self._runs.build),
                 self._offers.build(vb),
-                vb.dock(
-                    self.layout,
-                    self._panels(),
-                    documents=self.open_files,
-                    document=self._build_document,
-                    title=self._tab_title,
-                    tooltip=self._tab_tooltip,
-                    tab_menu=self._tab_menu,
-                    on_tab_menu=self._tab_menu_chosen,
-                    start=(_START, "Start", self._start.build),
-                    current=self.current_file,
-                ),
+                vb.with_bar(self.debug_bar, lambda: self._build_dock(vb), lambda: self._debug.build_bar(vb)),
                 vb.status_bar(
                     lambda: (
                         vb.widget(self.start_button),
@@ -640,6 +629,20 @@ class _Window(prism.Model):
                     )
                 ),
             )
+        )
+
+    def _build_dock(self, vb) -> None:
+        vb.dock(
+            self.layout,
+            self._panels(),
+            documents=self.open_files,
+            document=self._build_document,
+            title=self._tab_title,
+            tooltip=self._tab_tooltip,
+            tab_menu=self._tab_menu,
+            on_tab_menu=self._tab_menu_chosen,
+            start=(_START, "Start", self._start.build),
+            current=self.current_file,
         )
 
     def save_current(self) -> None:
@@ -2168,6 +2171,7 @@ class _Window(prism.Model):
                     and _valid_layout(payload.get("layout"))
                 ):
                     self._saved_carets = _valid_carets(payload.get("carets"))
+                    self.debug_bar.place = _valid_place(payload.get("debug_bar"))
                     self._saved_current = payload.get("current")
                     places, layout, panels = _saved_places(payload), payload["layout"], self.core.panels
                     if not payload.get("tools_apart"):  # saved when a new panel could land among the files
@@ -2210,6 +2214,7 @@ class _Window(prism.Model):
                 "auto_open": self.layout.auto_open,
                 "places": self.layout.places,
                 "current": self.current_file.value,
+                "debug_bar": self.debug_bar.place,
                 "carets": {path: self._documents[path].caret for path in self.open_files.to_list() if path in self._documents},
             }
         )
@@ -2567,6 +2572,7 @@ class _Window(prism.Model):
             self._keys = keys
             self._menu_bar.set_keys(keys)
             self._start.set_keys(keys)
+            self._debug.set_keys(keys)
             self._terminals.keys_changed()
 
     def _workspace_changed(self, paths) -> None:
@@ -2791,6 +2797,13 @@ class _Window(prism.Model):
         self.caret_place.value = f"Ln {block + 1}, Col {column + 1}" + (f" ({more})" if more else "")
 
 
+def _valid_place(said: object) -> tuple[float, float]:
+    """Of the bar over the code; the file could be anyone's."""
+    if isinstance(said, list) and len(said) == 2 and all(type(part) in (int, float) and 0 <= part <= 1 for part in said):
+        return said[0], said[1]
+    return 0.5, 0.0
+
+
 def _is_markdown(path: str) -> bool:
     return path.lower().endswith((".md", ".markdown"))
 
@@ -2954,6 +2967,16 @@ def build_window(core: Core, initial=None) -> prism.Model:
         debug_console_lines = prism.document()
         debug_console_input = prism.text_field("", placeholder="Evaluate in the selected frame")
         debug_paused = prism.field(False)
+        debug_running = prism.field(False)
+        debugging = prism.field(False)  # paused or running
+        debug_bar = prism.floating_bar(shown=False)
+        debug_continue = prism.button(icons.debug_continue, primary=False, flat=True)
+        debug_pause = prism.button(icons.debug_pause, primary=False, flat=True)
+        debug_step_over = prism.button(icons.debug_step_over, primary=False, flat=True)
+        debug_step_into = prism.button(icons.debug_step_into, primary=False, flat=True)
+        debug_step_out = prism.button(icons.debug_step_out, primary=False, flat=True)
+        debug_restart = prism.button(icons.debug_restart, primary=False, flat=True)
+        debug_stop = prism.button(icons.debug_stop, primary=False, flat=True)
         build_lines = prism.document()
         wraps_lines = prism.document()
         run_lines = prism.document()

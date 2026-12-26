@@ -127,6 +127,9 @@ Breakpoints, stepping, variables and an expression console, through debugpy for
 Python, gdb or lldb-dap for C, C++, Rust and Fortran, and js-debug for JavaScript and TypeScript.
 "Debug a Running Program…" (or a right click on its row in the Monitor) joins one that hangs, say: it shows where it is, and goes on when you leave it.
 
+While a program is debugged, a bar over the code continues or pauses it, steps over, into and out of a function, restarts and
+stops it. Its buttons name their keys. Drag it by its dots; a double click there puts it back in the middle at the top.
+
 ## Profiles
 
 "Run > Profile File" runs the shown Python file, "Profile Target…" a compiled program (Linux, with `perf`), and shows where

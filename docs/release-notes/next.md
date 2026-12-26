@@ -5,6 +5,12 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Waves** closer to GTKWave: rows with colours, curves for numbers, marks, headings, values in hexadecimal, decimal, binary, octal or
   text. A value that has a name in the code shows it, as the states of a machine: from VHDL types, Verilog constants, SystemVerilog
   enumerations, packages and included files.
+- **Debugging** has its buttons over the code: continue or pause, step over, into and out, restart, stop. Drag the bar by its dots; it is found
+  again where you left it. "Debug > Stop" ends the debugged program only, no longer one that runs beside it.
+- **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
+  there. "View > Function Headers at the Top" turns it off.
+- **Tests** run again each time you save a file, if you tick "Run on save" in the Tests panel: what ran last, one test or all.
+- **"Go > Notes Left in the Code"** lists the TODO, FIXME and HACK notes of the project in the Search panel.
 - **Test benches** in Verilog can use modules in VHDL.
 - **Block diagram.** The logic inside a module as a schematic and its state machines as diagrams, with the names of the code, packages included. The system LiteX
   makes as a diagram: processor, memories and peripherals with their addresses. Without yosys, a button leads to what gets it.

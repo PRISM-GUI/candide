@@ -246,6 +246,59 @@ def test_continuing_clears_the_paused_line_and_the_end_is_in_the_status(long_pro
         window.close()
 
 
+def test_the_bar_over_the_code_shows_while_debugging_and_its_buttons_act(long_project, log):
+    window = _debugging(long_project)
+    try:
+        assert not window.debug_bar.value
+        with prism.headless(window, timeout=20) as app:
+            window._debug.debug_file()
+            _paused(window, app)
+            assert (window.debug_bar.value, window.debug_paused.value, window.debug_running.value) == (True, True, False)
+
+            window.debug_step_over.value += 1
+            app.wait_until(lambda: "next" in [said.get("command") for said in log()], 5)
+            _paused(window, app)
+
+            window.debug_stop.value += 1
+            app.wait_until(lambda: not window.debug_bar.value, 10)
+            assert not window.debug_paused.value
+    finally:
+        window.close()
+
+
+def test_the_bar_stops_the_debugged_program_only(long_project, monkeypatch):
+    window = _debugging(long_project)
+    ran = []
+    monkeypatch.setattr(window, "_run_command", lambda name, **_more: ran.append(name))
+    try:
+        window._debug.chosen("Stop")
+        assert ran == ["debug.stop"]
+    finally:
+        window.close()
+
+
+def test_the_bar_names_the_keys_and_follows_them(project):
+    window = _opened(project)
+    try:
+        window.debugging.value = window.debug_paused.value = window.debug_bar.value = True
+        assert {"Continue (F9)", "Step Over (F8)", "Step Into (F7)", "Step Out (Shift+F8)", "Restart", "Stop (Ctrl+F2)"} <= set(prism._tooltips(window))
+        window._debug.set_keys({**window._keys, "debug.step_over": "F10"})
+        assert "Step Over (F10)" in prism._tooltips(window)
+    finally:
+        window.close()
+
+
+def test_the_bar_is_found_again_where_it_was_left(project):
+    window = _opened(project)
+    window.debug_bar.place = (0.25, 0.5)
+    window.close()
+    window = _opened(project)
+    try:
+        assert window.debug_bar.place == (0.25, 0.5)
+    finally:
+        window.close()
+
+
 def test_the_program_output_shows_in_the_run_panel(long_project):
     window = _debugging(long_project)
     try:
