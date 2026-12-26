@@ -3,6 +3,7 @@ import time
 
 import pytest
 
+from candide.core import line_match
 from candide.core.line_match import lines_before, steps
 
 OLD = "a\nb\nc\nd\n"
@@ -89,9 +90,8 @@ def test_long_texts_that_differ_much_are_compared_at_once():
     assert time.process_time() - started < 1.0
 
 
-def test_a_long_text_that_is_new_costs_nothing_to_compare():
-    lines = [f"{n}" for n in range(400_000)]
-    started = time.process_time()
-    assert steps([], lines) == [("insert", 0, 0, 0, 400_000)] and steps(lines, []) == [("delete", 0, 400_000, 0, 0)]
-    assert steps(["other"], lines) == [("replace", 0, 1, 0, 400_000)]
-    assert time.process_time() - started < 0.4
+def test_a_long_text_that_is_new_is_not_compared_line_by_line(monkeypatch):
+    monkeypatch.setattr(line_match.difflib, "SequenceMatcher", lambda *_args, **_more: pytest.fail("difflib reads both to the end"))
+    lines = [f"{n}" for n in range(30_000)]
+    assert steps([], lines) == [("insert", 0, 0, 0, 30_000)] and steps(lines, []) == [("delete", 0, 30_000, 0, 0)]
+    assert steps(["other"], lines) == [("replace", 0, 1, 0, 30_000)]

@@ -223,10 +223,15 @@ def test_open_and_closed_terminals_follow_the_keys_the_user_chooses(window, monk
         window._post(lambda: window.tm_tabs.erase(0))
         app.wait_until(lambda: len(side._spare) == 1, 10)
         told = []
-        for shell in (*side._shells.values(), *side._spare):
-            monkeypatch.setattr(shell, "term", _Told(shell.term, told))
         chosen = window.core.settings.current.model_copy(update={"keys": {"window.terminal": "Ctrl+K"}})
-        window._post(lambda: window._apply_settings(chosen))
+
+        def choose() -> None:  # at once: the panel cannot be drawn with these stand-ins
+            with monkeypatch.context() as patch:
+                for shell in (*side._shells.values(), *side._spare):
+                    patch.setattr(shell, "term", _Told(shell.term, told))
+                window._apply_settings(chosen)
+
+        window._post(choose)
         app.wait_until(lambda: len(told) == 2, 10)
     assert all("Ctrl+K" in keys for keys in told)
 
