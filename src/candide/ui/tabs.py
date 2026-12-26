@@ -65,6 +65,8 @@ class TabsSide:
             except OSError as error:
                 w.status.value = f"cannot save {path}: {error.strerror or error}"
                 return False
+        if paths:
+            w._tests_after_save(paths)
         w.status.value = f"Saved {paths[0] if len(paths) == 1 else f'{len(paths)} files'}" if paths else "Nothing to save"
         return True
 

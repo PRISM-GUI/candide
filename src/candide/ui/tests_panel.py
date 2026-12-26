@@ -9,6 +9,7 @@ import shlex
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import COMPILED, TOOLCHAINS
 from candide.core.trust import Trust
+from candide.core.wrapping import wraps
 from candide.plugins.build_model import BuildModel
 from candide.plugins import cargo_tests, go_tests, node_tests
 from candide.plugins.cargo_tests import doc_place
@@ -54,6 +55,8 @@ class TestsSide:
         self._seen: dict[str, tuple[object, Tests]] = {}  # by who has them: of which folder, and their results then
         self._copy = copy
         self._running = 0
+        self._last: list[str] | None = None  # what the user ran last; None: all of them
+        self._wanted_again = False  # a file was saved while tests ran
         self._looking = False  # pytest is asked for the tests, none runs
         self._looked = False  # by itself, when the panel was first shown
         self._unfolded: set[int] = set()  # groups opened for a failure: the user may fold them again
@@ -113,6 +116,7 @@ class TestsSide:
                 vb.hstack(
                     lambda: (
                         vb.widget(w.tests_failed_only),
+                        vb.widget(w.tests_on_save),
                         vb.visible_if(w.tests_counted, lambda: vb.widget(w.tests_coverage)),
                     )
                 ),
@@ -212,6 +216,7 @@ class TestsSide:
 
     def run(self, ids: list[str] | None = None) -> None:
         """`ids`: tests, files or groups of them; all of them without."""
+        self._last = ids
         for runner in self._runners():
             chosen = None if ids is None else [id for id in ids if self._by_build(id) == (runner == _BUILD)]
             if chosen == []:
@@ -226,10 +231,21 @@ class TestsSide:
         if self.w._meson.has_folder(lambda: self._run_built(names, coverage)):
             self._start(f"{self._system}.test", names=names, **coverage)
 
+    def saved(self, paths: list[str]) -> None:
+        """By the user. When the box is ticked, what ran last runs again: after the run that goes on, if one does."""
+        if not self.w.tests_on_save.value or not self._known() or all(wraps(path, "prose") for path in paths):
+            return
+        if self._is_running():
+            self._wanted_again = True
+        else:
+            self.run(self._last)
+
     def run_failed(self) -> None:
+        failed = [test.id for test in self._known().values() if test.bad]
         if self._runners() == (_PYTEST,):
+            self._last = failed or None
             self._start("tests.run_failed")
-        elif failed := [test.id for test in self._known().values() if test.bad]:
+        elif failed:
             self.run(failed)
         else:
             self.w.status.value = "No failed test to run again"
@@ -243,6 +259,7 @@ class TestsSide:
             self._debug(id)
 
     def stop(self) -> None:
+        self._wanted_again = False
         for runner in self._runners():  # on the command worker: the build worker is running them
             self.w._run_command(f"{self._system}.cancel" if runner == _BUILD else "tests.stop")
 
@@ -277,6 +294,9 @@ class TestsSide:
         self.w.tests_busy.value = running
         self.w.tests_idle.value = not running
         self.refresh()
+        if self._wanted_again and not running:
+            self._wanted_again = False
+            self.run(self._last)
 
     def _at_caret(self) -> str | None:
         runners = self._runners()

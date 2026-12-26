@@ -9,6 +9,9 @@ a double-click goes to the line that failed; a right-click debugs it. "Run > Run
 (Ctrl+Alt+T) runs the one you are writing. The failures are in the Problems panel too, and agents
 have the same commands (`tests.run`, `tests.run_failed`, `tests.list`, `debug.test`).
 
+Tick "Run on save" and what ran last (all the tests, a file, one test, those that failed) runs again each time you save a file, until
+you take the tick away or close Candide. A page of text does not count.
+
 Tick "Coverage" to also see which lines the tests ran (the project's Python needs pytest-cov). The
 line numbers turn green for the lines run and red, with a stripe, for those no test ran. They show
 the last run: run one test and you see what it alone covers. A line you edit loses its colour, and

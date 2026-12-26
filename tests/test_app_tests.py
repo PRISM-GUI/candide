@@ -56,6 +56,45 @@ def test_run_all_then_a_double_click_goes_to_the_failing_line(window, tmp_path):
         assert window.status.value.startswith("1 passed")
 
 
+def test_what_ran_last_runs_again_when_a_file_is_saved(window, tmp_path):
+    with prism.headless(window, timeout=60) as app:
+        window._post(lambda: window._go_to_line("helper.py", 0))
+        app.wait_until(lambda: window.current_path == "helper.py", 10)
+        window._post(lambda: window._tests.run(["test_a.py::test_bad"]))
+        app.wait_until(lambda: window.tests_summary.value == "1 failed" and _done(window), 30)
+
+        window._post(lambda: (window._documents["helper.py"].replace((2, 11), (2, 17), "x == 1"), window.save_current()))
+        app.wait_until(lambda: not window._modified, 10)
+        assert _done(window) and window.tests_summary.value == "1 failed"  # the box is not ticked
+
+        window.tests_on_save.value = True
+        window._post(window.save_current)
+        app.wait_until(lambda: window.tests_summary.value == "1 passed" and _done(window), 30)  # that test alone
+
+
+def test_a_save_while_tests_run_runs_them_once_more_after(window, monkeypatch):
+    tests, ran = window._tests, []
+    with prism.headless(window, timeout=30) as app:
+        window._post(lambda: window._tests._start("tests.find"))
+        app.wait_until(lambda: tests._known() and _done(window), 20)
+        monkeypatch.setattr(tests, "run", lambda ids=None: ran.append(ids))
+        window.tests_on_save.value = True
+
+        def save_while_running():
+            monkeypatch.setattr(tests, "_running", 1)
+            tests.saved(["helper.py"]), tests.saved(["test_a.py"]), tests.saved(["README.md"])
+            assert ran == []
+            monkeypatch.setattr(tests, "_running", 0)
+            tests._show_running(), tests._show_running()
+
+        window._post(save_while_running)
+        app.wait_until(lambda: ran, 10)
+        window._post(lambda: tests.saved(["README.md"]))
+        window._post(lambda: ran.append("end"))
+        app.wait_until(lambda: "end" in ran, 10)
+        assert ran == [None, "end"]
+
+
 def test_the_test_at_the_caret_runs_alone(window):
     with prism.headless(window, timeout=60) as app:
         window._post(lambda: window._go_to_line("test_a.py", 4))

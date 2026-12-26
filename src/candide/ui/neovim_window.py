@@ -354,6 +354,7 @@ class NeovimSide:
             self._say("This file is not the project's: it is not edited here")
         elif path in self.w._documents:
             self.w._save_file(path)
+            self.w._tests_after_save([path])
 
     def reread(self, path: str) -> None:
         """`:e!`: the file as it is on the disk."""

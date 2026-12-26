@@ -2510,6 +2510,11 @@ class _Window(prism.Model):
         if self._path is None or self._path in self._library:
             return
         self._save_file(self._path)
+        self._tests_after_save([self._path])
+
+    def _tests_after_save(self, paths: list[str]) -> None:
+        if self._tests is not None:
+            self._tests.saved(paths)
 
     def _save_file(self, path: str) -> None:
         if self._notebooks.has(path):
@@ -3502,6 +3507,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
             False, "Coverage", tooltip="Also show in the editors which lines the tests ran"
         )
         tests_failed_only = prism.checkbox(False, "Failed only")
+        tests_on_save = prism.checkbox(False, "Run on save", tooltip="Each time you save a file, run again what ran last")
         tests_summary = prism.label("")
         tests_idle = prism.field(True)
         tests_by_pytest = prism.field(True)  # else Meson runs them
