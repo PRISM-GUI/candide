@@ -29,6 +29,30 @@ if args[:2] == ["core", "list"]:
     print(json.dumps({"platforms": [{"id": "arduino:avr", "installed_version": "1.8.8"}]}))
 elif args[:2] == ["board", "listall"]:
     print(json.dumps({"boards": [{"name": "Arduino Leonardo", "fqbn": "arduino:avr:leonardo"}]}))
+elif args[:2] == ["lib", "search"]:
+    needs = [{"name": "DHT sensor library"}]
+    print(json.dumps({"libraries": [
+        {"name": "DHTNEW", "latest": {"author": "Rob", "sentence": "Another DHT library"}},
+        {"name": "DHT sensor library", "latest": {"author": "Adafruit <info@adafruit.com>", "sentence": "For DHT11", "provides_includes": ["DHT.h"]}},
+        {"name": "Weather", "latest": {"dependencies": needs}},
+    ]}))
+elif args[:2] == ["lib", "list"]:
+    there = (here / "libraries").read_text().splitlines() if (here / "libraries").exists() else []
+    print(json.dumps({"installed_libraries": [{"library": {"name": name}} for name in there]}))
+elif args[:2] == ["lib", "install"]:
+    with open(here / "libraries", "a") as libraries:
+        print(args[-1], file=libraries)
+elif args[:2] == ["lib", "examples"]:
+    folder = here / "DHTtester"
+    folder.mkdir(exist_ok=True)
+    (folder / "DHTtester.ino").write_text("void setup() {}")
+    print(json.dumps({"examples": [{"library": {"name": "DHT sensor library", "examples": [str(folder)]}}]}))
+elif args[:2] == ["core", "install"]:
+    (here / "no_platform").unlink()
+elif args[0] == "compile" and (here / "no_platform").exists():
+    sys.exit("Error during build: Platform 'arduino:avr' not found: platform not installed")
+elif args[0] == "compile" and "DHT.h" in next(pathlib.Path(args[-1]).glob("*.ino")).read_text() and not (here / "libraries").exists():
+    sys.exit(f"{next(pathlib.Path(args[-1]).glob('*.ino'))}:1:10: fatal error: DHT.h: No such file or directory")
 elif args[0] == "compile":
     folder = pathlib.Path(args[-1]).resolve()
     main = folder / (folder.name + ".ino")
@@ -203,6 +227,39 @@ def test_without_arduino_cli_the_build_says_how_to_get_it(core, monkeypatch):
         core.commands.run("arduino.build")
     (check,) = [check for each in core.tool_checks for check in each()]
     assert check.missing and check.needed and isinstance(check.fix, (Typed, Page))
+
+
+def test_a_library_that_the_sketch_lacks_is_found_and_installed(core, tools):
+    sketch = core.workspace.root / "blink.ino"
+    sketch.write_text("#include <DHT.h>\n" + sketch.read_text())
+    run = core.commands.run
+    assert run("arduino.lacking").header == "" and run("arduino.build").exit_code != 0
+    lack = run("arduino.lacking")
+    assert lack.sure and str(lack.libraries[0]) == "DHT sensor library, by Adafruit: For DHT11"
+    assert run("arduino.install_library", name="DHT sensor library").exit_code == 0
+    assert [library.name for library in run("arduino.libraries") if library.installed] == ["DHT sensor library"]
+    assert run("arduino.build").exit_code == 0 and run("arduino.lacking").header == ""
+    assert [(each.library, each.name) for each in run("arduino.examples")] == [("DHT sensor library", "DHTtester")]
+
+
+@pytest.mark.parametrize("name", ["--git-url", "nobody's", "DHT sensor library@1.0", ""])
+def test_only_a_library_of_the_catalogue_is_installed(core, tools, name):
+    with pytest.raises(ArduinoError):
+        core.commands.run("arduino.install_library", name=name)
+    assert not [line for line in _asked(tools) if line.startswith("lib install")]
+
+
+def test_the_compiler_a_board_lacks_is_installed(core, tools):
+    (tools / "no_platform").touch()
+    run = core.commands.run
+    assert run("arduino.build").exit_code != 0 and run("arduino.lacking").platform == "arduino:avr"
+    assert run("arduino.install_compiler").exit_code == 0 and run("arduino.build").exit_code == 0
+    assert "core install --no-color arduino:avr" in _asked(tools)
+
+
+def test_the_boards_plugged_in_are_told_first(core):
+    boards = core.commands.run("arduino.boards")
+    assert next(iter(boards.items())) == ("arduino:avr:uno", "Arduino Uno  (plugged in)") and boards["arduino:avr:mega"] == "Arduino Mega 2560"
 
 
 def test_a_board_that_does_not_answer_is_helped(core, tools):

@@ -773,6 +773,7 @@ while True:
     method = message.get("method")
     if method == "initialize":
         capabilities = {"documentFormattingProvider": True, "documentRangeFormattingProvider": True} if formats else {}
+        capabilities |= {"referencesProvider": True, "declarationProvider": True, "workspaceSymbolProvider": True}
         if quick_fixes:
             capabilities["codeActionProvider"] = {"provided": True, "resolveProvider": True}
         if imports:
@@ -2334,5 +2335,31 @@ def test_what_a_server_asks_for_itself_is_accepted(tmp_path):
     try:
         assert _wait(lambda: log.exists() and log.read_text().count("\n") == 3)
         assert log.read_text().splitlines() == ['"accepted"'] * 3
+    finally:
+        server.stop()
+
+
+_ENDS_WHEN_ASKED = FAKE_SERVER.replace("    elif method == \"textDocument/didOpen\":", """    elif method in ("workspace/didChangeWatchedFiles", "workspace/symbol", "textDocument/references", "textDocument/declaration"):
+        with open(log, "a", encoding="utf-8") as opened:
+            opened.write("ended by " + method + "\\n")
+        break
+    elif method == "textDocument/didOpen":""", 1).replace('"result": {"capabilities": {}}', '"result": {"capabilities": {"workspaceSymbolProvider": True}}')
+
+
+@pytest.mark.timeout(30)
+def test_a_server_is_never_sent_what_makes_it_end(project):
+    script, log = project / "fake_server.py", project / "opened.log"
+    script.write_text(_ENDS_WHEN_ASKED)
+    cannot = ["workspace/didChangeWatchedFiles", "workspace/symbol"]
+    server = LspSession([sys.executable, str(script), str(log)], project, {}, lambda *_args: None, lambda _status: None, cannot=cannot)
+    try:
+        server.start()
+        server.open("a.py", "python", CONTENT, 0)
+        assert _wait(lambda: log.exists())
+        at = Location("a.py", Range(Position(0, 0), Position(0, 0)))
+        server.files_changed({"a.py": "Changed"})
+        assert [server.workspace_symbols_async("a").result(5), server.references_async(at).result(5), server.declaration_async(at).result(5)] == [[], [], []]
+        server.open("b.py", "python", "b = 2\n", 0)
+        assert _wait(lambda: len(log.read_text().splitlines()) == 2) and "ended" not in log.read_text()
     finally:
         server.stop()

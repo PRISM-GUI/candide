@@ -133,8 +133,10 @@ under the variables, then has each peripheral, its registers and their fields. O
   you plug it in the first time; the program made here lets the next ones in without the button. The build also leaves a `.uf2` file, to copy
   to the drive the board shows with BOOTSEL held.
 - **Arduino**: any folder with a sketch, `blink/blink.ino`, built and loaded by
-  [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/). `sketch.yaml` keeps the board: "Build > Board…" writes it there, from the
-  usual ones and those of the platforms you installed. "File > Set Up Tools…" gives the command that installs the board's compiler. The
+  [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/). The first build asks for the board, those plugged in first;
+  `sketch.yaml` keeps it, and "Build > Board…" changes it. When the board's compiler or a library (`DHT.h`) is missing, one line offers to install it and
+  to build again. "Build > Arduino Library…" lists all those of Arduino's catalogue, the most used first, and "Arduino Examples…" opens those of the
+  libraries you have, to copy from. The
   Board panel listens to the serial port at the speed of the sketch's `Serial.begin`. With several boards plugged in, open the port of the one to load there.
   With [arduino-language-server](https://github.com/arduino/arduino-language-server/releases) and `clangd` on your `PATH`, a sketch has
   completion, errors while you type and jumps to definitions, for the board the sketch names, once the folder is trusted. The `.cpp` and `.h` files

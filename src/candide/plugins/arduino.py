@@ -21,8 +21,9 @@ from candide.core.setup import Check, Typed, install, package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins.arduino_code import SketchCode
+from candide.plugins.arduino_shelf import Shelf
 from candide.plugins.arduino_sketch import (
-    FILE, ArduinoError, Board, board_of, installed_boards, installed_platforms, main_file, may_download, said_board, speed_of, usage, usual_boards, with_board,
+    FILE, ArduinoError, Board, NoBoard, board_of, installed_boards, installed_platforms, main_file, may_download, said_board, speed_of, usage, usual_boards, with_board,
 )
 from candide.plugins.build_model import BuildModel
 from candide.plugins.build_plugin import BuildPlugin, result_of
@@ -63,6 +64,7 @@ class ArduinoPlugin(BuildPlugin):
         self._root = core.workspace.root
         self._full = ""  # how full the chip is, as last built
         self._built_for: str | None = None  # what sketch.yaml said when the last build that went well began
+        self._shelf = Shelf(self._ask, self._install, self._known_board)
         super().__init__(core, _Build())
         core.commands.command("arduino.load", always_asks=True)(self.load)
         core.tool_checks.append(self._tool_checks)
@@ -81,6 +83,11 @@ class ArduinoPlugin(BuildPlugin):
             "model": (self.model, False),
             "boards": (self.boards, False),
             "use_board": (self.use_board, True),
+            "lacking": (self._shelf.lacking, False),
+            "libraries": (self._shelf.libraries, False),
+            "install_library": (self._shelf.install_library, True),
+            "install_compiler": (self._shelf.install_compiler, True),
+            "examples": (self._shelf.examples, False),
             "build": (self.build, True),
             "cancel": (self.cancel, False),
         }
@@ -92,9 +99,14 @@ class ArduinoPlugin(BuildPlugin):
     # Which board
 
     def boards(self) -> dict[str, str]:
-        """The boards a sketch can be for, the usual ones and those of the platforms arduino-cli has: names for arduino.use_board."""
+        """The boards a sketch can be for, those plugged in first, then the usual ones and those of the platforms arduino-cli has:
+        names for arduino.use_board."""
         there = installed_boards(self._ask(["board", "listall", "--json"]))
-        return {board.fqbn: board.title for board in [*usual_boards().values(), *there]}
+        plugged = {port.usb for port in ports() if port.usb}
+        found = {board.fqbn: board for board in [*there, *usual_boards().values()]}
+        in_order = [*usual_boards(), *(board.fqbn for board in there)]
+        here = [fqbn for fqbn in in_order if plugged & set(found[fqbn].usb)]
+        return {fqbn: found[fqbn].title + ("  (plugged in)" if fqbn in here else "") for fqbn in dict.fromkeys([*here, *in_order])}
 
     def use_board(self, board: str) -> str:
         """Write in sketch.yaml that the sketch is for `board`, by arduino-cli's name for it, as arduino:avr:uno."""
@@ -125,7 +137,7 @@ class ArduinoPlugin(BuildPlugin):
 
     def _known_board(self) -> Board:
         if (board := self._board()) is None:
-            raise ArduinoError(f"which board is this for? Build > Board\u2026 chooses it, and {FILE} keeps it")
+            raise NoBoard(f"which board is this for? Build > Board\u2026 chooses it, and {FILE} keeps it")
         return board
 
     def _read(self, path: pathlib.Path) -> str:
@@ -211,6 +223,7 @@ class ArduinoPlugin(BuildPlugin):
         argv = [self._program(), "compile", "--no-color", "--warnings", "more", "--jobs", str(self._most_at_once), "--build-path", str(self._root / _FOLDER), str(sketch)]
         said, started = self._read(sketch / FILE), time.monotonic()
         finished = self._jobs.run(_FOLDER, argv, self._root, cancellable=True, env=_IN_ENGLISH)
+        self._shelf.built(finished.lines if finished.exit_code else ())
         found = self._found(finished, sketch)
         self._replace_facts(BUILD_SOURCE, found)
         if not finished.cancelled:
@@ -244,6 +257,20 @@ class ArduinoPlugin(BuildPlugin):
         self._core.output.finish(run, "", "muted")
 
     # What is to install
+
+    def _install(self, arguments: list[str]) -> RunResult:
+        self._check_trusted()
+        argv = [self._program(), *arguments]
+        result = result_of(self._jobs.run(_FOLDER, argv, pathlib.Path.home(), cancellable=True, env=_IN_ENGLISH), command=" ".join(argv))
+        if result.exit_code == 0:
+            self._code.look_again()
+            self._core.post(self._read_libraries_again)
+        return result
+
+    def _read_libraries_again(self) -> None:
+        """The language server looks for them when it starts."""
+        if (server := self._core.code_model.provider_of("arduino")) is not None:
+            server.restart()
 
     def _ask(self, arguments: list[str]) -> str:
         """What arduino-cli answers, "" when it does not. Not from the project's folder, where some versions of it read a

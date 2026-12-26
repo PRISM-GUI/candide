@@ -27,6 +27,10 @@ class ArduinoError(ValueError):
     """What was asked cannot be done; the message says why."""
 
 
+class NoBoard(ArduinoError):
+    """The sketch does not say which board it is for."""
+
+
 @dataclass(frozen=True)
 class Board:
     fqbn: str  # arduino-cli's name for it: vendor:platform:board, and its options

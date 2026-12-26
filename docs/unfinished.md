@@ -301,7 +301,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   releases page. The .cpp and .h
   files beside a sketch have clangd with the board's headers, tried with an Uno only; a library installed in the terminal is seen there after
   a build, and a sketch with profiles has them after its first build. A folder of several sketches is not built: open the folder of one. A sketch in a
-  folder of another name, as an agent's copy, is built from a copy, made again each time. Libraries are installed in a terminal (`arduino-cli lib install`).
+  folder of another name, as an agent's copy, is built from a copy, made again each time. A sketch whose `sketch.yaml` has a profile takes only the libraries written there: Candide installs one, but does not write it in the profile.
 - FPGA tools: the download was tried on Linux only; there is no GHDL in it for Windows. Old copies are replaced when asked, never by themselves.
 
 ## PRISM

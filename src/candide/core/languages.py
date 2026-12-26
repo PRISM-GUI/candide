@@ -18,6 +18,7 @@ class Server:
     # It runs what the project brings or names, or asks the network what its files say. Each program without it has its
     # reason in tests/core/test_language_trust.py.
     trusted_only: bool = False
+    cannot: list[str] = field(default_factory=list)  # LSP methods that make it end, whatever it says of itself: never sent
 
     @property
     def installable(self) -> bool:

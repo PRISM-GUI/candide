@@ -621,6 +621,7 @@ class LspLanguage:
             self._publish_diagnostics,
             self._core.set_status,
             language=self._spec.language,
+            cannot=self._server().cannot,
         )
         session.start()
         self._watch_idle(IDLE_SECONDS)

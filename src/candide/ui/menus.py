@@ -142,6 +142,8 @@ BUILD_MENU = (
     Item("Build Folder\u2026", "window.choose_build_folder", needs="build_folders"),
     Item("Delete a Build Folder\u2026", "window.delete_build_folder", needs="build_folders"),
     Item("Board\u2026", "window.choose_board", needs="boards"),
+    Item("Arduino Library\u2026", "window.arduino_library", needs="boards"),
+    Item("Arduino Examples\u2026", "window.arduino_examples", needs="boards"),
     Item("Build Profile\u2026", "window.choose_build_profile", needs="profiles"),
     Item("Go Module\u2026", "window.choose_go_module", needs="modules"),
 )
@@ -344,6 +346,8 @@ _NOT_IN_MENUS = {
     "meson.delete_folder": "Deleting the build folder",
     "meson.select": "Choosing the build folder",
     "arduino.use_board": "Choosing the board",
+    "arduino.install_library": "Installing the library",
+    "arduino.install_compiler": "Installing the board's compiler",
     "cargo.select": "Choosing the build profile",
     "go.select": "Choosing the Go module",
     "meson.build_test": "Building the test",

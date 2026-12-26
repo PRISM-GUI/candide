@@ -114,6 +114,7 @@ from candide.ui.kept_versions import KeptVersions
 from candide.ui.tabs import TabsSide, reads_files
 from candide.ui.tidy_code import TidyCode
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
+from candide.ui.arduino_window import ArduinoSide
 from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
 from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
@@ -472,6 +473,7 @@ class _Window(prism.Model):
         self._setup_diagram_tabs()
         self._tests: TestsSide | None = None
         self._meson = MesonSide(self)
+        self._arduino = ArduinoSide(self)
         system = self._meson.system
         if system in WITH_TARGETS:
             core.panels.add(system, TITLES[system], self._meson.build_panel, area="right", icon=panel_icons.MESON)
@@ -905,6 +907,8 @@ class _Window(prism.Model):
 
     def _command_done(self, name: str, future, again: Callable[[], object] = lambda: None) -> None:
         self._busy = ""
+        if self._arduino.done(name, future, again):
+            return
         try:
             result = future.result()
         except tools.InstallError as error:  # the message names the server and pip's last line
@@ -1495,14 +1499,6 @@ class _Window(prism.Model):
         self._meson.refresh()
         self._start.project.refresh()
 
-    def _choose_arduino_board(self) -> None:
-        def offer(future) -> None:
-            boards = {f"{title}  {name}": name for name, title in future.result().items()}
-            self._choose(list(boards), lambda row: self._run_command("arduino.use_board", board=boards[row]), "Which board is the sketch for?")
-
-        asked = self._runner.submit(self.core.commands.run, "arduino.boards")
-        asked.add_done_callback(lambda future: self._post(lambda: offer(future)))
-
     def _build_chosen(self, label: str) -> None:
         if label in _NEED_FOLDER and not self._meson.has_folder(lambda: self._build_chosen(label)):
             return
@@ -1552,7 +1548,11 @@ class _Window(prism.Model):
                 "Which build folder is used from now on?",
             )
         elif label == "Board\u2026":
-            self._choose_arduino_board()
+            self._arduino.choose_board()
+        elif label == "Arduino Library\u2026":
+            self._arduino.choose_library()
+        elif label == "Arduino Examples\u2026":
+            self._arduino.choose_example()
         elif label == "Build Profile\u2026":
             self._choose(
                 self._meson.call("folders") or [],

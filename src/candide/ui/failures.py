@@ -25,7 +25,7 @@ _LAST = 200  # lines of a failed build in which the missing library is named
 _TEST = "test"  # where one test alone passed, whatever ran it
 _PANELS = {"build": "build", RUN_CHANNEL: "run", TESTS_CHANNEL: "run"}  # where a channel shows
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|ctest(\.exe)?)\b")
-_BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|(npm|pnpm|yarn|bun) run)(\.exe)?\b")
+_BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|arduino-cli(\.exe)? compile|(npm|pnpm|yarn|bun) run)(\.exe)?\b")
 _SETS_UP = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? (setup|configure)|cmake(\.exe)?['\"]? (-S|--preset|--fresh|-[DU]))\b")
 
 

@@ -7,7 +7,7 @@ import os
 import pathlib
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
 import attrs
@@ -98,6 +98,7 @@ def _converter():
 
 
 # Some servers end when one of these is refused. Every change of a file is sent, asked for or not; a question of the server gets no choice.
+_OFFERED_BY = {types.WORKSPACE_SYMBOL: "workspace_symbol_provider", types.WORKSPACE_EXECUTE_COMMAND: "execute_command_provider"}
 _ACCEPTED = ("window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability", "window/showMessageRequest")
 
 
@@ -174,8 +175,10 @@ class LspSession:
         on_diagnostics: Callable[[str, int | None, list[Diagnostic]], None],
         on_status: Callable[[str], None],
         language: str = "python",
+        cannot: Collection[str] = (),
     ):
         self._command = list(command)
+        self._cannot = frozenset(cannot)  # LSP methods never to send
         self._root = pathlib.Path(root).resolve()
         self._path = _Places(self._root)
         self._settings = dict(settings)
@@ -299,6 +302,8 @@ class LspSession:
 
     def files_changed(self, kinds: dict[str, str]) -> None:
         """Files changed on disk, each "Created", "Changed" or "Deleted": servers read a file that is not open once, then wait for this."""
+        if types.WORKSPACE_DID_CHANGE_WATCHED_FILES in self._cannot:
+            return
         params = types.DidChangeWatchedFilesParams(
             changes=[types.FileEvent(uri=self._uri(path), type=types.FileChangeType[kind]) for path, kind in kinds.items()]
         )
@@ -438,9 +443,7 @@ class LspSession:
         self, loc: Location
     ) -> concurrent.futures.Future[list[Location]]:
         return self._request_async(
-            lambda client: client.text_document_declaration_async(
-                self._declaration_params(loc)
-            ),
+            self._if_offered("declaration_provider", lambda client: client.text_document_declaration_async(self._declaration_params(loc))),
             lambda result: _locations(result, self._path),
             [],
         )
@@ -462,9 +465,7 @@ class LspSession:
         self, loc: Location
     ) -> concurrent.futures.Future[list[Location]]:
         return self._request_async(
-            lambda client: client.text_document_references_async(
-                self._reference_params(loc)
-            ),
+            self._if_offered("references_provider", lambda client: client.text_document_references_async(self._reference_params(loc))),
             lambda result: _locations(result, self._path),
             [],
         )
@@ -536,9 +537,7 @@ class LspSession:
         self, query: str
     ) -> concurrent.futures.Future[list[Symbol]]:
         return self._request_async(
-            lambda client: client.workspace_symbol_async(
-                types.WorkspaceSymbolParams(query=query)
-            ),
+            self._if_offered("workspace_symbol_provider", lambda client: client.workspace_symbol_async(types.WorkspaceSymbolParams(query=query))),
             lambda result: _workspace_symbols(result, self._path),
             [],
         )
@@ -781,6 +780,14 @@ class LspSession:
         """Whether the server has a type hierarchy."""
         return self._has("type_hierarchy_provider")
 
+    def _if_offered(self, capability: str, ask: Callable[[_Client], Awaitable]) -> Callable[[_Client], Awaitable]:
+        """`ask`, or no answer from a server that does not offer it: some end when they are asked all the same."""
+
+        async def request(client: _Client):
+            return await ask(client) if self._has(capability) else None
+
+        return request
+
     def _has(self, capability: str) -> bool:
         return bool(getattr(self._capabilities, capability, None))
 
@@ -952,6 +959,8 @@ class LspSession:
                 return
             result = await client.initialize_async(self._initialize_params())
             self._capabilities = result.capabilities
+            for method in self._cannot & _OFFERED_BY.keys():
+                setattr(self._capabilities, _OFFERED_BY[method], None)
             client.initialized(types.InitializedParams())
             if self._stopping:
                 await self._discard(client)

@@ -10,6 +10,8 @@ highlight = "cpp"
 name = "arduino-language-server"
 command = ["arduino-language-server"]
 get = "https://github.com/arduino/arduino-language-server/releases"
+# It offers the last two, but each of them ends it ("panic: unimplemented" in its lsp_server_ide.go), and so does the first.
+cannot = ["workspace/didChangeWatchedFiles", "workspace/symbol", "workspace/executeCommand"]
 trusted_only = true  # it has arduino-cli prepare a build, with what the sketch and its libraries name
 
 [[formatters]]
