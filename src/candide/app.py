@@ -489,7 +489,7 @@ class _Window(prism.Model):
         self._file_pages = FilePages(self)
         self._comparison = FileComparison(self)
         self._own_names = NamesOffered(self)
-        by_pytest = core.tests is not None and has_tests(core.workspace.files())
+        by_pytest = core.tests is not None and has_tests(core.workspace.root, core.workspace.files())
         if system in WITH_TESTS or by_pytest:
             self._tests = TestsSide(self, copy_text, system if system in WITH_TESTS else None, by_pytest)
         self._terminals = TerminalSide(self)

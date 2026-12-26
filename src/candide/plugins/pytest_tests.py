@@ -22,6 +22,8 @@ from candide.core.python_folder import python_folder
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored, project_python, vendored_folders, worktree_owner
 from candide.plugins import coverage_model
+from candide.plugins.hdl_cocotb import are_tests
+from candide.plugins.hdl_project import VERILOG, VHDL, language_of
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.maturin import rust_modules
 from candide.plugins.pytest_model import (
@@ -140,7 +142,9 @@ class PytestPlugin:
     def _look_again(self) -> None:
         with self._lock:
             files, self._stale = sorted(self._stale), set()
-        there = [file for file in files if (self._core.workspace.root / file).is_file()]
+        root = self._core.workspace.root
+        not_ours = _of_a_simulator(root, self._core.workspace.files())
+        there = [file for file in files if (root / file).is_file() and file not in not_ours]
         gone = set(files) - set(there)
         if gone:
             self._forget(gone)
@@ -187,7 +191,7 @@ class PytestPlugin:
         argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", "--color=yes", *going_on, *options]
         argv += _configured_below(root)
         if not chosen:
-            argv += [f"--ignore={folder}" for folder in vendored_folders(root)]
+            argv += [f"--ignore={path}" for path in (*vendored_folders(root), *_of_a_simulator(root, self._core.workspace.files()))]
         with tempfile.TemporaryDirectory(prefix="candide-tests-") as folder:
             report = pathlib.Path(folder) / "report.jsonl"
             report.touch()
@@ -376,8 +380,15 @@ def refuse_option(id: str) -> None:
         raise ValueError(f"{id!r} is an option, not a test")
 
 
-def has_tests(files: list[str]) -> bool:
-    return any(_TEST_FILE.fullmatch(pathlib.PurePosixPath(file).name) and not is_vendored(file) for file in files)
+def has_tests(root: pathlib.Path, files: list[str]) -> bool:
+    ours = {file for file in files if _TEST_FILE.fullmatch(pathlib.PurePosixPath(file).name) and not is_vendored(file)}
+    return bool(ours.difference(_of_a_simulator(root, files)))
+
+
+def _of_a_simulator(root: pathlib.Path, files: list[str]) -> list[str]:
+    if not any(language_of(file) in (VHDL, VERILOG) for file in files):
+        return []
+    return are_tests(root, [file for file in files if _HOLDS_TESTS.fullmatch(pathlib.PurePosixPath(file).name)])
 
 
 def activate(core: Core):

@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 
 from candide.core.workspace import names_a_project_file
+from candide.plugins import hdl_cocotb
 
 FILE = "fpga.toml"
 VHDL, VERILOG, PYTHON = "vhdl", "verilog", "python"  # Python: Amaranth and Migen, which make Verilog
@@ -65,6 +66,8 @@ class Bench:
     path: str
     line: int  # from 0
     module: str = ""  # in VHDL and Verilog, when `name` is another: two lessons of a course may each have a "tb"
+    design: str = ""  # the module that a file with cocotb's tests drives; none: which is not known
+    cocotb: bool = False
     proof: bool = False  # no test bench: a module whose assertions are proved, or a .sby file
 
     @property
@@ -73,7 +76,8 @@ class Bench:
 
     @property
     def unit(self) -> str:
-        return self.module or self.name
+        """What is simulated."""
+        return self.design or self.module or self.name
 
 
 def read_project(root: pathlib.Path) -> Project:
@@ -152,10 +156,18 @@ def in_language(paths: Iterable[str], language: str) -> list[str]:
 
 def benches(root: pathlib.Path, project: Project, read_text: ReadText) -> list[Bench]:
     found = [bench for path in files_of(root, project.tests) for bench in _benches_in(path, read_text(root / path) or "")]
+    if any(bench.cocotb for bench in found):
+        found = [replace(bench, design=_driven(root, project, bench.path, read_text)) if bench.cocotb else bench for bench in found]
     named = Counter(bench.name for bench in found)
     # In one design in VHDL or Verilog two modules of a name are a mistake, which the compiler says.
     apart = lambda bench: named[bench.name] > 1 and (bench.language == PYTHON or project.needs)
     return [replace(bench, name=_whole_name(bench.path), module=bench.name) if apart(bench) else bench for bench in found]
+
+
+def _driven(root: pathlib.Path, project: Project, path: str, read_text: ReadText) -> str:
+    files = [each for each in files_of(root, project.needs.get(path) or project.sources) if language_of(each) in (VHDL, VERILOG)]
+    modules = [name for each in files for name in modules_with_ports(each, read_text(root / each) or "")]
+    return hdl_cocotb.driven(path, modules, project.top, lambda name: read_text(root / name))
 
 
 def _whole_name(path: str) -> str:
@@ -209,6 +221,8 @@ def describes_hardware(text: str) -> bool:
 
 
 def _benches_in(path: str, text: str) -> list[Bench]:
+    if language_of(path) == PYTHON and (at := hdl_cocotb.first_test(text)) is not None:
+        return [Bench(pathlib.PurePath(path).stem, path, text.count("\n", 0, at), cocotb=True)]
     if language_of(path) == PYTHON:
         found = [(pathlib.PurePath(path).stem, _SIMULATES.search(text).start())] if simulates(text) else []
     elif language_of(path) == VHDL:

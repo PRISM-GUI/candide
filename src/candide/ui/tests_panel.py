@@ -14,6 +14,7 @@ from candide.plugins.build_model import BuildModel
 from candide.plugins import cargo_tests, go_tests, node_tests
 from candide.plugins.cargo_tests import doc_place
 from candide.plugins.compiler_output import shown
+from candide.plugins.hdl_cocotb import are_tests
 from candide.plugins.hdl_project import FILE as FPGA_FILE
 from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of, under, written_at
 from candide.plugins.pytest_tests import CHANNEL
@@ -54,6 +55,7 @@ class TestsSide:
         self._build_tests: Tests = {}
         self._seen: dict[str, tuple[object, Tests]] = {}  # by who has them: of which folder, and their results then
         self._copy = copy
+        self._simulates = False
         self._running = 0
         self._last: list[str] | None = None  # what the user ran last; None: all of them
         self._wanted_again = False  # a file was saved while tests ran
@@ -132,15 +134,20 @@ class TestsSide:
         same_folder = model is not None and self._model is not None and model.folder == self._model.folder
         self._build_tests = as_tests(model, self._build_tests if same_folder else {}, self.w.core.workspace.root)
         self._model = model
+        self._simulates = self._system == "fpga" and model is not None and self._has_simulations([test.path for test in model.tests if test.path])
         self.refresh()
+
+    def _has_simulations(self, paths: list[str]) -> bool:
+        """That pytest does not run: it does those of designs in Python."""
+        return any(not path.endswith(".py") for path in paths) or bool(are_tests(self.w.core.workspace.root, paths))
 
     def _runners(self) -> tuple[str, ...]:
         """Who has tests to show."""
         declares_none = self._model is not None and not self._model.tests
-        only_found = self._system == "fpga" and not (self.w.core.workspace.root / FPGA_FILE).is_file()  # among a Python project's own tests
+        only_found = self._system == "fpga" and not self._simulates and not (self.w.core.workspace.root / FPGA_FILE).is_file()  # among a Python project's own tests
         if self._system is None or ((declares_none or only_found) and self._pytest):
             return (_PYTEST,)
-        return (_BUILD, _PYTEST) if self._system in TOOLCHAINS and self._pytest else (_BUILD,)
+        return (_BUILD, _PYTEST) if (self._system in TOOLCHAINS or self._simulates) and self._pytest else (_BUILD,)
 
     def _tests_of(self, runner: str) -> Tests:
         return self._build_tests if runner == _BUILD else self.w.core.tests.known()

@@ -12,7 +12,7 @@ that make sense to that person) and for what the UI and UX can do better. Make C
 - [x] An Arduino beginner: the board asked for, libraries and compilers in one click, curves, serial port on Windows, fewer panels
 - [x] An FPGA beginner: a folder of Verilog or VHDL files needs no project file, mistakes shown as a file is saved, a first test bench and
       the board's pins written for them
-- [ ] An FPGA expert
+- [x] An FPGA expert: language servers and formatting for Verilog and VHDL, assertions proved, test benches in Python with cocotb
 - [ ] A C++ expert
 - [ ] A C expert
 - [ ] An embedded expert

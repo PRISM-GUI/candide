@@ -12,6 +12,11 @@ the words of slang for Verilog and of GHDL for VHDL; Verilator adds what is allo
   `led`, `leds[3:0]`, `button`, `reset`, `switch`, `uart_tx`, `uart_rx`. A port it does not know is left there with a question.
 - "Build > Load into the Board" then does the rest.
 
+Test benches may be written in Python with [cocotb](https://www.cocotb.org): a file with `@cocotb.test()` is one, for Verilog and VHDL alike, with no
+Makefile to write. The module it drives is the one the file is named after (`test_fifo.py` drives `fifo`), the one a Makefile beside it names, or
+the top one. A failed `assert` is marked on its line, and the cursor of the waves is at its time. The FPGA tools bring cocotb; when the project's own
+Python environment has it, that one runs. pytest leaves these files alone, and its tests show beside them.
+
 A module whose code has `assert` or `cover` can be proved: "Run > Prove Assertions" asks SymbiYosys whether any way of driving the inputs, one
 no test bench thought of included, makes an assertion false. When one does, Problems says at which step, and the Waves tab shows the shortest way there. A
 `cover` that is reached shows how; one that never is, is an error. The proofs are in the Tests panel too, as "prove fifo".

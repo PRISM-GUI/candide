@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from candide.plugins.hdl_cocotb import driven, first_test
 from candide.plugins.hdl_prove import claimers
 from candide.plugins.hdl_project import FILE, PYTHON, VHDL, Project, ReadText, is_source, language_of, without_comments
 
@@ -58,14 +59,27 @@ def found_in(root: pathlib.Path, files: Iterable[str], read_text: ReadText, top:
     benches = [unit for unit in units if unit.is_bench]
     proved = [unit for unit in units if not unit.is_bench and not unit.package and unit.name in claimers(unit.path, read_text(root / unit.path) or "")]
     named = [unit for unit in units if not unit.is_bench and top and unit.name.lower() == top.lower()]
+    driving = _with_cocotb(root, files, read_text, [unit for unit in units if unit.ports and not unit.package], top)
     first, why = (named[0], "") if named else _top([unit for unit in units if not unit.is_bench])
     return Project(
         top=top or (first.name if first else ""),
         sources=_escaped(_needed(first, units) if first else _in_order({unit.path for unit in units if not unit.is_bench}, units)),
-        tests=_escaped(sorted({unit.path for unit in benches})),
+        tests=_escaped(sorted({unit.path for unit in benches} | driving.keys())),
         no_top=why,
-        needs={path: _escaped(_needed_by_file(path, benches + proved, units)) for path in {unit.path for unit in benches + proved}},
+        needs={path: _escaped(_needed_by_file(path, benches + proved, units)) for path in {unit.path for unit in benches + proved}}
+        | {path: _escaped(_needed(unit, units)) for path, unit in driving.items() if unit},
     )
+
+
+def _with_cocotb(root: pathlib.Path, files: Iterable[str], read_text: ReadText, designs: list[_Unit], top: str) -> dict[str, _Unit | None]:
+    """The files of tests in Python, and what each drives."""
+    first = _top(designs)[0]
+    found = {}
+    for path in sorted(path for path in files if is_source(path) and language_of(path) == PYTHON):
+        if first_test(read_text(root / path) or "") is not None:
+            name = driven(path, [unit.name for unit in designs], top or (first.name if first else ""), lambda each: read_text(root / each))
+            found[path] = _nearest([unit for unit in designs if unit.name == name], path) if name else None
+    return found
 
 
 def _escaped(paths: Iterable[str]) -> tuple[str, ...]:

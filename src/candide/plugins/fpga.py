@@ -20,7 +20,7 @@ from candide.core.files import is_own_file, read_regular, write_atomic
 from candide.core.programs import find
 from candide.core.project_changes import is_ours
 from candide.core.python_env import read_project as read_python_project
-from candide.core.python_packages import packages_of
+from candide.core.python_packages import asked_by, packages_of
 from candide.core.setup import Check, FpgaTools, Page, install, package_manager
 from candide.core.soc import soc_text
 from candide.core.trust import Trust
@@ -50,7 +50,7 @@ from candide.plugins.hdl_project import (
     CACHE_TAG, FILE, MOST_FILES, PYTHON, STOP, VERILOG, VHDL, Bench, Project, ProjectError, benches, declares, describes_hardware, file_of_top, files_of, in_language, is_header, is_source,
     language_of, modules_with_ports, read_project,
 )
-from candide.plugins import hdl_found, hdl_python
+from candide.plugins import hdl_cocotb, hdl_found, hdl_python
 from candide.plugins.hdl_python import LIBRARIES, PROGRAM, library_of, makes_a_processor
 from candide.plugins.hdl_signals import Place, places_of, value_names
 from candide.plugins.hdl_simulation import FOLDER, Simulation, simulation
@@ -71,6 +71,7 @@ _FIRST_FILE = "# The board of this project. Its top module, sources and test ben
 _BUILT_BY_OTHERS = (
     "meson.build", "CMakeLists.txt", "Cargo.toml", "go.mod", "go.work", "package.json", "pyproject.toml", "setup.py", "sketch.yaml", "platformio.ini",
 )
+_TOOLS_PYTHON = "tabbypy3"  # the FPGA tools' own, with cocotb
 _GHDL_PAGE = "https://github.com/ghdl/ghdl/releases"
 
 
@@ -90,9 +91,11 @@ def _is_project(core) -> bool:
 
 
 def _is_a_design(core) -> bool:
-    """A folder of VHDL or Verilog files that nothing else builds."""
+    """A folder of VHDL or Verilog files that nothing else builds; a Python project whose tests are cocotb's may be one."""
     root = core.workspace.root
-    if any((root / other).is_file() for other in _BUILT_BY_OTHERS):
+    python = read_python_project(root)
+    others = () if python and "cocotb" in asked_by(root, python) else _BUILT_BY_OTHERS
+    if any((root / other).is_file() for other in others):
         return False
     return hdl_found.has_hardware(root, _own_files(core), lambda path: _own_source(root, path.relative_to(root).as_posix()))
 
@@ -222,7 +225,10 @@ class FpgaPlugin(BuildPlugin):
         """The simulators of the languages its test bench are written in."""
         found = self._benches()
         used = {bench.language for bench in found if not bench.proof}
+        used |= {language_of(path) for bench in found if bench.cocotb for path in files_of(self._root, self._hardware_of(self._read_project(), bench))}
         simulators = [_check(*program, self._root) for language, program in _SIMULATORS.items() if language in used]
+        if any(bench.cocotb for bench in found):
+            simulators.append(self._cocotb_check())
         simulators += self._python_checks() + _converter_checks(self._core)
         if any(bench.proof for bench in found):
             simulators.append(_check("sby", "SymbiYosys", "Proves the assertions of the design", self._root, needed=False))
@@ -231,6 +237,16 @@ class FpgaPlugin(BuildPlugin):
             return [*simulators, _check("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
         why = f"Builds for the {board.title} and loads it"
         return simulators + [_check(name, "Yosys" if name == "yosys" else name, why, self._root) for name in board_programs(board)]
+
+    def _cocotb_check(self) -> Check:
+        try:
+            found = self._python_with_cocotb()
+        except _ToolMissing:
+            found = ""
+        return replace(_check(_TOOLS_PYTHON, "cocotb", "Runs the test benches in Python", self._root), found=found)
+
+    def _hardware_of(self, project: Project, bench: Bench) -> tuple[str, ...]:
+        return project.needs.get(bench.path) or (*project.sources, *project.tests)
 
     def _python_checks(self) -> list[Check]:
         library = library_of(self._root, read_python_project(self._root))
@@ -677,7 +693,7 @@ class FpgaPlugin(BuildPlugin):
         return replace(self._result(runs, said), failed_tests=failed)
 
     def _run(self, project: Project, bench: Bench, whole: bool) -> Finished:
-        files = list(dict.fromkeys(files_of(self._root, project.needs.get(bench.path) or (*project.sources, *project.tests))))
+        files = list(dict.fromkeys(files_of(self._root, self._hardware_of(project, bench))))
         if bench.proof:
             return self._prove(project, bench, files)
         try:
@@ -686,6 +702,8 @@ class FpgaPlugin(BuildPlugin):
             return Finished(1, False, 0.0, (f"{bench.path}:{bench.line + 1}: error: {why}",))
         self._prepare(plan, whole)
         finished = self._run_steps(chain(plan.compiled, [plan.run] if whole else []))
+        if bench.cocotb and not finished.cancelled:
+            finished = replace(finished, lines=(*finished.lines, *hdl_cocotb.messages(finished.lines, bench.path)))
         if whole:
             self._keep_waves(bench, project, plan, finished)
         return self._explained(project, files, finished) if bench.language == VERILOG and not finished.cancelled else finished
@@ -750,6 +768,8 @@ class FpgaPlugin(BuildPlugin):
     def _program(self, name: str) -> str:
         if name == PROGRAM:
             return self._python()
+        if name == hdl_cocotb.PROGRAM:
+            return self._python_with_cocotb()
         if (found := fpga_tools.program(name, self._root)) is None:
             raise _ToolMissing(f"{name} is not installed: File > Set Up Tools says how to get it")
         return found
@@ -760,6 +780,14 @@ class FpgaPlugin(BuildPlugin):
             library = LIBRARIES.get(library_of(self._root, read_python_project(self._root)), "Amaranth or LiteX")
             raise FpgaError(f"{library} needs the project's Python environment: Run > Python Environment\u2026 makes it")
         return str(python)
+
+    def _python_with_cocotb(self) -> str:
+        """The project's own, else the one of the FPGA tools."""
+        if (python := environment_python(self._root)) and _has(python, "cocotb"):
+            return str(python)
+        if (python := hdl_cocotb.python_of_the_tools(self._root)) is None:
+            raise _ToolMissing("cocotb is not installed: the FPGA tools of File > Set Up Tools have it, or the project's Python environment may")
+        return python
 
     def _prepare(self, plan: Simulation, whole: bool) -> None:
         self._folder(plan.folder)

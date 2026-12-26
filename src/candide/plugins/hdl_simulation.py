@@ -9,10 +9,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from itertools import chain
 
+from candide.plugins import hdl_cocotb
 from candide.plugins.hdl_bench import Conversion, prepared
 from candide.plugins.hdl_mixed import Step, entities_of
-from candide.plugins.hdl_project import PYTHON, STOP, VERILOG, VHDL, Bench, ReadText, in_language
-from candide.plugins.hdl_python import PROGRAM, simulate_step
+from candide.plugins.hdl_project import PYTHON, STOP, VERILOG, VHDL, Bench, ProjectError, ReadText, in_language
+from candide.plugins.hdl_python import PROGRAM, import_folders, simulate_step
 
 FOLDER = "build/sim"
 _PICOSECONDS = {"fs": 0, "ps": 1, "ns": 10**3, "us": 10**6, "ms": 10**9, "s": 10**12}
@@ -32,6 +33,8 @@ class Simulation:
 
 
 def programs(bench: Bench) -> tuple[str, ...]:
+    if bench.cocotb:
+        return (hdl_cocotb.PROGRAM,)
     return {VHDL: ("ghdl",), PYTHON: (PROGRAM,)}.get(bench.language, ("iverilog", "vvp"))
 
 
@@ -41,13 +44,30 @@ def simulation(
     folder = f"{FOLDER}/{bench.name}"
     waves = f"{folder}/{bench.name}.vcd"
     ours = in_language(files, bench.language)
-    if bench.language == PYTHON:
+    if bench.cocotb:
+        writes, steps, before = *_by_cocotb(root, bench, files, stop or hdl_cocotb.STOP, program, folder, waves), None
+    elif bench.language == PYTHON:
         writes, steps, before = (), (simulate_step(root, ours, bench.path, waves, stop, program),), None
     else:
         before = _before(root, bench, files, folder, program, read_text)
         ours = [before.made, *ours] if before else ours
         writes, steps = (_by_ghdl if bench.language == VHDL else _by_icarus)(bench, ours, stop or STOP, program, folder, waves)
     return Simulation(folder, waves, f"{folder}/{bench.name}.before.vcd", f"{folder}/each", f"{folder}/work-obj08.cf", writes, chain(before or (), steps[:-1]), steps[-1], before and before.own)
+
+
+def _by_cocotb(root: pathlib.Path, bench: Bench, files: list[str], stop: str, program, folder: str, waves: str):
+    vhdl, verilog = in_language(files, VHDL), in_language(files, VERILOG)
+    if not bench.design:
+        raise ProjectError("which module does it test? Name the file after it, as test_counter.py, or say the top one in fpga.toml")
+    if vhdl and verilog:
+        raise ProjectError("a design in both VHDL and Verilog is not simulated with cocotb")
+    ours, simulator, writes = vhdl, "ghdl", ()
+    if verilog:
+        extra = f"{folder}/candide_waves.v"
+        ours, simulator, writes = [extra, *verilog], "icarus", ((extra, _waves_module(bench.design, (root / waves).as_posix(), stop)),)
+    program("ghdl" if vhdl else "iverilog")  # it is said when it is not there
+    folders = import_folders(root, [bench.path])
+    return writes, (hdl_cocotb.step(program(hdl_cocotb.PROGRAM), simulator, bench.design, bench.path, folder, waves, stop, folders, ours),)
 
 
 def _before(root: pathlib.Path, bench: Bench, files: list[str], folder: str, program, read_text: ReadText) -> Conversion | None:
