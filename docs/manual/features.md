@@ -83,6 +83,21 @@ code leaves out. A function picked from the completions brings its arguments: Ta
 While you scroll in a long function, its first line stays at the top of the editor, below that of its class. A click on it goes there.
 "View > Function Headers at the Top" turns this off. With Neovim's keys it is always off.
 
+## Misspelt words
+
+"View > Misspelt Words" underlines the mistakes one makes when typing, in the code as in the text. "Quick Fix" (Ctrl+.) on such a word
+corrects it, or keeps it as right in this project. "Go > Misspelt Words of the Project" lists those of all its files in the Search panel. They
+are found by [typos](https://github.com/crate-ci/typos), which Candide offers to install for itself the first time: it knows the usual mistakes
+of English rather than every word there is, so names and other languages are left alone. A `typos.toml` in the project is followed.
+
+## Snippets
+
+What you write often comes back under a short name. Select it, then "Edit > Insert Snippet…" and "New Snippet from the Selection…": give it a
+name, and the language it is for. From then on the name is in the completions while you type it, and in that list. `${1:name}` is a place
+to fill in: Tab goes from one to the next, and the same number is filled in everywhere at once. `$0` is where the caret ends. The lines take the
+indentation of the place where it goes. A right click in the list changes or removes one. They are yours, for every project, and work in the
+cells of a notebook too.
+
 ## Renaming files
 
 Rename or move a file from the Files panel: its tab (with what can be undone), its breakpoints, its open diff and what names it follow: Python's

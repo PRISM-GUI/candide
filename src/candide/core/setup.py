@@ -54,7 +54,14 @@ class FpgaTools:
     """The FPGA tools (oss-cad-suite), which Candide downloads for every project once the user agreed."""
 
 
-Fix = Typed | ServerInstall | DebuggerInstall | FpgaTools | Page
+@dataclass(frozen=True)
+class OwnCommand:
+    """A command of Candide's that gets it, without an argument."""
+
+    name: str
+
+
+Fix = Typed | ServerInstall | DebuggerInstall | FpgaTools | OwnCommand | Page
 
 
 def how(fix: Fix | None) -> str:

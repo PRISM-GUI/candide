@@ -36,6 +36,16 @@ something to be typed. `{file}` stands for the shown file, `{project}` for the p
 It is kept for each program in `.candide/run_options.json`, follows a file that is renamed, and Run, Debug and
 Profile all use it. Agents read it with `run.options`, and change it with `run.set_options` once you agree.
 
+## Your own commands
+
+"Run > My Commands…" keeps what you would type again and again in a terminal: build the manual, start a server, copy to another machine.
+Give it a name, the line as in your shell, and a folder if it is not the project's. From then on it is in that list and in the command
+palette, with what it runs. Its lines go to the Run panel, or it runs in the Terminal panel when it asks for something. "Run Again" and "Stop" work
+as for a program. `{file}` stands for the shown file and `{project}` for the project's folder. The project's Python environment is active.
+
+A right click in the list changes or removes a command. They are kept in `.candide/commands.json`, and run only in a folder you trust. Agents
+see them with `run.own_commands` and run one with `run.own`, once you agree.
+
 ## Profiles
 
 "Run > Profile File" runs the shown Python file as "Run File" does, in the project's Python, with nothing to install. Its time is the

@@ -15,7 +15,7 @@ from candide.ui.offers import Offer
 from candide.ui.suite_install import SuiteInstall
 
 _OFFER = "setup"
-_DO = {setup.Typed: "click for the command", setup.ServerInstall: "click to install", setup.DebuggerInstall: "click to install", setup.FpgaTools: "click to download", setup.Page: "click for its page"}
+_DO = {setup.Typed: "click for the command", setup.ServerInstall: "click to install", setup.DebuggerInstall: "click to install", setup.FpgaTools: "click to download", setup.OwnCommand: "click to install", setup.Page: "click for its page"}
 
 
 def row(check: setup.Check) -> str:
@@ -135,6 +135,8 @@ class SetupSide:
             w._run_command("debug.install_adapter", worker=w._installer, language=fix.language, adapter=fix.debugger)
         elif isinstance(fix, setup.FpgaTools):
             self._suite.ask()
+        elif isinstance(fix, setup.OwnCommand):
+            w._run_command(fix.name, worker=w._installer)
         else:
             open_web(fix.url)
 

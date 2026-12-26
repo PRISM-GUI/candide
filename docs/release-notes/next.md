@@ -9,6 +9,9 @@ Not released yet. It needs prism-gui 0.1.18.
   again where you left it. "Debug > Stop" ends the debugged program only, no longer one that runs beside it.
 - **The header of the function you read** stays at the top of the editor, with that of its class and of the loop you are in. A click on one goes
   there. "View > Function Headers at the Top" turns it off.
+- **Misspelt words**: "View > Misspelt Words" underlines them, "Quick Fix" corrects them, "Go > Misspelt Words of the Project" lists them all.
+- **Snippets of your own**: select code, "Edit > Insert Snippet…", give it a name; type the name to have it back, with places to fill in.
+- **"Run > My Commands…"** keeps commands of your own for a project, each a line for your shell, one click away.
 - **Tests** run again each time you save a file, if you tick "Run on save" in the Tests panel: what ran last, one test or all.
 - **"Go > Notes Left in the Code"** lists the TODO, FIXME and HACK notes of the project in the Search panel.
 - **Test benches** in Verilog can use modules in VHDL.

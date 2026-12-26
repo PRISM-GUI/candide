@@ -3759,6 +3759,7 @@ def test_the_run_menu_lists_its_entries():
         "Profile a Running Program…",
         "Profile Compile Time",
         "Simulate",
+        "My Commands\u2026",
         "Run Again",
         "Run All Tests",
         "Run Failed Tests",

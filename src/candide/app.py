@@ -108,6 +108,7 @@ from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
 from candide.ui.chip_tab import CHIP_KEY, HOW as CHIP_HOW, ChipSide, part_rows, step_rows, use_rows
 from candide.ui.profile_tab import HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
+from candide.ui.own_commands_window import OwnCommandsSide
 from candide.ui.run_window import RunSide
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
 from candide.ui.window_commands import register_window_commands
@@ -144,6 +145,8 @@ from candide.ui.symbol_graph_panel import (
     SymbolGraphPanel,
 )
 from candide.ui.setup_window import SetupSide
+from candide.ui.snippets_window import SnippetsSide
+from candide.ui.spelling_side import SpellingSide
 from candide.ui.start_tab import START_KEY, StartTab
 from candide.ui.start_window import shown as shown_folder
 from candide.ui.unsaved import Unsaved
@@ -182,7 +185,7 @@ _SETS_OWN_STATUS = (_CHOOSE_SERVER, _INSTALL_SERVER)
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
 _RUN_COMMANDS = (
-    "run.file", "run.target", "run.again", "run.profile_file", "run.profile_target", "run.profile_compiling", "run.open_profile", "python.create_environment", "window.stop",
+    "run.file", "run.target", "run.own", "run.again", "run.profile_file", "run.profile_target", "run.profile_compiling", "run.open_profile", "python.create_environment", "window.stop",
     "tests.run", "tests.run_failed", "tests.find", "tests.stop",
 )
 # a debug command's answer is a problem to show; a start or a step shows through the debug state
@@ -414,6 +417,7 @@ class _Window(prism.Model):
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
         self._place = AtCaret(core.code_model, self._post)
         self._looks = ServerLooks(core.code_model, core.documents, self._post)
+        self._spelling = SpellingSide(self)
         self._jumps = navigation.History()
         self._quick = QuickOpenSide(self)
         self._last_panel = "files"  # folded out last
@@ -449,6 +453,8 @@ class _Window(prism.Model):
         self._chip = ChipSide(self)
         self._profile = ProfileSide(self)
         self._runs = RunSide(self)
+        self._own_commands = OwnCommandsSide(self)
+        self._snippets = SnippetsSide(self)
         self._file_pages = FilePages(self)
         self._comparison = FileComparison(self)
         by_pytest = core.tests is not None and has_tests(core.workspace.files())
@@ -614,6 +620,8 @@ class _Window(prism.Model):
                 vb.popup(self.su_popup, self._setup.build),
                 self._python and vb.popup(self.py_popup, self._python.build),
                 vb.popup(self.ro_popup, self._runs.build),
+                vb.popup(self.oc_popup, self._own_commands.build),
+                vb.popup(self.sn_popup, self._snippets.build),
                 self._offers.build(vb),
                 vb.with_bar(self.debug_bar, lambda: self._build_dock(vb), lambda: self._debug.build_bar(vb)),
                 vb.status_bar(
@@ -1138,6 +1146,7 @@ class _Window(prism.Model):
         self._debug.close()
         self._page_pictures.stop()
         self._looks.stop()
+        self._spelling.close()
         if self._symbols is not None:
             self._symbols.close()
         if self._diagram_tabs is not None:
@@ -1488,6 +1497,8 @@ class _Window(prism.Model):
             self._runs.choose_target()
         elif label == "Run Options\u2026":
             self._runs.show()
+        elif label == "My Commands\u2026":
+            self._own_commands.choose()
         elif label == "Profile File":
             self._profile.profile_file()
         elif label == "Profile Target\u2026":
@@ -1545,6 +1556,7 @@ class _Window(prism.Model):
             "Format Selection": functools.partial(self._format_document, selection=True),
             "Organize Imports": self._tidy_code.organize_imports,
             "Quick Fix\u2026": self._quick_fix,
+            "Insert Snippet\u2026": self._snippets.choose,
             "Show What the Call Takes": self._say_call,
             "Fold": lambda: self._at_caret(lambda document, line: document.close_section(line)),
             "Unfold": lambda: self._at_caret(lambda document, line: document.open_section(line)),
@@ -1662,12 +1674,13 @@ class _Window(prism.Model):
         except Exception as error:
             _LOGGER.exception("quick fixes failed")
             self.status.value = f"Quick fixes failed: {error}"
-            return
-        if not actions:
+            actions = []
+        titles = distinct([action.title for action in actions])
+        rows = [*(self._spelling.fixes(path) if path == self._path else []), *((title, functools.partial(self._apply_fix, path, action)) for title, action in zip(titles, actions))]
+        if rows:
+            self._quick.choose(rows, "Fix it how?")
+        elif not future.exception():
             self.status.value = "No quick fix here"
-            return
-        by_title = dict(zip(distinct([action.title for action in actions]), actions))
-        self._choose(list(by_title), lambda title: self._apply_fix(path, by_title[title]), "Fix it how?")
 
     def _apply_fix(self, path: str, action) -> None:
         self._changes.make(action.title, action.edits, functools.partial(self._run_fix_command, path, action))
@@ -2356,8 +2369,12 @@ class _Window(prism.Model):
         source.set_hover(lambda block, byte: self._hover(name.path, block, byte), markdown=True)
         source.set_gutter_hover(lambda block: self._gutter_hover(name.path, block), markdown=True)
         source.observe_follow(lambda at: self._post(lambda: self._followed(name.path, at)))
-        source.set_completer(lambda block, byte: self._lsp.completions(name.path, self._documents[name.path], block, byte))
+        source.set_completer(lambda block, byte: self._offered(name.path, block, byte))
         source.set_margin_click(lambda block: self._git.authors.clicked(name.path, block))
+
+    def _offered(self, path: str, block: int, byte: int) -> list[tuple[str, str, str, bool]]:
+        document = self._documents[path]
+        return [*self._snippets.offered(self._snippets.language_of(path), document, block, byte), *self._lsp.completions(path, document, block, byte)]
 
     def document_renamed(self, old: str, new: str) -> None:
         """The document stays, with its caret, its unsaved edits and what can be undone."""
@@ -2431,6 +2448,7 @@ class _Window(prism.Model):
         """What the language server knows of the file's text may have changed."""
         if path in self._documents and path not in self._library:
             self._looks.look(path, self._documents[path], self.core.settings.current.code_hints, after)
+            self._spelling.look(path)
 
     def _kept_heads(self, path: str) -> int:
         """Not in prose, whose indented lists are no functions, nor with Neovim's keys: Neovim puts the caret on the lines they
@@ -2481,6 +2499,7 @@ class _Window(prism.Model):
         for path in gone & self._documents.keys():
             self._documents[path].close_find()
             self._looks.forget(path)
+            self._spelling.forget(path)
         self._tabs.closed(gone & self._documents.keys())
         kept = gone & self._modified
         for path in gone - kept:
@@ -2582,6 +2601,7 @@ class _Window(prism.Model):
         self._set_typing_everywhere()
         for path, document in self._documents.items():
             document.kept_heads = self._kept_heads(path)
+        self._spelling.wanted()
         for path in self._open_paths:
             self._look_again(path, after=0.0)
         self._notebooks.settings_changed()
@@ -2660,11 +2680,16 @@ class _Window(prism.Model):
     def _refresh_marks(self, path: str) -> None:
         document = self._documents.get(path)
         if document is not None:
-            facts = self.core.facts.of(path, "diagnostic")
-            document.set_marks(marks_of(document.text, facts))
+            self.show_marks(path)
             self._look_again(path)
             self._outline.problems_told(path)
             self._show_coverage(path, document)
+
+    def show_marks(self, path: str) -> None:
+        """Under an open file's words: what is misspelt, then its problems, that show where both are."""
+        document = self._documents[path]
+        text = document.text
+        document.set_marks([*self._spelling.marks(path, text), *marks_of(text, self.core.facts.of(path, "diagnostic"))])
 
     def _show_coverage(self, path: str, document) -> None:
         """Another text than the one the tests ran keeps what its edits left of the colours."""
@@ -2960,6 +2985,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         st_organize_imports = prism.checkbox(False, "Organize imports on save, in every language")
         st_close_pairs = prism.checkbox(True, "Close brackets and quotes")
         st_code_hints = prism.checkbox(False, "Show types and names of arguments within the code")
+        st_spelling = prism.checkbox(False, "Underline misspelt words", tooltip="Found by typos, which knows the usual mistakes of English. Quick Fix corrects one")
         st_kept_headers = prism.checkbox(True, "Keep the header of the function one reads at the top")
         st_neovim = prism.checkbox(False, "Neovim keys: your own Neovim edits the text", tooltip="With its configuration, in the folders you trust. Needs nvim")
         st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust. On GitHub's pages, those GitHub hosts")
@@ -3212,6 +3238,24 @@ def build_window(core: Core, initial=None) -> prism.Model:
         nv_mode = prism.label("", tooltip="The mode of Neovim, which has the editors' keys")
         py_there = prism.field(False)
         py_state = prism.button("", primary=False, tooltip="The project's Python environment: make it, or make it again")
+        sn_popup = prism.popup(modal=True, width=640)
+        sn_name = prism.text_field("", placeholder="What you type to have it: main")
+        sn_language = prism.choice([])
+        sn_text = prism.text_area("", rows=8, max_rows=20, mono=True, placeholder="for ${1:x} in ${2:xs}:\n\t$0")
+        sn_note = prism.label("", wrap=True)
+        sn_ready = prism.field(False)
+        sn_cancel = prism.button("Cancel", primary=False)
+        sn_save = prism.button("Save")
+        oc_popup = prism.popup(modal=True, width=640)
+        oc_name = prism.text_field("", placeholder="docs")
+        oc_line = prism.text_field("", placeholder="As in your shell: make html && ls {file}", tooltip="{file}: the shown file; {project}: the project's folder")
+        oc_folder = prism.text_field("", placeholder="The project's")
+        oc_terminal = prism.checkbox(False, "Run it in the Terminal panel, for a program that asks for something")
+        oc_note = prism.label("", wrap=True)
+        oc_ready = prism.field(False)
+        oc_cancel = prism.button("Cancel", primary=False)
+        oc_save = prism.button("Save", primary=False)
+        oc_run = prism.button("Save and Run")
         ro_popup = prism.popup(modal=True, width=640)
         ro_program = prism.choice([])
         ro_arguments = prism.text_field("", placeholder="As in a shell: --fast \"two words\" {file}", tooltip="{file}: the shown file; {project}: the project's folder")

@@ -39,6 +39,7 @@ class Hit:
     byte: int  # UTF-8 offset of the line's first match
     text: str
     count: int = 1  # matches starting in the line
+    said: str = ""  # about it, before the line
 
 
 def text_query(query: str) -> str | None:
@@ -248,7 +249,7 @@ def snippet(hit: Hit) -> str:
     at -= len(hit.text) - len(hit.text.lstrip())
     if at > _WIDTH - _BEFORE:
         text = "…" + text[at - _BEFORE :]
-    return text if len(text) <= _WIDTH else text[: _WIDTH - 1] + "…"
+    return hit.said + (text if len(text) <= _WIDTH else text[: _WIDTH - 1] + "…")
 
 
 def use_label(hit: Hit) -> str:

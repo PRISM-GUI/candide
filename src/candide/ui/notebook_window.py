@@ -651,8 +651,9 @@ class NotebookSide:
     # What the language server knows of a cell's code
 
     def _complete(self, view: CellView, line: int, byte: int) -> list:
-        code = self._told_code(view)
-        return self.w._lsp.completions(code[0], view.code, code[1] + line, byte) if code else []
+        code, tab = self._told_code(view), self._tab_of(view)
+        own = self.w._snippets.offered(tab.book.language, view.code, line, byte) if tab is not None and tab.book is not None else []
+        return [*own, *(self.w._lsp.completions(code[0], view.code, code[1] + line, byte) if code else [])]
 
     def _hover(self, view: CellView, line: int, byte: int) -> str | None:
         code = self._told_code(view)

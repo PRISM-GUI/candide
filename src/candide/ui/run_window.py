@@ -83,22 +83,23 @@ class RunSide:
     def _run(self, program: str) -> None:
         w, target = self.w, _target(program)
         if self._options(program).terminal and prism.has_terminal and w.core.programs is not None:
-            self._start_in_terminal(program)
+            self.start_in_terminal(_label(program), lambda: self._program(program))
             return
         self.not_in_terminal()
         command, about = ("run.file", {"path": program}) if target is None else ("run.target", {"target": target})
         w._run_command(command, worker=w.core.builder, **about)
 
-    def _start_in_terminal(self, program: str) -> None:
-        self._in_terminal = lambda: self._start_in_terminal(program)
+    def start_in_terminal(self, label: str, make: Callable[[], Program | str]) -> None:
+        """`make`, on a worker: what runs, or why nothing does. Run Again makes it again."""
+        self._in_terminal = lambda: self.start_in_terminal(label, make)
         try:
             self.w._tabs.save_edited()
         except OSError as error:
             self.w.status.value = str(error)
             return
-        self.w.status.value = f"Starting {_label(program)}\u2026"
-        future = self.w.core.builder.submit(self._program, program)
-        future.add_done_callback(lambda done: self.w._post(lambda: self._made(program, done)))
+        self.w.status.value = f"Starting {label}\u2026"
+        future = self.w.core.builder.submit(make)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._made(label, done)))
 
     def _program(self, program: str) -> Program | str:  # worker thread: a target is built
         programs, target = self.w.core.programs, _target(program)
@@ -107,13 +108,13 @@ class RunSide:
         started = programs.ready(target)
         return started if isinstance(started, str) else programs.as_wanted(program, started)
 
-    def _made(self, program: str, done: Future) -> None:
+    def _made(self, label: str, done: Future) -> None:
         made = done.exception() or done.result()
         if not isinstance(made, Program):
             self.w.status.value = str(made)
             return
-        self.w.status.value = f"{_label(program)} runs in the Terminal panel"
-        self.w._terminals.run(pathlib.PurePath(_label(program)).name, made.argv, made.cwd, made.env)
+        self.w.status.value = f"{label} runs in the Terminal panel"
+        self.w._terminals.run(pathlib.PurePath(label).name, made.argv, made.cwd, made.env)
 
     # The form
 

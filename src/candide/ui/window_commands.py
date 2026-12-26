@@ -21,6 +21,7 @@ _MUTATING = frozenset(
         "window.discard_lines",
         "window.run_file",
         "window.run_target",
+        "window.my_commands",
         "window.profile_file",
         "window.profile_target",
         "window.profile_running",
@@ -74,6 +75,8 @@ _POSTED = {
         lambda w: w.toggle_kept_headers(),
         "Keeps the first lines of the class, the function and the loops one reads at the top of the editor, or not.",
     ),
+    "window.spelling": (lambda w: w._spelling.switched(), "Underlines misspelt words, or not."),
+    "window.misspelt_words": (lambda w: w._spelling.list_all(), "Lists the misspelt words of the project's files in the Search panel."),
     "window.authors": (
         lambda w: w._of_git(lambda git: git.authors.toggle()),
         "Shows who wrote each line, and when, left of the line numbers, or not.",
@@ -102,6 +105,10 @@ _POSTED = {
     "window.run_target": (
         lambda w: w._runs.choose_target(),
         "Builds an executable target of the build folder and runs it: picks one.",
+    ),
+    "window.my_commands": (
+        lambda w: w._own_commands.choose(),
+        "Picks one of the commands the user keeps for this project, and runs it; or asks for a new one.",
     ),
     "window.run_options": (
         lambda w: w._runs.show(),

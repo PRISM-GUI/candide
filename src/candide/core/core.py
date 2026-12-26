@@ -22,11 +22,13 @@ from candide.core.languages import Languages
 from candide.core.output import Output
 from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
+from candide.core.own_commands import kept_commands
 from candide.core.run_options import KeptRunOptions
 from candide.core.runner import LocalRunner, Runner
 from candide.core.serial_port import SerialMonitor
 from candide.core.settings import SettingsStore
-from candide.core.trust import Trust
+from candide.core.snippets import kept_snippets
+from candide.core.trust import Trust, user_settings
 from candide.core.workspace import CompileCommands, Workspace
 
 if TYPE_CHECKING:
@@ -98,6 +100,7 @@ class Core:
         # What reads more facts when a chart needs them (its `reads`), called on a worker; True: there is more to read.
         self.fact_readers: dict[str, Callable[[], bool]] = {}
         self.local_history = None  # what the files were before; None when it cannot be kept
+        self.spelling = None  # finds misspelt words
         self.change_review = None  # what an agent and the user review together, in a trusted repository
         # What Run Target runs beside what the build makes: the scripts of a package.json, each as a build_model.Target.
         self.scripts_beside: Callable[[], list] = list
@@ -114,6 +117,8 @@ class Core:
         self.breakpoints = Breakpoints()
         self.bookmarks = Bookmarks()
         self.run_options = KeptRunOptions()
+        self.own_commands = kept_commands()
+        self.snippets = kept_snippets(user_settings() / "snippets.json")
         self.exception_filters = ExceptionFilters()
         self.debugger = Debugger()
         # The window's: (path, 0-based line) of the caret in the shown file, None without one.
@@ -267,6 +272,7 @@ def open_workspace(root: pathlib.Path, host: Core | None = None, opening: bool =
         core.settled.clear()
     if persist_dir is not None:
         core.run_options = KeptRunOptions(persist_dir / "run_options.json")
+        core.own_commands = kept_commands(persist_dir / "commands.json")
         line_marks.keep(core.breakpoints, persist_dir / "breakpoints.json", root, breakpoints.is_valid)
         line_marks.keep(core.bookmarks, persist_dir / "bookmarks.json", root, bookmarks.is_valid)
         _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.json")

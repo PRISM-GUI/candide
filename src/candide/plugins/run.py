@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 
-from candide.core import npm, programs
+from candide.core import npm, programs, python_choice
 from candide.core.build_system import NO_BUILD, NO_BUILD_FOLDER, build_command, build_system
 from candide.core.commands import CALLER
 from candide.core.core import Core
@@ -20,7 +20,7 @@ from candide.core.python_env import names_its_needs, uv_program
 from candide.core.run_options import RunOptions, of_target
 from candide.core.runner import RunHandle
 from candide.core.trust import Trust
-from candide.core.workspace import project_python
+from candide.core.workspace import environment_python, project_python
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.build_model import BuildModel, Target, Test, targets_of
 from candide.plugins.compiler_output import diagnostics
@@ -105,6 +105,13 @@ def python_env(core: Core) -> dict[str, str]:
     return {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
 
 
+def environment_of(root: pathlib.Path) -> dict[str, str]:
+    """As in a terminal where the project's Python environment is activated."""
+    if (python := environment_python(root)) is None:
+        return {}
+    return {"PATH": os.pathsep.join([str(python.parent), os.environ.get("PATH", "")]), "VIRTUAL_ENV": str(python_choice.folder_of(python))}
+
+
 def kind_of(path: str, language: Language | None) -> str:
     if language is not None:
         return language.display_name
@@ -151,6 +158,8 @@ class RunPlugin:
             ("run.file", self.file, True),
             ("run.target", self.target, True),
             ("run.again", self.again, True),
+            ("run.own", self.own, True),
+            ("run.own_commands", self.own_commands, False),
             ("run.options", self.options, False),
             ("run.set_options", self.set_options, True),
             ("run.stop", self.stop, False),
@@ -171,6 +180,22 @@ class RunPlugin:
         it this time only; without them, those the user keeps for it (run.options)."""
         started = self.ready(target)
         return started if isinstance(started, str) else self._go(lambda: self.as_wanted(of_target(target), started, arguments))
+
+    def own(self, name: str) -> str:
+        """Run one of the commands the user keeps for this project (run.own_commands), in their shell."""
+        return self._go(lambda: self.own_program(name))
+
+    def own_commands(self) -> dict[str, str]:
+        """The commands the user keeps for this project: what each runs, by its name."""
+        return {name: command.line for name, command in self._core.own_commands.all().items()}
+
+    def own_program(self, name: str) -> Program | str:
+        root = self._core.workspace.root
+        if (command := self._core.own_commands.all().get(name)) is None:
+            return f"There is no command {name}"
+        if not Trust().trusts(root):
+            return f"{name} may be the project's: trust this folder first"
+        return Program(command.argv(self._core.settings.current.shell, root, self._core.shown_file()), command.cwd(root), environment_of(root))
 
     def options(self, program: str) -> dict[str, str | bool]:
         """How a program runs, is debugged and is profiled: its arguments, variables and folder. `program`: a file's path, or
