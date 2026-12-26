@@ -38,6 +38,13 @@ def executable(name: str) -> pathlib.Path:
     return tools_dir() / "bin" / name
 
 
+def has(name: str) -> bool:
+    """Whether it is installed there and can start: not once the Python the environment links to was removed. Homebrew does so when
+    it brings the next one; to install any tool again then brings them all back."""
+    python = executable("python")
+    return executable(name).exists() and (python.exists() or not python.is_symlink())
+
+
 def install(requirement: str, run: Run = subprocess.run) -> None:
     lost = _made_sure(run)
     _pip(run, "install", requirement)
@@ -49,11 +56,18 @@ def install(requirement: str, run: Run = subprocess.run) -> None:
 
 def _made_sure(run: Run) -> list[str]:
     """Makes the environment unless it is there and works; the packages the user had in one that was made again."""
-    if _marker().exists() and run([str(executable("python")), "-I", "-c", "import pip"], capture_output=True, check=False).returncode == 0:
+    if _marker().exists() and _has_pip(run):
         return []
     asked_for = _asked_for() if _marker().exists() else []
     _create_venv(run)
     return asked_for
+
+
+def _has_pip(run: Run) -> bool:
+    try:
+        return run([str(executable("python")), "-I", "-c", "import pip"], capture_output=True, check=False).returncode == 0
+    except OSError:  # the Python it links to was removed
+        return False
 
 
 def _asked_for() -> list[str]:
@@ -78,12 +92,23 @@ def _venv_command() -> list[str]:
     lives in a folder that moves (an AppImage's mount, a moved .app), which would break the venv."""
     uv = os.environ.get("CANDIDE_UV")
     if not uv:
-        return [sys.executable, "-I", "-m", "venv", "--clear", str(tools_dir())]
+        return [_lasting_python(), "-I", "-m", "venv", "--clear", str(tools_dir())]
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     return [
         uv, "venv", "--clear", "--seed", "--python", version,
         "--python-preference", "only-managed", str(tools_dir()),
     ]
+
+
+def _lasting_python() -> str:
+    """Homebrew keeps each version in Cellar/python@3.15/3.15.3, and removes it with the next: the environment links to the name
+    that stays, opt/python@3.15."""
+    python = pathlib.Path(getattr(sys, "_base_executable", None) or sys.executable)
+    if (cellar := next((folder for folder in python.parents if folder.name == "Cellar"), None)) is None:
+        return sys.executable
+    formula, _version, *rest = python.relative_to(cellar).parts
+    lasting = cellar.parent.joinpath("opt", formula, *rest)
+    return str(lasting) if lasting.exists() else sys.executable
 
 
 def upgrade(requirements: list[str], run: Run = subprocess.run) -> list[str]:

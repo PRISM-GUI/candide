@@ -17,6 +17,9 @@ from candide.plugins.hdl_project import (
 HELPER = pathlib.Path(__file__).parent.parent / "hdl_helper" / "candide_hdl.py"
 PROGRAM = "python"  # the project's own
 LIBRARIES = {"amaranth": "Amaranth", "litex": "LiteX", "migen": "Migen"}
+BOARD_FILE = "board.py"  # beside the design's top module...
+PLATFORM = "board:Platform"  # ...and what fpga.toml calls it
+_BOARDS = pathlib.Path(__file__).parent.parent / "templates" / "fpga_board"
 _PROCESSOR = re.compile(r"\bSoC(?:Core|Mini)\b")
 _FEMTOSECONDS = {"fs": 1, "ps": 10**3, "ns": 10**6, "us": 10**9, "ms": 10**12, "s": 10**15}
 
@@ -25,6 +28,16 @@ def library_of(root: pathlib.Path, project: PythonProject | None) -> str:
     """The one a Python project says it needs, "" for none."""
     asked = asked_by(root, project) if project else {}
     return next((name for name in LIBRARIES if name in asked), "")
+
+
+def board_text(library: str, board: str, chip: str) -> str:
+    """The file that describes a board to a design in Python, as New Project writes it; "" when the library does not know the board's chip."""
+    from jinja2 import Environment  # here: a window opens without it, and it is slow to import
+
+    (file,) = (_BOARDS / ("amaranth" if library == "amaranth" else "litex") / "src").glob("*board.py*")
+    if f"{board!r} %}}" not in file.name:  # "{% if board != 'gatemate_evb' %}board.py{% endif %}.jinja"
+        return Environment(trim_blocks=True, lstrip_blocks=True).from_string(file.read_text(encoding="utf-8")).render(board=board, chip=chip)
+    return ""
 
 
 def simulate_step(root: pathlib.Path, sources: list[str], bench: str, waves: str, stop: str, program: Callable[[str], str]) -> tuple[str, ...]:

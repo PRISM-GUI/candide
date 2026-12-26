@@ -12,6 +12,7 @@ from candide.plugins.hdl_blocks import Design
 from candide.plugins.hdl_design import HdlDesign, RunsCode
 from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_project import ProjectError
+from candide.plugins.hdl_python import board_text
 from conftest import write_program
 from plugins.hdl_libraries import AMARANTH, MIGEN, make_environment
 from plugins.test_fpga import new_core
@@ -302,3 +303,33 @@ def test_the_system_of_a_design_is_said_as_text(core, monkeypatch):
     assert "vexriscv" in said and "uart" in said and "0xf0001000" in said
     with pytest.raises(BlocksError, match="no system"):
         core.commands.run("fpga.soc")
+
+
+def test_a_design_in_python_gets_its_board(project, core):
+    (project / "src/board.py").unlink()
+    _write(project, **{"fpga.toml": TOML})
+    _changed(core, "fpga.toml", "src/board.py")
+    said = core.commands.run("fpga.use_board", board="ulx3s 12F")
+    assert said == 'ULX3S: src/board.py describes it. Top gets a pin with platform.request("name")'
+    assert "class Platform(ULX3S_12F_Platform):" in (project / "src/board.py").read_text()
+    text = (project / "fpga.toml").read_text()
+    assert text.startswith(TOML) and 'board = "ulx3s"\nchip = "12F"\nplatform = "board:Platform"\n' in text
+    assert core.commands.run("fpga.pins_file") == "src/board.py"
+    core.commands.run("fpga.use_board", board="tangnano20k")  # what Candide wrote is written again
+    assert "class Platform(GowinPlatform):" in (project / "src/board.py").read_text() and "chip" not in (project / "fpga.toml").read_text()
+
+
+def test_a_board_the_user_described_is_kept(project, core):
+    assert core.commands.run("fpga.use_board", board="tangnano20k") == "Tang Nano 20K, as your src/board.py describes it"
+    assert (project / "src/board.py").read_text() == BOARD
+
+
+def test_a_board_whose_chip_the_library_does_not_know(project, core):
+    with pytest.raises(ValueError, match="Amaranth does not know the chip of the Olimex"):
+        core.commands.run("fpga.use_board", board="gatemate_evb")
+    assert not (project / "fpga.toml").exists()
+
+
+@pytest.mark.parametrize("board, chip, said", [("tangnano20k", "", "apicula"), ("ulx3s", "85F", 'device="LFE5U-85F"'), ("gatemate_evb", "", "peppercorn")])
+def test_what_describes_a_board_to_litex(board, chip, said):
+    assert said in board_text("litex", board, chip) and said in board_text("migen", board, chip)

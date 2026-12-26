@@ -117,7 +117,7 @@ chip = "12F"  # for a board sold with several
 pins = "pins/ulx3s.lpf"  # which pin is which port of the top module: a .cst, .lpf or .ccf file, as nextpnr reads it
 ```
 
-In Python the board can be described there instead: `platform = "board:Platform"` is what makes the description, a class or a function without
+In Python the board can be described there instead, and "Board…" writes `board.py` beside the design: `platform = "board:Platform"` is what makes the description, a class or a function without
 arguments, in the project's `board.py` or in a package (`"amaranth_boards.ulx3s:ULX3S_85F_Platform"`). Amaranth knows no chip of GateMate:
 there its top module has ports, and `pins` names their file. The template has all of it, for the three boards. LiteX comes from its own releases on
 GitHub, since those on PyPI are old; its processor needs a RISC-V GCC too, which Set Up Tools looks for.

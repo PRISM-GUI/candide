@@ -73,18 +73,17 @@ def imports_command(formatter: Formatter) -> list[str]:
 
 def _found(program: Server | Formatter, command: list[str]) -> list[str]:
     name, *arguments = command
-    if program.npm and not tools.executable(name).exists() and (by_node := npm.program(name, program.npm)):
+    if program.npm and not tools.has(name) and (by_node := npm.program(name, program.npm)):
         return [*by_node, *arguments]
-    if not tools.executable(name).exists() and (ours := released.program(name, program.release)):
+    if not tools.has(name) and (ours := released.program(name, program.release)):
         return [str(ours), *arguments]
     return [_executable(name), *arguments]
 
 
 def _executable(name: str) -> str:
     # the tools environment first: a server Candide installed wins over one of the same name
-    installed_here = tools.executable(name)
-    if installed_here.exists():
-        return str(installed_here)
+    if tools.has(name):
+        return str(tools.executable(name))
     beside_python = pathlib.Path(sys.executable).with_name(name)
     found = programs.find(name) or (None if beside_python.exists() else programs.find(name, [str(fpga_tools.suite_dir() / "bin")])) or str(beside_python)
     return rustup.real(found) if rustup.is_proxy(found) else found

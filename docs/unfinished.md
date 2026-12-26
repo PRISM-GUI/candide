@@ -137,6 +137,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Set Up Tools
 
+- With Homebrew's Python, the tools' environment links to `opt/python@3.15`, which stays from one update to the next: tried with made-up folders only, not on a Mac.
 - Never run on macOS or Windows; the package names of apt, pacman, Homebrew and winget were not tried.
 - On Windows the C++ compiler is looked for with Visual Studio's own `vswhere`, and installed with winget: read from their
   documentation, never run.

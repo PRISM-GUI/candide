@@ -85,6 +85,51 @@ def test_a_real_venv_that_lost_its_python_debugs_again(tmp_path):
     assert calls[-1][-2:] == ["install", "debugpy"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="there it is a copy")
+def test_a_real_venv_whose_python_was_removed_is_made_again():
+    """Homebrew removes the old Python when it brings the next one: the link leads nowhere."""
+    subprocess.run([sys.executable, "-I", "-m", "venv", "--without-pip", str(tools.tools_dir())], check=True)
+    (tools.tools_dir() / "ready").touch()
+    for link in tools.executable("python").parent.glob("python*"):
+        link.unlink()
+        link.symlink_to("/removed/python")
+    asked = tools.tools_dir() / "lib" / "python3.1" / "site-packages" / "ty-0.1.dist-info"
+    asked.mkdir(parents=True)
+    (asked / "REQUESTED").touch()
+    tools.executable("ty").touch()
+    assert not tools.has("ty")  # to be offered again
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return _result() if "install" in argv else subprocess.run(argv, **kwargs)
+
+    tools.install("typos", run=run)
+
+    assert tools.executable("python").exists() and not tools.has("ty")
+    tools.executable("ty").touch()
+    assert tools.has("ty")
+    assert [call[-1] for call in calls if "install" in call] == ["typos", "ty"]
+
+
+def test_with_homebrews_python_the_venv_links_to_the_name_that_stays(monkeypatch, tmp_path):
+    version = tmp_path / "Cellar" / "python@3.15" / "3.15.3"
+    (version / "bin").mkdir(parents=True)
+    (version / "bin" / "python3.15").touch()
+    monkeypatch.setattr(sys, "_base_executable", str(version / "bin" / "python3.15"))
+    pip = _Pip()
+    tools.install("ty", run=pip)
+    assert pip.calls[0][0] == sys.executable  # nothing in opt: as before
+
+    lasting = tmp_path / "opt" / "python@3.15" / "bin" / "python3.15"
+    lasting.parent.mkdir(parents=True)
+    lasting.touch()
+    (tools.tools_dir() / "ready").unlink()
+    pip.calls.clear()
+    tools.install("ty", run=pip)
+    assert pip.calls[0][:4] == [str(lasting), "-I", "-m", "venv"]
+
+
 def test_a_half_made_venv_is_rebuilt_on_the_next_install():
     # an interrupted creation leaves the python behind, but never the ready marker
     tools.executable("python").parent.mkdir(parents=True)

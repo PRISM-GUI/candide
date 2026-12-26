@@ -51,7 +51,9 @@ from candide.plugins.hdl_project import (
     language_of, modules_with_ports, read_project,
 )
 from candide.plugins import hdl_cocotb, hdl_found, hdl_python
-from candide.plugins.hdl_python import LIBRARIES, PROGRAM, library_of, makes_a_processor
+from candide.plugins.hdl_python import (
+    BOARD_FILE, LIBRARIES, PLATFORM, PROGRAM, board_text, import_folders, library_of, makes_a_processor,
+)
 from candide.plugins.hdl_signals import Place, places_of, value_names
 from candide.plugins.hdl_simulation import FOLDER, Simulation, simulation
 from candide.plugins.meson_jobs import Finished, RunResult
@@ -390,17 +392,21 @@ class FpgaPlugin(BuildPlugin):
         return {" ".join(filter(None, [board.name, chip])): " ".join(filter(None, [board.title, chip])) for board in known_boards() for chip in chips(board)}
 
     def pins_file(self) -> str:
-        """The file that says which pin of the board is which port, of a project that has one."""
-        return self._read_project().pins
+        """The file that says which pin of the board is which port, or that describes the board to a design in Python."""
+        project = self._read_project()
+        module = project.platform.partition(":")[0].replace(".", "/")
+        described = (f"{folder}/{module}.py".removeprefix("./") for folder in import_folders(self._root, files_of(self._root, project.sources)))
+        return project.pins or next((path for path in described if module and (self._root / path).is_file()), "")
 
     def use_board(self, board: str) -> str:
         """Says in fpga.toml which board the design is for, and writes the file of its pins: the clock, the LEDs, the buttons and the
-        serial port by the names the ports of the top module have. Returns what is left to do there. A file of pins that is there is kept."""
+        serial port by the names the ports of the top module have. For a design in Python, the file that describes the board to it.
+        Returns what is left to do there. A file that is there is kept."""
         name, _, chip = board.partition(" ")
         chosen, project = read_board(name), self._read_project()
         chosen.chip(chip)
         if self.in_python():
-            raise FpgaError("a design in Python describes its board there: see platform in the manual, or New Project > FPGA board")
+            return self._use_board_in_python(chosen, chip or next(iter(chosen.chips)), project)
         top = file_of_top(self._root, project, files_of(self._root, project.sources), self._core.runner.read_text)
         pins = f"pins/{name}{suffix_of(chosen.family)}"
         design = header_of(top, self._core.runner.read_text(self._root / top) or "", project.top)
@@ -411,14 +417,36 @@ class FpgaPlugin(BuildPlugin):
         if not there:
             self._folder("pins")
             (self._root / pins).write_text(wired.text, encoding="utf-8")
-        file = self._root / FILE
-        text = file.read_text(encoding="utf-8") if file.is_file() else _FIRST_FILE
-        write_atomic(file, with_said(text, [("board", name), ("chip", chip), ("pins", pins)]))
-        self._files_changed({FILE})
+        self._say_in_file([("board", name), ("chip", chip), ("pins", pins)])
         if there:
             return f"{chosen.title}, with the pins {pins} already says"
         missing = f"; {', '.join(wired.left[:5])}{' and others' if len(wired.left) > 5 else ''} have none yet" if wired.left else ""
         return f"{chosen.title}: the pins of {project.top} are in {pins}{missing}"
+
+    def _use_board_in_python(self, board: Board, chip: str, project: Project) -> str:
+        library = library_of(self._root, read_python_project(self._root))
+        if not (text := board_text(library, board.name, chip)):
+            raise FpgaError(f"{LIBRARIES.get(library, 'The library of the design')} does not know the chip of the {board.title}: choose another board")
+        top = file_of_top(self._root, project, files_of(self._root, project.sources), self._core.runner.read_text)
+        folder = import_folders(self._root, [top])[0]
+        path = f"{folder}/{BOARD_FILE}".removeprefix("./")
+        if not is_ours(self._root, path) or not is_ours(self._root, FILE):
+            raise FpgaError(f"{path} or {FILE} is reached through a link")
+        file = self._root / path
+        ours = {board_text(library, each.name, one) for each in known_boards() for one in each.chips}
+        is_kept = file.exists() and file.read_text(encoding="utf-8", errors="replace") not in ours
+        if not is_kept:
+            write_atomic(file, text)
+        self._say_in_file([("board", board.name), ("chip", chip if len(board.chips) > 1 else ""), ("pins", ""), ("platform", PLATFORM)])
+        if is_kept:
+            return f"{board.title}, as your {path} describes it"
+        return f"{board.title}: {path} describes it. {project.top} gets a pin with platform.request(\"name\")"
+
+    def _say_in_file(self, said: list[tuple[str, str]]) -> None:
+        file = self._root / FILE
+        text = file.read_text(encoding="utf-8") if file.is_file() else _FIRST_FILE
+        write_atomic(file, with_said(text, said))
+        self._files_changed({FILE})
 
     def _module_to_test(self, project: Project, module: str, path: str) -> tuple[str, str]:
         """Its file and its name. The top module goes before another of the same file."""

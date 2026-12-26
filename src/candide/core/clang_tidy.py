@@ -37,8 +37,7 @@ _COUNTS = re.compile(r"^\d+ warnings? (?:generated|treated as errors?)|^Suppress
 
 def program(project: pathlib.Path) -> str | None:
     """The user's own, else the one Candide installed for itself."""
-    ours = tools.executable(NAME)
-    return programs.find(NAME, outside=[project]) or (str(ours) if ours.is_file() else None)
+    return programs.find(NAME, outside=[project]) or (str(tools.executable(NAME)) if tools.has(NAME) else None)
 
 
 def arguments(tidy: str, *, has_settings: bool) -> list[str]:

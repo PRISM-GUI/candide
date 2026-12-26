@@ -34,8 +34,7 @@ class NoProgram(Exception):
 
 def program(root: pathlib.Path) -> str | None:
     """Candide's own, else the user's; never one that the project brought."""
-    own = tools.executable(NAME)
-    return str(own) if own.exists() else programs.find(NAME, outside=[root])
+    return str(tools.executable(NAME)) if tools.has(NAME) else programs.find(NAME, outside=[root])
 
 
 def in_text(found: str, root: pathlib.Path, text: str) -> list[Misspelt]:

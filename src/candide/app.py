@@ -928,7 +928,8 @@ class _Window(prism.Model):
             self.status.value = str(error)
             return
         except Exception as error:
-            _LOGGER.exception("command %s failed", name)
+            if type(error).__module__.partition(".")[0] != "candide":  # else it is what a command says on purpose
+                _LOGGER.exception("command %s failed", name)
             self.status.value = f"{menus.said(name)} failed: {error}"
             return
         if getattr(result, "out_of_memory", False):
