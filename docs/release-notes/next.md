@@ -109,6 +109,10 @@ Not released yet. It needs prism-gui 0.1.18.
 - In an ESP-IDF project, completion, hover and jumps work for the newest chips and the first ones too: Candide uses the clangd that ESP-IDF brings.
 - An `#include` that is not used directly is a hint in the editor, no longer a warning: an umbrella header is no mistake. A `.clangd` with `UnusedIncludes` keeps the warnings.
 - A file of a project inside the project (the firmware of a board beside a desktop program) says so when the build leaves it out, and one click opens that project in its own window.
+- A language server that crashes is started again by itself, with the open files; one that keeps crashing is tried again when you save.
+- Rust: when the toolchain has no sources of the standard library (rustup leaves them out), Candide offers to add them. Without them, macros such as `println!` were shown as errors.
+- The status bar says how far a build of Rust is.
+- A mistake in Verilog or VHDL no longer goes from Problems when a build ends at the same moment as the check made at each save.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

@@ -40,7 +40,7 @@ from candide.plugins.chip_layout import layout_text
 from candide.plugins.chip_reader import ChipReader
 from candide.plugins.hdl_bench import set_aside
 from candide.plugins.hdl_blocks import blocks_text
-from candide.plugins.hdl_check import SOURCE as CHECK_SOURCE, Group, HdlCheck
+from candide.plugins.hdl_check import Group, HdlCheck
 from candide.plugins.hdl_design import HdlDesign, Reading, reading
 from candide.plugins.hdl_libraries import Libraries, libraries_of
 from candide.plugins.hdl_netlist import BlocksError
@@ -856,8 +856,7 @@ class FpgaPlugin(BuildPlugin):
 
     def _keep_messages(self, runs: list[Finished], pins: str = "") -> Said:
         said = self._read(dict.fromkeys(line for run in runs for line in run.lines), pins)
-        self._replace_facts(BUILD_SOURCE, list(said.facts))
-        self._core.facts.clear(CHECK_SOURCE)  # the build says it too
+        self._check.built(lambda: self._replace_facts(BUILD_SOURCE, list(said.facts)))
         return said
 
     def _result(self, runs: list[Finished], said: Said) -> RunResult:

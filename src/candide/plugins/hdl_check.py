@@ -54,6 +54,7 @@ class HdlCheck:
         self._core, self._root, self._groups, self._allowed = core, core.workspace.root, groups, allowed
         self._changed: set[str] = set()
         self._lock = threading.Lock()
+        self._telling = threading.Lock()  # around what one of the build and the check says and forgets of the other
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-hdl")
 
     def stop(self) -> None:
@@ -85,11 +86,18 @@ class HdlCheck:
                 said |= dict.fromkeys(lines)
         for fact in without_consequences(read_messages(said, self._root).facts):
             found.setdefault(fact.location.path, []).append(replace(fact, source=SOURCE))
-        self._core.facts.replace_files(SOURCE, found)
-        self._forget_the_builds(found)
+        with self._telling:
+            self._core.facts.replace_files(SOURCE, found)
+            self._forget_the_builds(found)
         for language in (VERILOG, VHDL):
             if server := self._core.code_model.provider_of(language):
                 server.say_again(found)
+
+    def built(self, tell: Callable[[], None]) -> None:
+        """`tell` gives what the build said: all that the check said is in it."""
+        with self._telling:
+            tell()
+            self._core.facts.clear(SOURCE)
 
     def _forget_the_builds(self, paths: Iterable[str]) -> None:
         """What the last build said of these files was of their old text; what a simulation said as it ran stays until the next one."""

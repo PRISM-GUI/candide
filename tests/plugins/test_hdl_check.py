@@ -1,12 +1,13 @@
 """Verilog and VHDL are checked as they are saved. The tools are fake: a wrong file has the word MISTAKE."""
 
 import os
+import threading
 import time
 
 import pytest
 
 from candide.core.trust import Trust
-from candide.plugins import fpga
+from candide.plugins import fpga, hdl_check
 from candide.plugins.hdl_check import SOURCE
 from conftest import write_program
 from plugins.test_fpga import new_core
@@ -89,6 +90,27 @@ def test_a_build_says_it_in_the_same_words_and_once(core):
     _until(lambda: [each[1:] for each in _facts(core)] == [WRONG[1:]])  # the build's own, or the check's that ended after it
     _save(core, "blinky.v", DESIGN)
     _until(lambda: _facts(core) == [LATCH])
+
+
+def test_a_build_and_a_check_that_end_together_do_not_remove_what_each_other_said(core, monkeypatch):
+    checked, built = threading.Event(), threading.Event()
+    forget, keep = hdl_check.HdlCheck._forget_the_builds, fpga.FpgaPlugin._replace_facts
+
+    def forget_later(check, paths):
+        checked.set()
+        built.wait(1)
+        forget(check, paths)
+
+    def keep_then_say(plugin, source, facts):
+        keep(plugin, source, facts)
+        built.set()
+
+    monkeypatch.setattr(hdl_check.HdlCheck, "_forget_the_builds", forget_later)
+    monkeypatch.setattr(fpga.FpgaPlugin, "_replace_facts", keep_then_say)
+    _save(core, "blinky.v", DESIGN + "MISTAKE")
+    assert checked.wait(10)
+    core.commands.run("fpga.simulate")
+    _until(lambda: len(_facts(core)) == 1)
 
 
 def test_an_untrusted_folder_starts_nothing(folder):
