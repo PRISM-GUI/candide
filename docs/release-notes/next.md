@@ -218,7 +218,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - When CMake looks for a library with a module of the project's own, as curl does for libpsl, the command that installs it names a package that exists.
 - A JavaScript project for pnpm, yarn or bun needs nothing first: when the one it is for is not on the computer, "Install them" gets it too, for Candide alone.
 - More of what a build lacks is named with the command that installs it: the X11 headers that GLFW and raylib ask for, autoconf and automake, what pkg-config looks for
-  with a version. When a `configure` stops, the line above the output says why in its own words.
+  with a version. When a `configure`, Meson or CMake stops, the line above the output says why in its own words.
 - A project whose `configure` was never run no longer says that `configure.ac` changed.
 - Tests that lack Playwright's browsers, or the libraries these need, say so, with the command to read and run. A test file that failed before its first test is in the Problems.
 - The name of a group in the `pip install --group …` of a project's CI is no longer offered as a package of that name.

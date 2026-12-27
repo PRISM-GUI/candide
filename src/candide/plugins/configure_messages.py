@@ -18,6 +18,8 @@ SOURCE = "configure"
 _MESON = re.compile(r"(?P<file>(?:[A-Za-z]:)?[^:]*meson(?:\.build|\.options|_options\.txt)):(?P<line>\d+):(?P<column>\d+): ERROR: (?P<said>.+)")
 _CMAKE = re.compile(r"CMake Error at (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+)(?: \((?P<command>[^)]*)\))?:$")
 _CALLED = re.compile(r"  (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+) \((?P<command>[^)]*)\)$")
+_GOES_ON = re.compile(r"[a-z]|/|[A-Z]:[/\\]")  # a sentence, or the path that CMake sets apart in the middle of one
+_PLACELESS = "CMake Error: "
 _CALLS = "Call Stack (most recent call first):"
 # What a function of the project does for the one who calls it: the mistake is in what it was given. And the commands that read a file, not a function.
 _FOR_ITS_CALLER = re.compile(r"message|find_package|target_\w+", re.IGNORECASE)
@@ -41,6 +43,19 @@ def _of_meson(lines: list[str], root: pathlib.Path, folder: pathlib.Path) -> Ite
         ran_in = folder if match["file"].startswith("..") else root
         if (path := _own(match["file"], ran_in, root)) is not None:
             yield _error(path, int(match["line"]), int(match["column"]), match["said"])
+
+
+def first_reason(lines: Iterable[str]) -> str:
+    """Why it stopped, in the words of Meson or CMake; "" when they do not say."""
+    plain = [strip_ansi(line) for line in lines]
+    for at, line in enumerate(plain):
+        if match := _MESON.match(line):
+            return match["said"].removeprefix("Problem encountered: ")
+        if _CMAKE.match(line):
+            return _paragraphs(plain[at + 1:])[0]
+        if line.startswith(_PLACELESS):
+            return line.removeprefix(_PLACELESS)
+    return ""
 
 
 def configure_warnings(lines: Sequence[str], root: pathlib.Path, source: pathlib.Path) -> list[Fact]:
@@ -81,7 +96,7 @@ def _paragraphs(lines: list[str]) -> tuple[str, list[str]]:
     texts = [" ".join(map(str.strip, group)) for filled, group in itertools.groupby(body[:calls], lambda line: bool(line.strip())) if filled]
     said = texts[0] if texts else ""
     for before, text in itertools.pairwise(texts):
-        if not before.endswith(":") and not text[:1].islower():
+        if not before.endswith(":") and not _GOES_ON.match(text):
             break
         said += f" {text}"
         if text.endswith(_HINTS):

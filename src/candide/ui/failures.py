@@ -21,7 +21,7 @@ from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
 from candide.core.workspace import is_network_path, is_vendored
-from candide.plugins.configure_messages import says_where
+from candide.plugins.configure_messages import first_reason, says_where
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
 from candide.plugins.meson_jobs import NOT_INSTALLED
 from candide.plugins.meson_wraps import Wrap, fails_in
@@ -30,6 +30,7 @@ from candide.plugins.run import RUN_CHANNEL
 
 _LOGGER = logging.getLogger(__name__)
 _LONGEST = 200
+_NOT_SET_UP = "The build could not be set up"
 _LAST = 200  # lines of a failed build in which the missing library is named
 _MACHINE_FILE = 1_000_000  # bytes
 _TEST = "test"  # where one test alone passed, whatever ran it
@@ -49,7 +50,7 @@ def what_failed(channel: str, command: str) -> str:
     if channel == RUN_CHANNEL:
         return "The program failed"
     if _SETS_UP.search(command):
-        return "The build could not be set up"
+        return _NOT_SET_UP
     return "The build failed" if _BUILDS.search(command) else "The command failed"
 
 
@@ -242,8 +243,10 @@ class FailureSide:
         of_configure = next((line.partition("configure: error: ")[2].strip() for line in map(strip_ansi, reversed(lines[-_LAST:])) if line.startswith("configure: error: ")), "")
         if of_configure:
             return f"configure says: {of_configure[:_LONGEST]}"
+        if what == _NOT_SET_UP and (reason := first_reason(lines)):
+            return f"{what}: {reason[:_LONGEST]}"
         key = self.w._keys.get("window.next_problem", "")
-        placed = what == "The build failed" or what == "The build could not be set up" and says_where(lines)
+        placed = what == "The build failed" or what == _NOT_SET_UP and says_where(lines)
         return f"{what}. {key} goes to the first error" if key and placed else what
 
     @property

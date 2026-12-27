@@ -153,9 +153,9 @@ def test_the_file_that_names_a_compiler_that_is_not_there_opens(window):  # noqa
         window.fl_build_file.value += 1
         app.wait_until(lambda: window.current_path == "sparc.ini", 5)
         _run(window, "meson setup build", "build", "error", "meson.build:3:6: ERROR: Include dir /opt/bcc does not exist.")
-        app.wait_until(lambda: window.fl_build_text.value == "The build could not be set up. F4 goes to the first error", 5)
+        app.wait_until(lambda: window.fl_build_text.value == "The build could not be set up: Include dir /opt/bcc does not exist.", 5)
         _run(window, "cmake -S . -B b", "build", "error", "CMake Error: CMAKE_C_COMPILER not set, after EnableLanguage")
-        app.wait_until(lambda: window.fl_build_text.value == "The build could not be set up", 5)
+        app.wait_until(lambda: window.fl_build_text.value == "The build could not be set up: CMAKE_C_COMPILER not set, after EnableLanguage", 5)
         _run(window, "ninja -C b", "build", "error")
         app.wait_until(lambda: not window.fl_build_named.value, 5)
 

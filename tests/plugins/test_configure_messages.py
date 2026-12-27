@@ -1,6 +1,8 @@
 """Errors of a build that cannot be set up, as Meson 1.11 and CMake 4.3 really say them."""
 
-from candide.plugins.configure_messages import configure_errors, configure_warnings, says_where
+import pytest
+
+from candide.plugins.configure_messages import configure_errors, configure_warnings, first_reason, says_where
 
 MODULE = """\
 CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:290 (message):
@@ -191,3 +193,19 @@ def test_a_mistake_in_the_overlay_of_the_devicetree_is_said_at_its_line(tmp_path
     assert tree(undeclared) == [(overlay, 6, 0, undeclared)]
     assert [each[:2] for each in tree("a thing of the board that no line names")] == [("CMakeLists.txt", 4)]  # what CMake says
     assert says_where(["devicetree error: x"])
+
+
+@pytest.mark.parametrize(
+    ("lines", "reason"),
+    [
+        (["-- Looking", "\x1b[31mCMake Error at CMakeLists.txt:195 (message):", "  Failed to find a Lua", "  5.1-compatible interpreter", "", "\x1b[0m", "CMake Error at b.cmake:1 (x):", "  other"], "Failed to find a Lua 5.1-compatible interpreter"),
+        (["meson.build:3:0: ERROR: Problem encountered: Needs this"], "Needs this"),
+        (["CMake Error at CMakeLists.txt:302 (add_subdirectory):", "  The source directory", "", "    /home/a/third_party/benchmark", "", "  does not contain a CMakeLists.txt file.", ""],
+         "The source directory /home/a/third_party/benchmark does not contain a CMakeLists.txt file."),
+        (["CMake Error: The source directory does not exist"], "The source directory does not exist"),
+        (["CMake Warning at a.cmake:1 (message):", "  careful"], ""),
+        ([], ""),
+    ],
+)
+def test_the_first_reason_is_said_in_the_tools_own_words(lines, reason):
+    assert first_reason(lines) == reason
