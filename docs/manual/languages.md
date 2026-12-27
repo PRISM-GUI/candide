@@ -71,7 +71,11 @@ the packages a paper needs. "File > Set Up Tools…" says how to get one. `% !Te
 
 A folder with a `Cargo.toml` is a Cargo project, unless it has a `meson.build` or a `CMakeLists.txt` too: those then build it. The crate that a
 `pyproject.toml` gives to maturin (`manifest-path`) counts as well, and so does the only crate or workspace in a folder below (up to two folders
-down) when nothing else builds the project. The Cargo panel chooses the profile (debug, release and those of the
+down, those of examples and tests aside) when nothing else builds the project. With several side by side, as in `embassy`, nothing is built until you
+say which: one line above the files asks, and "Build > Crate…" changes it, examples and tests included. The folder then opens again. Cargo is then
+started in the folder of that crate, so its own `.cargo/config.toml` (the machine it is built for, the `runner` that loads it) and its
+`rust-toolchain.toml` are used. A crate inside the folder of another is left out: that one's workspace builds it, or you open it; so is somebody
+else's code, in `vendor`, `subprojects` or `third_party`. The Cargo panel chooses the profile (debug, release and those of the
 project) and the features; "Build Target…", "Run Target…" and "Debug Target…" know the programs and the examples. "Run File" on `src/main.rs`
 or on an example runs that program.
 

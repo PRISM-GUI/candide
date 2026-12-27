@@ -21,6 +21,7 @@ _MUTATING = frozenset(
     {
         "window.save",
         "window.write_cube_cmake",
+        "window.choose_crate",
         "window.suggestions",
         "window.stage_lines",
         "window.discard_lines",
@@ -256,6 +257,10 @@ _POSTED = {
     "window.write_cube_cmake": (
         lambda w: w._cube.choose(),
         "Writes the CMake files of a project made with STM32CubeIDE, so that Candide builds it, loads it and debugs it: picks which when there are several.",
+    ),
+    "window.choose_crate": (
+        lambda w: w._crates.choose(),
+        "Chooses which of the crates of a folder of Rust, each built alone, is built, from the next opening of the folder.",
     ),
     "window.commit_checks": (
         lambda w: w._commit_checks.choose(),

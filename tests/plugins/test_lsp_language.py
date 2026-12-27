@@ -109,6 +109,15 @@ def test_formatter_runs_on_the_open_text(tmp_path, started):
     assert (tmp_path / "argv.txt").read_text(encoding="utf-8") == "a.py"
 
 
+def test_a_plugin_adds_settings_that_are_no_group(tmp_path, started):
+    core = _core(tmp_path)
+    core.server_settings["rust"] = lambda: {"linkedProjects": ["a/Cargo.toml"], "cargo": {"features": ["x"]}}
+    spec = Spec("rust", settings=lambda _core, _build, _server: {"cargo": {"target": "y"}})
+    server = core.languages.get("rust").servers[0]
+    said = started(core, spec)._settings_of(server)
+    assert said["linkedProjects"] == ["a/Cargo.toml"] and said["cargo"]["features"] == ["x"]
+
+
 def test_a_formatter_told_which_lines(tmp_path, started):
     script = _write_script(tmp_path, "import sys\nprint(sys.argv[1:])\n")
     languages = _formatted_by(sys.executable, script, "{path}")

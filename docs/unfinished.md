@@ -230,7 +230,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Builds and tests
 
 - A project whose builds are all below its top: only Meson or only CMake, not one of each (a project below that the top's build leaves out is opened in its own window); presets are those at the top; a project of ESP-IDF or of the Pico SDK
-  below the top is not set up with its tools. Several crates below the top that no workspace puts together are not built: open the folder of one.
+  below the top is not set up with its tools.
 - Projects with a Makefile were tried on Linux only, with GNU make: never with the make 3.81 of a Mac, nor on Windows. The checks of the compiler for memory errors
   are not offered for them, valgrind is. A program whose link command make does not print is not listed. "Wipe and Rebuild" needs a `clean` command in the Makefile.
 - What the first build of an automake project prints is longer than usual: the flags of each file are read from it.

@@ -1,4 +1,5 @@
-"""Rust projects: built, checked, tested and told of by cargo. A build folder is a profile here."""
+"""Rust projects: built, checked, tested and told of by cargo, in the folder of the project's Cargo.toml, where cargo reads
+its own configuration. A build folder is a profile here."""
 
 from __future__ import annotations
 
@@ -15,11 +16,13 @@ import tomllib
 from candide.core import programs, rust_coverage, rustup
 from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import build_system
+from candide.core.files import is_own_file
 from candide.core.rust_coverage import Counter
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
-from candide.plugins.below import folders_with
+from candide.plugins.below import folders_with, may_have_one
 from candide.plugins.build_model import BuildModel, Option, ReadText, Target, Test, TestResult
+from candide.plugins.cargo_crates import crates_apart, keep_crate, kept_crate
 from candide.plugins.cargo_messages import FORMAT, PROGRESS, Messages
 from candide.plugins.cargo_project import (
     DEFAULT, CargoProject, Crate, built_for, feature_flags, feature_names, on_by_default, own_harness, profile_flags, profiles_of, project_of, runs_here,
@@ -31,7 +34,7 @@ from candide.plugins.gcov_coverage import CHANNEL as COVERAGE_CHANNEL
 from candide.plugins.make import is_make_project
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.miri_rounds import MiriMessages, in_rounds
-from candide.plugins.toolchain import CHECK_SOURCE, ToolchainPlugin, ToolError, is_in
+from candide.plugins.toolchain import CHECK_SOURCE, ToolchainPlugin, ToolError, check_trusted, is_in
 
 _FILE = "Cargo.toml"
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml")  # one of them at the root builds the project
@@ -55,10 +58,20 @@ def _counted_by(counter: Counter, argv_of):
 
 def activate(core):
     root = core.workspace.root
-    manifest = manifest_of(root) or _only_one_below(core)
-    if manifest is None or any((root / other).is_file() for other in _OTHERS):
+    if _built_by_another(root):
         return None
-    return CargoPlugin(core, manifest).stop
+    manifest = manifest_of(root)
+    if manifest is not None:
+        return CargoPlugin(core, manifest).stop
+    crates = crates_below(core)
+    main = [path for path in crates if may_have_one(_folder_of(path))]
+    if not main:  # a crate that only tests or examples have does not make a Rust project of the folder
+        return None
+    if len(crates) > 1:
+        _choose_among(core)
+    kept = kept_crate(core.persist_dir)
+    chosen = kept if kept in crates else main[0] if len(main) == 1 else None
+    return CargoPlugin(core, chosen).stop if chosen is not None and is_own_file(root, chosen) else None
 
 
 def manifest_of(root: pathlib.Path) -> str | None:
@@ -78,14 +91,51 @@ def _up_to(folder: pathlib.Path, root: pathlib.Path) -> list[pathlib.Path]:
     return [each for each in (folder, *folder.parents) if each.is_relative_to(root)]
 
 
-def _only_one_below(core) -> str | None:
-    """That of a crate or a workspace in a folder of a project that nothing else builds. simplify: of several, none: the user opens theirs."""
+def _built_by_another(root: pathlib.Path) -> bool:
+    """Whether one of another build system's files at the top builds the project."""
+    return any((root / other).is_file() for other in _OTHERS)
+
+
+def crates_below(core) -> list[str]:
+    """The crates of the project that are in folders of their own, when nothing else builds the project."""
     root = core.workspace.root
     if any((root / file).is_file() for file in _OTHERS_ABOVE) or build_system(core) is not None or folders_with("go.mod", root):
-        return None
-    folders = folders_with(_FILE, root)
-    alone = [folder for folder in folders if not any(folder.startswith(f"{other}/") for other in folders)]
-    return f"{alone[0]}/{_FILE}" if len(alone) == 1 and not is_make_project(root, core.workspace.files()) else None
+        return []
+    if not folders_with(_FILE, root) or is_make_project(root, core.workspace.files()):  # the first: a big folder without crates is not read whole
+        return []
+    return _apart(core)
+
+
+def _apart(core) -> list[str]:
+    root, files = core.workspace.root, core.workspace.files()
+    needs_its_own = Trust().needs_its_own(root)  # a clone put in the folder is not the project
+    return [path for path in crates_apart(files) if not needs_its_own(_folder_of(path))]
+
+
+def _folder_of(path: str) -> str:
+    """The folder of a crate, from the project's own: "" for one at its top."""
+    return path.rpartition("/")[0]
+
+
+def _choose_among(core) -> None:
+    """`cargo.crates` and `cargo.use_crate`: which of the crates is built, from the next opening of the folder."""
+
+    def crates_of_the_project() -> list[str]:
+        """The crates of the project that are each built alone, by their Cargo.toml."""
+        return _apart(core)
+
+    def use_crate(path: str) -> str:
+        """Build the crate of `path` from now on, instead of the one that is built."""
+        check_trusted(CargoPlugin.title, core.workspace.root)
+        if path not in _apart(core):
+            raise ToolError(f"{path} is no crate of the project")
+        if core.persist_dir is None:
+            raise ToolError("nothing can be kept in this folder: Candide has no .candide folder there")
+        keep_crate(core.persist_dir, path)
+        return f"{path} is built from now on: open the project again"
+
+    core.commands.command("cargo.crates")(crates_of_the_project)
+    core.commands.command("cargo.use_crate", mutating=True)(use_crate)
 
 
 class CargoBuild:
@@ -116,6 +166,11 @@ class CargoPlugin(ToolchainPlugin):
         super().__init__(core, CargoBuild(core.workspace.root / manifest, core.runner.read_text))
         core.server_settings["rust"] = self._for_the_analyzer
 
+    @property
+    def folder(self) -> pathlib.Path:
+        """Where cargo is started: the folder of the manifest, where it reads `.cargo/config.toml` and `rust-toolchain.toml`."""
+        return (self._root / self.file).parent
+
     def _commands(self):
         return {
             **super()._commands(),
@@ -134,7 +189,7 @@ class CargoPlugin(ToolchainPlugin):
         return path.endswith(".rs") or pathlib.PurePath(path).name == _FILE
 
     def _ask(self) -> None:
-        code, lines = self._answered([self._cargo(), "metadata", "--no-deps", "--format-version=1", *self._manifest()], _LOOKING_ENV)
+        code, lines = self._answered([self._cargo(), "metadata", "--no-deps", "--format-version=1"], _LOOKING_ENV, self.folder)
         if code != 0:
             self._say(next((line for line in lines if line.startswith("error")), "cannot read the project"))
             return
@@ -195,12 +250,14 @@ class CargoPlugin(ToolchainPlugin):
         source = self._id(crate)
         if crate.kind == "bench":
             command = (self._cargo(), "bench", *self._chosen(crate))
-            return Target(crate.shown, "benchmark", crate.package, (), folder=str(self._root), command=command)
+            return Target(crate.shown, "benchmark", crate.package, (), folder=str(self.folder), command=command)
         if not crate.runs:
             return Target(crate.shown, "library", crate.package, ())
         program = self._built_at.get((folder.name, crate.shown)) or crate.program(folder, _SUFFIX)
-        command = (self._cargo(), "run", *self._asked(folder, crate), "--") if self._for_another_machine() else ()
-        return Target(crate.shown, "executable", crate.package, (str(program),), source=source, folder=str(self._root), command=command)
+        if not self._for_another_machine():
+            return Target(crate.shown, "executable", crate.package, (str(program),), source=source, folder=str(self._root))
+        command = (self._cargo(), "run", *self._asked(folder, crate), "--")
+        return Target(crate.shown, "executable", crate.package, (str(program),), source=source, folder=str(self.folder), command=command)
 
     def _for_another_machine(self) -> bool:
         """A board, or the web: cargo starts such a program with the one that the project names, as probe-rs."""
@@ -267,9 +324,6 @@ class CargoPlugin(ToolchainPlugin):
     def _cargo(self) -> str:
         return programs.find("cargo", outside=[self._root]) or "cargo"
 
-    def _manifest(self) -> list[str]:
-        return [] if self.file == _FILE else ["--manifest-path", self.file]
-
     def _asked(self, folder: pathlib.Path, *crates: Crate) -> list[str]:
         """The profile, and what is built: everything without `crates`."""
         return [*profile_flags(folder.name), *self._chosen(*crates)]
@@ -285,7 +339,7 @@ class CargoPlugin(ToolchainPlugin):
             flag for package in (packages if len(packages) == 1 else [""])
             for flag in feature_flags(self._build.project, self._chosen_features(), self._defaults_on(), package)
         ]
-        return [*everything, *chosen, *features, *self._manifest()]
+        return [*everything, *chosen, *features]
 
     def _chosen_features(self) -> list[str]:
         features = feature_names(self._build.project)
@@ -306,7 +360,7 @@ class CargoPlugin(ToolchainPlugin):
 
     def _cargo_run(self, argv_of, messages=None, **how) -> tuple[RunResult, Finished | None]:
         env = {**PROGRESS, **(how.pop("env", None) or {})}
-        return self._run(argv_of, messages or Messages(self._build.project.root, self._root), env=env, **how)
+        return self._run(argv_of, messages or Messages(self._build.project.root, self._root), env=env, cwd=self.folder, **how)
 
     def check(self) -> RunResult:
         """Read the project with clippy, cargo's linter; what it says shows in Problems, beside what the build says."""
@@ -332,7 +386,9 @@ class CargoPlugin(ToolchainPlugin):
 
     def wipe_rebuild(self) -> RunResult:
         """Delete what the active profile built (`cargo clean`), then build everything again."""
-        wiped = self._on_active(lambda folder: [self._cargo(), "clean", *(profile_flags(folder.name) or ["--profile", "dev"]), *self._manifest()], False)
+        wiped = self._on_active(
+            lambda folder: [self._cargo(), "clean", *(profile_flags(folder.name) or ["--profile", "dev"])], False, cwd=self.folder
+        )
         return wiped if wiped.exit_code != 0 or wiped.cancelled else self.build()
 
     # Testing
@@ -352,7 +408,7 @@ class CargoPlugin(ToolchainPlugin):
         return self._built(lambda folder: [self._cargo(), "test", "--no-run", *self._asked(folder, crate), FORMAT], False)
 
     def test_command(self, name: str) -> Target:
-        """What runs one test alone, from the project's folder: the command, that folder and what is set for it."""
+        """What runs one test alone, from the folder of the crate it is in: the command, that folder and what is set for it."""
         self._check_trusted()
         if doc_place(name):
             raise ToolError("an example of the documentation is named by its line, which is another one in an older commit")
@@ -361,7 +417,7 @@ class CargoPlugin(ToolchainPlugin):
             raise ToolError(f"no test named {name!r}")
         build_folder = self._core.workspace.active_build or self._build.folders()[0]  # it says which profile the tests run with
         runs = self._these([name], told=False) if crate.harness else self._of_own_harness(crate, told=False)
-        return Target(name, "test", name, (), folder=str(self._root), command=tuple(runs(build_folder)))
+        return Target(name, "test", name, (), folder=str(self.folder), command=tuple(runs(build_folder)))
 
     def find_errors(self) -> RunResult:
         """Run all the tests in Miri, Rust's interpreter: it stops at undefined behaviour and at a data race between threads, and says what was
@@ -433,14 +489,14 @@ class CargoPlugin(ToolchainPlugin):
 
     def _counter(self) -> Counter:
         self._check_trusted()  # the toolchain is the one the project names
-        _code, said = self._answered([programs.find("rustc", outside=[self._root]) or "rustc", "--print", "sysroot"], _LOOKING_ENV)
+        _code, said = self._answered([programs.find("rustc", outside=[self._root]) or "rustc", "--print", "sysroot"], _LOOKING_ENV, self.folder)
         found = rust_coverage.counter(said[-1] if said else "", [self._root])
         return dataclasses.replace(found, env={**found.env, "CARGO": self._cargo(), "CARGO_LLVM_COV_SETUP": "no"})  # it installs nothing
 
     def _ask_counter(self, counter: Counter, *words: str) -> None:
         if (folder := self._core.workspace.active_build) is not None:
-            argv = [counter.program, "llvm-cov", *words, *self._manifest()]
-            self._jobs.run(folder.name, argv, self._root, cancellable=True, channel=COVERAGE_CHANNEL, env={**self.env, **counter.env})
+            argv = [counter.program, "llvm-cov", *words]
+            self._jobs.run(folder.name, argv, self.folder, cancellable=True, channel=COVERAGE_CHANNEL, env={**self.env, **counter.env})
 
     def _lines_of(self, counter: Counter, started: float) -> Counted:
         with tempfile.TemporaryDirectory(prefix="candide-coverage-") as place:
@@ -471,7 +527,7 @@ class CargoPlugin(ToolchainPlugin):
         return lambda folder: [self._cargo(), "test", "--doc", "--no-fail-fast", *self._asked(folder), FORMAT, "--", *words]
 
     def _crate_run_by(self, program: pathlib.Path) -> str:
-        whole = pathlib.Path(os.path.normpath(self._root / program))
+        whole = pathlib.Path(os.path.normpath(self.folder / program))
         return next((crate for (_profile, crate), known in self._programs.items() if known == whole), program.name)
 
     def _printed(self, file: str) -> str:

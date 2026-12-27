@@ -66,6 +66,7 @@ class MenuBar:
         self._has_python = bool({"py", "ipynb"} & set(suffixes))
         self.w._window_tab.files_changed()
         self.w._cube.files_changed()
+        self.w._crates.files_changed()
         self._has_latex = "tex" in suffixes and core.papers is not None
         self.refresh()
 
@@ -120,6 +121,7 @@ class MenuBar:
             "examples": w._meson.system == "arduino" and self._has_examples,
             "profiles": w._meson.system == "cargo",
             "modules": w._meson.system == "go" and len(w._meson.call("folders") or []) > 1,
+            "crates": w._crates.there,
             "perf": sys.platform == "linux" and w._meson.system in COMPILED,
             "prism": w._window_tab.there,
             "runs": w.current_path is not None or w._meson.system in WITH_TARGETS,

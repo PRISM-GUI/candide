@@ -191,8 +191,7 @@ class ToolchainPlugin(BuildPlugin):
         return super()._on_active(argv_of, cancellable, then, **how)
 
     def _check_trusted(self) -> None:
-        if not Trust().trusts(self._root):
-            raise ToolError(f"{self.title} runs programs the project brings: trust this folder first")
+        check_trusted(self.title, self._root)
 
     def _run(
         self, argv_of: Callable[[pathlib.Path], list[str]], messages: Messages, *, whole: bool = False, source: str = BUILD_SOURCE,
@@ -230,6 +229,12 @@ def commands_of(ran: list[RunResult]) -> str:
     """One behind the other; each that goes to a folder comes back."""
     said = [result.command for result in ran]
     return " && ".join(f"({each})" if len(said) > 1 and each.startswith("cd ") else each for each in said)
+
+
+def check_trusted(title: str, root: pathlib.Path) -> None:
+    """A tool that runs what a project brings runs nothing in a folder the user does not trust."""
+    if not Trust().trusts(root):
+        raise ToolError(f"{title} runs programs the project brings: trust this folder first")
 
 
 def is_in(name: str, group: str) -> bool:

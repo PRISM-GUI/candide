@@ -1,6 +1,7 @@
 """Rust projects, with the real cargo."""
 
 import pathlib
+import platform
 import shutil
 import time
 
@@ -12,6 +13,7 @@ from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.plugins import cargo
 from candide.plugins.cargo import CargoPlugin
+from candide.plugins.cargo_crates import keep_crate
 from candide.plugins.toolchain import ToolError
 from candide.plugins.debug import DebugPlugin
 from tests_helpers_cargo import FILES, LIB, MANIFEST, looked_at, make_project, needs_cargo, needs_miri
@@ -305,6 +307,124 @@ def _moved_to(root, folder, others):
         (root / name).parent.mkdir(exist_ok=True)
         (root / name).write_text(text)
     return root
+
+
+TWO_CRATES = {
+    "a/Cargo.toml": '[package]\nname = "a"\nversion = "0.1.0"\nedition = "2021"\n',
+    "a/src/main.rs": 'fn main() {\n    println!("a");\n}\n',
+    "ex/x/Cargo.toml": '[package]\nname = "x"\nversion = "0.1.0"\nedition = "2021"\n\n[[bench]]\nname = "speed"\nharness = false\n',
+    "ex/x/src/main.rs": 'fn main() {\n    println!("x");\n}\n',
+    "ex/x/benches/speed.rs": 'fn main() {\n    println!("bench ran");\n}\n',
+}
+RUNNER = '[target.x86_64-unknown-linux-gnu]\nrunner = "echo RUNNER"\n'
+
+
+def _two_crates(root, trusted=True, **more):
+    """A folder of two crates side by side, and no Cargo.toml at its top."""
+    return _written(root, {**TWO_CRATES, **more}, trusted)
+
+
+def _written(root, files, trusted=True):
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    if trusted:
+        Trust().trust(root)
+    return root
+
+
+def _chosen(root, path):
+    """The folder as it is once `path` was chosen, as the window keeps it, before a core opens it."""
+    (folder := root / ".candide").mkdir(exist_ok=True)
+    keep_crate(folder, path)
+    return root
+
+
+@needs_cargo
+def test_of_several_crates_none_is_built_until_one_is_chosen(opened, tmp_path):
+    core = opened(_two_crates(tmp_path))
+    assert build_system(core) is None and "cargo.model" not in {info.name for info in core.commands.list()}
+    assert core.commands.run("cargo.crates") == ["a/Cargo.toml", "ex/x/Cargo.toml"]
+    assert core.commands.run("cargo.use_crate", path="ex/x/Cargo.toml") == "ex/x/Cargo.toml is built from now on: open the project again"
+    core.close()
+    core = opened(tmp_path)
+    assert build_system(core) == "cargo"
+    assert [target.name for target in looked_at(core).targets] == ["x", "speed (benchmark)"]
+
+
+@needs_cargo
+@pytest.mark.parametrize("folder", ["examples/x", "tests/fixtures/x", "a/b/c"])
+def test_a_crate_that_only_tests_or_examples_have_makes_no_rust_project(opened, tmp_path, folder):
+    core = opened(_written(tmp_path, {"pyproject.toml": '[project]\nname = "x"\n', f"{folder}/Cargo.toml": '[package]\nname = "x"\n', f"{folder}/src/main.rs": "fn main() {}\n"}))
+    assert build_system(core) is None and "cargo.crates" not in {info.name for info in core.commands.list()}
+
+
+@needs_cargo
+def test_the_only_crate_beside_those_of_examples_is_built_and_another_may_be_chosen(opened, tmp_path):
+    crate = '[package]\nname = "one"\n'
+    core = opened(_written(tmp_path, {"rust/Cargo.toml": crate, "rust/src/main.rs": "fn main() {}\n", "examples/one/Cargo.toml": crate, "examples/one/src/main.rs": "fn main() {}\n"}))
+    assert build_system(core) == "cargo" and core.commands.run("cargo.crates") == ["rust/Cargo.toml", "examples/one/Cargo.toml"]
+
+
+@needs_cargo
+def test_a_crate_below_names_its_files_by_their_whole_path(opened, tmp_path):
+    core = opened(_chosen(_two_crates(tmp_path), "ex/x/Cargo.toml"))
+    looked_at(core)
+    (tmp_path / "ex/x/src/main.rs").write_text('fn main() { let a: String = 1; }')
+    assert core.commands.run("cargo.build").errors == 1
+    assert {fact["path"] for fact in _facts(core, "diagnostic")} == {"ex/x/src/main.rs"}
+
+
+@needs_cargo
+@pytest.mark.skipif(platform.machine() != "x86_64" or platform.system() != "Linux", reason="needs a runner for the machine that builds it")
+def test_a_crate_below_is_built_in_its_own_folder(opened, tmp_path):
+    """cargo is started in the folder of the manifest: the crate's own .cargo/config.toml is read, and its runner used."""
+    root = _chosen(_two_crates(tmp_path), "ex/x/Cargo.toml")
+    (root / "ex/x/.cargo").mkdir()
+    (root / "ex/x/.cargo/config.toml").write_text(RUNNER)
+    core = opened(root)
+    bench = next(target for target in looked_at(core).targets if target.type == "benchmark")
+    assert bench.folder == str(root / "ex/x")
+    assert core.commands.run("run.target", target="speed (benchmark)") == "exited with code 0"
+    assert "RUNNER" in "\n".join(core.output.last("run")[1])
+
+
+@needs_cargo
+def test_a_kept_crate_that_is_gone_builds_nothing(opened, tmp_path):
+    core = opened(_two_crates(tmp_path, **{"ex/y/Cargo.toml": '[package]\nname = "y"\nversion = "0.1.0"\nedition = "2021"\n', "ex/y/src/main.rs": "fn main() {}\n"}))
+    core.commands.run("cargo.use_crate", path="ex/x/Cargo.toml")
+    core.close()
+    shutil.rmtree(tmp_path / "ex/x")
+    core = opened(tmp_path)
+    assert build_system(core) is None and core.commands.run("cargo.crates") == ["a/Cargo.toml", "ex/y/Cargo.toml"]
+
+
+def test_a_crate_that_comes_while_the_folder_is_open_can_be_chosen(opened, tmp_path):
+    core = opened(_two_crates(tmp_path))
+    _written(tmp_path, {"b/Cargo.toml": '[package]\nname = "b"\n'})
+    until = time.monotonic() + 20
+    while "b/Cargo.toml" not in core.commands.run("cargo.crates") and time.monotonic() < until:
+        time.sleep(0.05)
+    assert "is built from now on" in core.commands.run("cargo.use_crate", path="b/Cargo.toml")
+
+
+def test_a_choice_that_cannot_be_kept_says_so(opened, tmp_path, monkeypatch):
+    core = opened(_two_crates(tmp_path))
+    monkeypatch.setattr(core, "persist_dir", None)
+    with pytest.raises(ToolError, match="nothing can be kept"):
+        core.commands.run("cargo.use_crate", path="a/Cargo.toml")
+
+
+def test_a_crate_that_is_not_one_of_the_project_is_refused(opened, tmp_path):
+    core = opened(_two_crates(tmp_path))
+    with pytest.raises(ToolError, match="is no crate of the project"):
+        core.commands.run("cargo.use_crate", path="ex/x/src/main.rs")
+
+
+def test_the_crate_of_a_folder_that_is_not_trusted_is_not_chosen(opened, tmp_path):
+    core = opened(_two_crates(tmp_path, trusted=False))
+    with pytest.raises(ToolError, match="trust this folder first"):
+        core.commands.run("cargo.use_crate", path="a/Cargo.toml")
 
 
 @needs_cargo

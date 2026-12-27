@@ -61,7 +61,7 @@ class CargoTrier(ToolchainTrier):
 
     def try_commit(self, commit, folder: pathlib.Path, where: pathlib.Path) -> tuple[bool | None, list[str]]:
         if where.is_dir():
-            lend_lock(self._root, where)
+            lend_lock(self._root / self.source, where)
         return super().try_commit(commit, folder, where)
 
     def answer(self, exit_code: int, lines: Sequence[str]) -> bool | None:
@@ -93,10 +93,10 @@ class GoTrier(ToolchainTrier):
         return (below or _first_with(said, "error"))[:_MOST_WORD]
 
 
-def lend_lock(root: pathlib.Path, where: pathlib.Path) -> None:
+def lend_lock(crate: pathlib.Path, where: pathlib.Path) -> None:
     """The versions the user's own builds use, for a project whose Cargo.lock is not committed: the newest ones that cargo
     would choose instead may break the test at every commit."""
-    lock, copied = root / "Cargo.lock", where / "Cargo.lock"
+    lock, copied = crate / "Cargo.lock", where / "Cargo.lock"
     if lock.is_file() and not copied.exists():
         shutil.copyfile(lock, copied)
 
