@@ -25,7 +25,7 @@ _MOST_LINES = 20_000
 _MOST_PORTS = 16  # of one image: more than that, and nobody knows which one is which
 _LOWEST_GIVEN = 1024  # a port below it is given to the computer 8000 higher up, since a user may not take those
 _LENT = 8000
-_ANSWERS_AT = " of the image answers at "
+_PUBLISHED = re.compile(r" -p 127\.0\.0\.1:(\d+):\d+(?= )")  # one of tcp
 _CONTAINER = "candide-"
 _BESIDE_ONE_TAKEN = 200  # ports tried above one that this computer has taken
 _NOT_IN_A_CONTAINER = re.compile(r"[^A-Za-z0-9_.-]")
@@ -195,17 +195,15 @@ def said_of(port: Port, outside: int) -> str:
     """Where the user reaches it, which may not be where the program inside the container says it answers. A port that is not tcp is
     not one a browser opens, so it is not given an address."""
     answered = f"http://127.0.0.1:{outside}" if port.protocol == "tcp" else f"127.0.0.1:{outside}, over {port.protocol}"
-    return f"Port {port.inside}{_ANSWERS_AT}{answered}"
+    return f"Port {port.inside} of the image answers at {answered}"
 
 
-def says_where(line: str) -> bool:
-    """Whether it is one of `said_of`. What the program prints itself names the addresses inside its container."""
-    return line.startswith("Port ") and _ANSWERS_AT in line
-
-
-def runs_an_image(title: str) -> bool:
-    """Whether a run of that name is one of an image."""
-    return f" --name {_CONTAINER}" in title
+def opened_by(title: str) -> set[str] | None:
+    """The addresses that the command of a run opens on this computer when it is one of an image, else None. What an image prints
+    itself is not believed: it names the addresses inside its container, or any other."""
+    if f" --name {_CONTAINER}" not in title:
+        return None
+    return {f"http://127.0.0.1:{port}" for port in _PUBLISHED.findall(title)}
 
 
 def container_name_of(image: str) -> str:

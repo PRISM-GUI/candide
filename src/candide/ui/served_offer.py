@@ -10,7 +10,7 @@ import time
 import webbrowser
 from urllib.parse import urlsplit
 
-from candide.core.images import runs_an_image, says_where
+from candide.core.images import opened_by
 from candide.core.served_pages import address_in, shown
 from candide.plugins.pages import opens_the_browser
 from candide.plugins.run import RUN_CHANNEL
@@ -27,7 +27,7 @@ class ServedOffer:
     def __init__(self, window):
         self.w = window
         self._running: dict[int, set[str]] = {}  # each run, with the hosts and ports it named
-        self._images: set[int] = set()  # the runs that are of a container image: what its program names is inside the container
+        self._images: dict[int, set[str]] = {}  # the runs of a container image, with the addresses that lead to it
         self._offered: set[int] = set()  # the runs that had their offer: one each
         self._shown: int | None = None  # the run the offer is about
 
@@ -35,8 +35,8 @@ class ServedOffer:
         """On the thread that prints: only what matters goes on to the window's."""
         if event.channel != RUN_CHANNEL:
             return
-        if event.kind == "start" and runs_an_image(event.title):
-            self._images.add(event.run)
+        if event.kind == "start" and (opened := opened_by(event.title)) is not None:
+            self._images[event.run] = opened
         if event.kind == "start" and not opens_the_browser(event.title):
             self.w._post(lambda: self._running.setdefault(event.run, set()))
         elif event.kind == "finish":
@@ -45,11 +45,11 @@ class ServedOffer:
             self.w._post(lambda: self._named(event.run, addresses))
 
     def _addresses(self, event) -> list[str]:
-        lines = filter(says_where, event.lines) if event.run in self._images else event.lines
-        return list(filter(None, map(address_in, lines)))
+        named, opened = list(filter(None, map(address_in, event.lines))), self._images.get(event.run)
+        return named if opened is None else [address for address in named if address in opened]
 
     def _ended(self, run: int) -> None:
-        self._images.discard(run)
+        self._images.pop(run, None)
         self._running.pop(run, None)
         self._offered.discard(run)
         if self._shown == run:

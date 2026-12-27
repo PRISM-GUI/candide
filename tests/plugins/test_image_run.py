@@ -38,7 +38,7 @@ def bin(tmp_path, monkeypatch):
     folder = tmp_path / "bin"
     folder.mkdir()
     write_program(folder, "podman", PODMAN)
-    (folder / "exposed").write_text('{"80/tcp":{}}')
+    (folder / "exposed").write_text('candide: 1a2b {"80/tcp":{}}')
     monkeypatch.setenv("PATH", str(folder))
     return folder
 
@@ -82,7 +82,7 @@ def test_the_image_is_run_with_the_ports_it_exposes(tmp_path, bin, monkeypatch):
         ran = asked(bin)[2]
         assert re.fullmatch(r"candide-mango-[0-9a-f]{8}", ran[3]) is not None
         assert ran[:4] == ["run", "--rm", "--name", ran[3]]
-        assert ran[4:] == ["-p", "127.0.0.1:8080:80", "--pull=never", "mango"]
+        assert ran[4:] == ["-p", "127.0.0.1:8080:80", "--pull=never", "1a2b"]
         assert "Port 80 of the image answers at http://127.0.0.1:8080" in core.output.last(run.RUN_CHANNEL)[1]
         assert core.programs.cancel_running()
         assert running.result(30) == "stopped"
@@ -109,11 +109,11 @@ def test_stop_takes_the_container_away(tmp_path, bin, monkeypatch):
 def test_a_run_that_ends_by_itself_takes_nothing_away(tmp_path, bin, monkeypatch):
     monkeypatch.setattr(images, "_free", lambda _port: True)
     core = opened(tmp_path)
-    (bin / "exposed").write_text('{"8080-8081/tcp":{}}')
+    (bin / "exposed").write_text('candide: 1a2b {"8080-8081/tcp":{}}')
     try:
         core.commands.run("image.build", path="docker/Dockerfile")
         assert core.commands.run("image.run", path="docker/Dockerfile") == "exited with code 0"
-        assert asked(bin)[2][4:] == ["-p", "127.0.0.1:8080:8080", "-p", "127.0.0.1:8081:8081", "--pull=never", "mango"]
+        assert asked(bin)[2][4:] == ["-p", "127.0.0.1:8080:8080", "-p", "127.0.0.1:8081:8081", "--pull=never", "1a2b"]
         assert len(asked(bin)) == 3  # nothing else ran
         lines = core.output.last(run.RUN_CHANNEL)[1]
         assert [line for line in lines if line.startswith("Port ")] == [
@@ -133,9 +133,22 @@ def test_an_image_that_is_not_made_is_not_run(tmp_path, bin):
         core.close()
 
 
+def test_the_user_never_runs_the_image_an_agent_made_since(tmp_path, bin, monkeypatch, as_agent):
+    monkeypatch.setattr(images, "_free", lambda _port: True)
+    core = opened(tmp_path)
+    try:
+        core.commands.run("image.build", path="docker/Dockerfile")
+        (bin / "exposed").write_text("candide: 3c4d null")
+        as_agent(core, "image.build", path="docker/Dockerfile")
+        core.commands.run("image.run", path="docker/Dockerfile")
+        assert asked(bin)[-1][0] == "run" and asked(bin)[-1][-1] == "1a2b"
+    finally:
+        core.close()
+
+
 def test_what_podman_warns_of_does_not_hide_the_ports(tmp_path, bin, monkeypatch):
     monkeypatch.setattr(images, "_free", lambda _port: True)
-    (bin / "exposed").write_text('time="2026" level=warning msg="something"\n{"80/tcp":{}}')
+    (bin / "exposed").write_text('time="2026" level=warning msg="something"\ncandide: 1a2b {"80/tcp":{}}')
     core = opened(tmp_path)
     try:
         core.commands.run("image.build", path="docker/Dockerfile")

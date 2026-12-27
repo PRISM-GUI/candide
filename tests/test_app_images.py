@@ -28,7 +28,7 @@ if sys.argv[1] == "build":
         print('Error: building at STEP "COPY nothere /": no such file or directory')
         sys.exit(125)
 elif sys.argv[1] == "image":
-    print('{"80/tcp":{}}')
+    print('candide: 1a2b {"80/tcp":{}}')
 elif sys.argv[1] == "run" and here("hold").exists():
     time.sleep(60)
 """

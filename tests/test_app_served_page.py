@@ -79,8 +79,9 @@ def test_of_an_image_only_the_port_opened_on_this_computer_counts(window, served
     """What its program prints is where it answers inside the container; another program may answer there on this computer."""
     window, app = window
     monkeypatch.setattr(served_offer, "BETWEEN_SECONDS", 0.01)
-    title = f"podman run --rm --name {container_name_of('web')} --pull=never web"
+    title = f"podman run --rm --name {container_name_of('web')} -p 127.0.0.1:{served}:80 --pull=never web"
     run = _prints(window, f"Listening on http://0.0.0.0:{served}", title=title)
+    window.core.output.write(run, [f"Port 80 of the image answers at http://127.0.0.1:{served}/a/page"])  # the image may say anything
     time.sleep(0.5)
     assert _offered(window) == ""
     window.core.output.write(run, [said_of(Port(80), served)])

@@ -22,19 +22,22 @@ SOURCE = "image"
 _LANGUAGE = "dockerfile"
 _NONE = "Neither podman nor docker is installed: File > Set Up Tools says how to get one"
 _WHY = "Makes container images from the project's Dockerfiles"
+_MARK = "candide:"
+_ASKED = _MARK + " {{.Id}} {{json .Config.ExposedPorts}}"
 _ANSWER_SECONDS = 20.0
 
 
 class _Made(NamedTuple):
     program: str  # podman and docker each keep their own images
-    image: str
+    name: str
+    id: str  # its name may be given to another one since
     ports: list[images.Port]
 
 
 class ImagesPlugin:
     def __init__(self, core: Core):
         self._core, self._root = core, core.workspace.root
-        self._made: dict[str, _Made] = {}  # by the path of its Dockerfile
+        self._made: dict[tuple[str, bool], _Made] = {}  # by the path of its Dockerfile, and whether an agent asked for it: the user runs theirs
         core.commands.command("image.build", mutating=True)(self.build)
         core.commands.command("image.run", mutating=True, always_asks=True)(self.run_image)
         core.tool_checks.append(self._tool_checks)
@@ -59,7 +62,7 @@ class ImagesPlugin:
         wrong = None if ok or finished.cancelled else images.wrong([strip_ansi(line) for line in finished.lines], text)
         self._core.facts.replace(SOURCE, path, [] if wrong is None else [_fact(path, wrong)])
         if ok:
-            self._made[path] = _Made(program, name, self._ports_of(program, name))
+            self._made[path, CALLER.get() is not None] = self._now_made(program, name)
         if ok and CALLER.get() is None:  # an agent's image is not the user's to run
             for told in tuple(self._core.made_images):
                 told(path)
@@ -71,22 +74,23 @@ class ImagesPlugin:
         each answers. It runs as it is: no volume, no variable, and nothing is pulled."""
         if not Trust().trusts(self._root):
             return "Running an image runs what it holds: trust the folder first"
-        if (made := self._made.get(path)) is None:
+        if (made := self._made.get((path, CALLER.get() is not None))) is None:
             return f"No image was made of {path} yet: Run File makes it"
-        program, name, ports = made
+        program, name, id, ports = made
         given = images.given_ports(ports, _free)
         container = images.container_name_of(name)
-        argv = [program, "run", "--rm", "--name", container, *images.port_arguments(ports, given), "--pull=never", name]
+        argv = [program, "run", "--rm", "--name", container, *images.port_arguments(ports, given), "--pull=never", id]
         lines = [images.said_of(port, outside) for port, outside in zip(ports, given)]
         finished = self._core.programs.run(Program(argv, self._root, {}), lines)
         if finished.cancelled:
             self._remove(program, container)
         return exit_line(finished)
 
-    def _ports_of(self, program: str, image: str) -> list[images.Port]:
-        """Asked once it is made, the base it was made from has some too. What the program warns of beside its answer is passed over."""
-        said = self._answered([program, "image", "inspect", "--format", "{{json .Config.ExposedPorts}}", image])
-        return images.ports_of(next((line for line in said if line.startswith("{")), ""))
+    def _now_made(self, program: str, name: str) -> _Made:
+        """Its ports are asked of it: the base it was made from has some too. What the program warns of beside its answer is passed over."""
+        said = self._answered([program, "image", "inspect", "--format", _ASKED, name])
+        told = next((line.split(maxsplit=2)[1:] for line in said if line.startswith(_MARK)), [name, ""])
+        return _Made(program, name, told[0], images.ports_of(told[1]))
 
     def _remove(self, program: str, container: str) -> None:
         """Stop ended podman's client by a signal, which a program that is process 1 in the container may ignore: the container is taken
