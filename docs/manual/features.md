@@ -165,7 +165,8 @@ cells of a notebook too.
 Rename or move a file from the Files panel: its tab (with what can be undone), its breakpoints, its open diff and what names it follow: Python's
 imports, the code below them and modules named in strings, CI files and Markdown pages, `#include` lines, JavaScript's and TypeScript's imports (by an alias of `tsconfig.json` or `package.json` too),
 the sources in Meson's and CMake's files, also those put together from a variable. What only you can tell is
-said. A source file renamed in a terminal or by an agent is noticed, and one line offers the same.
+said. A Rust file or folder takes its
+`mod` and `use` lines along, by rust-analyzer. A Python, C, C++, JavaScript or TypeScript file renamed in a terminal or by an agent is noticed, and one line offers the same.
 
 ## Exploring code
 

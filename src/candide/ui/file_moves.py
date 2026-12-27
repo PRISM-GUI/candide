@@ -1,5 +1,6 @@
 """Renaming a file or a folder: its tabs, breakpoints, bookmarks and place among the recent files follow, and so do
-the lines that name it: Python's imports, #include lines, the sources listed for Meson and CMake."""
+the lines that name it: Python's imports, Rust's `mod` and `use` lines, #include lines, the sources listed for Meson
+and CMake."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from candide.core.languages import Languages
 from candide.core.panels import panel_names, with_names
 from candide.core.python_moves import import_edits
 from candide.core.python_names import string_edits
+from candide.core.rust_moves import SUFFIX as RUST, still_named
 from candide.ui.editor_lsp import is_outside
 from candide.ui.outside_moves import OutsideMoves
 from candide.ui.rename import by_file
@@ -73,11 +75,14 @@ class FileMoves:
         read = functools.partial(project_text, self.w.core.workspace.root, texts)
         named, left = self._named_in(files, read, old, new)
         # basedpyright follows a new name, in the code below the imports too, but not another folder.
-        same_folder = posixpath.dirname(old) == posixpath.dirname(new)
-        if same_folder and (asked := self._server_edits(files, old, new)):
-            return named + asked, left
-        edits, others = import_edits(files, read, old, new)
-        return named + edits, _once(left + others)
+        asked = self._server_edits(files, old, new)
+        edits = named + [edit for some in asked.values() for edit in some]
+        if not asked.get("python"):  # nothing else knows the imports of a Python file
+            imports, others = import_edits(files, read, old, new)
+            edits, left = edits + imports, _once(left + others)
+        if any(moved(path, old, new) for path in files if path.endswith(RUST)):
+            left = _once(left + still_named(files, read, asked.get("rust", []), old, new))
+        return edits, left
 
     def edits_after(self, old: str, new: str, texts: dict[str, str]) -> tuple[list, list[str]]:
         """The same once `old` is `new` on disk and in `texts`: no language server can be asked any more."""
@@ -97,14 +102,28 @@ class FileMoves:
         strings, others = string_edits(files, read, old, new)
         return named + strings, _once(left + others)
 
-    def _server_edits(self, files: list[str], old: str, new: str) -> list:
-        core = self.w.core
+    def _server_edits(self, files: list[str], old: str, new: str) -> dict[str, list]:
+        """What each language server says of the new name, by language: nothing for a language that is not asked,
+        none of them for a file that goes to another folder."""
+        if posixpath.dirname(old) != posixpath.dirname(new):
+            return {}
+        return {language: self._asked(language, path, old, new) for language, path in self._to_ask(files, old, new).items()}
+
+    def _to_ask(self, files: list[str], old: str, new: str) -> dict[str, str]:
+        """Each language of the project that may name it, and one of its files to open: which starts its server."""
+        asked: dict[str, str] = {}
         sources = [path for path in files if _is_python(path)]
         python = next((path for path in sources if moved(path, old, new)), None)
-        if python is None or len(sources) == 1:  # nothing else could import it
-            return []
-        language = _language_name(core.languages, python)
-        core.documents.open(python, lease=True)  # which starts its language server
+        if python is not None and len(sources) > 1:  # nothing else could import it
+            asked[_language_name(self.w.core.languages, python)] = python
+        rust = next((path for path in files if path.endswith(RUST) and moved(path, old, new)), None)
+        if rust is not None:
+            asked[_language_name(self.w.core.languages, rust)] = rust
+        return asked
+
+    def _asked(self, language: str, path: str, old: str, new: str) -> list:
+        core = self.w.core
+        core.documents.open(path, lease=True)  # which starts its language server
         try:
             provider = core.code_model.provider_of(language)
             ready = getattr(provider, "wait_ready", None)
@@ -112,10 +131,10 @@ class FileMoves:
                 return []
             return core.code_model.file_moved_async(language, old, new).result(_WAIT_SECONDS)
         except concurrent.futures.TimeoutError:
-            _LOGGER.warning("the language server did not say in time what imports %s", old)
+            _LOGGER.warning("the language server of %s did not say in time what names %s", language, old)
             return []
         finally:
-            core.documents.release(python)
+            core.documents.release(path)
 
     def _rename(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, by_hand: list[str]) -> None:
         root = self.w.core.workspace.root

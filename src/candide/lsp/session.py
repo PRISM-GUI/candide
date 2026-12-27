@@ -52,9 +52,11 @@ _FIRST_LOOK_SECONDS = 120.0  # a server has read a large project by then
 # prepare and relation are two requests; the headless commands wait 20 s at most
 _HIERARCHY_TIMEOUT = 20.0
 _READING_SECONDS, _READING_PAUSE = 6.0, 0.25  # a server that just started reads the project first
+_MOST_READING_SECONDS = 30.0
 _ORGANIZE_IMPORTS = "source.organizeImports"
 _MOST_NESTED = 500  # ranges one round the other
 _INDEX_PROGRESS = ("backgroundIndexProgress", "rustAnalyzer/")  # how clangd and rust-analyzer name theirs
+_CACHE_PRIMING = "cachePriming"  # the last work rust-analyzer names before it knows the project
 
 
 @dataclass(frozen=True)
@@ -201,7 +203,8 @@ class LspSession:
         self._started = threading.Event()
         self._connected = threading.Event()
         self._started_at = 0.0  # when the running server was started
-        self._indexing = False
+        self._open_tokens: set[str] = set()  # the work it reports that is not done yet
+        self._primed = False  # rust-analyzer has read the project: its cachePriming ended
         self._connect_future: asyncio.Task | None = None
         self._status_reported = False
         self._stopping = False
@@ -224,18 +227,20 @@ class LspSession:
 
     @property
     def indexing(self) -> bool:
-        """The server reports background indexing (clangd's work-done progress)."""
-        return self._indexing
+        """The server reports work of its own that is not done yet: clangd's background indexing, rust-analyzer's
+        reading of the project, which it tells with several tokens at once."""
+        return bool(self._open_tokens)
 
     @property
     def settling(self) -> bool:
         """It starts, or still reads the project: an answer may miss things. Not one that failed to start."""
-        return self._indexing or not (self._connected.is_set() or self._status_reported or self._stopping)
+        return bool(self._open_tokens) or not (self._connected.is_set() or self._status_reported or self._stopping)
 
     def stop(self) -> None:
         self._stopping = True
         self._connected.clear()
-        self._indexing = False
+        self._open_tokens.clear()
+        self._primed = False
         loop = self._loop
         if loop is not None and not loop.is_closed():
             try:
@@ -494,6 +499,8 @@ class LspSession:
         async def request(client: _Client) -> types.WorkspaceEdit | None:
             if not self._follows_renames():
                 return None
+            if self._language == "rust":
+                return await self._asked_once_rust_reads(client, moves)
             while True:
                 answer = await client.workspace_will_rename_files_async(moves)
                 if time.monotonic() - self._started_at > _READING_SECONDS or self._read_the_project(answer):
@@ -501,6 +508,17 @@ class LspSession:
                 await asyncio.sleep(_READING_PAUSE)
 
         return self._request_async(request, lambda result: _text_only(_workspace_changes(result, self._path)), [])
+
+    async def _asked_once_rust_reads(self, client: _Client, moves: types.RenameFilesParams) -> types.WorkspaceEdit | None:
+        """rust-analyzer answers nothing of a rename until it has read the project, which takes as long as it takes: the
+        caller gives up before `_MOST_READING_SECONDS`, and nobody can tell the server so."""
+        end = time.monotonic() + _MOST_READING_SECONDS
+        while not self._rust_ready() and time.monotonic() < end:
+            answer = await client.workspace_will_rename_files_async(moves)
+            if answer is not None or self._stopping:
+                return answer
+            await asyncio.sleep(_READING_PAUSE)
+        return await client.workspace_will_rename_files_async(moves)
 
     def _read_the_project(self, answer: types.WorkspaceEdit | None) -> bool:
         """basedpyright names every file it looked in, those with nothing to change too: just started, it
@@ -929,7 +947,8 @@ class LspSession:
             return
         self._generation += 1
         self._capabilities = None
-        self._indexing = False
+        self._open_tokens.clear()
+        self._primed = False
         self._started_at = time.monotonic()
         client = _Client(self, self._generation)
         self._connecting = client
@@ -1145,14 +1164,22 @@ class LspSession:
         )
 
     def _on_progress(self, params: types.ProgressParams) -> None:
-        if not str(params.token).startswith(_INDEX_PROGRESS):
+        """A server names the work it reports: rust-analyzer tells several at once, of which all must have ended."""
+        token = str(params.token)
+        if not token.startswith(_INDEX_PROGRESS):
             return
         value = params.value
         kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
         if kind in ("begin", "report"):
-            self._indexing = True
+            self._open_tokens.add(token)
         elif kind == "end":
-            self._indexing = False
+            self._open_tokens.discard(token)
+            if _CACHE_PRIMING in token:
+                self._primed = True
+
+    def _rust_ready(self) -> bool:
+        """rust-analyzer has read the project: it says nothing of a rename before that."""
+        return self._primed and not self._open_tokens
 
     def _configuration(self, params: types.ConfigurationParams) -> list:
         return [self._section(item.section) for item in params.items]
@@ -1186,7 +1213,8 @@ class LspSession:
         crashed = self._client is not None and not self._stopping
         self._client = None
         self._capabilities = None
-        self._indexing = False
+        self._open_tokens.clear()
+        self._primed = False
         self._connected.clear()
         self._resolve_pending()
         if crashed and self._on_crash is not None:

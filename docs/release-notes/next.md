@@ -113,6 +113,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - Rust: when the toolchain has no sources of the standard library (rustup leaves them out), Candide offers to add them. Without them, macros such as `println!` were shown as errors.
 - The status bar says how far a build of Rust is.
 - A mistake in Verilog or VHDL no longer goes from Problems when a build ends at the same moment as the check made at each save.
+- A Rust file or folder that you rename takes its `mod` and `use` lines along, by rust-analyzer. The status bar names the files that still say
+  the old name: rust-analyzer leaves out what is in `println!`, and what names a file that went to another folder.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

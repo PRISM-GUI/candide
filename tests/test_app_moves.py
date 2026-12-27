@@ -34,12 +34,14 @@ class _Server:
 def project(tmp_path, monkeypatch):
     windows = []
 
-    def make(files, server=None):
+    def make(files, server=None, rust=None):
         for name, text in files.items():
             (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / name).write_text(text, encoding="utf-8")
         core = open_workspace(tmp_path)
         monkeypatch.setitem(core.code_model._providers, "python", server or _Server())
+        if rust is not None:
+            monkeypatch.setitem(core.code_model._providers, "rust", rust)
         windows.append(build_window(core))
         return windows[-1]
 
@@ -241,6 +243,35 @@ def test_a_new_name_without_a_language_server(project, tmp_path):
     with prism.headless(window, timeout=30) as app:
         _rename(app, window, "a.py", "n.py")
         assert (tmp_path / "b.py").read_text() == "import n\n"
+
+
+_MAIN_RS = "mod shapes;\n\nfn main() {\n    shapes::area(&c);\n}\n"
+
+
+def test_a_rust_module_renamed_with_the_edits_of_its_server(project, tmp_path):
+    edits = [_edit("src/main.rs", 0, 4, 10, "forms"), _edit("src/main.rs", 3, 4, 10, "forms")]
+    window = project({"src/shapes.rs": "pub fn area() {}\n", "src/main.rs": _MAIN_RS}, rust=_Server(edits))
+    with prism.headless(window, timeout=30) as app:
+        _rename(app, window, "src/shapes.rs", "forms.rs")
+        assert (tmp_path / "src/main.rs").read_text() == "mod forms;\n\nfn main() {\n    forms::area(&c);\n}\n"
+        assert window.status.value == "Renamed to src/forms.rs, and in src/main.rs"
+
+
+def test_a_rust_name_left_in_a_macro_is_said(project, tmp_path):
+    main = 'mod shapes;\n\nfn main() {\n    println!("{}", shapes::area(&c));\n}\n'
+    window = project({"src/shapes.rs": "pub fn area() {}\n", "src/main.rs": main}, rust=_Server([_edit("src/main.rs", 0, 4, 10, "forms")]))
+    with prism.headless(window, timeout=30) as app:
+        _rename(app, window, "src/shapes.rs", "forms.rs")
+        assert (tmp_path / "src/main.rs").read_text() == 'mod forms;\n\nfn main() {\n    println!("{}", shapes::area(&c));\n}\n'
+        assert window.status.value == "Renamed to src/forms.rs; still named in src/main.rs"
+
+
+def test_a_rust_module_no_server_named_is_left_by_hand(project, tmp_path):
+    window = project({"src/shapes.rs": "pub fn area() {}\n", "src/main.rs": _MAIN_RS}, rust=_Server())
+    with prism.headless(window, timeout=30) as app:
+        _rename(app, window, "src/shapes.rs", "forms.rs")
+        assert (tmp_path / "src/main.rs").read_text() == _MAIN_RS
+        assert window.status.value == "Renamed to src/forms.rs; still named in src/main.rs"
 
 
 def test_the_tab_keeps_what_can_be_undone(project):

@@ -1381,6 +1381,95 @@ def test_a_server_that_does_not_follow_renames_is_not_asked(project):
         server.stop()
 
 
+RUST_SERVER = FAKE_SERVER[: FAKE_SERVER.index("while True:\n    message = read_message()")] + """
+from pygls.uris import from_fs_path
+
+project = sys.argv[1]
+asked_log = project + "/asked.log"
+ready = "--ready" in sys.argv
+asked = 0
+
+
+def change(path, new):
+    return {
+        "textDocument": {"uri": from_fs_path(path), "version": None},
+        "edits": [{"range": {"start": {"line": 0, "character": 4},
+                             "end": {"line": 0, "character": 10}}, "newText": new}],
+    }
+
+
+def priming(kind):
+    return {"token": "rustAnalyzer/cachePriming", "value": {"kind": kind, "title": "priming"}}
+
+
+while (message := read_message()) is not None:
+    method = message.get("method")
+    if method == "initialize":
+        filters = {"filters": [{"pattern": {"glob": "**/*"}}]}
+        send({"jsonrpc": "2.0", "id": message["id"],
+              "result": {"capabilities": {"workspace": {"fileOperations": {"willRename": filters}}}}})
+    elif method == "initialized" and ready:
+        send({"jsonrpc": "2.0", "method": "$/progress", "params": priming("end")})
+    elif method == "workspace/willRenameFiles":
+        asked += 1
+        with open(asked_log, "a", encoding="utf-8") as told:
+            told.write(method + "\\n")
+        if ready:
+            send({"jsonrpc": "2.0", "id": message["id"], "result": None})
+        elif asked == 1:
+            send({"jsonrpc": "2.0", "id": message["id"], "result": None})
+            send({"jsonrpc": "2.0", "method": "$/progress", "params": priming("begin")})
+        elif asked == 2:
+            send({"jsonrpc": "2.0", "id": message["id"], "result": None})
+            send({"jsonrpc": "2.0", "method": "$/progress", "params": priming("end")})
+        else:
+            answer = {"documentChanges": [change(project + "/src/main.rs", "forms")]}
+            send({"jsonrpc": "2.0", "id": message["id"], "result": answer})
+"""
+
+
+def _rust_session(project, ready=False):
+    script = project / "rust_server.py"
+    script.write_text(RUST_SERVER)
+    args = [sys.executable, str(script), str(project)] + (["--ready"] if ready else [])
+    server = LspSession(args, project, {}, lambda *args2: None, lambda status: None, language="rust")
+    server.start()
+    return server
+
+
+@pytest.mark.timeout(30)
+def test_a_rust_rename_is_asked_again_until_the_server_has_read_the_project(project):
+    (project / "src").mkdir()
+    (project / "src" / "shapes.rs").write_text("pub fn area() {}\n")
+    (project / "src" / "main.rs").write_text("mod shapes;\n")
+    server = _rust_session(project)
+    try:
+        server.open("src/shapes.rs", "rust", "pub fn area() {}\n", 0)
+        assert _wait(lambda: server._client is not None)
+
+        edits = server.file_moved_async("src/shapes.rs", "src/forms.rs").result(20)
+
+        assert edits == [TextEdit("src/main.rs", Range(Position(0, 4), Position(0, 10)), "forms")]
+        assert len((project / "asked.log").read_text().splitlines()) == 3
+    finally:
+        server.stop()
+
+
+@pytest.mark.timeout(30)
+def test_a_rust_server_that_is_ready_and_says_nothing_is_asked_once(project):
+    (project / "src").mkdir()
+    (project / "src" / "shapes.rs").write_text("pub fn area() {}\n")
+    server = _rust_session(project, ready=True)
+    try:
+        server.open("src/shapes.rs", "rust", "pub fn area() {}\n", 0)
+        assert _wait(lambda: server._rust_ready())
+
+        assert server.file_moved_async("src/shapes.rs", "src/forms.rs").result(5) == []
+        assert (project / "asked.log").read_text().splitlines() == ["workspace/willRenameFiles"]
+    finally:
+        server.stop()
+
+
 @pytest.mark.timeout(30)
 def test_rename_raises_the_servers_reason_when_it_refuses(project):
     server = _fixed_session(project)
