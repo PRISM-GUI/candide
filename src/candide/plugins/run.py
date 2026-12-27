@@ -111,6 +111,12 @@ def python_env(core: Core) -> dict[str, str]:
     return {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
 
 
+def built_first(core: Core) -> dict[str, str]:
+    """For what runs in the project's folder: Python would import the sources of a package from there, without the modules the build made."""
+    built = python_env(core).get("PYTHONPATH", "")
+    return {"CANDIDE_BUILT": built} if built else {}
+
+
 def environment_of(root: pathlib.Path) -> dict[str, str]:
     """As in a terminal where the project's Python environment is activated."""
     return {} if (python := environment_python(root)) is None else python_choice.activated(python, os.environ)

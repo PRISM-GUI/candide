@@ -217,15 +217,22 @@ def _saved(fact: Fact) -> Test | None:
 
 
 def problems(tests: Iterable[Test]) -> dict[str, list[Fact]]:
-    """The failures as problems, by file: on the failing line, else on the test's own."""
-    by_path: dict[str, list[Fact]] = {}
+    """The failures as problems, by file: on the failing line, else on the test's own. Tests that fail there for one reason are one problem."""
+    together: dict[tuple[str, int, str], list[str]] = {}
     for test in tests:
         if test.bad:
-            path, line = test.failed_at or (test.path, test.line)
-            message = f"{test.id.rpartition('::')[2]}: {test.message or test.result}"
-            fact = Fact("diagnostic", Location(path, _at(line)), FAILURES, None, message, data={"severity": "error"})
-            by_path.setdefault(path, []).append(fact)
+            place = test.failed_at or (test.path, test.line)
+            together.setdefault((*place, test.message or test.result), []).append(test.id.rpartition("::")[2])
+    by_path: dict[str, list[Fact]] = {}
+    for (path, line, said), names in together.items():
+        fact = Fact("diagnostic", Location(path, _at(line)), FAILURES, None, f"{_first_of(names)}: {said}", data={"severity": "error"})
+        by_path.setdefault(path, []).append(fact)
     return by_path
+
+
+def _first_of(names: list[str]) -> str:
+    more = len(names) - 1
+    return names[0] if not more else f"{names[0]} and {more} other test{'s' if more > 1 else ''}"
 
 
 def at_line(tests: Iterable[Test], path: str, line: int) -> str | None:

@@ -14,7 +14,7 @@ import pytest
 REPORT = "CANDIDE_PYTEST_REPORT"
 ONE_PROCESS = "CANDIDE_PYTEST_ONE_PROCESS"  # a debugger follows this process only
 REPEAT = "CANDIDE_PYTEST_REPEAT"  # as many times at most, until a test fails
-FIRST = "CANDIDE_PYTEST_FIRST"  # what the build makes: before the sources of the same package, in the folder pytest runs in
+BUILT = "CANDIDE_BUILT"  # what the build makes: before the sources of the same package, in the folder pytest runs in
 _MAX_MESSAGE = 2000
 _COLOURS = re.compile(r"\x1b\[[0-9;]*m")
 _PLACES = (
@@ -24,7 +24,7 @@ _PLACES = (
 
 
 def _import_what_is_built():
-    built = [folder for folder in os.environ.get(FIRST, "").split(os.pathsep) if folder]
+    built = [folder for folder in os.environ.get(BUILT, "").split(os.pathsep) if folder]
     sys.path[:] = [*built, *(folder for folder in sys.path if folder not in built)]
 
 

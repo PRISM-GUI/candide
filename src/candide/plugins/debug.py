@@ -155,6 +155,8 @@ class DebugPlugin:
         if adapter is None:
             return not_installed("Python")
         root = self._core.workspace.root
+        if self._makes_python_modules() and (failure := self._built("build")) is not None:
+            return failure
         launch = debug_adapters.fill(
             adapter.launch, {"path": "", "root": str(root), "project_python": str(project_python(root))}
         )
@@ -604,6 +606,11 @@ class DebugPlugin:
         if session is not None and not session.steps_by_instruction:
             return _NO_STEP
         return self._moved(move)
+
+    def _makes_python_modules(self) -> bool:
+        """Whether the build makes what the project's Python imports."""
+        folder = self._core.workspace.active_build
+        return folder is not None and bool(folder.python_paths) and build_system(self._core) is not None
 
     def _built(self, action: str, **what: str | bool) -> str | None:
         """None once it is built; otherwise why it is not."""

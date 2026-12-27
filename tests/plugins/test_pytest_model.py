@@ -49,6 +49,14 @@ def test_a_failure_is_placed_on_the_innermost_line_of_the_project():
     assert problem.location.range.start.line == 9 and problem.message == "test_b: assert 1 == 2"
 
 
+def test_tests_that_fail_at_one_place_for_one_reason_are_one_problem():
+    broken = {"message": "ImportError: no", "failed_at": ("pack.py", 3)}
+    tests = [_test(f"a.py::test_{name}", "ERROR", **broken) for name in "bcd"] + [_test("a.py::test_e", "ERROR", message="other", failed_at=("pack.py", 3))]
+    said = [each.message for each in problems(tests)["pack.py"]]
+    assert said == ["test_b and 2 other tests: ImportError: no", "test_e: other"]
+    assert problems(tests[:2])["pack.py"][0].message == "test_b and 1 other test: ImportError: no"
+
+
 def test_only_the_tests_asked_for_can_be_gone():
     known = {id: _test(id) for id in ("a.py::one", "a.py::two", "b.py::three")}
     assert set(without_gone(known, {"a.py::one"}, ["a.py"])) == {"a.py::one", "b.py::three"}

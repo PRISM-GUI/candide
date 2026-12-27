@@ -377,6 +377,24 @@ def test_a_real_kernel(real):
     assert slow["outputs"][0]["ename"] == "KeyboardInterrupt"
 
 
+def test_a_real_kernel_imports_the_package_that_was_built_before_its_sources(tmp_path, monkeypatch):
+    python = os.environ.get("CANDIDE_KERNEL_PYTHON", "")
+    if not python:
+        pytest.importorskip("ipykernel")
+    for folder, said in ((tmp_path, "sources"), (tmp_path / "build", "built")):
+        (folder / "demo").mkdir(parents=True)
+        (folder / "demo" / "__init__.py").write_text(f"SAID = {said!r}\n", encoding="utf-8")
+    built = str(tmp_path / "build")
+    window = Window(tmp_path, [python or sys.executable, "-I", str(HELPER)], {"PYTHONPATH": built, "CANDIDE_BUILT": built})
+    try:
+        (cell,) = _cells("import demo\nprint(demo.SAID)")
+        window.run(cell)
+        assert _text(cell) == "built\n" and cell["execution_count"] == 1
+    finally:
+        window.session.stop()
+        window.kernels[0]._process.wait(10)
+
+
 _WORK = """
 def work(seconds):
     end = time.perf_counter() + seconds

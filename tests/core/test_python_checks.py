@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from candide.core.python_checks import is_a_guess, names_a_module, uses_a_type_checker
+from candide.core.python_checks import CompiledNames, is_a_guess, names_a_module, uses_a_type_checker
 
 
 @pytest.mark.parametrize(
@@ -58,3 +58,27 @@ def test_a_module_of_the_project_that_another_import_loads_is_no_unknown_attribu
     assert names_a_module(said, ["src/pack/core/facts.py"]) and names_a_module(said, ["pack/core/facts/__init__.py"])
     assert not names_a_module(said, ["pack/facts.py", "unpack/core/facts.pyi", "backpack/core/facts.py"])
     assert not names_a_module('"facts" is not defined', ["pack/core/facts.py"])
+
+
+def test_the_names_of_a_compiled_module_are_not_known(tmp_path):
+    files = {
+        "pack/__init__.py": "from ._core import *\nfrom .plain import *\nLine = CoreLine\n",
+        "pack/plain.py": "x = 1\n",
+        "pack/deep/a.py": "from .. import (\n    Line,\n    Plot,\n)\nfrom ..plain import Plot\n",
+        "own/__init__.py": "from own.plain import *\n",
+        "own/plain.py": "",
+        "far/__init__.py": "from numpy import *\n",
+        "abs/__init__.py": "from abs._core import *\n",
+        "test_a.py": "import pack\nfrom pack import Plot\nfrom own import Plot\nfrom far import Plot\nfrom abs import Plot\nfrom pack.plain import Plot\n",
+        "broken.py": "from ._core import *\nfrom pack import Plot (\n",
+    }
+    compiled = CompiledNames(list(files), files.get)
+    unknown = '"Plot" is unknown import symbol'
+    assert [compiled.may_hold(unknown, "test_a.py", line) for line in range(6)] == [False, True, False, False, True, False]
+    assert compiled.may_hold(unknown, "pack/deep/a.py", 2) and not compiled.may_hold(unknown, "pack/deep/a.py", 4)
+    assert compiled.may_hold('"CoreLine" is not defined', "pack/__init__.py", 2) and not compiled.may_hold('"Plot" is not defined', "test_a.py", 1)
+    assert compiled.may_hold('"Plot" is not a known attribute of module "pack"', "test_a.py", 1)
+    assert not compiled.may_hold('"Plot" is not a known attribute of module "own"', "test_a.py", 1)
+    assert not compiled.may_hold(unknown, "broken.py", 1) and not compiled.may_hold('Argument missing for parameter "b"', "pack/__init__.py", 2)
+    stub = CompiledNames([*files, "pack/_core.pyi"], files.get)
+    assert not stub.may_hold(unknown, "test_a.py", 1)

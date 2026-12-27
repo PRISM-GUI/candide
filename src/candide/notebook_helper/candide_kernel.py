@@ -50,6 +50,8 @@ __import__("debugpy.server.api", fromlist=["pydevd"]).pydevd.stoptrace()
 )
 [vars(each).get("_code_to_func_code_info_cache", {}).clear() for name, each in [*__import__("sys").modules.items()] if "_pydevd_sys_mon" in name]
 """
+_BUILT = os.environ.get("CANDIDE_BUILT", "")
+_IMPORTS_BUILT = _OURS + "(lambda path, built: path.__setitem__(slice(None), [*built, *(each for each in path if each not in built)]))(__import__('sys').path, %r)"
 _NOTED = '__import__("sys").modules["candide_sampler"].end_here()'
 _OUTPUTS = {
     "stream": ("name", "text"),
@@ -157,6 +159,8 @@ class _Conversation:
 
     def go_on(self):
         try:
+            if _BUILT and self._can_note:
+                self._aside(_IMPORTS_BUILT % [folder for folder in _BUILT.split(os.pathsep) if folder])
             while self._manager.is_alive():
                 self._hear_late()
                 wanted = self._held.popleft() if self._held else self._next(_IDLE_SECONDS)

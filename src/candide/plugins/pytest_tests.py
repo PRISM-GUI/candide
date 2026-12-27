@@ -31,14 +31,13 @@ from candide.plugins.maturin import rust_modules
 from candide.plugins.pytest_model import (
     FAILURES, SOURCE, Test, counts, fact_of, file_of, from_facts, modules_not_found, problems, records, reported, without_gone,
 )
-from candide.plugins.run import python_env
+from candide.plugins.run import built_first, python_env
 
 CHANNEL = "tests"
 COVERAGE_SOURCE = "pytest.coverage"
 FIND_CHANNEL = "tests.find"  # in no panel: thousands of names
 _PYTEST_SECTION = re.compile(r"^\[(?:tool:)?pytest\]", re.MULTILINE)
 _MOST_BYTES = 1_000_000
-_FIRST = "CANDIDE_PYTEST_FIRST"
 _REPORTER = pathlib.Path(__file__).parent.parent / "pytest_reporter"
 _TEST_FILE = re.compile(r"(test_.*|.*_test|conftest)\.py")
 _HOLDS_TESTS = re.compile(r"(test_.*|.*_test)\.py")
@@ -355,8 +354,7 @@ def reporter_env(core: Core) -> dict[str, str]:
         python_env(core).get("PYTHONPATH") or os.environ.get("PYTHONPATH", ""),
         str(_REPORTER),
     ]
-    built = python_env(core).get("PYTHONPATH", "")
-    return {"PYTHONPATH": os.pathsep.join(filter(None, paths)), **({_FIRST: built} if built else {})}
+    return {"PYTHONPATH": os.pathsep.join(filter(None, paths)), **built_first(core)}
 
 
 def _env(core: Core, report: pathlib.Path) -> dict[str, str | None]:

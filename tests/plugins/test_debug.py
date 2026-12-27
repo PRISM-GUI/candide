@@ -258,6 +258,18 @@ def test_debug_target_builds_it_then_debugs_its_executable_in_the_build_folder(t
     assert launch == {"program": str(build / "hello"), "cwd": str(build), "env": COLOUR_ENV}
 
 
+def test_a_pytest_test_is_debugged_once_the_modules_it_imports_are_built(tmp_path, log):
+    core = _core(tmp_path)
+    core.workspace.set_active_build(BuildFolder(tmp_path / "builddir", "builddir", None, [tmp_path / "builddir"]))
+    results = [RunResult("meson compile", 1, False, 0.1), RunResult("meson compile", 0, False, 0.1)]
+    core.commands.command("meson.model")(lambda: None)
+    core.commands.command("meson.build")(lambda: results.pop(0))
+
+    assert core.commands.run("debug.test", id="test_a.py").startswith("Not started") and not _requests(log, "launch")
+    assert core.commands.run("debug.test", id="test_a.py") is None
+    assert _launched(core, log)["env"]["CANDIDE_BUILT"].startswith(str(tmp_path / "builddir")) and not results
+
+
 def test_a_test_of_the_build_is_debugged_as_the_build_tool_runs_it(tmp_path, log):
     build = tmp_path / "builddir"
     (build / "data").mkdir(parents=True)

@@ -14,7 +14,7 @@ from candide.core.core import Core
 from candide.core.files import project_text
 from candide.core.languages import Server
 from candide.core.location import Location
-from candide.core.python_checks import CONFIGURATIONS, EVERYTHING, QUIET, is_a_guess, names_a_module, uses_a_type_checker
+from candide.core.python_checks import CONFIGURATIONS, CompiledNames, EVERYTHING, QUIET, is_a_guess, names_a_module, uses_a_type_checker
 from candide.core.python_classes import subclasses
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, project_python
@@ -65,7 +65,11 @@ class PythonLanguage(LspLanguage):
     def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
         if not self._everything:
             files = self._core.workspace.files()
-            items = [item for item in items if not is_a_guess(item.message) and not names_a_module(item.message, files)]
+            compiled = CompiledNames(files, functools.partial(project_text, self._core.workspace.root, self._core.documents.texts()))
+            items = [
+                item for item in items
+                if not is_a_guess(item.message) and not names_a_module(item.message, files) and not compiled.may_hold(item.message, path, item.range.start.line)
+            ]
         super()._publish_diagnostics(path, version, items)
 
     def stop(self) -> None:
