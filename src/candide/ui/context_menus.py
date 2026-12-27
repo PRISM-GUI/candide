@@ -39,15 +39,16 @@ def output_items(*, copy_selection: bool, clear: bool) -> list[str]:
 
 def editor_items(
     markdown: bool = False, agents: bool = False, cpp: bool = False, waves: bool = False, blocks: bool = False, chip: bool = False, test: bool = False, github: bool = False, latex: bool = False, paused: bool = False,
-    script: bool = False, cells: bool = False, memory: bool = False,
+    script: bool = False, cells: bool = False, memory: bool = False, requests: bool = False,
 ) -> list[str]:
     """`test`: the line clicked is in one. `paused`: the program one debugs is, in this file. `script`: in Python, `cells`: with "# %%" lines.
-    `memory`: the paused program's can be read."""
+    `memory`: the paused program's can be read. `requests`: an `.http` file, whose requests are sent from here."""
     return [
         *(["Show Value as Table", *([SHOW_MEMORY, STOP_ON_CHANGE] if memory else []), "-"] if paused else []),
         *(["Run Test at Cursor", "Debug Test at Cursor", "-"] if test else []),
         *(["Run Cell", "Debug Cell"] if cells else []),
         *(["Run Selected Lines", "-"] if script else []),
+        *(["Send Request", "-"] if requests else []),
         "Go to Definition",
         "Show Definition Here",
         "Go to Implementation",

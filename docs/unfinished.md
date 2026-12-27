@@ -115,6 +115,15 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - With hundreds of cells PRISM lays out all of them at each change, also those out of sight (300 cells: about 9 ms a frame).
 - The tests need a Python with ipykernel (`CANDIDE_KERNEL_PYTHON`) to try a real kernel; the CI has none. Only tried on Linux.
 
+## Web requests
+
+- No script runs: a `> {% … %}` or `> ./file.js` line after a body is dropped, and the answer's line says it was not run. No proxy is used, and
+  no cookie of one answer is kept for the next.
+- `< ./file` sends one file as the whole body: several parts of a multipart body cannot each come from a file. WebSocket, gRPC and GraphQL
+  lines are not read.
+- Tried against a Python `http.server` only: redirects, gzip, environments and a stop are tested there, never against a real service nor a
+  certificate the user had to trust.
+
 ## Python environments
 
 - Windows: an environment in use when it is made again cannot be set aside; when the install then fails, nothing is left of it.

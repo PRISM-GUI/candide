@@ -76,6 +76,7 @@ from candide.ui.files import FileTree
 from candide.ui.git_view import DIFF_LANGUAGE, FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, OWN_COPY, THIS_COMPUTER, THIS_FOLDER, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
+from candide.ui.http_window import HttpRequests
 from candide.ui.names_offered import NamesOffered, opens_after
 from candide.ui.other_places import OtherPlaces
 from candide.ui.peek_side import PeekSide
@@ -462,6 +463,7 @@ class _Window(prism.Model):
         self._suggestions = SuggestionsSide(self)
         self._papers = PapersSide(self)
         self._scripts = ScriptResults(self)
+        self._http = HttpRequests(self)
         self._jumps = navigation.History()
         self._quick = QuickOpenSide(self)
         self._last_panel = "files"  # folded out last
@@ -1289,6 +1291,7 @@ class _Window(prism.Model):
             self._herdr.close()
             self._notebooks.close()
             self._scripts.close()
+            self._http.close()
             self._file_pages.close()
             self._comparison.close()
             self._trends.stop()
@@ -2041,6 +2044,7 @@ class _Window(prism.Model):
             github=self._github is not None and self._path not in self._library,
             latex=self._path is not None and self._path not in self._library and self._papers.takes(self._path),
             paused=self._debug.is_paused_in(self._path), memory=self.core.debugger.has_memory, script=self._scripts.takes(self._path), cells=self._scripts.has_pieces,
+            requests=self._http.takes(self._path),
             test=self._tests is not None and (here := self._caret_line()) is not None and self._tests.written_at(*here) is not None,
         )
 
@@ -2052,6 +2056,8 @@ class _Window(prism.Model):
             self._debug.chosen(label)
         elif label in _TEST_ITEMS or label == "Run Selected Lines":
             self._run_chosen(label)
+        elif label == "Send Request":
+            self._http.send_shown()
         elif label in ("Run Cell", "Debug Cell"):
             self._scripts.act(label)
 
@@ -2356,6 +2362,8 @@ class _Window(prism.Model):
             vb.vstack(lambda: (self._papers.build(vb, path, document), vb.context_menu(self.editor_menu)))
         elif self._scripts.takes(path):
             vb.vstack(lambda: (self._scripts.build(vb, path, document), vb.context_menu(self.editor_menu)))
+        elif self._http.takes(path):
+            vb.vstack(lambda: (self._http.build(vb, path, document), vb.context_menu(self.editor_menu)))
         elif document is not None:
             vb.vstack(
                 lambda: (vb.code_editor(document), vb.context_menu(self.editor_menu))
@@ -2534,6 +2542,7 @@ class _Window(prism.Model):
             self.current_file.value = key  # its panel comes to the front
         else:
             self._scripts.read(key)
+            self._http.read(key)
             self.open_files.push(key)  # the dock gives it a panel and makes it current
         self._open_paths.add(key)
         if focus:
@@ -2581,6 +2590,7 @@ class _Window(prism.Model):
             self._wire_project_document(source, name)
             self._show_project_file(path)
             self._scripts.read(path)
+            self._http.read(path)
             self._profile.lines.look(path)
         return source
 
@@ -2703,7 +2713,8 @@ class _Window(prism.Model):
     def _look_again(self, path: str | None, after: float | None = None) -> None:
         """What the language server knows of the file's text may have changed."""
         if path in self._documents and path not in self._library:
-            self._looks.look(path, self._documents[path], self.core.settings.current.code_hints, after)
+            if not self._http.takes(path):  # its colours are Candide's own
+                self._looks.look(path, self._documents[path], self.core.settings.current.code_hints, after)
             self._spelling.look(path)
 
     def _kept_heads(self, path: str) -> int:
@@ -2758,6 +2769,7 @@ class _Window(prism.Model):
             self._papers.closed(path)
             self._rst_pages.closed(path)
             self._scripts.closed(path)
+            self._http.closed(path)
         self._tabs.closed(gone & self._documents.keys())
         self._profile.lines.closed(gone)
         self._layouts.closed(gone)
@@ -2785,6 +2797,7 @@ class _Window(prism.Model):
         self._git.edited(path)
         self._outline.edited(path)
         self._scripts.edited(path)
+        self._http.edited(path)
         self._layouts.edited(path)
         self._look_again(path)
         self._suggestions.edited(path)
@@ -2896,6 +2909,7 @@ class _Window(prism.Model):
         self._notebooks.files_changed(paths)
         self._file_pages.files_changed(paths)
         self._meson.files_changed(paths)
+        self._http.files_changed(paths)
         self._waves.files_changed(paths)
         shown = {path: document.text for path, document in self._documents.items()}
         keep = self._modified | self._library

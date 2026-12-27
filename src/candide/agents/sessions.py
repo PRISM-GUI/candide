@@ -838,6 +838,7 @@ class Sessions:
         notice_auto = False
         refusal = None
         waiting = None
+        shown = info.shown(arguments)
         with self._telling:
             with self._lock:
                 running = self._running.get(session_id)
@@ -849,7 +850,7 @@ class Sessions:
                     waiting = _Approval(next(self._approval_ids), info.name, info.insists(arguments))
                     self._approvals.setdefault(session_id, []).append(waiting)
             if waiting is not None:
-                question = ApprovalAsk(waiting.id, info.name, arguments)
+                question = ApprovalAsk(waiting.id, info.name, shown)
                 self._tell(session_id, question)
         if waiting is None:
             if notice_auto:

@@ -58,6 +58,10 @@ _MUTATING = frozenset(
     }
 )
 
+# A command that leaves this computer: the user is asked for it, also by an agent whose requests are approved by themselves.
+# There is no way to keep a command from the agents Candide starts: each of the core's is one of their tools.
+_ALWAYS_ASKS = frozenset({"window.send_request"})
+
 # Each hands itself to the window's logic thread, and does not wait: what it does, and its doc.
 _POSTED = {
     "window.save": (lambda w: w._save(), "Saves the shown file."),
@@ -70,6 +74,10 @@ _POSTED = {
     "window.run_file": (
         lambda w: w._runs.file(),
         "Runs the shown file with its language's run command.",
+    ),
+    "window.send_request": (
+        lambda w: w._http.send_shown(),
+        "Sends the request the caret is in, of the shown `.http` file, and shows its answer beside the code.",
     ),
     "window.set_up": (lambda w: w._setup.show(), "Shows the tools in use and what is missing."),
     "window.python_environment": (
@@ -328,7 +336,7 @@ def register_window_commands(core: Core) -> None:
     if "window.stop" in {info.name for info in core.commands.list()}:
         return
     for name, (action, doc) in _POSTED.items():
-        core.commands.command(name, mutating=name in _MUTATING)(_posting(core, action, doc))
+        core.commands.command(name, mutating=name in _MUTATING, always_asks=name in _ALWAYS_ASKS)(_posting(core, action, doc))
     for name, (method, owner, mutating) in _ANSWERING.items():
         core.commands.command(name, mutating=mutating)(_answering(core, method, owner))
     core.commands.command("window.stop")(_stopping(core))

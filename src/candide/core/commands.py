@@ -19,6 +19,11 @@ class CommandInfo:
     asks: Callable[[dict], bool] | None = None  # whether these arguments need the user's approval
     # Whether they need it also of an agent whose requests are approved by themselves: it reaches beyond this computer
     always_asks: bool | Callable[[dict], bool] = False
+    # What the user who is asked reads: the arguments alone may not tell what is done
+    shows: Callable[[dict], dict] | None = None
+
+    def shown(self, arguments: dict) -> dict:
+        return arguments if self.shows is None else self.shows(arguments)
 
     def needs_approval(self, arguments: dict) -> bool:
         return self.mutating or (self.asks is not None and self.asks(arguments)) or self.insists(arguments)
@@ -62,6 +67,7 @@ class Commands:
     def command(
         self, name: str, *, mutating: bool = False,
         asks: Callable[[dict], bool] | None = None, always_asks: bool | Callable[[dict], bool] = False,
+        shows: Callable[[dict], dict] | None = None,
     ) -> Callable:
         def register(function: Callable) -> Callable:
             if name in self._commands:
@@ -71,7 +77,7 @@ class Commands:
                 function,
                 model,
                 CommandInfo(
-                    name, function.__doc__ or "", mutating or always_asks is True, model.model_json_schema(), asks, always_asks
+                    name, function.__doc__ or "", mutating or always_asks is True, model.model_json_schema(), asks, always_asks, shows
                 ),
             )
             return function

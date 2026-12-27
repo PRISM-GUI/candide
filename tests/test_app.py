@@ -3856,6 +3856,7 @@ def test_the_run_menu_lists_its_entries():
         "Run File",
         "Run Target…",
         "Run Selected Lines",
+        "Send Request",
         "Simulate",
         "Run Again",
         "Run Options…",

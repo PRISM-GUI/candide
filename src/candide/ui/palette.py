@@ -52,6 +52,7 @@ _ALSO = {
     "Save as a Notebook": "export convert ipynb jupyter",
     "Save as a Python Script": "export convert notebook ipynb py",
     "Run Selected Lines": "jupyter console execute interactive cell",
+    "Send Request": "http rest api curl web service call",
     "Terminal": "shell bash",
     "New Terminal": "shell bash",
     "Set Up Tools…": "install",

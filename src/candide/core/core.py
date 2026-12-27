@@ -105,6 +105,7 @@ class Core:
         self.makers: dict[str, Callable[[str], str]] = {}  # by language: what Run File does with a file that is no program
         self.papers = None  # makes the PDF of LaTeX papers
         self.spelling = None  # finds misspelt words
+        self.http = None  # sends the requests of an `.http` file, and reads their answers, the same way
         self.change_review = None  # what an agent and the user review together, in a trusted repository
         # What Run Target runs beside what the build makes: the scripts of a package.json, each as a build_model.Target.
         self.scripts_beside: Callable[[], list] = list

@@ -172,6 +172,9 @@ Not released yet. It needs prism-gui 0.1.18.
   the folder's options and builds again. The same for the errors that were only warnings before GCC 14, when there are many.
 - Dockerfiles and Containerfiles are a language: colours, completion, help and mistakes (`docker-langserver`, installed when you agree), formatting on request.
 - A Zephyr program for an emulated board (`qemu_…`) is started in the emulator with Run.
+- **Web requests** kept in an `.http` or `.rest` file are sent from the editor, as JetBrains' HTTP Client and VS Code's REST Client write
+  them: a Send above each request, its answer beside the code as JSON, Headers or What was sent, environments from `http-client.env.json`,
+  and what proves who asked hidden from an agent. Nothing is sent by itself.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

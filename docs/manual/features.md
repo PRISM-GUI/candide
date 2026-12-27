@@ -429,6 +429,33 @@ It needs `ipykernel` in that environment: Candide offers to install it.
 A second console, in Candide's own Python, is for scripts that drive Candide itself: View > Panels > Candide Console. There, `run("trends.plot", sql="...")`
 runs a command, as an agent does.
 
+## Web requests
+
+A `.http` or `.rest` file, as JetBrains' HTTP Client and VS Code's REST Client write them, is read as requests: there is a Send above each
+one, and the answer shows beside the code. `@name = value` lines hold what the whole file uses, `{{name}}` puts it in a request, and a line
+beginning with `###` begins another one, the words after it naming it. Run > Send Request sends the request the caret is in.
+
+```http
+@host = http://127.0.0.1:8000
+
+### List the missions
+GET {{host}}/missions?limit=3
+Accept: application/json
+
+### Add one
+POST {{host}}/missions
+Content-Type: application/json
+
+{"name": "{{$uuid}}"}
+```
+
+`http-client.env.json`, in the folder of the file or the nearest above it in the project, names environments: `{"dev": {"host": "http://127.0.0.1:8000"}}`.
+The words above a request then read "With: dev", and a click on them lists the environments. `http-client.private.env.json` wins over it, name by name.
+The answer reads as JSON with its indentation, or as what it is when it is a picture; Headers and What was sent stand beside it, with what proves
+who asked hidden. A value nobody gives stops the request, and its name is said. A JetBrains script beside a request is not run.
+
+An agent sends one with `http.send`, and you are asked each time: the question says where it goes.
+
 ## Jupyter notebooks
 
 An `.ipynb` file opens as a page: its text, code, tables, pictures and errors, each cell edited
