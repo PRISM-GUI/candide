@@ -39,6 +39,12 @@ def test_those_below_that_are_projects_by_themselves(tmp_path):
     assert sources_of(tmp_path, list(BELOW), "CMakeLists.txt") == ("stm32", "examples/one")
 
 
+def test_what_is_for_another_system_comes_last(tmp_path):
+    """As the examples of Dear ImGui, of which the first by name is for Android."""
+    texts = {f"examples/example_{name}/CMakeLists.txt": CMAKE for name in ("android_opengl3", "glfw_vulkan", "sdl3_wgpu", "androids")}
+    assert _sources(tmp_path, texts) == tuple(f"examples/example_{name}" for name in ("androids", "glfw_vulkan", "sdl3_wgpu", "android_opengl3"))
+
+
 @pytest.mark.parametrize("other", ["pyproject.toml", "meson.build", "Makefile", "top.vhd", "blink/blink.ino"])
 def test_none_when_the_project_is_something_else(tmp_path, other):
     assert _sources(tmp_path, {**BELOW, other: ""}) == ()

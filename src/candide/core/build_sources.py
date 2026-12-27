@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+import sys
 from collections.abc import Collection
 from itertools import filterfalse
 
@@ -23,6 +24,8 @@ _IS_A_PROJECT = re.compile(r"^[ \t]*project[ \t]*\(", re.MULTILINE | re.IGNORECA
 _DEEPEST = 2
 _TRIALS = ("tests/", "samples/")  # of a Zephyr module: programs of their own, built only when it has no other
 _MOST = 40
+_SYSTEMS = {"win32": {"windows", "win32", "uwp"}, "darwin": {"macos", "osx", "apple"}, "linux": {"linux"}}
+_CROSS = {"android", "ios", "emscripten", "wasm"}  # built with another compiler than this computer's
 
 
 def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[str, ...]:
@@ -54,9 +57,15 @@ def _projects_below(root: pathlib.Path, files: Collection[str], file: str) -> tu
 
 
 def _folders_with(files: Collection[str], file: str) -> list[str]:
-    """The nearest to the top first. None that a program would read as an option."""
+    """The nearest to the top first, those for another system last. None that a program would read as an option."""
     folders = (path.removesuffix(f"/{file}") for path in files if path.endswith(f"/{file}") and not is_vendored(path))
-    return sorted((folder for folder in folders if folder.count("/") < _DEEPEST and not folder.startswith("-")), key=lambda folder: (folder.count("/"), folder))
+    return sorted((folder for folder in folders if folder.count("/") < _DEEPEST and not folder.startswith("-")), key=lambda folder: (_is_for_another(folder), folder.count("/"), folder))
+
+
+def _is_for_another(folder: str, system: str = sys.platform) -> bool:
+    """`examples/example_android_opengl3`, by its name."""
+    others = _CROSS.union(*(words for name, words in _SYSTEMS.items() if name != system))
+    return not others.isdisjoint(re.split(r"[^a-z0-9]+", folder.lower()))
 
 
 def _is_a_project(root: pathlib.Path, folder: str, file: str) -> bool:

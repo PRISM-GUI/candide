@@ -180,7 +180,7 @@ class NodePlugin(ToolchainPlugin):
         self._check_trusted()
         with_build = [package for package in self.packages if package.command_of("build")]
         if not with_build:
-            raise ToolError(f"{FILE} has no script named build")
+            raise ToolError(f"nothing to build: {FILE} has no script named build")
         return _in_turn(self._run_script(package, "build") for package in (with_build[:1] if not with_build[0].folder else with_build))
 
     def build_target(self, target: str) -> RunResult:
