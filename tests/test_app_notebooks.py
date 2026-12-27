@@ -127,6 +127,18 @@ def test_a_notebook_opens_as_a_page_and_nothing_runs(tmp_path):
         assert shown.window.status.value == "a.ipynb"
 
 
+def test_the_cell_that_stopped_a_run_is_named_and_one_click_away(tmp_path):
+    with Shown(tmp_path, *CELLS, ("code", "1 / 0"), ("code", "'never'")) as shown:
+        shown.act("Run All Cells")
+        shown.until(lambda: shown.tab.state.value == "Python, idle: cell 4 failed" and shown.tab.failed_there.value)
+        shown.tab.show_failed.value += 1
+        shown.until(lambda: shown.tab.chosen is shown.cells[3] and shown.tab.state.value == "Python, idle" and not shown.tab.failed_there.value)
+        shown.type("1")
+        shown.act("Run All Cells")
+        shown.until(lambda: "'never'" in shown.heads()[4] or shown.cells[4]["outputs"])
+        assert shown.tab.session.failed is None and not shown.tab.failed_there.value
+
+
 def test_run_and_go_down_through_a_notebook_then_save_it(tmp_path):
     with Shown(tmp_path, *CELLS) as shown:
         for _ in CELLS:
@@ -718,8 +730,8 @@ def test_a_package_a_cell_lacks_is_offered_and_the_cell_runs_again(tmp_path, mon
         monkeypatch.setattr(shown.window._python, "lacks", lambda *told: asked.append(told))
         shown.act("Run Cell")
         shown.until(lambda: len(asked) == 1)
-        who, modules, again, afresh = asked[0]
-        assert (who, modules) == ("This needs", ("late_one",))
+        who, modules, again, afresh, imports = asked[0]
+        assert (who, modules, imports()) == ("This needs", ("late_one",), ("late_one",))
         (tmp_path / "late_one.py").write_text("x = 7\n")
         ran, turn = shown.tab.session.ran, shown.tab.session.turn
         shown.window._post(again)

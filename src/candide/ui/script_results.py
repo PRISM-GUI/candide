@@ -13,6 +13,7 @@ import prism
 from prism import icons
 
 from candide.core import notebook as nb
+from candide.core.imports_read import imported
 from candide.core.kept_results import KeptResults, KeptRun
 from candide.core.notebook_session import Session
 from candide.core.script_notebook import page_of
@@ -563,6 +564,9 @@ class ScriptResults:
     def _start_kernel(self, script: _Script, hear: Callable[[dict], None]):
         return notebook_kernels.start(self.w.core, (self._root / script.path).parent, hear)
 
+    def _imports(self, path: str) -> tuple[str, ...]:
+        return imported([self.w._open_text(path) or ""], [(self._root / path).parent])
+
     def _changed(self, script: _Script) -> None:
         if self._stopped:
             return
@@ -575,7 +579,7 @@ class ScriptResults:
             self.w._python.offer_package("ipykernel", again)
         elif script.session.not_found and script.wanted is not None and self.w._python is not None:
             modules, script.session.not_found, run = script.session.not_found, (), script.wanted
-            self.w._python.lacks("This needs", modules, run, lambda: (self._restart(script), run()))
+            self.w._python.lacks("This needs", modules, run, lambda: (self._restart(script), run()), lambda: self._imports(script.path))
         if script.session.question is not script.asked:
             script.asked = script.session.question
             self._draw(script)

@@ -107,6 +107,11 @@ def lacking_builders(project: PythonProject, environment: pathlib.Path) -> tuple
     return _not_in(environment, project.builders)
 
 
+def absent(environment: pathlib.Path, asked: Iterable[str]) -> tuple[str, ...]:
+    """Those of `asked` it does not have; none when that cannot be known."""
+    return () if _sees_another(environment) or not packages_of(environment) else _not_in(environment, asked)
+
+
 def _not_in(environment: pathlib.Path, asked: Iterable[str]) -> tuple[str, ...]:
     there = {canonical(name): each.version for each in _distributions(environment) if (name := each.metadata.get("Name"))}
     version = version_of(python) if (python := python_in(environment)) else ""

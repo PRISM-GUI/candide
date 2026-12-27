@@ -223,7 +223,7 @@ def test_a_program_without_a_package_it_imports_offers_it(window, tmp_path, monk
     with prism.headless(window, timeout=30) as app:
         app.wait_until(lambda: window.of_there.value)
         lacks = window._python.lacks
-        monkeypatch.setattr(window._python, "lacks", lambda *told: asked.append(told[:2]) or lacks(*told))
+        monkeypatch.setattr(window._python, "lacks", lambda *told, **more: asked.append(told[:2]) or lacks(*told, **more))
         for path in ("wrong.py", "alone.py", "app.py"):
             _run(window, app, path)
             app.wait_until(lambda: window.core.output.failed("run") or window.status.value.startswith(path), 20)
@@ -470,6 +470,9 @@ def test_a_folder_of_notebooks_gets_an_environment_when_one_is_needed_then_goes_
             assert installed == [("ipykernel",)] and project_python(tmp_path).is_relative_to(tmp_path)
             window._post(lambda: window._python.lacks("This needs", ("matplotlib", "nowhere_at_all"), lambda: None))
             app.wait_until(lambda: window.of_there.value and "This needs matplotlib," in window.of_text.value, 10)
+            imports = lambda: ("matplotlib", "scipy", "also_nowhere")  # noqa: E731
+            window._post(lambda: window._python.lacks("This needs", ("matplotlib",), lambda: None, imports=imports))
+            app.wait_until(lambda: "This needs matplotlib, scipy, not in" in window.of_text.value and window.of_text.value.endswith(" matplotlib scipy"), 10)
     finally:
         window.close()
 

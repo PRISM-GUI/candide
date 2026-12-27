@@ -5,11 +5,13 @@ Node's show with pytest's: a Python package written in Rust has both. The runs g
 
 from __future__ import annotations
 
+import itertools
 import shlex
 from collections.abc import Callable
 
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import COMPILED, COUNT_LINES, SET_UP, TOOLCHAINS
+from candide.core.imports_read import imported, text_of
 from candide.core.trust import Trust
 from candide.core.wrapping import wraps
 from candide.plugins.build_model import BuildModel, python_modules, runs_pytest
@@ -38,6 +40,7 @@ _COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir 
 _COMMAND_OF = {"cargo": cargo_tests.command_of, "go": go_tests.command_of, "node": node_tests.command_of, "make": lambda _id: "make check"}
 _FROM_SOURCES = (*TOOLCHAINS, "platformio")  # whose tests are read from the sources, at the lines they are written on
 _BUILD, _PYTEST = "build", "pytest"  # who has tests
+_MOST_READ = 20  # of the files of tests, for what they import
 NO_TESTS = "This project has no test Candide can run"
 _NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
 _NO_BUILD_TEST = "The build folder has no test."
@@ -331,10 +334,16 @@ class TestsSide:
         if getattr(result, "out_of_memory", False):
             self.w._meson.lacked_memory(again)
         if self.w._python is not None and (modules := getattr(result, "not_found", ())):
-            self.w._python.lacks("The tests need", modules, again)
+            self.w._python.lacks("The tests need", modules, again, imports=self._imports)
         self._offer_own_tests()
         if self._system == "fpga" and (failed := getattr(result, "failed_tests", ())):
             self.w._waves.show(failed[0])
+
+    def _imports(self) -> tuple[str, ...]:
+        """What the files of pytest's tests import."""
+        root = self.w.core.workspace.root
+        files = list(itertools.islice(dict.fromkeys(root / id.partition("::")[0] for id in self.w.core.tests.known()), _MOST_READ))
+        return imported(map(text_of, files), dict.fromkeys([root, root / "src", *(file.parent for file in files)]))
 
     def _offer_own_tests(self) -> None:
         """After tests ran: the user wants them, and the build may leave the project's own out."""

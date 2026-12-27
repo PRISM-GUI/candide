@@ -83,6 +83,7 @@ class Session:
         self.missing = ""  # the package the project's Python has not
         self.trouble = ""  # why there is no kernel any more
         self.not_found: tuple[str, ...] = ()  # the modules the last cell that ended failed without
+        self.failed: dict | None = None  # the last cell that ended, when it failed: those that waited do not run
 
     @property
     def busy(self) -> bool:
@@ -99,6 +100,7 @@ class Session:
 
     def run(self, cells: list[dict]) -> None:
         there = {id(cell) for cell in (self.running, *self.waiting)}
+        self.failed = None
         self.waiting += [cell for cell in cells if cell["cell_type"] == "code" and id(cell) not in there]
         if self._kernel is None and self.waiting:
             self._open()
@@ -286,6 +288,7 @@ class Session:
 
     def _done(self) -> None:
         self.ran += 1
+        self.failed = self.running if self._results.failed else None
         self.running = self.question = None
         self.not_found = self._results.modules_not_found
         if self._results.failed:
@@ -294,6 +297,7 @@ class Session:
 
     def _end(self, trouble: str = "", missing: str = "") -> None:
         self.stop()
+        self.failed = None
         self.missing, self.trouble = missing, trouble
 
 

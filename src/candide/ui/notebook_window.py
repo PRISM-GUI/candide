@@ -24,6 +24,7 @@ from candide.core.notebook import is_notebook
 from candide.core.location import Location, byte_to_utf16, utf16_to_byte
 from candide.core.notebook_code import Code, code_name, code_of, edits_in_cells, ipython_lines, notebook_of, problems_in_cells
 from candide.core.notebook_merge import Kept, side_taken, take_side
+from candide.core.imports_read import imported
 from candide.core.kernelspecs import Kernelspec
 from candide.core.notebook_kernel import Kernel
 from candide.core.notebook_session import Session
@@ -69,6 +70,8 @@ class _Tab:
     note_there: object
     other_side: object  # takes it, for what both sides of a merge changed
     may_take: object
+    show_failed: object  # goes to the cell that stopped the run, when another is chosen
+    failed_there: object
     find: object
     find_there: object
     found: object
@@ -155,7 +158,7 @@ class NotebookSide:
             lambda: (
                 vb.visible_if(tab.note_there, lambda: vb.widget(tab.note)),
                 vb.visible_if(tab.may_take, lambda: vb.hstack(lambda: (vb.widget(tab.other_side), vb.spacer()))),
-                vb.hstack(lambda: (vb.widget(tab.about), vb.spacer(), vb.widget(tab.state))),
+                vb.hstack(lambda: (vb.widget(tab.about), vb.spacer(), vb.widget(tab.state), vb.visible_if(tab.failed_there, lambda: vb.widget(tab.show_failed)))),
                 vb.visible_if(tab.find_there, lambda: vb.hstack(lambda: (vb.widget(tab.find), vb.widget(tab.found)))),
                 vb.vstack(lambda: self._build_cells(vb, tab)),
             )
@@ -253,6 +256,8 @@ class NotebookSide:
             make("note_there", prism.field(False)),
             make("other_side", prism.button("Take the Other Side", primary=False, tooltip="Of what both sides changed beside the text of the cells. The cells stay as they are")),
             make("may_take", prism.field(False)),
+            make("show_failed", prism.button("Show It", primary=False, flat=True, tooltip="Goes to the cell that failed")),
+            make("failed_there", prism.field(False)),
             make("find", prism.text_field("", placeholder="Find in the notebook")),
             make("find_there", prism.field(False)),
             make("found", prism.label("")),
@@ -261,6 +266,7 @@ class NotebookSide:
         tab.about.value = "Reading\u2026"
         tab.find.on_submit(lambda *_: self._find(tab, 1))
         tab.other_side.observe(lambda _clicks: self._take_other_side(tab))
+        tab.show_failed.observe(lambda _clicks: self._show_failed(tab))
         for act, tool in tab.tools.items():
             tool.observe(lambda _clicks, act=act: self._use_tool(tab, act))
         self._tabs[path] = tab
@@ -859,7 +865,10 @@ class NotebookSide:
         kind = tab.chosen["cell_type"]
         tab.about.value = f"Cell {(at or 0) + 1} of {len(tab.book.cells)}, {_KIND_WORDS.get(kind, kind)}"
         kernel = self._kernel_of(tab)
-        tab.state.value = state_of(session, kernel.title if kernel is not None else tab.book.language[:20].capitalize())
+        state = state_of(session, kernel.title if kernel is not None else tab.book.language[:20].capitalize())
+        failed = tab.book.index(session.failed) if session.failed is not tab.chosen else None
+        tab.state.value = state if failed is None else f"{state}: cell {failed + 1} failed"
+        tab.failed_there.value = failed is not None
         note = f"The project's Python has no {session.missing}, which running a notebook needs." if session.missing else session.trouble
         beside = self._sides_taken(tab)
         by_git = self._said_by_git(tab) or ("both sides changed more than the text of a cell: its title says what was kept" if beside else "")
@@ -867,6 +876,10 @@ class NotebookSide:
         note = "\n".join(filter(None, [by_git[:1].upper() + by_git[1:], note]))
         tab.note.value = note
         tab.note_there.value = bool(note)
+
+    def _show_failed(self, tab: _Tab) -> None:
+        if tab.book is not None and tab.book.index(tab.session.failed) is not None:
+            self._go_to(tab, tab.session.failed)
 
     def _typed(self, view: CellView) -> None:
         if (tab := self._tab_of(view)) is not None:
@@ -1087,6 +1100,9 @@ class NotebookSide:
     def _start_kernel(self, tab: _Tab, hear: Callable[[dict], None]) -> Kernel:
         return notebook_kernels.start(self.w.core, self._file(tab.path).parent, hear, self._kernel_of(tab))
 
+    def _imports(self, tab: _Tab) -> tuple[str, ...]:
+        return imported((code_of([cell]).text for cell in tab.book.cells), [self._file(tab.path).parent])
+
     def _session_changed(self, tab: _Tab) -> None:
         if tab.book is None or self._stopped:
             return
@@ -1102,7 +1118,7 @@ class NotebookSide:
             self.w._python.offer_package(package, lambda: self.run(tab, wanted))
         elif tab.session.not_found and tab.wanted and self.w._python is not None and self._kernel_of(tab) is None:
             modules, tab.session.not_found, cells = tab.session.not_found, (), tab.wanted
-            self.w._python.lacks("This needs", modules, lambda: self.run(tab, cells), lambda: (self._restart(tab), self.run(tab, cells)))
+            self.w._python.lacks("This needs", modules, lambda: self.run(tab, cells), lambda: (self._restart(tab), self.run(tab, cells)), lambda: self._imports(tab))
         self._tell(tab)
         if tab.session.question is not tab.asked:
             self._ask(tab)

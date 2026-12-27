@@ -117,8 +117,8 @@ def test_a_package_a_cell_lacks_is_offered_and_the_cell_runs_again(tmp_path, mon
         monkeypatch.setattr(shown.window._python, "lacks", lambda *told: asked.append(told))
         shown.choose("Run Cell", line=0)
         shown.until(lambda: len(asked) == 1)
-        who, modules, again, afresh = asked[0]
-        assert (who, modules) == ("This needs", ("late_one",))
+        who, modules, again, afresh, imports = asked[0]
+        assert (who, modules, imports()) == ("This needs", ("late_one",), ("late_one",))
         (tmp_path / "late_one.py").write_text("x = 7\n")
         turn = shown.script.session.turn
         shown.window._post(again)

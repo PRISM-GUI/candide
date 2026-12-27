@@ -16,7 +16,7 @@ from candide.core.gone_modules import Gone, gone_module
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
 from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
 from candide.core.python_env import PythonProject, installation, uv_program, version_of
-from candide.core.python_packages import lacking_builders, name_in
+from candide.core.python_packages import absent, lacking_builders, name_in
 from candide.core.trust import Trust
 from candide.plugins.maturin import building, rust_modules
 from candide.ui.offers import Offer
@@ -168,10 +168,13 @@ class PythonSide:
         text = f"This needs {package}, which is not in the project's Python environment: {self._command(package)}"
         self.w._offers.make(Offer(key, text, "Install it", lambda: self._install(package, then=then), first=True))
 
-    def lacks(self, who_needs: str, modules: tuple[str, ...], again: Callable[[], object], afresh: Callable[[], object] | None = None) -> None:
+    def lacks(
+        self, who_needs: str, modules: tuple[str, ...], again: Callable[[], object], afresh: Callable[[], object] | None = None,
+        imports: Callable[[], tuple[str, ...]] = tuple,
+    ) -> None:
         """`who_needs`: "The tests need" or "The build needs"; it failed without `modules`. `afresh`: again in a new Python, since one that runs does not see
         a project installed where its sources are. What the project declares and lacks has its own offer; the name of a
-        module does not tell which package to install, unless the project says it."""
+        module does not tell which package to install, unless the project says it. `imports`: all it will ask for, the next ones too."""
         now, project = self._envs.current, self._envs.project() or PythonProject()
         named = ", ".join(modules[:_NAMED])
         if gone := gone_module(module for module in modules if not _holds(self._envs.folder, module)):
@@ -191,6 +194,10 @@ class PythonSide:
             self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(afresh or again), first=True))
         elif packages := packages_for(self._envs.root, self._envs.folder, project, modules):
             extra, wanted = with_its_extra(self._envs.root, self._envs.folder, project, packages.values())
+            next_ones = packages_for(self._envs.root, self._envs.folder, project, [each for each in imports() if each not in modules])
+            there_not = absent(folder_of(now.python), next_ones.values())
+            packages |= {module: package for module, package in next_ones.items() if package in there_not}
+            wanted = tuple(dict.fromkeys([*wanted, *packages.values()]))
             whose = f"of the project's {'extra' if extra in project.extras else 'group'} \u201c{extra}\u201d" if extra else "not in the project's Python environment"
             text = f"{who_needs} {', '.join(packages)}, {whose}: {self._command(*wanted)}"
             self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*wanted, then=again), first=True))
