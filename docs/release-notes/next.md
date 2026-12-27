@@ -99,6 +99,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A package that a `conftest.py` needs and the project names, in an extra say, is offered too.
 - A missing package that an extra or a group of the project names is offered with the rest of it: one click, not one a package.
 - In a folder with several Python packages side by side, the form of a new environment names them and proposes the one of the file you work on.
+- In a project of Node, Cargo, Go or make, the tests of helper scripts deep in the folder are no longer run with the project's.
+- A part of Qt that CMake does not find is named, with the package that has it, or Qt's Maintenance Tool when Qt came from its own installer.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

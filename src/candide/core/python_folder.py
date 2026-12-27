@@ -31,7 +31,7 @@ def packages_side_by_side(root: pathlib.Path) -> PythonProject | None:
     """The project that several Python packages make in a folder that says nothing itself; None when there are not several."""
     if read_project(root) is not None:
         return None
-    found = [folder.relative_to(root).as_posix() for folder in itertools.islice(_projects_below(root, _DEPTH), _MOST_PACKAGES) if (read_project(folder) or PythonProject()).package]
+    found = [folder.relative_to(root).as_posix() for folder in itertools.islice(_projects_below(root, _DEPTH), _MOST_PACKAGES)]
     parts = tuple(filter(is_plain, found))
     return PythonProject(parts=parts) if len(parts) > 1 else None
 

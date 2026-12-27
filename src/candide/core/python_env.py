@@ -213,7 +213,8 @@ def creation(
     extras = [name for name in with_ if name in project.extras]
     groups = [name for name in with_ if name in project.groups and name not in project.extras]
     files = [name for name in with_ if name in project.files]
-    parts = [each for name in with_ if name in project.parts for each in _part(root, name)]
+    chosen = [name for name in with_ if name in project.parts]
+    parts = [each for name in python_workspace.with_those_needed(root, project.parts, chosen, pyproject_of) for each in _part(root, name)] if chosen else []
     if uv is None:
         return _with_pip(root, project, version, extras, groups, files, itself, most, parts)
     python = ["--python", version] if version else []

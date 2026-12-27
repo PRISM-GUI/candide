@@ -96,8 +96,13 @@ _PARTS = re.compile(r"dependency (\S+) \(modules: ([^)]+)\) found: NO")
 # Qt's parts that come in packages of their own; Homebrew has all in one, and Fedora's say which part they bring.
 _QT_PARTS = {
     "Svg": "qt6-svg", "SvgWidgets": "qt6-svg", "Qml": "qt6-declarative", "Quick": "qt6-declarative", "QuickWidgets": "qt6-declarative",
+    "Core5Compat": "qt6-5compat", "SerialPort": "qt6-serialport", "WebSockets": "qt6-websockets", "Help": "qt6-tools", "LinguistTools": "qt6-tools",
     "Multimedia": "qt6-multimedia", "MultimediaWidgets": "qt6-multimedia", "Charts": "qt6-charts",
 }
+
+
+_QT_LACKS = re.compile(r'Failed to find (?:required )?Qt component "\w+"\. Expected Config file at "([^"]*)/lib(?:64|/[\w-]+)?/cmake/(Qt\d\w+)/\2Config\.cmake"')
+_OF_A_MANAGER = ("/usr", "/opt/homebrew", "/opt/local")  # the prefixes whose Qt comes from packages: another is Qt's own installer's
 
 
 _GIVEN = re.compile(r"(?:--(?:cross|native)-file=|-DCMAKE_TOOLCHAIN_FILE=)(.+)")
@@ -107,10 +112,13 @@ class Missing(NamedTuple):
     name: str
     kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program" or "compiler" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so
+    lacking_in: str = ""  # the folder of the Qt that has not this part of it, when no package can add it there
 
 
 def missing_library(lines: Iterable[str]) -> Missing | None:
     said = " ".join(" ".join(map(strip_ansi, lines)).split())
+    if (qt := _QT_LACKS.search(said)) is not None:
+        return Missing(qt[2], "cmake", lacking_in="" if qt[1].startswith(_OF_A_MANAGER) else qt[1])
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
     if found is not None and found[0] == "header":  # the project's own may be missing too: only one that is known
         known = _HEADERS.get(found[1].partition("/")[0])
@@ -126,7 +134,7 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
 def command_for(library: Missing, manager: str | None) -> str | None:
     """None when its package is not known."""
     name = library.name.lower()
-    if manager not in _MANAGERS:
+    if manager not in _MANAGERS or library.lacking_in:
         return None
     if library.kind == "compiler":  # one whose folder is said must be there: a package puts it elsewhere
         return _compiler_command(library.name, manager)
@@ -139,6 +147,8 @@ def command_for(library: Missing, manager: str | None) -> str | None:
     if library.kind in ("library", "static"):
         name = "boost" if name.startswith("boost_") else _LINKED.get(name, name)
     package = _PACKAGES.get(_ALSO.get(name, name), (None,) * len(_MANAGERS))[_MANAGERS.index(manager)]
+    if package is None and manager != "dnf" and name.startswith("qt6"):
+        package = next(iter(_qt_packages(Missing("qt6", library.kind, (library.name[len("qt6"):],)), manager)), None) or ("qt" if manager == "brew" else None)
     if package is None and manager == "dnf":  # Fedora's packages say which of these files they bring
         package = f"/usr/lib64/lib{library.name}.so" if library.kind == "library" else f"'{library.kind}({library.name})'"
     return INSTALLS[manager].format(" ".join([package, *_qt_packages(library, manager)])) if package else None

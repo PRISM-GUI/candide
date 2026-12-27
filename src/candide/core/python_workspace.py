@@ -6,10 +6,11 @@ from __future__ import annotations
 import itertools
 import pathlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Sequence
 
 _PATTERN = re.compile(r"[\w.*?-]+(?:/[\w.*?-]+){0,2}/?")  # of folders below; deeper ones would be long to look for
 _FOLDER = re.compile(r"\w[\w.-]*(?:/\w[\w.-]*){0,2}")  # goes into commands, also ones that are pasted: never an option
+_NAME = re.compile(r"\s*[A-Za-z0-9][\w.-]*")
 _MOST = 200
 
 
@@ -22,6 +23,33 @@ def members(root: pathlib.Path, said: dict, read: Callable[[pathlib.Path], dict]
     """The folders of its packages that can be installed, from `root`. `read`: gives what the pyproject.toml of a folder says."""
     without = set(_found(root, _patterns(said, "exclude")))
     return tuple(folder for folder in _found(root, _patterns(said, "members")) if folder not in without and _is_package(read(root / folder)))
+
+
+def with_those_needed(root: pathlib.Path, folders: Sequence[str], chosen: Iterable[str], read: Callable[[pathlib.Path], dict]) -> list[str]:
+    """`chosen`, and those of the packages side by side in `folders` that they need: PyPI may have others of the same names."""
+    said = {folder: read(root / folder) for folder in folders}
+    at = {_plain_name(str(_project(each).get("name", ""))): folder for folder, each in said.items()}
+    found = list(dict.fromkeys(chosen))
+    for folder in found:  # it grows
+        found += [at[name] for name in dict.fromkeys(_needs(said[folder])) if name in at and at[name] not in found]
+    return found
+
+
+def _project(said: dict) -> dict:
+    table = said.get("project")
+    return table if isinstance(table, dict) else {}
+
+
+def _needs(said: dict) -> Iterator[str]:
+    """The names of the packages it asks for, in an extra or a group too."""
+    project = _project(said)
+    more = [table for table in (project.get("optional-dependencies"), said.get("dependency-groups")) if isinstance(table, dict)]
+    for needs in (project.get("dependencies"), *itertools.chain.from_iterable(table.values() for table in more)):
+        yield from (_plain_name(match[0]) for need in (needs if isinstance(needs, list) else []) if isinstance(need, str) and (match := _NAME.match(need)))
+
+
+def _plain_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name.strip()).lower()
 
 
 def is_plain(folder: str) -> bool:

@@ -21,7 +21,7 @@ CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:233 
         (MESON, Missing("fmt", "pkgconfig"), "winget", None),
         (MESON, Missing("fmt", "pkgconfig"), None, None),
         (CMAKE, Missing("Qt6Svg", "cmake"), "dnf", "sudo dnf install 'cmake(Qt6Svg)'"),
-        (CMAKE, Missing("Qt6Svg", "cmake"), "brew", None),
+        (CMAKE, Missing("Qt6Svg", "cmake"), "brew", "brew install qt"),
         (MODULE, Missing("HDF5", "cmake"), "brew", "brew install hdf5"),
         (["/usr/bin/ld: cannot find -lz: No such file or directory", "collect2: error: ld returned 1 exit status"], Missing("z", "library"), "apt", "sudo apt install zlib1g-dev"),
         (["ld.lld: error: unable to find library -lboost_system"], Missing("boost_system", "library"), "dnf", "sudo dnf install boost-devel"),
@@ -94,3 +94,28 @@ def test_the_file_that_names_a_compiler_that_is_not_there():
     assert named_in("meson setup b --cross-file=other.ini --cross-file=cross/sparc.ini", "/opt/bin/sparc-rtems-gcc", files.get) == "cross/sparc.ini"
     assert named_in("cmake -S . '-DCMAKE_TOOLCHAIN_FILE=a b.cmake'", "/opt/x-gcc", files.get) == "a b.cmake"
     assert named_in("meson setup b --cross-file=gone.ini", "x-gcc", files.get) == "" and named_in("meson setup b", "gcc", files.get) == ""
+
+
+_QT = """CMake Error at CMakeLists.txt:3 (find_package):
+  but it set Qt6_FOUND to FALSE so package "Qt6" is considered to be NOT
+  FOUND.  Reason given by package:
+
+  Failed to find required Qt component "Core5Compat".
+
+  Expected Config file at
+  "{}/cmake/Qt6Core5Compat/Qt6Core5CompatConfig.cmake"
+  does NOT exist
+"""
+
+
+@pytest.mark.parametrize(("manager", "command"), [
+    ("dnf", "'cmake(Qt6Core5Compat)'"), ("apt", "qt6-5compat-dev"), ("pacman", "qt6-5compat"), ("brew", "qt"),
+])
+def test_the_part_of_qt_that_is_not_there_comes_from_its_package(manager, command):
+    library = missing_library(_QT.format("/usr/lib/x86_64-linux-gnu").splitlines())
+    assert library.name == "Qt6Core5Compat" and command_for(library, manager).endswith(f" {command}")
+
+
+def test_no_package_adds_a_part_to_the_qt_of_its_own_installer():
+    library = missing_library(_QT.format("/home/me/Qt/6.12.0/gcc_64/lib").splitlines())
+    assert library.lacking_in == "/home/me/Qt/6.12.0/gcc_64" and command_for(library, "dnf") is None

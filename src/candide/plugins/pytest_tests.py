@@ -15,12 +15,12 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from candide.core.ansi import OWN_COLOURS, strip_ansi
-from candide.core.build_system import WITH_TESTS, build_system
+from candide.core.build_system import TOOLCHAINS, WITH_TESTS, build_system
 from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.core.files import read_regular
 from candide.core import packages_named
-from candide.core.python_env import pyproject_of
+from candide.core.python_env import pyproject_of, read_project
 from candide.core.python_folder import python_folder
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored, project_python, vendored_folders, worktree_owner
@@ -36,6 +36,7 @@ from candide.plugins.pytest_model import (
 from candide.plugins.run import built_first, python_env
 
 CHANNEL = "tests"
+_TEST_FOLDERS = ("tests", "test")
 COVERAGE_SOURCE = "pytest.coverage"
 FIND_CHANNEL = "tests.find"  # in no panel: thousands of names
 _PYTEST_SECTION = re.compile(r"^\[(?:tool:)?pytest\]", re.MULTILINE)
@@ -442,7 +443,10 @@ def _text(path: pathlib.Path) -> str:
         return ""
 
 
-def has_tests(root: pathlib.Path, files: list[str]) -> bool:
+def has_tests(root: pathlib.Path, files: list[str], system: str | None = None) -> bool:
+    """`system`: what builds the project. Beside Cargo, Go, Node or Make, scripts with tests of their own deep in the folder are not its tests."""
+    if system in TOOLCHAINS and not is_configured(root) and read_project(python_folder(root)) is None:
+        files = [file for file in files if pathlib.PurePosixPath(file).parts[0] in _TEST_FOLDERS or "/" not in file]
     ours = {file for file in files if _TEST_FILE.fullmatch(pathlib.PurePosixPath(file).name) and not is_vendored(file)}
     return bool(ours.difference(_of_a_simulator(root, files)))
 

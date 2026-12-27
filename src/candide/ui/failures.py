@@ -149,6 +149,8 @@ class FailureSide:
         if no_compiler:
             named = f", which {pathlib.PurePath(self._names_it).name} names," if self._names_it else ""
             return f"The compiler {library.name}{named} is not there" + (f": {self._gets}" if self._gets else "")
+        if library and library.lacking_in:
+            return f"{library.name} is not in the Qt of {library.lacking_in}: add it with Qt's Maintenance Tool"
         if library:
             return f"{library.name} is not found: {self._gets or ('install it' if library.kind == 'program' else 'install its development files')}"
         return f"The build failed in {self._old.name} {self._old.version}, a library in subprojects/: a newer one may compile" if self._old else ""

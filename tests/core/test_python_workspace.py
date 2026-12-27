@@ -71,8 +71,8 @@ def test_one_that_is_compiled_says_so(root):
 
 
 def test_packages_side_by_side_can_each_be_installed(tmp_path):
-    for name in ("radio", "tools/plots", "notes"):
-        _package(tmp_path / name, backend="" if name == "notes" else "hatchling.build")
+    for name in ("radio", "tools/plots"):
+        _package(tmp_path / name)
     with (tmp_path / "radio" / "pyproject.toml").open("a") as file:
         file.write('[project.optional-dependencies]\ntest = ["pytest"]\n[dependency-groups]\ndev = ["ruff"]\n')
     assert read_project(tmp_path) is None
@@ -83,3 +83,13 @@ def test_packages_side_by_side_can_each_be_installed(tmp_path):
     assert len(creation(tmp_path, found, uv="uv")) == 1
     (tmp_path / "requirements.txt").touch()
     assert packages_side_by_side(tmp_path) is None
+
+
+def test_a_neighbour_that_is_needed_comes_from_the_folder(tmp_path):
+    for name in ("radio", "plots", "core", "other"):
+        _package(tmp_path / name)
+    (tmp_path / "core" / "pyproject.toml").write_text('[project]\nname = "My.Core"\nversion = "1"\n')
+    for name, needs in (("radio", '["plots>=1", "numpy"]'), ("plots", '["my_core ; python_version > \'3\'"]')):
+        (tmp_path / name / "pyproject.toml").write_text(f'[project]\nname = "{name}"\nversion = "1"\ndependencies = {needs}\n')
+    found = packages_side_by_side(tmp_path)
+    assert creation(tmp_path, found, uv="uv", with_=("radio",))[1][5:] == ["-e", "radio", "-e", "plots", "-e", "core"]

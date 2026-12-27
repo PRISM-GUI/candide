@@ -388,3 +388,18 @@ def test_tests_that_xdist_shares_out_run_again_in_one_process(make, tmp_path):
     if "unrecognized arguments" in run.problem:
         pytest.skip("needs pytest-xdist")
     assert run.runs == 4
+
+
+@pytest.mark.parametrize(("files", "system", "there"), [
+    (["package.json", "etc/scripts/test_x.py"], "node", False),
+    (["package.json", "tests/test_x.py"], "node", True),
+    (["Makefile", "test_x.py"], "make", True),
+    (["Makefile", "tools/deep/test_x.py"], "make", False),
+    (["Makefile", "tools/deep/test_x.py", "pyproject.toml"], "make", True),
+    (["tools/deep/test_x.py"], None, True),
+], ids=["scripts", "folder", "top", "kernel", "python too", "nothing builds"])
+def test_the_tests_of_helper_scripts_are_not_the_projects(tmp_path, files, system, there):
+    for name in files:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text('[project]\nname = "demo"\n' if name.endswith(".toml") else "")
+    assert pytest_tests.has_tests(tmp_path, files, system) is there
