@@ -26,7 +26,7 @@ from candide.core.runner import RunHandle
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python, project_python
 from candide.plugins.meson_jobs import Finished, Jobs
-from candide.plugins.build_model import BuildModel, Target, Test, importable_from, targets_of
+from candide.plugins.build_model import EMULATED, BuildModel, Target, Test, importable_from, targets_of
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.failing_place import broken_memory
 from candide.plugins.go import GoPlugin
@@ -316,9 +316,18 @@ class RunPlugin:
         if (script := script_of(self._core, model, target)) is not None:
             if not Trust().trusts(self._core.workspace.root):
                 return f"{target} is the project's code: trust this folder first"
+            if script.type == EMULATED:
+                return self._emulated(script, model.folder)
             return Program([*script.command], pathlib.Path(script.folder), dict(script.environment))
         built = self.built(target)
         return built if isinstance(built, str) else Program([str(built.executable)], built.folder, {})
+
+    def _emulated(self, script: Target, folder: pathlib.Path) -> Program | str:
+        """Built first as any other: the build says its errors, and refuses what is not to be run."""
+        if (failure := self._build("build")) is not None:
+            return failure
+        needs = {} if self._core.firmware is None else self._core.firmware.environment()
+        return Program([*script.command], folder, needs)
 
     def as_wanted(self, name: str, program: Program, arguments: str | None = None) -> Program:
         """`program` with the options kept for `name`; a file is named from the project's folder, so in full from another."""

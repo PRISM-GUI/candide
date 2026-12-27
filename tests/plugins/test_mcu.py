@@ -667,6 +667,14 @@ def test_a_zephyr_program_for_an_emulated_board_runs_in_the_emulator(tmp_path, z
     assert target.runs and target.type == "emulated program"
     core.commands.run("run.target", target="run_qemu")
     assert "Hello from the emulator" in "\n".join(core.output.last("run")[1])
+    with (core.workspace.root / "CMakeLists.txt").open("a") as written:
+        written.write('message(FATAL_ERROR "no such thing")\n')
+    assert core.commands.run("run.target", target="run_qemu").startswith("Not started")
+    assert any("no such thing" in fact.message for fact in core.facts.all("diagnostic"))  # as of any build
+    (tmp_path / ".west").mkdir()
+    tmp_path.chmod(0o777)
+    with pytest.raises(ValueError, match="of another user"):
+        core.commands.run("run.target", target="run_qemu")
     core.close()
 
 

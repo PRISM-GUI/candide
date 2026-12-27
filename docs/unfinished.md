@@ -334,7 +334,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   the build files could still make the ordinary build do it, and one with a shell of its own runs what that shell is allowed. ESP-IDF on Windows and on a Mac is as its documents say, not tried.
 - Debugging on a board: tried with the real gdb on an emulated STM32F4 and an emulated Pico, never with OpenOCD holding a chip; an ESP32 only with stand-ins. An ESP32,
   an ESP32-S2, an ESP32-C2 and an Arduino are not debugged: they need a probe Candide does not know. The chip's registers are shown by the maker's SVD
-  file when the project holds it: one kept elsewhere, as in the Pico SDK, is not looked for, nor is any offered for download; they are read, not written; many files
+  file; they are read, not written; many files
   do not say which registers change when they are read, and opening their peripheral then reads them. What the program
   prints comes by its serial port only: neither RTT nor SWO is read. Stop does not cut the writing of the program short.
 - Faults, FreeRTOS tasks and the lines of a crash: tried with the real gdb and FreeRTOS 11 on an emulated Cortex-M4; never on a chip, nor with the
