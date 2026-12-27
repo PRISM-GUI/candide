@@ -2,13 +2,14 @@
 test it through the core's runner, and keep what came out as facts. Meson and CMake each fill it in."""
 
 import dataclasses
+import functools
 import json
 import logging
 import os
 import pathlib
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 from candide.core import build_limit, python_choice
 from candide.core.ansi import OWN_COLOURS
@@ -20,7 +21,7 @@ from candide.core.memory_reports import LEAKS_REFUSED
 from candide.core.told_once import told_once
 from candide.core.packages_named import modules_not_found
 from candide.core.trust import Trust
-from candide.core.workspace import BuildSystem, environment_python, is_vendored
+from candide.core.workspace import BuildFolder, BuildSystem, environment_python, is_vendored
 from candide.plugins import coverage_model, gcov_coverage
 from candide.plugins.build_model import FAILED, PROGRAMS_AND_LIBRARIES, BuildModel, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
@@ -219,10 +220,17 @@ class BuildPlugin:
         argv = argv_of(folder.path)
         root = self._core.workspace.root
         said = self._said(argv) if cwd in (None, root) else f"cd {shown(cwd, root)} && {self._said(argv)}"
-        finished = self._jobs.run(folder.name, argv, cwd or root, cancellable=cancellable, title=said, **how)
+        run = functools.partial(self._jobs.run, folder.name, argv, cwd or root, cancellable=cancellable, title=said, **how)
+        finished = run()
+        if not finished.cancelled and finished.exit_code and self._mended(folder, finished.lines):
+            finished = run()
         if finished.cancelled or then is None:
             return result_of(finished, command=said)
         return dataclasses.replace(then(folder.path, finished), command=said)
+
+    def _mended(self, folder: BuildFolder, lines: Sequence[str]) -> bool:
+        """Whether what made a command print `lines` and fail is mended, so that it can run again."""
+        return False
 
     def _said(self, argv: list[str]) -> str:
         """The command as it is shown."""

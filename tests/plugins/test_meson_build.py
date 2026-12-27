@@ -3,6 +3,7 @@
 import json
 import pathlib
 import shutil
+import subprocess
 import threading
 import venv
 
@@ -541,3 +542,22 @@ def test_a_slow_test_can_run_without_its_time_limit(project):
     core = _built(project)
     assert core.commands.run("meson.test", names=["slow"]).failed_tests == ("slow",)
     assert core.commands.run("meson.test", names=["slow"], time_limit=False).exit_code == 0
+
+
+@needs_meson
+@pytest.mark.timeout(120)
+def test_a_folder_that_another_version_of_meson_made_is_configured_again_then_built(project):
+    core = _core(project)
+    core.commands.run("meson.setup", name="builddir", options=["b_ndebug=true"])
+    version = subprocess.run(["meson", "--version"], capture_output=True, text=True).stdout.strip()
+    major, minor, *rest = version.split(".")
+    other = ".".join([major, minor[:-1] + ("1" if minor[-1] != "1" else "2"), *rest])
+    for name in ("coredata.dat", "build.dat"):
+        kept = project / "builddir/meson-private" / name
+        kept.write_bytes(kept.read_bytes().replace(version.encode(), other.encode()))
+    lines = []
+    core.output.observe(lambda event: lines.extend(event.lines))
+    result = core.commands.run("meson.build")
+    assert any(f"generated with Meson version {other}" in line for line in lines)
+    assert result.exit_code == 0 and " compile " in result.command
+    assert next(each.value for each in core.commands.run("meson.model").options if each.name == "b_ndebug") == "true"

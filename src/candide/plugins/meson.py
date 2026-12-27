@@ -1,8 +1,10 @@
 import importlib.util
 import os
 import pathlib
+import re
 import shutil
 import sys
+from collections.abc import Sequence
 
 from candide.core import memory_checks
 from candide.core.files import save_text
@@ -79,6 +81,9 @@ def ninja_env() -> dict[str, str]:
     return {"NINJA": str(program)} if program.exists() else {}
 
 
+_OF_ANOTHER_MESON = re.compile(r"ERROR: (Build directory has been generated with Meson version |Build data file .* references functions or classes that don't exist)")
+
+
 class MesonPlugin(SetUpPlugin):
     """Meson's build folders, set up, built and tested through the core's runner."""
 
@@ -126,6 +131,13 @@ class MesonPlugin(SetUpPlugin):
         if self._commands_made() != before:
             self._core.post(self._core.workspace.tell_model)
         return result
+
+    def _mended(self, folder: BuildFolder, lines: Sequence[str]) -> bool:
+        """A folder that another version of Meson made is configured again, as Meson says to: it keeps its options."""
+        if not any(map(_OF_ANOTHER_MESON.match, lines)):
+            return False
+        argv = [*meson_program(), "setup", "--reconfigure", str(folder.path)]
+        return self._jobs.run(folder.name, argv, self._core.workspace.root, cancellable=False).exit_code == 0
 
     def _commands_made(self) -> int:
         folder = self._core.workspace.active_build
