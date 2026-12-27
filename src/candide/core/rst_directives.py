@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import functools
 import html
+import itertools
 import re
+import time
 from collections.abc import Callable
 
 from docutils import nodes
-from docutils.parsers.rst import Directive, directives
+from docutils.parsers.rst import Directive, Parser, directives
+from docutils.parsers.rst.states import Inliner
 from docutils.readers import standalone
 from docutils.transforms import Transform
 from docutils.transforms.references import Substitutions
 
-from candide.core.rst_page import MAX_INCLUDE, MAX_INCLUDED, Context, relative, resolve, title_of
+from candide.core.rst_page import MAX_INCLUDE, MAX_LINE, MAX_TAKEN, Context, relative, resolve, title_of
 
 _ONE_LINE = (  # autodoc and friends: one line, `*name* `argument``
     "automodule",
@@ -53,7 +57,8 @@ _CODE_OPTIONS = {
 }
 
 
-_MOST_SUBSTITUTED = 10_000
+_MOST_SECONDS = 5.0  # a page of 5,000 lines takes less than one
+_A_NODE = 200  # characters it is worth, as memory goes
 
 
 class _Bounded(Transform):
@@ -65,17 +70,24 @@ class _Bounded(Transform):
         sizes: dict[int, int] = {}
 
         def size(node) -> int:
-            """How many replacements `node` asks for, those in what replaces them too."""
+            """The characters of all that is put in `node`, and in what is put there."""
             if id(node) not in sizes:
                 sizes[id(node)] = 0  # one that stands for itself: docutils refuses it
-                sizes[id(node)] = sum(1 + size(defined(asked)) for asked in node.findall(nodes.substitution_reference))
+                sizes[id(node)] = sum(whole(defined(asked)) for asked in node.findall(nodes.substitution_reference))
             return sizes[id(node)]
+
+        @functools.cache
+        def length(node) -> int:
+            return _A_NODE + len(node.astext())
+
+        def whole(node) -> int:
+            return length(node) + size(node)
 
         def defined(asked):
             names, name = self.document.substitution_defs, asked["refname"]
             return names.get(name) or names.get(self.document.substitution_names.get(name.lower())) or nodes.Text("")
 
-        if size(self.document) > _MOST_SUBSTITUTED:
+        if size(self.document) > MAX_TAKEN:
             raise ValueError("too many substitutions")
 
 
@@ -84,8 +96,23 @@ class _Reader(standalone.Reader):
         return [*super().get_transforms(), _Bounded]
 
 
+def _in_time() -> Inliner:
+    """What docutils takes to find the markup of a paragraph grows as the square of its length: a very long one is shown as it is
+    written, and a page that takes too long in all is refused."""
+    made, until = Inliner(), time.monotonic() + _MOST_SECONDS
+    parse = made.parse
+
+    def bounded(text, lineno, memo, parent):
+        if time.monotonic() > until:
+            raise TimeoutError("this page takes too long to read")
+        return ([nodes.Text(text)], []) if len(text) > MAX_LINE else parse(text, lineno, memo, parent)
+
+    made.parse = bounded  # a class made of docutils' does not work: it reads its patterns from its own class only
+    return made
+
+
 def reader() -> standalone.Reader:
-    return _Reader(parser="restructuredtext")
+    return _Reader(parser=Parser(inliner=_in_time()))
 
 
 def directive_classes(ctx: Context) -> dict[str, type]:
@@ -568,17 +595,18 @@ def _include(ctx: Context) -> type:
         def run(self):
             target = self.arguments[0].strip()
             full = resolve(ctx.path, target)
-            if full is None or full in ctx.include_stack or len(ctx.include_stack) > MAX_INCLUDE or ctx.included == MAX_INCLUDED:
+            if full is None or full in ctx.include_stack or len(ctx.include_stack) > MAX_INCLUDE:
                 return [_directive_line("include", target)]
-            ctx.included += 1
-            text = ctx.read(full)
+            text = ctx.taken(full)
             if text is None:
                 return [_directive_line("include", target)]
             ctx.know(text)
             lines = text.split("\n")
-            start = _int(self.options.get("start-line"), 1)
-            end = _int(self.options.get("end-line"), len(lines))
-            lines = lines[max(start - 1, 0) : max(end, 0)]
+            lines = lines[_int(self.options.get("start-line"), 0) : _int(self.options.get("end-line"), len(lines))]  # as Python counts them
+            if "start-after" in self.options:
+                lines = _after(lines, self.options["start-after"])
+            if "end-before" in self.options:
+                lines = _before(lines, self.options["end-before"])
             if "literal" in self.options:
                 joined = "\n".join(lines)
                 return [nodes.literal_block(joined, joined)]
@@ -615,7 +643,7 @@ def _literalinclude(ctx: Context) -> type:
         def run(self):
             target = self.arguments[0].strip()
             full = resolve(ctx.path, target)
-            text = ctx.read(full) if full is not None else None
+            text = ctx.taken(full) if full is not None else None
             if text is None:
                 return [_directive_line("literalinclude", target)]
             lines = text.split("\n")
@@ -654,17 +682,13 @@ def _before(lines: list[str], marker: str) -> list[str]:
 
 def _select(lines: list[str], spec: str) -> list[str]:
     """The 1-based lines of `spec`, like '1,3-5'."""
-    out = []
+    wanted = bytearray(len(lines))
     for part in spec.split(","):
-        part = part.strip()
-        if "-" in part:
-            lo, _, hi = part.partition("-")
-            out += lines[max(_int(lo, 1) - 1, 0) : max(_int(hi, 0), 0)]
-        elif part:
-            at = _int(part, 0)
-            if 1 <= at <= len(lines):
-                out.append(lines[at - 1])
-    return out
+        first, is_range, last = part.partition("-")
+        low = max(_int(first, 1), 1)
+        high = min(_int(last, len(lines)) if is_range else low, len(lines))
+        wanted[low - 1 : high] = b"\1" * max(high - low + 1, 0)
+    return list(itertools.compress(lines, wanted))
 
 
 def _toctree(ctx: Context) -> type:

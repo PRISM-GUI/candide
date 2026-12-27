@@ -14,6 +14,7 @@ _LOCK = threading.Lock()  # docutils keeps its directive and role registers in g
 
 MAX_INCLUDE = 5  # how deep `include` may nest, the page itself not counted
 MAX_INCLUDED = 100  # how many files a page may include, each time counted
+MAX_TAKEN = 2_000_000  # characters of them all
 MAX_LINE = 10_000  # characters: docutils shows nothing of a page with a longer line
 
 _SETTINGS = {
@@ -30,8 +31,8 @@ _SETTINGS = {
     "language_code": "en",
 }
 
-_DIRECTIVE = re.compile(r"^[ \t]*\.\.[ \t]+([A-Za-z0-9][\w:+.-]*)::", re.MULTILINE)
-_ROLE = re.compile(r":([A-Za-z0-9][\w:+.-]*):`")
+_DIRECTIVE = re.compile(r"^[ \t]*\.\.[ \t]+([A-Za-z0-9][\w:+.-]{0,80})::", re.MULTILINE)
+_ROLE = re.compile(r":([A-Za-z0-9][\w:+.-]{0,80}):`")
 _SCHEME = re.compile(r"[A-Za-z][\w+.-]*:")
 
 
@@ -47,7 +48,19 @@ class Context:
     ids: dict = field(default_factory=dict)  # a node's id -> the node
     footnotes: dict = field(default_factory=dict)  # id(footnote node) -> its number
     include_stack: list = field(default_factory=list)  # the files `include` reads, the page first
-    included: int = 0  # how many files were included so far
+    included: int = 0  # how many files were put in the page so far
+    room: int = MAX_TAKEN  # characters they may still take
+
+    def taken(self, full: str) -> str | None:
+        """The text of a file that goes in the page; None once there are too many, or too much."""
+        if self.included == MAX_INCLUDED:
+            return None
+        self.included += 1
+        text = self.read(full)
+        if text is None or _has_too_long_lines(text):
+            return None
+        self.room -= len(text)
+        return text if self.room >= 0 else None
 
 
 def markdown_of(text: str, path: str = "", read: Callable[[str], str | None] = lambda _path: None) -> str:
@@ -62,8 +75,12 @@ def markdown_of(text: str, path: str = "", read: Callable[[str], str | None] = l
         return _fenced(text)
 
 
+def _has_too_long_lines(text: str) -> bool:
+    return any(len(line) > MAX_LINE for line in text.split("\n"))
+
+
 def _markdown_of(text: str, path: str, read: Callable[[str], str | None]) -> str:
-    if any(len(line) > MAX_LINE for line in text.split("\n")):
+    if _has_too_long_lines(text):
         return _fenced(text)
 
     from docutils.core import publish_doctree

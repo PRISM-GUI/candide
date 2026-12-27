@@ -1,4 +1,5 @@
 import sys
+import time
 
 import pytest
 
@@ -398,6 +399,35 @@ def test_what_a_page_defines_is_forgotten_after_it():
     markdown_of(".. role:: mine(strong)\n\n.. other:: x\n\n:mine:`x`\n")
     assert (directives._directives, roles._roles) == before
     assert markdown_of(":mine:`x`\n") == "x\n"
+
+
+def test_what_goes_in_a_page_is_bounded_however_it_gets_there():
+    big = "word " * 200 + "\n"
+    read = read_from({"big.txt": big * 1500, "wide.rst": ":a" * 100_000})  # 1.5 MB
+    twice = markdown_of(".. literalinclude:: big.txt\n\n.. literalinclude:: big.txt\n", path="a.rst", read=read)
+    assert twice.endswith("`.. literalinclude:: big.txt`\n") and len(twice) < 2_000_000
+    assert markdown_of(".. include:: wide.rst\n", path="a.rst", read=read) == "`.. include:: wide.rst`\n"
+    words = ".. |a| replace:: " + "word " * 1800 + "\n\n"
+    assert markdown_of(words + "|a| " * 1000).startswith("```\n.. |a| replace::")
+
+
+def test_the_lines_asked_for_come_once_and_in_their_order():
+    read = read_from({"a.py": "one\ntwo\nthree\nfour\n", "part.rst": "zero\n\none\n\ntwo\n"})
+    asked = ".. literalinclude:: a.py\n   :lines: {}\n"
+    lines = {spec: markdown_of(asked.format(spec), path="x.rst", read=read).split("\n")[1:-2] for spec in ("2-3,1", "1-3,2-3,1", "3-", "9", "3-1,0")}
+    assert lines == {"2-3,1": ["one", "two", "three"], "1-3,2-3,1": ["one", "two", "three"], "3-": ["three", "four", ""], "9": [""], "3-1,0": ["one"]}
+    assert markdown_of(".. include:: part.rst\n   :start-line: 2\n   :end-line: 3\n", path="x.rst", read=read) == "one\n"
+    assert markdown_of(".. include:: part.rst\n   :start-after: zero\n   :end-before: two\n", path="x.rst", read=read) == "one\n"
+
+
+def test_a_page_made_to_be_slow_is_shown_as_text(monkeypatch):
+    from candide.core import rst_directives
+
+    monkeypatch.setattr(rst_directives, "_MOST_SECONDS", 0.2)
+    begun = time.perf_counter()
+    assert markdown_of((":a" * 2000 + "\n\n") * 200).startswith("```\n:a:a")
+    assert time.perf_counter() - begun < 5
+    assert markdown_of("*one*\n" * 3000).startswith("\\*one\\*\n")  # one paragraph
 
 
 def test_a_line_docutils_refuses_is_shown_as_text():
