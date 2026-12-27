@@ -171,6 +171,26 @@ def meson_window(tmp_path):
     opened.close()
 
 
+def test_tests_that_the_build_leaves_out_are_brought_in_with_a_click(tmp_path):
+    if shutil.which("meson") is None or shutil.which("ninja") is None or shutil.which("true") is None:
+        pytest.skip("needs meson, ninja and true")
+    (tmp_path / "meson.build").write_text("project('demo')\nif get_option('with_tests')\n  test('mine', find_program('true'))\nendif\n", encoding="utf-8")
+    (tmp_path / "meson_options.txt").write_text("option('with_tests', type: 'boolean', value: false)\n", encoding="utf-8")
+    subprocess.run([*meson_program(), "setup", "builddir"], cwd=tmp_path, check=True, capture_output=True)
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            app.wait_until(lambda: window.core.workspace.active_build is not None and window._tests._model is not None, 10)
+            assert not window.of_there.value
+            window._post(lambda: window._run_chosen("Run All Tests"))
+            app.wait_until(lambda: window.of_text.value == "The project's own tests are not in this build: its option with_tests is off.", 30)
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.tests_summary.value == "1 passed" and not window.of_there.value, 30)
+    finally:
+        window.close()
+
+
 def test_in_a_meson_project_the_panel_lists_and_runs_mesons_tests_not_pytest(meson_window):
     window = meson_window
     source = window.tests_source

@@ -21,7 +21,9 @@ from candide.plugins.hdl_project import FILE as FPGA_FILE
 from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of, under, written_at
 from candide.plugins.pytest_tests import CHANNEL, is_configured
 from candide.plugins.run import language_of_build
+from candide.plugins.tests_left_out import tests_option
 from candide.ui import panel_icons
+from candide.ui.offers import Offer
 from candide.ui.meson_tests import TIMED_OUT, as_tests, suites_of
 from candide.ui.tests_view import SUITE, summary
 
@@ -47,6 +49,7 @@ _NO_TEST_OF = {
     "fpga": "No test bench yet: Run > New Test Bench writes a first one.",
     "platformio": "No test: a RUN_TEST(name) in a source of a folder test/test_*.",
 }
+_LEFT_OUT = "tests.left_out"  # an offer's
 _NO_PLACE = "The build does not tell which lines a test is: run it from the Tests panel"
 
 
@@ -329,8 +332,21 @@ class TestsSide:
             self.w._meson.lacked_memory(again)
         if self.w._python is not None and (modules := getattr(result, "not_found", ())):
             self.w._python.lacks("The tests need", modules, again)
+        self._offer_own_tests()
         if self._system == "fpga" and (failed := getattr(result, "failed_tests", ())):
             self.w._waves.show(failed[0])
+
+    def _offer_own_tests(self) -> None:
+        """After tests ran: the user wants them, and the build may leave the project's own out."""
+        left_out = tests_option(self._model, str(self.w.core.workspace.root)) if self._system in SET_UP and self._model is not None else None
+        if left_out is None:
+            self.w._offers.withdraw(_LEFT_OUT)
+            return
+        text = f"The project's own tests are not in this build: its option {left_out[0]} is off."
+        self.w._offers.make(Offer(_LEFT_OUT, text, "Turn it on and run them", lambda: self._bring_in(*left_out), first=True))
+
+    def _bring_in(self, option: str, value: str) -> None:
+        self._start(f"{self._system}.configure_all", then=self.run, values={option: value})
 
     def _show_running(self) -> None:
         running = self._is_running()

@@ -12,9 +12,10 @@ import re
 import shutil
 import sys
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass
 
-from candide.core import programs
+from candide.core import programs, python_workspace
 from candide.core.files import read_regular
 from candide.core.python_choice import folder_of, is_conda
 
@@ -51,6 +52,13 @@ class PythonProject:
     files: tuple[str, ...] = ()  # requirements files, without a [project] table
     with_pytest: tuple[str, ...] = ()  # the extras and groups that name it
 
+    workspace: bool = False  # its folder has several packages that go together
+
+    @property
+    def installs(self) -> bool:
+        """Whether something of its own can be installed."""
+        return self.package or self.workspace
+
     @property
     def choices(self) -> tuple[str, ...]:
         """What can be installed beside the project's own dependencies."""
@@ -86,7 +94,8 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
     said = pyproject_of(root)
     table, setup = said.get("project"), (root / "setup.py").is_file()
     files = tuple(sorted(path.name for path in root.glob("requirements*.txt") if path.is_file() and _NAME.fullmatch(path.name)))
-    if not isinstance(table, dict) and not setup and not files:
+    workspace = python_workspace.is_workspace(said)
+    if not isinstance(table, dict) and not setup and not files and not workspace:
         return None
     declared = isinstance(table, dict)
     system = said.get("build-system")
@@ -96,10 +105,10 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
     if _taken_elsewhere(root, builders):  # uv follows these sources only when it builds the project by itself
         builders = ()
     return PythonProject(
-        by_uv=declared and (root / "uv.lock").is_file(),
+        by_uv=(declared or workspace) and (root / "uv.lock").is_file(),
         package=setup or bool(backend),
         declared=declared,
-        compiles=backend.startswith(_COMPILES),
+        compiles=any(each.startswith(_COMPILES) for each in (backend, *_backends_below(root, said))),
         builders=builders,
         rebuilds=backend == _REBUILDS and bool(builders),
         name=_name(table) if declared else "",
@@ -107,7 +116,13 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
         groups=_names(groups),
         with_pytest=tuple(name for table in (extras, groups) for name in _names(table) if _has_pytest(table, name)),
         files=() if declared else files,
+        workspace=workspace,
     )
+
+
+def _backends_below(root: pathlib.Path, said: dict) -> list[str]:
+    """What builds the packages of its workspace."""
+    return [str(pyproject_of(root / folder)["build-system"]["build-backend"]) for folder in python_workspace.members(root, said, pyproject_of)]
 
 
 def _builders(requires: object, with_ninja: bool) -> tuple[str, ...]:
@@ -148,14 +163,17 @@ def _names(table: object) -> tuple[str, ...]:
     return tuple(name for name in table if _NAME.fullmatch(name)) if isinstance(table, dict) else ()
 
 
-def _has_pytest(table: dict, name: str, seen: frozenset[str] = frozenset()) -> bool:
+def _has_pytest(table: dict, name: str) -> bool:
     """Whether this extra or group asks for pytest, itself or by a group it includes (PEP 735)."""
-    needs = table.get(name)
-    if name in seen or not isinstance(needs, list):
-        return False
-    included = [str(need.get("include-group", "")) for need in needs if isinstance(need, dict)]
-    asked = [_plain_name(match[0]) for need in needs if isinstance(need, str) and (match := _NAME.match(need))]
-    return "pytest" in asked or any(_has_pytest(table, group, seen | {name}) for group in included)
+    seen, left = set(), [name]
+    while left:  # each group once: anyone may have written the file
+        if (group := left.pop()) in seen or not isinstance(needs := table.get(group), list):
+            continue
+        seen.add(group)
+        if any(isinstance(need, str) and (match := _NAME.match(need)) and _plain_name(match[0]) == "pytest" for need in needs):
+            return True
+        left += [str(need.get("include-group", "")) for need in needs if isinstance(need, dict)]
+    return False
 
 
 def names_its_needs(script: pathlib.Path) -> bool:
@@ -198,8 +216,8 @@ def creation(
         return _with_pip(root, project, version, extras, groups, files, itself, most)
     python = ["--python", version] if version else []
     if project.by_uv:
-        chosen = [*python, *_each("--extra", extras), *_each("--group", groups)]
-        alone = [uv, "sync", *(["--inexact"] if keep else []), *chosen, "--no-install-project"]
+        chosen = [*python, *(["--all-packages"] if project.workspace else []), *_each("--extra", extras), *_each("--group", groups)]
+        alone = [uv, "sync", *(["--inexact"] if keep else []), *chosen, "--no-install-workspace" if project.workspace else "--no-install-project"]
         builders = [[uv, "pip", "install", "--python", FOLDER, *project.builders]] if project.builders else []
         if not itself:
             return [alone, *builders]
@@ -207,10 +225,13 @@ def creation(
             return [[uv, "sync", *(["--inexact"] if keep else []), *chosen]]
         return [alone, *builders, [uv, "sync", "--inexact", *chosen, *_not_apart(project, uv, most)]]
     made = [uv, "venv", *(["--clear"] if folder.exists() else []), *python, FOLDER]
+    members = python_workspace.members(root, pyproject_of(root), pyproject_of) if project.workspace else ()
     if itself and project.package:
-        wanted = [*_not_apart(project, uv, most), *_editable(extras), *_each("--group", groups)]
+        wanted = [*_not_apart(project, uv, most), *_editable(extras), *_each("-e", members), *_each("--group", groups)]
+    elif itself and members:
+        wanted = [*(["-r", "pyproject.toml", *_each("--extra", extras)] if project.declared else []), *_each("-e", members), *_each("--group", groups)]
     elif project.declared:
-        wanted = ["-r", "pyproject.toml", *_each("--extra", extras), *_each("--group", groups)]
+        wanted = ["-r", "pyproject.toml", *_each("-r", [f"{folder}/pyproject.toml" for folder in members]), *_each("--extra", extras), *_each("--group", groups)]
     else:
         wanted = _each("--group", groups)
     wanted += _each("-r", files)
@@ -229,10 +250,11 @@ def installation(python: pathlib.Path, *packages: str, uv: str | None) -> list[s
     return [uv, "pip", "install", "--python", str(python), *packages]
 
 
-def installing_itself(python: pathlib.Path, project: PythonProject, *, uv: str | None, most: int = 0) -> list[list[str]]:
-    """The commands that add the project itself to its environment, editable."""
+def installing_itself(python: pathlib.Path, project: PythonProject, *, uv: str | None, most: int = 0, members: tuple[str, ...] = ()) -> list[list[str]]:
+    """The commands that add the project itself to its environment, editable. `members`: the packages of its workspace."""
     builders = [installation(python, *project.builders, uv=uv)] if project.builders else []
-    return [*builders, installation(python, *_not_apart(project, uv, most), "-e", ".", uv=uv)]
+    own = [*(["."] if project.package else []), *members]
+    return [*builders, installation(python, *_not_apart(project, uv, most), *_each("-e", own), uv=uv)]
 
 
 def _not_apart(project: PythonProject, uv: str | None, most: int) -> list[str]:
@@ -251,7 +273,9 @@ def _with_pip(root, project, version, extras, groups, files, itself, most) -> li
         raise ValueError("installing the dependencies alone needs uv: https://docs.astral.sh/uv")
     clear = ["--clear"] if (root / FOLDER).exists() else []
     with_itself = itself and project.package
-    wanted = [*([*_not_apart(project, None, most), *_editable(extras)] if with_itself else []), *_each("--group", groups), *_each("-r", files)]
+    members = python_workspace.members(root, pyproject_of(root), pyproject_of) if itself and project.workspace else ()
+    own = [*([*_not_apart(project, None, most), *_editable(extras)] if with_itself else []), *_each("-e", members)]
+    wanted = [*own, *_each("--group", groups), *_each("-r", files)]
     pip = [str(python_of(pathlib.Path(FOLDER))), *PIP, "install"]
     return [[python, "-I", "-m", "venv", *clear, FOLDER], *([*pip, *each] for each in (project.builders, wanted) if each)]
 
@@ -267,7 +291,7 @@ def _editable(extras: list[str]) -> list[str]:
     return ["-e", f".[{','.join(extras)}]" if extras else "."]
 
 
-def _each(option: str, names: list[str]) -> list[str]:
+def _each(option: str, names: Iterable[str]) -> list[str]:
     return [part for name in names for part in (option, name)]
 
 

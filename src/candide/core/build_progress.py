@@ -8,12 +8,13 @@ from collections.abc import Sequence
 from candide.core.ansi import strip_ansi
 
 _SAID = re.compile(r"\[\s*(\d{1,7})(?:/(\d{1,7})|%)\] ")
+_TESTED = re.compile(r" *(\d{1,7})/(\d{1,7}) (?=.*\S {3,}\S|Test +#)")  # of `meson test` and ctest, that run once all is built
 _OF_PYTEST = re.compile(r"\s\[\s*(\d{1,3})%\]\s*$")
 
 
 def how_far(lines: Sequence[str]) -> str:
     """By the last line that says it; "" when none does."""
-    said = next((match for line in reversed(lines) if (match := _SAID.match(line))), None)
+    said = next((match for line in reversed(lines) if (match := _SAID.match(line) or _TESTED.match(line))), None)
     if said is None:
         return ""
     return f"{said[1]} of {said[2]}" if said[2] else f"{said[1]} %"

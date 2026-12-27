@@ -361,7 +361,7 @@ def reporter_env(core: Core) -> dict[str, str]:
 
 
 def _env(core: Core, report: pathlib.Path) -> dict[str, str | None]:
-    return {**OWN_COLOURS, **reporter_env(core), "CANDIDE_PYTEST_REPORT": str(report)}
+    return {**OWN_COLOURS, **python_env(core), **reporter_env(core), "CANDIDE_PYTEST_REPORT": str(report)}
 
 
 def _configured_below(root: pathlib.Path) -> list[str]:

@@ -105,11 +105,13 @@ def test_of(core: Core, name: str) -> tuple[BuildModel, Test] | str:
 
 
 def python_env(core: Core) -> dict[str, str]:
-    """The build folder's extension modules first, as the language server sees them."""
+    """The project's Python environment as a terminal activates it, so that the programs it installed are found by name; the build folder's
+    extension modules first, as the language server sees them."""
     folder = core.workspace.active_build
     paths = [str(path) for path in importable_from(folder.python_paths)] if folder is not None else []
     inherited = os.environ.get("PYTHONPATH")
-    return {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
+    modules = {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
+    return {**environment_of(core.workspace.root), **modules}
 
 
 def built_first(core: Core) -> dict[str, str]:

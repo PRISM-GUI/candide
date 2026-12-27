@@ -52,6 +52,13 @@ def test_the_group_that_has_pytest_is_suggested_whatever_its_name(tmp_path):
     assert _project(tmp_path, groups + 'dev = [{include-group = "dev"}, 3]\n').suggested == ("ci", "dev")
 
 
+@pytest.mark.timeout(10)
+def test_groups_that_include_each_other_are_each_read_once(tmp_path):
+    every = ", ".join(f'{{include-group = "g{number}"}}' for number in range(60))
+    groups = "".join(f"g{number} = [{every}]\n" for number in range(60))
+    assert _project(tmp_path, f"[project]\nname = \"demo\"\n[dependency-groups]\n{groups}").suggested == ()
+
+
 def test_the_commands_for_a_package(tmp_path):
     found = _project(tmp_path, PACKAGE)
     assert creation(tmp_path, found, uv="uv", version="3.13", with_=("dev", "test")) == [

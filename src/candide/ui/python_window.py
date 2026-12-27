@@ -183,7 +183,7 @@ class PythonSide:
             how = "maturin develop" if building(now.python)[-1] == "develop" else "pip install -e ."
             text = f"{who_needs} {', '.join(rust)}, which this project writes in Rust and has not built: {how}"
             self.w._offers.make(Offer(_RUST, text, "Build it", lambda: self._build_module(afresh or again), first=True))
-        elif project.package and any(_holds(self._envs.folder, module) for module in modules):
+        elif project.installs and self._has_itself(modules):
             text = f"{who_needs} {named}: the project itself is not installed in its Python environment ({now.folder})."
             self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(afresh or again), first=True))
         elif packages := packages_for(self._envs.root, self._envs.folder, project, modules):
@@ -270,11 +270,16 @@ class PythonSide:
         w.py_with.value = ", ".join(project.suggested)
         no_choice = "The project has no extras" if declared else "It begins empty: no file of the project says what it needs"
         w.py_choices.value = f"The project has: {', '.join(project.choices)}" if project.choices else no_choice
-        w.py_itself.value = project.package and (uv_program() is None or not project.compiles)
+        w.py_itself.value = project.installs and (uv_program() is None or not project.compiles)
         trusted = Trust().trusts(self._envs.root)
         w.py_go.text = ("Make it again" if now.python else "Create") if trusted else "Trust this folder and create"
         self._preview()
         w.py_popup.open = True
+
+    def _has_itself(self, modules) -> bool:
+        """Whether one of these modules is written in the project."""
+        folder = self._envs.folder
+        return any(_holds(own, module) for own in (folder, *(folder / member for member in self._envs.members())) for module in modules)
 
     def choose(self) -> None:
         """The quick popup, with the environments there are."""

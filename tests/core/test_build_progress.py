@@ -6,6 +6,9 @@ from candide.core.build_progress import how_far, how_far_tests
 @pytest.mark.parametrize(("lines", "said"), [
     (["[1/120] Compiling C++ object a.o", "[37/120] Linking b", "a warning"], "37 of 120"),
     (["[ 42%] Building CXX object x.o"], "42 %"),
+    (["[189/189] Linking b", " 3/39 demo:sync              OK               0.14s"], "3 of 39"),
+    (["  3/39 Test  #3: sync ..............   Passed    0.01 sec"], "3 of 39"),
+    (["1/2 of the files", "3/4"], ""),
     (["[1/2]", "arr[3/4] = 1", "[note] nothing"], ""),
     ([], ""),
 ])

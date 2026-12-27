@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -10,6 +11,7 @@ from conftest import write_program
 from candide.core.python_env import names_its_needs
 from candide.core.core import open_workspace
 from candide.core.workspace import BuildFolder
+from candide.plugins import pytest_tests
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.build_model import BuildModel, Target
 
@@ -278,6 +280,22 @@ def test_run_file_puts_the_build_folders_python_paths_before_the_inherited_ones(
     core.commands.run("run.file", path="show.py")
 
     assert _shown(events)[1] == os.pathsep.join([*map(str, paths), "/inherited"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for a program")
+def test_programs_of_the_environment_are_found_by_their_names(tmp_path):
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", tmp_path / ".venv"], check=True)
+    program = tmp_path / ".venv" / "bin" / "demo-tool"
+    program.write_text("#!/bin/sh\necho from the environment\n")
+    program.chmod(0o755)
+    _script(tmp_path, "show.py", "import subprocess\nprint(subprocess.run(['demo-tool'], capture_output=True, text=True).stdout.strip())\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+
+    core.commands.run("run.file", path="show.py")
+
+    assert _shown(events)[1] == "from the environment"
+    assert pytest_tests._env(core, tmp_path / "report")["PATH"].startswith(str(program.parent))
 
 
 def test_three_quick_runs_leave_only_the_last_one_running(tmp_path):

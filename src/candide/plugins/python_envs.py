@@ -13,13 +13,13 @@ from contextlib import contextmanager
 from functools import lru_cache
 from typing import NamedTuple
 
-from candide.core import build_limit
+from candide.core import build_limit, python_workspace
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
 from candide.core.packages_named import of_pypi
 from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
-    FOLDER, PythonProject, Replacing, creation, installation, installing_itself, installed_at, is_incomplete, is_making, mark_incomplete, python_of, read_project,
+    FOLDER, PythonProject, Replacing, creation, installation, installing_itself, installed_at, is_incomplete, is_making, mark_incomplete, pyproject_of, python_of, read_project,
     uv_program, version_of,
 )
 from candide.core.python_folder import python_folder
@@ -136,6 +136,10 @@ class PythonEnvs:
         project = self.project() or PythonProject()  # notebooks or scripts alone: it begins empty
         return creation(self.folder, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself, keep=keep, most=self._most_at_once)
 
+    def members(self) -> tuple[str, ...]:
+        """The packages of the project's workspace: their folders, from its own."""
+        return python_workspace.members(self.folder, pyproject_of(self.folder), pyproject_of)
+
     def create(self, include: list[str] | None = None, version: str = "", install_project: bool = True) -> str:
         """Make the project's .venv and install its needs. One that is there is replaced once the new one is ready. `include`: extras, dependency groups or requirements files (python.environment lists them; those
         for development and tests by default). `version`: of Python, "3.13". `install_project`: the project itself too, editable."""
@@ -222,7 +226,7 @@ class PythonEnvs:
     def install_itself(self) -> None:
         """The project itself in its environment, editable. ValueError says why not."""
         project = self.project() or PythonProject()
-        self.change(lambda python: installing_itself(python, project, uv=uv_program(), most=self._most_at_once), "The project is not installed")
+        self.change(lambda python: installing_itself(python, project, uv=uv_program(), most=self._most_at_once, members=self.members()), "The project is not installed")
 
     def build_module(self) -> None:
         """The module the project writes in Rust, built into its environment. ValueError says why not."""
