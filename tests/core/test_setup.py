@@ -160,6 +160,7 @@ def test_a_language_with_a_few_files_only_is_offered_not_asked_for(machine):
 
 
 def test_a_cargo_project_needs_cargo(machine):
+    assert not _found(build="go")["C compiler"].needed and "C compiler" not in _found(build="meson")
     assert _found(build="cargo")["Cargo"].needed and "Cargo" not in _found(build="meson")
 
 

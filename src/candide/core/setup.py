@@ -103,6 +103,7 @@ _PACKAGES = {
     "gh": {"dnf": "gh", "apt": "gh", "pacman": "github-cli", "brew": "gh", "winget": "GitHub.cli"},
     "cmake": {"dnf": "cmake", "apt": "cmake", "pacman": "cmake", "brew": "cmake", "winget": "Kitware.CMake"},
     "uv": {"dnf": "uv", "pacman": "uv", "brew": "uv", "winget": "astral-sh.uv"},
+    "gcc": {"dnf": "gcc", "apt": "gcc", "pacman": "gcc"},
     "c++": {"dnf": "gcc-c++", "apt": "g++", "pacman": "gcc", "winget": _BUILD_TOOLS},
     "gdb": {"dnf": "gdb", "apt": "gdb", "pacman": "gdb"},
     "valgrind": {"dnf": "valgrind", "apt": "valgrind", "pacman": "valgrind"},
@@ -141,6 +142,7 @@ _PAGES = {
     "gh": "https://cli.github.com",
     "cmake": "https://cmake.org/download/",
     "uv": "https://docs.astral.sh/uv/getting-started/installation/",
+    "gcc": "https://go.dev/doc/articles/race_detector#Requirements",  # asked for by it only; it says what works on Windows
     "c++": "https://gcc.gnu.org/install/binaries.html",
     "gdb": "https://lldb.llvm.org/use/lldbdap.html",
     "perf": "https://perfwiki.github.io/main/",
@@ -185,7 +187,7 @@ RUST_SOURCES = "Rust's own sources"
 def install(program: str, manager: str | None) -> Fix:
     if program == "cargo-llvm-cov" and not _PACKAGES[program].get(manager or ""):
         return Typed("cargo install cargo-llvm-cov --locked")
-    if sys.platform == "darwin" and program in ("c++", "gdb"):
+    if sys.platform == "darwin" and program in ("gcc", "c++", "gdb"):
         return Typed(_XCODE)
     package = _PACKAGES[program].get(manager or "")
     return Typed(INSTALLS[manager].format(package)) if manager and package else Page(_PAGES[program])
@@ -226,6 +228,7 @@ def checks(
         asked += _rust_sources(manager, project if trusted else None, needed=any(server_choice.installed(server_choice.chosen(each)) for each in languages if each.name == "rust"))
     if build == "go":
         asked.append(program("go", "Go", "Builds this project", found=find("go"), needed=True))
+        asked.append(program("gcc", "C compiler", "Finds data races between goroutines: go's detector needs one", found=_c_compiler()))
     if any(language.name == "fortran" for language in languages):
         asked.append(program("gfortran", "Fortran compiler", "Builds Fortran", found=_fortran_compiler(), needed=build is not None))
     if cpp is not None:
@@ -258,6 +261,12 @@ def _compiler() -> str | None:
     if sys.platform == "darwin":  # c++ is always there, and may only ask to install the real one
         return shutil.which("c++") if _runs(["xcode-select", "-p"]) else None
     return next(filter(None, map(shutil.which, ("c++", "g++", "clang++"))), None)
+
+
+def _c_compiler() -> str | None:
+    if sys.platform == "darwin" and not _runs(["xcode-select", "-p"]):
+        return None
+    return next(filter(None, map(shutil.which, ("gcc", "clang"))), None)
 
 
 def _visual_studio() -> str:

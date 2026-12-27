@@ -22,6 +22,7 @@ from candide.plugins.compiler_output import shown
 from candide.plugins.coverage_model import Counted, from_go
 from candide.plugins.go_messages import GoMessages
 from candide.plugins.go_project import FIELDS, Package, packages_of, used_modules
+from candide.plugins.go_races import WORDS
 from candide.plugins.go_tests import Written
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.toolchain import CHECK_SOURCE, ToolchainPlugin, ToolError
@@ -33,6 +34,7 @@ _SUFFIX = ".exe" if os.name == "nt" else ""
 _FOR_DEBUGGER = "-gcflags=all=-N -l"  # without it the debugger does not find most variables
 _FOLDER = "go"
 _LINES = "-coverprofile="
+_RACES = "-race"
 
 
 class GoBuild:
@@ -67,6 +69,7 @@ class GoPlugin(ToolchainPlugin):
         self._sources: dict[str, Written] = {}  # by id, those of the sources and those a run told of
         self._made = None if core.persist_dir else tempfile.TemporaryDirectory(prefix="candide-go-", ignore_cleanup_errors=True)
         self._looked: str | None = None  # the module that was asked about
+        self._raced: set[str] = set()  # the tests that a race made fail, the last time they ran
         super().__init__(core, GoBuild(core.workspace.root, (core.persist_dir or pathlib.Path(self._made.name)) / _FOLDER))
         self._unwatch_build = core.workspace.observe_build(self._module_chosen)
 
@@ -75,7 +78,10 @@ class GoPlugin(ToolchainPlugin):
         super().stop()
 
     def _commands(self):
-        return {**super()._commands(), "select": (self.select, True), "build_test": (self.build_test, True), "check": (self.check, True)}
+        return {
+            **super()._commands(), "select": (self.select, True), "build_test": (self.build_test, True), "check": (self.check, True),
+            "find_races": (self.find_races, True),
+        }
 
     # The project
 
@@ -202,21 +208,30 @@ class GoPlugin(ToolchainPlugin):
         with tempfile.TemporaryDirectory(prefix="candide-coverage-") as folder:
             return self._test(names or [], pathlib.Path(folder) / "lines" if coverage else None)
 
-    def _test(self, names: list[str], report: pathlib.Path | None = None) -> RunResult:
-        """`report`: where go says which lines ran, when it is wanted."""
+    def find_races(self) -> RunResult:
+        """Run all the tests with go's race detector: two goroutines that used the same memory at once, one of them writing,
+        are problems on the line of the project, with where the other access was and where each goroutine was started."""
+        return self._test([], races=True)
+
+    def _test(self, names: list[str], report: pathlib.Path | None = None, races: bool = False) -> RunResult:
+        """`report`: where go says which lines ran, when it is wanted. `races`: with go's race detector."""
         chosen = [self._source_of(name) for name in self._known(names)]
+        races = races or any(test.id in self._raced for test in chosen)  # without the detector they pass, and nothing is repaired
         packages = list(dict.fromkeys(test.package for test in chosen))
         asked = [f"-run={go_tests.pattern_of(test.name for test in chosen)}", *packages] if names else self._everything
         counting = [f"{_LINES}{report}", f"-coverpkg={','.join(self._everything)}"] if report else []  # a test counts for every package
         messages, started = GoMessages(self._root, folder=self._home), time.time()
-        result = self._go_run(["test", "-json", *counting, *asked], messages, env=OWN_COLOURS)
+        result = self._go_run(["test", "-json", *([_RACES] if races else []), *counting, *asked], messages, env=OWN_COLOURS)
+        if races and messages.no_races:
+            raise ToolError(messages.no_races)
         if result.cancelled:
             return result
         written = [self._sources[test.name] for test in self._written]
         found = list(go_tests.results_of(messages.tests, written, {package.name: package.folder for package in self.packages}, self._root))
         self._sources |= {test.id: test for _result, test in found}
         lines = self._lines_of(report, started) if report and found else Counted()
-        return self._keep_results(tuple(told for told, _test in found), [result], not names, lines)
+        self._raced = self._raced - {test.id for _told, test in found} | {test.id for told, test in found if told.message == WORDS}
+        return self._keep_results(tuple(told for told, _test in found), [result], not names, lines, watched=races)
 
     def _lines_of(self, report: pathlib.Path, started: float) -> Counted:
         folders = {package.name: package.folder for package in self.packages}

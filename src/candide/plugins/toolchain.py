@@ -171,7 +171,7 @@ class ToolchainPlugin(BuildPlugin):
         self._show_lines(facts)
         return counted(facts)
 
-    def _keep_results(self, results: tuple[TestResult, ...], said: list[RunResult], complete: bool, lines: Counted = Counted()) -> RunResult:
+    def _keep_results(self, results: tuple[TestResult, ...], said: list[RunResult], complete: bool, lines: Counted = Counted(), watched: bool = False) -> RunResult:
         """`said`: how each run ended. `complete`: every test was asked for."""
         folder = self._core.workspace.active_build
         errors, warnings = (sum(getattr(result, name) for result in said) for name in ("errors", "warnings"))
@@ -180,7 +180,7 @@ class ToolchainPlugin(BuildPlugin):
         if results and folder is not None:
             self._note_met(results, complete and not errors)
             self._results[folder.name] = results
-            failed = self._keep_tests(self._read_model(folder.path), Finished(code, False, seconds, ()), complete and not errors, [*map(for_history, lines.facts)])
+            failed = self._keep_tests(self._read_model(folder.path), Finished(code, False, seconds, ()), complete and not errors, [*map(for_history, lines.facts)], watched)
         self._core.post(self._tell)
         return RunResult(commands_of(said), code, False, seconds, errors, warnings, failed, lines.said)
 

@@ -227,7 +227,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - "Check the Code" with clang-tidy was tried on Linux only, and never on firmware: clang may not find the C library of another processor. Its fixes are not offered in Problems
   (clangd offers those of the open file, for the checks that `.clang-tidy` names).
 - "Find Memory Errors" was tried on Linux only, with GCC. On a Mac the compiler's checks are the same but were never run; on Windows only AddressSanitizer exists, and it was
-  never tried either. Cargo and Go have checks of their own (Miri, `go test -race`) that it does not offer.
+  never tried either. Cargo has a check of its own (Miri) that it does not offer.
 - An object that ccache gives from another folder (`hash_dir = false`) names that folder in its debug information: the errors found in it are not on the project's line.
 - CMake: Visual Studio's configurations were never tried.
 - A failed test of Meson or CMake opens at its line when it says it as one of the frameworks `plugins/failing_place.py` lists does (read from

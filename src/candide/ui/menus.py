@@ -2,7 +2,7 @@
 runs when there is one), Candide's own key for it and what it needs. The window's _*_chosen methods
 act on a label.
 
-A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "of_c" (one that builds C and C++), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "build_terminal" (Meson's: it says what its programs need), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch, a PlatformIO or an FPGA project: its board is chosen), "sketch" (the first), "perf" (such a project on Linux), "simulates" (an FPGA project), "proofs" (one with assertions), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "prism" (its programs have windows made with PRISM, or the Python file that is shown does), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project, or Python files), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "script" (one in Python is), "cells" (a notebook, or a script with "# %%" lines), "pieces" (such a script), "bookmarks" (there is one), "debugged" (a program is or was), "memory" (a program in machine code is debugged: its bytes can be read), "instructions" (its instructions too), "instructions" (the debugger shows the program's instructions round where it is), "file_changes" (a language server's change of files can be taken back) or
+A need is a word: "builds" (a build system knows the project) or "no_build", "targets" (those of a project that compiles its programs), "programs" (it has something to run), "checks" (a linter of its own), "find_errors" (a way to find memory errors or data races: the compiler's checks, valgrind or go's), "of_c" (one that builds C and C++), "wipes" (what was built can be deleted), "build_folders" (Meson's or CMake's), "build_terminal" (Meson's: it says what its programs need), "profiles" (Cargo's), "modules" (several of Go), "boards" (an Arduino sketch, a PlatformIO or an FPGA project: its board is chosen), "sketch" (the first), "perf" (such a project on Linux), "simulates" (an FPGA project), "proofs" (one with assertions), "board" (one for a board, whatever its kind), "flash" (when what it starts with can be written), "board_debug" (when its program can be debugged there), "prism" (its programs have windows made with PRISM, or the Python file that is shown does), "runs" (a file is shown, or there are targets), "presets" (CMake's), "python" (a Python project, or Python files), "cpp" (C or C++ files), "review" (an agent's changes under review), "git" (a repository the user trusts), "github" (a repository with a remote there), "template" (the project was made from one), "kept" (what files were before is kept), "pull" (a pull request or the user's changes under review), "diff" (either, or the diff of a changed file), "file_diff" (that one), "notebook" (one is in front), "script" (one in Python is), "cells" (a notebook, or a script with "# %%" lines), "pieces" (such a script), "bookmarks" (there is one), "debugged" (a program is or was), "memory" (a program in machine code is debugged: its bytes can be read), "instructions" (its instructions too), "instructions" (the debugger shows the program's instructions round where it is), "file_changes" (a language server's change of files can be taken back) or
 "panel.<name>" say what the project has: without it the item is not in the menu, and a menu left
 empty is not in the bar. Those of GREYED come and go as one works: without them the item is grey."""
 
@@ -206,7 +206,7 @@ RUN_MENU = (
     Item("Run All Tests", "tests.run", "Ctrl+T", needs="tests"),
     Item("Run Failed Tests", "tests.run_failed", "Ctrl+Alt+F10", needs="tests"),
     Item("Run Test at Cursor", "window.run_test_at_cursor", "Ctrl+Alt+T", needs="tests"),
-    Item("Find Memory Errors\u2026", "window.find_memory_errors", needs="of_c"),
+    Item("Find Memory Errors\u2026", "window.find_memory_errors", needs="find_errors"),
     Item("Prove Assertions", "window.prove", needs="proofs"),
     Item("New Test Bench", "window.new_bench", needs="simulates"),
     SEPARATOR,
@@ -466,6 +466,7 @@ _NOT_IN_MENUS = {
     "fpga.prove": "Proving the assertions",
     "meson.find_errors": "Running the tests with the compiler's checks",
     "cmake.find_errors": "Running the tests with the compiler's checks",
+    "go.find_races": "Running the tests with go's race detector",
     "run.find_errors": "Running under valgrind",
     "run.find_test_errors": "Running the test under valgrind",
     "arduino.install_library": "Installing the library",

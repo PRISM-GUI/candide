@@ -3,6 +3,7 @@ event a line for each thing a test did."""
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import re
@@ -12,9 +13,13 @@ from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.plugins.compiler_column import CompiledSources
 from candide.plugins.compiler_output import SOURCE, resolve, shown
+from candide.plugins.failing_place import own_place
+from candide.plugins.go_races import races_of
 
 _PROBLEM = re.compile(r"^(?:vet: )?(?P<file>(?:[A-Za-z]:(?=[\\/]))?[^\s:][^:]*\.(?:go|mod|work|s|c|h)):(?P<line>\d+)(?::(?P<column>\d+))?: (?P<message>.+)$")
 _COMPILED = re.compile(r"^[\w.~/-]+$")  # `-v` names each package it compiles
+_NO_COMPILER = re.compile(r"go: -race requires cgo|cgo: C compiler .* not found")
+_NO_DETECTOR = "-race is not supported on "  # and the machine's kind
 _FRAMES = ("=== ", "--- ", "PASS", "FAIL", "ok  ")
 
 
@@ -36,6 +41,8 @@ class GoMessages:
     def __init__(self, root: pathlib.Path, severity: str = "error", folder: pathlib.Path | None = None):
         self._root, self._severity, self._folder = root, severity, folder or root
         self.compiled = False
+        self.no_races = ""  # why go could not look for races
+        self._outside: list[str] = []  # what a package's tests printed while none ran
         self.tests: dict[tuple[str, str], TestRun] = {}  # (package, test)
         self._built: list[str] = []  # what the compiler said
 
@@ -48,6 +55,10 @@ class GoMessages:
 
     def _line(self, line: str) -> list[str]:
         self.compiled = self.compiled or bool(_COMPILED.match(line))
+        if _NO_COMPILER.match(line):
+            self.no_races = "go finds races only with a C compiler, and there is none: File > Set Up Tools says how to get one"
+        elif line.startswith(_NO_DETECTOR):
+            self.no_races = f"go has no race detector for {line.removeprefix(_NO_DETECTOR)}"
         self._built.append(line)
         return [line]
 
@@ -62,6 +73,8 @@ class GoMessages:
             elif action == "output" and not said.lstrip().startswith(_FRAMES):
                 run.lines.append(said)
                 run.error = run.error or (said if event.get("OutputType") == "error" else "")
+        elif action == "output":
+            self._outside.append(said)
         return [said] if action == "output" and said and not said.startswith("=== ") else []
 
     def problems(self, failed: bool, text: list[str]) -> list[Fact]:
@@ -72,10 +85,16 @@ class GoMessages:
                 found.append(self._problem(match, sources))
             elif found and line.startswith("\t"):
                 found[-1].data["notes"].append(line.strip())
-        return found
+        races = races_of(self._outside, functools.partial(own_place, folder=self._folder, root=self._root))
+        return found + [_error(path, line, said, notes) for (path, line), said, notes in races]
 
     def _problem(self, match: re.Match, sources: CompiledSources) -> Fact:
         path = shown(resolve(match["file"], self._folder), self._root)
         row, column = max(int(match["line"]) - 1, 0), max(int(match["column"] or 1) - 1, 0)
         at = Position(row, sources.column(path, row, column, ()))
         return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, match["message"], data={"severity": self._severity, "notes": [], "column": column})
+
+
+def _error(path: str, line: int, said: str, notes: list[str]) -> Fact:
+    at = Position(line, 0)
+    return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, said, data={"severity": "error", "notes": notes})

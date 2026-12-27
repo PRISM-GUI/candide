@@ -17,6 +17,7 @@ from candide.core.commands import CALLER
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.location import Location, Position, Range
+from candide.core.memory_checks import is_watched_folder
 from candide.core.memory_reports import LEAKS_REFUSED
 from candide.core.told_once import told_once
 from candide.core.packages_named import modules_not_found
@@ -306,9 +307,11 @@ class BuildPlugin:
         if lines:
             self._core.facts.replace_source(gcov_coverage.SOURCE, {fact.location.path: [fact] for fact in lines})
 
-    def _keep_tests(self, model: BuildModel, finished: Finished, complete: bool, more: list[Fact] | None = None) -> tuple[str, ...]:
-        """The results as facts, now and in the history (with `more`); the names of the failed ones."""
-        if kept := self._replace_test_facts(model):
+    def _keep_tests(self, model: BuildModel, finished: Finished, complete: bool, more: list[Fact] | None = None, watched: bool = False) -> tuple[str, ...]:
+        """The results as facts, now and in the history (with `more`); the names of the failed ones. `watched`: with checks that make
+        them many times slower, which no time in Trends compares with."""
+        kept = self._replace_test_facts(model)
+        if kept and not watched and not is_watched_folder(model.folder.name):
             self._core.facts.record(
                 TEST_SOURCE, [*kept, *(more or [])], commit=self._core.commit(), complete=complete,
                 ok=finished.exit_code == 0, seconds=finished.seconds,

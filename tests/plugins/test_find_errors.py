@@ -135,6 +135,7 @@ def test_the_tests_run_watched_in_a_folder_of_their_own(opened, project, system,
     result = run(f"{system}.find_errors")
     assert (result.exit_code != 0, sorted(result.failed_tests)) == (True, ["freed", "shifted"]), result
     assert core.workspace.active_build.name == "build-memory"
+    assert core.facts.query("select * from runs where source = 'meson.test'") == []  # its times are no news of the project
     given = {option.name: str(option.value) for option in run(f"{system}.model").options}
     assert given.get("cpp_std", "c++20") == "c++20" and given.get("FAST", "True") == "True" and "-DMINE=1" in given.get("CMAKE_CXX_FLAGS", "-DMINE=1")
     assert _said(core, "build.failures") == [(path, line, f"{test}: {said}") for test, (path, line, said) in (("freed", FREED), ("shifted", SHIFTED))]

@@ -10,8 +10,10 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 
 from candide.core.workspace import names_a_project_file
+from candide.plugins import go_races
 from candide.plugins.build_model import MAX_OUTPUT_CHARS, TestResult
 from candide.plugins.compiler_output import resolve, shown
+from candide.plugins.failing_place import own_place
 from candide.plugins.go_messages import TestRun
 
 _NOT_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|`[^`]*`', re.DOTALL)
@@ -78,7 +80,10 @@ def results_of(
 def _told(run: TestRun, folder: pathlib.Path, root: pathlib.Path) -> tuple[tuple[str, int] | None, str]:
     """Where a failed test says it failed, and its words."""
     panic = next((line.strip() for line in run.lines if line.startswith("panic: ")), "")
-    if not panic and (match := next(filter(None, map(_PLACE.match, [run.error, *run.lines])), None)):
+    match = next(filter(None, map(_PLACE.match, [run.error, *run.lines])), None)
+    if match and match["message"] == go_races.DETECTED and (races := go_races.races_of(run.lines, lambda file, line: own_place(file, line, folder, root))):
+        return races[0][:2]
+    if not panic and match:
         return _in_project(match, folder, root), match["message"]
     frames = (_in_project(match, folder, root) for match in map(_FRAME.match, run.lines) if match)
     first = next((line.strip() for line in run.lines if line.strip()), "")

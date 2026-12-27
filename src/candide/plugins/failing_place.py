@@ -1,8 +1,10 @@
 """Where a test failed and what of it, as its framework prints it: doctest, Catch2, GoogleTest, Boost.Test, Boost.UT, Qt Test, Unity,
-Check, Criterion, GLib, assert(), the sanitizers of GCC and clang, a panic of Rust, a trace of JavaScript, an error of Fortran, a traceback of Python; and a VHDL or Verilog test bench, as GHDL and Icarus print it."""
+Check, Criterion, GLib, assert(), the sanitizers of GCC and clang, go's race detector, a panic of Rust, a trace of JavaScript,
+an error of Fortran, a traceback of Python; and a VHDL or Verilog test bench, as GHDL and Icarus print it."""
 
 from __future__ import annotations
 
+import functools
 import itertools
 import pathlib
 import re
@@ -13,6 +15,7 @@ from candide.core.memory_reports import placed, reports
 from candide.core.workspace import is_library, names_a_project_file
 from candide.plugins.build_model import TestResult
 from candide.plugins.compiler_output import resolve, shown
+from candide.plugins.go_races import races_of
 
 _FILE = r"(?P<file>(?:[A-Za-z]:(?=[\\/]))?[^:\s(][^:()\n]*)"
 _PLACES = [
@@ -54,10 +57,12 @@ def failing_place(output: str, folder: pathlib.Path, root: pathlib.Path) -> tupl
 
 
 def broken_memory(output: str, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str, list[str]]]:
-    """What the sanitizers or valgrind said of the program, with notes."""
+    """What the sanitizers, valgrind or go's race detector said of the program, with notes."""
+    lines = [strip_ansi(line) for line in output.splitlines()]
+    place_of = functools.partial(own_place, folder=folder, root=root)
     if "Sanitizer" not in output and "runtime error: " not in output and "==" not in output:
         return []
-    return placed(map(strip_ansi, output.splitlines()), lambda file, line: _own_place(file, line, folder, root))
+    return placed(lines, place_of) + races_of(lines, place_of)
 
 
 def every_failure(result: TestResult, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str, list[str]]]:
@@ -123,10 +128,10 @@ def _of_traceback(lines: list[str]) -> list[str]:
 
 def _in_project(match: re.Match, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
     file = url2pathname(match["file"]) if match.groupdict().get("url") else match["file"]
-    return _own_place(file, int(match["line"]), folder, root)
+    return own_place(file, int(match["line"]), folder, root)
 
 
-def _own_place(file: str, line: int, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
+def own_place(file: str, line: int, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
     path = shown(resolve(file, folder), root)
     if names_a_project_file(path) and (root / path).is_file() and not is_library(root, path):
         return path, max(line - 1, 0)

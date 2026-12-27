@@ -21,6 +21,15 @@ def sanitizer(kind: str, platform: str = sys.platform) -> str:
     return SANITIZERS[kind]
 
 
+def folder_of(kind: str) -> str:
+    """The build folder its tests are built in."""
+    return f"build-{kind}"
+
+
+def is_watched_folder(name: str) -> bool:
+    return name in map(folder_of, SANITIZERS)
+
+
 def meson_options(kind: str) -> list[str]:
     """b_lundef: clang's sanitizers are only in the program, not in its libraries. optimization: without any, watched programs crawl."""
     return [f"b_sanitize={sanitizer(kind)}", "b_lundef=false", "optimization=1"]

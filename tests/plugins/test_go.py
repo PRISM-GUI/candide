@@ -1,6 +1,8 @@
 """Go projects, with the real go."""
 
 import pathlib
+import shutil
+import subprocess
 import time
 
 import pytest
@@ -11,10 +13,75 @@ from candide.core.core import open_workspace
 from candide.plugins.go import modules_of
 from candide.plugins.go_messages import GoMessages
 from candide.plugins.go_project import packages_of, used_modules
+from candide.plugins.go_races import WORDS as RACE_WORDS, races_of
 from candide.plugins.go_tests import command_of, pattern_of, tests_of as read_tests
 from candide.plugins.toolchain import ToolError
 
 T = "geo/geo_test.go::"
+
+# What go 1.27 printed, of one test of a project at /home/ann/demo, with the folder made up.
+RACE = """==================
+WARNING: DATA RACE
+Read at 0x00c000018258 by goroutine 8:
+  demo.(*Counter).Add()
+      /home/ann/demo/count.go:7 +0x7e
+  demo.Run.func1()
+      /home/ann/demo/count.go:15 +0x79
+
+Previous write at 0x00c000018258 by goroutine 9:
+  demo.(*Counter).Add()
+      /home/ann/demo/count.go:7 +0x90
+  demo.Run.func1()
+      /home/ann/demo/count.go:15 +0x79
+
+Goroutine 8 (running) created at:
+  demo.Run()
+      /home/ann/demo/count.go:13 +0x64
+  demo.TestRun()
+      /home/ann/demo/count_test.go:5 +0x44
+  testing.tRunner()
+      /home/coder/opt/go/src/testing/testing.go:2195 +0x21c
+
+Goroutine 9 (finished) created at:
+  demo.Run()
+      /home/ann/demo/count.go:13 +0x64
+  demo.TestRun()
+      /home/ann/demo/count_test.go:5 +0x44
+==================
+    testing.go:1867: race detected during execution of test
+"""
+RACING = '''package geo
+
+import (
+	"sync"
+	"testing"
+)
+
+func TestRaces(t *testing.T) {
+	count := 0
+	var both sync.WaitGroup
+	both.Add(2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			defer both.Done()
+			count++
+		}()
+	}
+	both.Wait()
+}
+
+func TestRacesAndFails(t *testing.T) {
+	count := 0
+	counted := make(chan bool)
+	go func() {
+		count++
+		counted <- true
+	}()
+	count++
+	t.Error("counted twice")
+	<-counted
+}
+'''
 
 
 @pytest.fixture
@@ -32,6 +99,13 @@ def opened():
 
 def _looked_at(core):
     return until(lambda: (model := core.commands.run("go.model")).targets and model)
+
+
+def _races_here() -> bool:
+    """go finds races with a C compiler only: cgo needs one."""
+    if shutil.which("go") is None:
+        return False
+    return subprocess.run(["go", "env", "CGO_ENABLED"], capture_output=True, text=True).stdout.strip() == "1"
 
 
 def test_the_tests_are_read_from_the_sources():
@@ -64,6 +138,40 @@ def test_what_go_list_says():
     program, library = packages_of(said, lambda path: "func main() {}" if path.name == "b.go" else "")
     assert (program.program, program.main_file) == ("x", "b.go") and (library.program, library.test_files) == ("", ("p_test.go",))
     assert used_modules('{"Use": [{"DiskPath": "./a"}]}') == ["./a"]
+
+
+def _place_of(file, line):
+    path = file.removeprefix("/home/ann/demo/")
+    return (path, line - 1) if path in ("count.go", "count_test.go") else None
+
+
+def test_the_races_of_one_test():
+    [(place, said, notes)] = races_of([*RACE.splitlines(), *RACE.splitlines()], _place_of)  # the same line is said once
+    assert (place, said) == (("count.go", 6), RACE_WORDS)
+    assert notes == [
+        "count.go:7:1: written before by goroutine 9",
+        "count.go:13:1: goroutine 8 started here",
+        "count.go:13:1: goroutine 9 started here",
+    ]
+    main = RACE.replace("goroutine 9:", "main goroutine:")
+    assert races_of(main.splitlines(), _place_of)[0][2][0] == "count.go:7:1: written before by main goroutine"
+
+
+def test_what_is_no_race_of_the_project():
+    assert races_of(["    geo_test.go:5: wrong", "==================", "FAIL"], _place_of) == []
+    assert races_of(RACE.replace("/home/ann/demo", "/opt/other").splitlines(), _place_of) == []
+    assert races_of(["WARNING: DATA RACE"], _place_of) == []
+    assert races_of(RACE.splitlines()[:6], _place_of) == [(("count.go", 6), RACE_WORDS, [])]  # the program ended there
+
+
+def test_go_refuses_to_look_for_races(tmp_path):
+    for said, why in (
+        ("go: -race requires cgo; enable cgo by setting CGO_ENABLED=1", "C compiler"), ('cgo: C compiler "gcc" not found: exec: "gcc"', "C compiler"),
+        ("-race is not supported on linux/386", "linux/386"), ("FAIL", None),
+    ):
+        messages = GoMessages(tmp_path)
+        messages.read(said)
+        assert (why in messages.no_races) if why else not messages.no_races
 
 
 def test_a_program_that_prints_json_is_shown_as_it_is(tmp_path):
@@ -138,6 +246,62 @@ def test_it_is_tested(opened, tmp_path):
     assert core.commands.run("go.test", names=["geo"]).failed_tests == tested.failed_tests
     with pytest.raises(ToolError):
         core.commands.run("go.test", names=["-exec=sh"])
+
+
+def _runs_kept(core):
+    return core.facts.query("select count(*) as n from runs where source = 'meson.test'")[0]["n"]
+
+
+@needs_go
+def test_the_tests_run_for_races_between_goroutines(opened, tmp_path):
+    if not _races_here():
+        pytest.skip("go finds races with a C compiler only")
+    core = opened(write(tmp_path, {**GO, "geo/race_test.go": RACING}))
+    _looked_at(core)
+    said = core.commands.run("go.find_races")
+    raced, both = (f"geo/race_test.go::{name}" for name in ("TestRaces", "TestRacesAndFails"))
+    assert said.exit_code != 0 and "-race" in said.command and {raced, both} <= set(said.failed_tests)
+    told = results(core, "go")
+    assert (told[raced].message, told[raced].failed_at[0]) == (RACE_WORDS, "geo/race_test.go")
+    assert told[both].message == "counted twice"  # its own error first
+    failure = next(fact for fact in core.facts.all("diagnostic") if fact.message == f"{raced}: {RACE_WORDS}")
+    assert any("written before by" in note for note in failure.data["notes"])
+    assert _runs_kept(core) == 0  # no time of it compares with the others
+    assert "-race" in core.commands.run("go.test", names=[raced]).command  # it would pass without
+    (tmp_path / "geo/race_test.go").write_text(RACING.replace("count++", "_ = count"))
+    assert "-race" in core.commands.run("go.test", names=[raced]).command
+    assert "-race" not in core.commands.run("go.test", names=[raced]).command and _runs_kept(core) == 1
+
+
+@needs_go
+def test_a_race_while_no_test_runs(opened, tmp_path):
+    if not _races_here():
+        pytest.skip("go finds races with a C compiler only")
+    main = 'package geo\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc TestMain(m *testing.M) {\n\tn, done := 0, make(chan bool)\n\tgo func() {\n\t\tn++\n\t\tdone <- true\n\t}()\n\tn++\n\t<-done\n\tos.Exit(m.Run())\n}\n'
+    core = opened(write(tmp_path, {**GO, "geo/main_test.go": main}))
+    _looked_at(core)
+    said = core.commands.run("go.find_races")
+    assert said.exit_code != 0 and said.errors == 1
+    [race] = [fact for fact in core.facts.all("diagnostic") if fact.message == RACE_WORDS]
+    assert race.location.path == "geo/main_test.go" and race.data["notes"] and "_testmain" not in str(race.data["notes"])
+
+
+@needs_go
+def test_a_test_that_logs_and_panics_says_the_panic(opened, tmp_path):
+    core = opened(write(tmp_path, {**GO, "geo/log_test.go": 'package geo\n\nimport "testing"\n\nfunc TestLogs(t *testing.T) {\n\tt.Log("a note")\n\tpanic("oh no")\n}\n'}))
+    _looked_at(core)
+    core.commands.run("go.test")
+    assert results(core, "go")["geo/log_test.go::TestLogs"].message.startswith("panic: oh no")
+
+
+@needs_go
+def test_go_says_it_needs_a_compiler_for_races(opened, tmp_path, monkeypatch):
+    monkeypatch.setenv("CGO_ENABLED", "0")
+    core = opened(write(tmp_path, GO))
+    _looked_at(core)
+    with pytest.raises(ToolError) as said:
+        core.commands.run("go.find_races")
+    assert str(said.value) == "go finds races only with a C compiler, and there is none: File > Set Up Tools says how to get one"
 
 
 @needs_go

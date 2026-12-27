@@ -34,7 +34,10 @@ HINTS = {
         "user's Build panel."
     ),
     "cargo": "Build and test with these, not by running cargo yourself: the results show in the user's Build panel.",
-    "go": "Build, vet and test with these, not by running go yourself: the results show in the user's Build panel.",
+    "go": (
+        "Build, vet and test with these, not by running go yourself: the results show in the user's Build panel. "
+        "go.find_races runs the tests with go's detector of races between goroutines."
+    ),
     "make": "Build and test with these, not by running make yourself: the results show in the user's Build panel.",
     "node": "Run the tests with node.test and the scripts of package.json with run.target, not npm yourself: the user sees the results.",
     "fpga": "Simulate with fpga.simulate, not by running a simulator yourself, then read fpga.waves; fpga.prove looks for any way to break the assert lines of a module, a check worth writing with new logic; fpga.blocks says how the design is wired, fpga.soc the addresses of a LiteX system's memories and registers, and fpga.chip, after a build, what each module takes of the chip and the slowest path.",

@@ -54,6 +54,35 @@ def test_what_is_watched_is_asked_and_the_way_back_offered(window, monkeypatch, 
         assert ran == [("meson.find_errors", "memory"), ("meson.select", "build"), ("run.find_errors", "prog")]
 
 
+@pytest.fixture
+def go_window(tmp_path, monkeypatch):
+    (tmp_path / "go.mod").write_text("module example.com/demo\n\ngo 1.21\n")
+    (tmp_path / "main.go").write_text("package main\n\nfunc main() {}\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    monkeypatch.setattr(window, "_executables", lambda: ["prog"])
+    monkeypatch.setattr(find_errors_window.programs, "find", lambda name, outside=(): f"/usr/bin/{name}")
+    yield window
+    window.close()
+
+
+def test_a_go_project_watches_its_tests_for_races(go_window, monkeypatch):
+    window, ran = go_window, []
+
+    def run(command, /, worker=None, **given):
+        ran.append((command, *given.values()))
+        done = concurrent.futures.Future()
+        done.set_result("done")
+        return done
+
+    monkeypatch.setattr(window, "_run_command", run)
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window._menu_bar.needs()["find_errors"], 10)
+        _on_logic_thread(window, app, lambda: window._run_chosen("Find Memory Errors\u2026"))
+        app.wait_until(lambda: ran == [("go.find_races",)], 10)
+        assert window._quick.choices is None
+
+
 def test_a_folder_that_is_not_trusted_is_asked_about_first(window, monkeypatch, tmp_path):
     asked = []
     Trust().distrust(tmp_path)

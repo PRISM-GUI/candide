@@ -45,7 +45,7 @@ Once the tests are listed, a saved test file is looked at again by itself, in a 
 
 ## Memory errors, leaks and data races
 
-"Run > Find Memory Errors…" is for C and C++ programs that Meson or CMake builds. It asks what to watch:
+"Run > Find Memory Errors…" is for C and C++ programs that Meson or CMake builds, and for Go projects. For C and C++ it asks what to watch:
 
 - **All tests, for memory errors.** They are built once more with the compiler's checks (AddressSanitizer and UndefinedBehaviorSanitizer), in
   a folder of their own, `build-memory`, with the options and compilers of your build folder. Memory used after it was freed, access outside a
@@ -54,6 +54,10 @@ Once the tests are listed, a saved test file is looked at again by itself, in a 
 - **All tests, for data races** between threads (ThreadSanitizer), in `build-threads`.
 - **One program under valgrind**, when it is installed ("File > Set Up Tools" says how). Nothing is built again, but the program runs about twenty times slower.
   It also finds values that were never set. One test alone: right-click it in the Tests panel, "Find Memory Errors".
+
+In a Go project it runs all the tests with go's own detector (`go test -race`), which finds data races between goroutines. Each race is a problem
+on the line of your code, and the arrow beside it says what the other goroutine did and where each of them was started. It needs a C compiler:
+"File > Set Up Tools" says how to get one.
 
 The new folder becomes the active one: "Build", "Run" and "Debug" use it too until you go back, which one line offers. A program that you run or
 a test that fails there says its errors in Problems in the same way, and so does any build folder of yours made with `b_sanitize` or `-fsanitize`.

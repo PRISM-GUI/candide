@@ -1,5 +1,5 @@
-"""Run > Find Memory Errors: the tests built with the compiler's checks, in a build folder of their own, or one program under
-valgrind. What they find is in Problems. Held by the window, `w`. UI thread."""
+"""Run > Find Memory Errors: the tests built with the compiler's checks, in a build folder of their own, a Go project's tests with
+go's own detector of races, or one program under valgrind. What they find is in Problems. Held by the window, `w`. UI thread."""
 
 from __future__ import annotations
 
@@ -9,13 +9,13 @@ import sys
 
 from candide.core import programs
 from candide.core.build_system import SET_UP
+from candide.core.memory_checks import folder_of, is_watched_folder
 from candide.core.trust import Trust
 from candide.ui.offers import Offer
 
 _BACK = "back from the checks"
 _MEMORY = "All tests: memory errors, leaks, undefined behaviour"
 _THREADS = "All tests: data races between threads"
-_FOLDERS = {"memory": "build-memory", "threads": "build-threads"}
 
 
 class FindErrorsSide:
@@ -23,11 +23,14 @@ class FindErrorsSide:
         self.w = window
 
     def choose(self) -> None:
+        if self.w._meson.system == "go":  # there is nothing to choose
+            self._watch("go.find_races")
+            return
         if not self.w._meson.has_folder(self.choose):
             return
         kinds = {_MEMORY: "memory"} | ({} if sys.platform == "win32" else {_THREADS: "threads"})
         kinds = kinds if self.w._meson.system in SET_UP else {}  # they build a second time, with other options
-        rows = [(f"{said}  (builds in {_FOLDERS[kind]})", functools.partial(self.check_tests, kind)) for said, kind in kinds.items()]
+        rows = [(f"{said}  (builds in {folder_of(kind)})", functools.partial(self.check_tests, kind)) for said, kind in kinds.items()]
         if self.has_valgrind():
             rows += [(f"{name}: memory errors, with valgrind", functools.partial(self.check_program, name)) for name in self.w._executables()]
         if not rows:
@@ -39,7 +42,7 @@ class FindErrorsSide:
         if not self._trusted():
             return
         active = self.w.core.workspace.active_build
-        before = active.name if active and active.name not in _FOLDERS.values() else ""
+        before = active.name if active and not is_watched_folder(pathlib.PurePath(active.name).name) else ""
         future = self.w._run_command(self.w._meson.command("find_errors"), worker=self.w.core.builder, kind=kind)
         future.add_done_callback(lambda done: self.w._post(lambda: self._checked(done, before)))
 
@@ -71,7 +74,7 @@ class FindErrorsSide:
             return
         self._show_problems()
         now = self.w.core.workspace.active_build
-        if before and now is not None and now.name in _FOLDERS.values():
+        if before and now is not None and is_watched_folder(pathlib.PurePath(now.name).name):
             text = f"The tests ran in {pathlib.PurePath(now.name).name}, where programs are watched, and slow."
             self.w._offers.make(Offer(_BACK, text, f"Back to {before}", functools.partial(self._back, before), "Stay there", kept=False, first=True))
 

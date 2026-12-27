@@ -9,7 +9,7 @@ import threading
 
 from candide.core.build_sources import TOP, named_in, source_of, sources_of
 from candide.core.files import project_text
-from candide.core.memory_checks import sanitizer
+from candide.core.memory_checks import folder_of, sanitizer
 from candide.plugins.build_model import BuildModel, option_text
 from candide.plugins.build_plugin import BuildPlugin
 from candide.plugins.clang_tidy_check import ClangTidyCheck
@@ -152,7 +152,7 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
         sanitizer(kind)  # refuses the others
         active = self._core.workspace.active_build
         source = "" if active is None else self._build.made_from(active.path) or ""
-        name = named_in(source or TOP, f"build-{kind}")
+        name = named_in(source or TOP, folder_of(kind))
         if name in (folder.name for folder in self._build.folders()):
             self.select(name)
         elif (made := self.setup(name, "debug", options=self._checking_options(kind), source=source)).exit_code != 0:
