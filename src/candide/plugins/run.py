@@ -8,7 +8,7 @@ import queue
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 
 from candide.core import memory_checks, npm, programs, python_choice
@@ -413,9 +413,10 @@ class RunPlugin:
         self._last = again or act
         return act()
 
-    def run(self, program: Program) -> Finished:
+    def run(self, program: Program, lines: Sequence[str] = ()) -> Finished:
+        """`lines`: our own, in the Run panel before it starts, as where the ports of an image answer."""
         env = self._core.memory_checks.environment() | program.env
-        finished = self._jobs.run(_KEY, program.argv, program.cwd, cancellable=True, env=env)
+        finished = self._jobs.run(_KEY, program.argv, program.cwd, cancellable=True, env=env, before=lines)
         self._tell_broken_memory(finished, program.cwd)
         return finished
 

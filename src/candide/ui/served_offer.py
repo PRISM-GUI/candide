@@ -10,6 +10,7 @@ import time
 import webbrowser
 from urllib.parse import urlsplit
 
+from candide.core.images import runs_an_image, says_where
 from candide.core.served_pages import address_in, shown
 from candide.plugins.pages import opens_the_browser
 from candide.plugins.run import RUN_CHANNEL
@@ -17,6 +18,7 @@ from candide.ui.offers import Offer
 
 KEY = "served"
 TRIES = 10  # of a connection, before the address is taken for one that serves nothing: a client names some too
+IMAGE_TRIES = 120  # of an image, which is named before it is started
 BETWEEN_SECONDS = 0.5  # a test makes it short
 MOST_PLACES = 20  # hosts and ports of one run that are tried: a client may name thousands
 
@@ -25,6 +27,7 @@ class ServedOffer:
     def __init__(self, window):
         self.w = window
         self._running: dict[int, set[str]] = {}  # each run, with the hosts and ports it named
+        self._images: set[int] = set()  # the runs that are of a container image: what its program names is inside the container
         self._offered: set[int] = set()  # the runs that had their offer: one each
         self._shown: int | None = None  # the run the offer is about
 
@@ -32,14 +35,21 @@ class ServedOffer:
         """On the thread that prints: only what matters goes on to the window's."""
         if event.channel != RUN_CHANNEL:
             return
+        if event.kind == "start" and runs_an_image(event.title):
+            self._images.add(event.run)
         if event.kind == "start" and not opens_the_browser(event.title):
             self.w._post(lambda: self._running.setdefault(event.run, set()))
         elif event.kind == "finish":
             self.w._post(lambda: self._ended(event.run))
-        elif addresses := list(filter(None, map(address_in, event.lines))):
+        elif addresses := self._addresses(event):
             self.w._post(lambda: self._named(event.run, addresses))
 
+    def _addresses(self, event) -> list[str]:
+        lines = filter(says_where, event.lines) if event.run in self._images else event.lines
+        return list(filter(None, map(address_in, lines)))
+
     def _ended(self, run: int) -> None:
+        self._images.discard(run)
         self._running.pop(run, None)
         self._offered.discard(run)
         if self._shown == run:
@@ -57,7 +67,7 @@ class ServedOffer:
     def _knock(self, run: int, address: str) -> None:
         """A thread of its own: until something answers there, for a few seconds. Nothing is sent to it."""
         parts = urlsplit(address)
-        for _ in range(TRIES):
+        for _ in range(IMAGE_TRIES if run in self._images else TRIES):
             if run not in self._running or self.w._closed:
                 return
             try:

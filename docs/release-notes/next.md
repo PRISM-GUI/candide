@@ -172,6 +172,7 @@ Not released yet. It needs prism-gui 0.1.18.
   the folder's options and builds again. The same for the errors that were only warnings before GCC 14, when there are many.
 - Dockerfiles and Containerfiles are a language: colours, completion, help and mistakes (`docker-langserver`, installed when you agree), formatting on request.
 - "Run File" on a Dockerfile makes its image with podman or docker, from the folder that has the files it copies; when a step fails, the reason is on its line.
+  One line then offers to run it, with its ports open on this computer.
 - A Zephyr program for an emulated board (`qemu_…`) is started in the emulator with Run, and debugged there with Debug: breakpoints, variables, and what it writes.
 - **Web requests** kept in an `.http` or `.rest` file are sent from the editor, as JetBrains' HTTP Client and VS Code's REST Client write
   them: a Send above each request, its answer beside the code as JSON, Headers or What was sent, environments from `http-client.env.json`,

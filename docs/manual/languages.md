@@ -46,6 +46,8 @@ page takes the viewer of the project's PySide6, else that of an installed Qt, el
 "Run File" on a Dockerfile or Containerfile makes its image with podman or docker, in a folder you trust. The files it copies are looked for in its own folder,
 then in those above it: `docker/Dockerfile` that copies `src` is built from the project's folder. `images/base/Dockerfile` makes the image `base`, `docker/Dockerfile.dev` of `mango` makes `mango:dev`.
 When a step fails, the reason is on its line.
+Once the image is made, one line offers to run it. The ports it exposes are open on this computer only (80 at
+8080, or the next free one), and the Run panel says where each answers.
 
 "Run File" on an HTML page serves it on this computer and opens it in the browser, in a folder you trust. The page's modules and its `fetch` work there, as on
 a web site: it reads the files of the project around it, and no other site may, nor another user of the computer: the address the Run panel shows has the key. When you save the page or a file it uses, it shows itself again. Stop ends it.

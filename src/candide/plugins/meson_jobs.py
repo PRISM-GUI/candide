@@ -4,7 +4,7 @@ import collections
 import pathlib
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -224,8 +224,10 @@ class Jobs:
         channel: str | None = None,
         title: str = "",
         read: Callable[[str], list[str]] | None = None,
+        before: Sequence[str] = (),
     ) -> Finished:
-        """`title`: the command as it is shown. `read`: what to show of each line it prints. `env`: OWN_COLOURS among it for tests."""
+        """`title`: the command as it is shown. `read`: what to show of each line it prints. `before`: our own lines, shown before it
+        starts. `env`: OWN_COLOURS among it for tests."""
         slot = _Slot(cancellable)  # before the lock: a newer command can cancel this one while it waits
         for handle in self._enter(folder, slot):
             handle.cancel(self._grace)
@@ -233,7 +235,7 @@ class Jobs:
             with self._turn(folder, slot, title := title or " ".join(argv)):
                 if slot.cancel_requested:
                     return Finished(-1, True, 0.0, ())  # replaced while it waited: never starts
-                return self._run_here(slot, argv, cwd, env, channel or self._channel, title, read)
+                return self._run_here(slot, argv, cwd, env, channel or self._channel, title, read, before)
         finally:
             self._leave(folder, slot)
 
@@ -257,9 +259,11 @@ class Jobs:
                 self._output.write(run, [f"Next, once this is done: {title}"])
 
     def _run_here(
-        self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str, title: str, read
+        self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str, title: str, read, before: Sequence[str]
     ) -> Finished:
         run = slot.output_run = self._output.start(title, channel, cwd)
+        if before:
+            self._output.write(run, list(before))
         batcher = _Batcher(self._output, run)
         start = time.monotonic()
         try:

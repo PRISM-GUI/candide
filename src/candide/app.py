@@ -78,6 +78,7 @@ from candide.ui.git_view import DIFF_LANGUAGE, FETCH, MORE, PULL, PUSH
 from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, OWN_COPY, THIS_COMPUTER, THIS_FOLDER, ActionRows, AgentsSide
 from candide.ui.disk_changes import changed_texts
 from candide.ui.http_window import HttpRequests
+from candide.ui.image_offer import ImageOffer
 from candide.ui.names_offered import NamesOffered, opens_after
 from candide.ui.other_places import OtherPlaces
 from candide.ui.peek_side import PeekSide
@@ -226,6 +227,7 @@ _BUILDS = (".build", ".build_target", ".wipe_rebuild", ".setup", ".setup_preset"
 _RUN_COMMANDS = (
     "run.file", "run.target", "run.own", "run.again", "run.profile_file", "run.profile_target", "run.profile_compiling", "run.sizes", "run.open_profile", "python.create_environment", "window.stop",
     "tests.run", "tests.run_failed", "tests.find", "tests.stop",
+    "image.run",
 )
 # a debug command's answer is a problem to show; a start or a step shows through the debug state
 _DEBUG_COMMANDS = (
@@ -546,6 +548,7 @@ class _Window(prism.Model):
         self._workflow_offer = WorkflowsOffer(self)
         self._served_offer = ServedOffer(self)
         self._commit_checks = CommitChecksOffer(self)
+        self._image_offer = ImageOffer(self)
         self._setup = SetupSide(self)
         self.gh_setup.observe(lambda _clicks: self._setup.show())
         self._python = PythonSide(self, core.python_envs) if core.python_envs is not None else None
@@ -1296,6 +1299,7 @@ class _Window(prism.Model):
             else:
                 self._consoles.close()
             self._neovim.close()
+            self._image_offer.close()
             self._terminals.close()
             self._herdr.close()
             self._notebooks.close()

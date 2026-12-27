@@ -58,7 +58,7 @@ def test_the_words_of_a_cmake_command_are_the_menus():
         "run.file", "run.target", "run.again", "debug.file", "debug.target", "debug.test", "debug.install_adapter", "debug.continue",
         "tests.run", "tests.run_failed", "tests.find", "tests.stop", "language.install_server", "language.choose_server",
         "language.update_servers", "meson.setup", "meson.configure", "meson.select", "cmake.build_preset", "meson.build_target",
-        "python.create_environment", "project.update", "window.stop", "mcu.build_for",
+        "python.create_environment", "project.update", "window.stop", "mcu.build_for", "image.run",
     ],
 )
 def test_what_the_window_runs_has_words(command):

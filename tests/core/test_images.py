@@ -1,10 +1,25 @@
 """What is read of a Dockerfile, and of what podman 5.8 and docker's BuildKit say when one fails."""
 
+import re
 import time
 
 import pytest
 
-from candide.core.images import Instruction, Wrong, context_of, instructions, name_of, wrong
+from candide.core.images import (
+    Instruction,
+    Port,
+    Wrong,
+    container_name_of,
+    context_of,
+    given_ports,
+    instructions,
+    name_of,
+    port_arguments,
+    ports_of,
+    said_of,
+    wrong,
+)
+from candide.core.served_pages import address_in, shown
 
 FILE = """\
 FROM scratch
@@ -102,3 +117,56 @@ def test_a_file_made_to_be_slow_is_not():
     instructions(text)
     wrong(['Error: building at STEP "' + '": ' * 100_000], text)
     assert time.monotonic() - before < 2
+
+
+@pytest.mark.parametrize(
+    "said, ports",
+    [
+        ('{"80/tcp":{}}', [Port(80)]),
+        ('{"53/udp":{},"8000-8002/tcp":{},"80/tcp":{},"9000/tcp":{}}', [Port(53, "udp"), Port(80), Port(8000), Port(8001), Port(8002), Port(9000)]),
+        ('{"1-40/tcp":{}}', [Port(port) for port in range(1, 17)]),
+        ('{"80":{},"99999/tcp":{},"x/tcp":{},"8-x/tcp":{}}', [Port(80)]),
+        ("null", []),
+        ("[80]", []),
+        ("", []),
+    ],
+)
+def test_the_ports_of_an_image_are_those_podman_and_docker_tell(said, ports):
+    assert ports_of(said) == ports
+
+
+def test_a_port_below_1024_is_given_to_this_computer_8000_higher_up():
+    assert given_ports([Port(80), Port(443), Port(8000)], lambda _port: True) == [8080, 8443, 8000]
+
+
+def test_a_port_that_is_taken_goes_to_the_next_free_one_above_it():
+    taken = {8000, 8001}
+    assert given_ports([Port(8000)], lambda port: port not in taken) == [8002]
+    assert given_ports([Port(8000)], lambda _port: False) == [8000]  # no free one: the container says so
+    assert given_ports([Port(65535)], lambda port: port != 65535) == [65535]  # there is none above
+
+
+def test_two_ports_of_one_image_are_never_given_the_same_one():
+    assert given_ports([Port(80), Port(8080)], lambda _port: True) == [8080, 8081]
+
+
+def test_a_port_is_bound_to_this_computer_only_and_keeps_its_protocol():
+    assert port_arguments([Port(80), Port(53, "udp")], [8080, 8053]) == ["-p", "127.0.0.1:8080:80", "-p", "127.0.0.1:8053:53/udp"]
+
+
+def test_a_line_says_where_each_port_answers_outside_the_image():
+    assert said_of(Port(80), 8080) == "Port 80 of the image answers at http://127.0.0.1:8080"
+    assert said_of(Port(53, "udp"), 8053) == "Port 53 of the image answers at 127.0.0.1:8053, over udp"
+
+
+def test_the_line_of_a_port_is_one_the_browser_offer_opens():
+    """The program inside the container names the port it has there: outside it is another one, so that address may be wrong."""
+    opened = address_in(said_of(Port(80), 8080))
+    assert opened == "http://127.0.0.1:8080" and shown(opened) == "127.0.0.1:8080"
+    assert shown(address_in("listening on http://0.0.0.0:80")) == "localhost:80"
+
+
+def test_a_container_is_named_after_its_image_and_eight_random_hex_digits():
+    name = container_name_of("web:api")
+    assert re.fullmatch(r"candide-web-api-[0-9a-f]{8}", name) is not None
+    assert container_name_of("web:api") != name

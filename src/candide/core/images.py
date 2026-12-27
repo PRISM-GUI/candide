@@ -1,5 +1,5 @@
-"""Container images made from a Dockerfile: the folder its files are taken from, its name, and the line at which it failed, as podman
-and docker say it."""
+"""Container images made from a Dockerfile: the folder its files are taken from, its name, the line at which it
+failed as podman and docker say it, and how it is run."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ import itertools
 import json
 import pathlib
 import re
-from collections.abc import Sequence
+import secrets
+from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 _OF_THE_FILE = re.compile(r"^(?:Dockerfile|Containerfile)[.-]?|[.](?:dockerfile|containerfile)$", re.IGNORECASE)
@@ -21,11 +22,25 @@ _DOCKER_PLACE = re.compile(r"^\S*:(\d+)$")
 _DOCKER = re.compile(r"^ERROR: failed to (?:solve|build): (?:failed to solve: )?(?P<said>.*)$")
 _LONGEST = 400  # letters of what is said
 _MOST_LINES = 20_000
+_MOST_PORTS = 16  # of one image: more than that, and nobody knows which one is which
+_LOWEST_GIVEN = 1024  # a port below it is given to the computer 8000 higher up, since a user may not take those
+_LENT = 8000
+_ANSWERS_AT = " of the image answers at "
+_CONTAINER = "candide-"
+_BESIDE_ONE_TAKEN = 200  # ports tried above one that this computer has taken
+_NOT_IN_A_CONTAINER = re.compile(r"[^A-Za-z0-9_.-]")
 
 
 class Instruction(NamedTuple):
     line: int  # from 0
     words: tuple[str, ...]
+
+
+class Port(NamedTuple):
+    """One that an image says it answers on, as the container has it."""
+
+    inside: int
+    protocol: str = "tcp"
 
 
 class Wrong(NamedTuple):
@@ -130,3 +145,70 @@ def _of_docker(lines: Sequence[str]) -> Wrong | None:
         return None
     places = (int(match[1]) for line, below in zip(lines, lines[1:]) if below.startswith("-----") and (match := _DOCKER_PLACE.match(line)))
     return Wrong(next(places, 1) - 1, said[:_LONGEST])
+
+
+def ports_of(said: str) -> list[Port]:
+    """What an image exposes, those of the image it is made from too, as `image inspect` tells them: `{"80/tcp":{},"8000-8002/tcp":{}}`."""
+    try:
+        exposed = json.loads(said)
+    except ValueError:
+        return []
+    named = (word.partition("/") for word in exposed) if isinstance(exposed, dict) else ()
+    ports = [Port(inside, _protocol(protocol)) for given, _, protocol in named for inside in _range(given)]
+    return sorted(set(ports))[:_MOST_PORTS]
+
+
+def _protocol(said: str) -> str:
+    """Only those two are given out; one that says nothing says tcp."""
+    return said.lower() if said.lower() in ("tcp", "udp") else "tcp"
+
+
+def _range(text: str) -> list[int]:
+    """`8000-8003` is four ports, of which those that could be given out are kept."""
+    low, _, high = text.partition("-")
+    if not low.isdecimal() or (high and not high.isdecimal()):
+        return []
+    last = min(int(high or low), int(low) + _MOST_PORTS - 1)
+    return [port for port in range(int(low), last + 1) if 1 <= port <= 65535]
+
+
+def given_ports(ports: Sequence[Port], is_free: Callable[[int], bool]) -> list[int]:
+    """The ports of this computer that they are given, one each: a port below 1024 comes 8000 higher up, since a user may not take
+    those, and one that `is_free` says is taken goes to the next free one above it."""
+    given: list[int] = []
+    for port in ports:
+        wanted = port.inside + _LENT if port.inside < _LOWEST_GIVEN else port.inside
+        given.append(next((each for each in range(wanted, min(wanted + _BESIDE_ONE_TAKEN, 65536)) if each not in given and is_free(each)), wanted))
+    return given
+
+
+def port_arguments(ports: Sequence[Port], given: Sequence[int]) -> list[str]:
+    """`-p 127.0.0.1:8080:80`, never bound to every address of this computer."""
+    return [
+        word
+        for port, outside in zip(ports, given)
+        for word in ("-p", f"127.0.0.1:{outside}:{port.inside}" + ("" if port.protocol == "tcp" else f"/{port.protocol}"))
+    ]
+
+
+def said_of(port: Port, outside: int) -> str:
+    """Where the user reaches it, which may not be where the program inside the container says it answers. A port that is not tcp is
+    not one a browser opens, so it is not given an address."""
+    answered = f"http://127.0.0.1:{outside}" if port.protocol == "tcp" else f"127.0.0.1:{outside}, over {port.protocol}"
+    return f"Port {port.inside}{_ANSWERS_AT}{answered}"
+
+
+def says_where(line: str) -> bool:
+    """Whether it is one of `said_of`. What the program prints itself names the addresses inside its container."""
+    return line.startswith("Port ") and _ANSWERS_AT in line
+
+
+def runs_an_image(title: str) -> bool:
+    """Whether a run of that name is one of an image."""
+    return f" --name {_CONTAINER}" in title
+
+
+def container_name_of(image: str) -> str:
+    """`candide-project-dev-a1b2c3d4`: named after the image, with what a name may not hold made `-`, and eight random hex digits so that
+    two runs of one image never tell each other what to be."""
+    return f"{_CONTAINER}{_NOT_IN_A_CONTAINER.sub('-', image)}-{secrets.token_hex(4)}"

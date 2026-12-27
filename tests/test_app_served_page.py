@@ -11,6 +11,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.images import Port, container_name_of, said_of
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 from candide.ui import served_offer
@@ -48,10 +49,10 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
-def _prints(window, line: str, channel: str = RUN_CHANNEL) -> int:
+def _prints(window, line: str, channel: str = RUN_CHANNEL, title: str = "python -m http.server") -> int:
     """A run that printed `line`, and its number."""
     output = window.core.output
-    run = output.start("python -m http.server", channel)
+    run = output.start(title, channel)
     output.write(run, [line])
     return run
 
@@ -72,6 +73,18 @@ def test_the_address_the_program_answers_at_is_offered(window, served):
     _prints(window, f" * Running on http://127.0.0.1:{served}")
     app.wait_until(lambda: _offered(window) == f"Your program answers at 127.0.0.1:{served}", 20)
     assert window.of_yes.text == "Open in the Browser"
+
+
+def test_of_an_image_only_the_port_opened_on_this_computer_counts(window, served, monkeypatch):
+    """What its program prints is where it answers inside the container; another program may answer there on this computer."""
+    window, app = window
+    monkeypatch.setattr(served_offer, "BETWEEN_SECONDS", 0.01)
+    title = f"podman run --rm --name {container_name_of('web')} --pull=never web"
+    run = _prints(window, f"Listening on http://0.0.0.0:{served}", title=title)
+    time.sleep(0.5)
+    assert _offered(window) == ""
+    window.core.output.write(run, [said_of(Port(80), served)])
+    app.wait_until(lambda: _offered(window) == f"Your program answers at 127.0.0.1:{served}", 20)
 
 
 def test_the_button_opens_it_in_the_browser(window, served, monkeypatch):

@@ -505,6 +505,7 @@ _NOT_IN_MENUS = {
     "run.own": "Running your command",
     "latex.build": "Making the PDF",
     "image.build": "Making the image",
+    "image.run": "Running the image",
     "spelling.accept": "Misspelt words",
     "spelling.install": "Installing typos",
     "workflows.install": "Installing actionlint",

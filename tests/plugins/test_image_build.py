@@ -14,6 +14,8 @@ from candide.plugins import images, run
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake program is a script")
 
 PODMAN = """import json, pathlib, sys
+if sys.argv[1] != "build":
+    sys.exit(0)
 pathlib.Path(__file__).with_name("asked").write_text(json.dumps(sys.argv[1:]))
 if "nothere" in pathlib.Path(sys.argv[3]).read_text():
     print("STEP 2/2: COPY nothere /")
