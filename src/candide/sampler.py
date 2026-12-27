@@ -77,6 +77,7 @@ class Sampler:
             with self._lock:
                 self._note()
             looked = perf_counter()
+            _stop_again()
             cost = looked - before
             if looked > next_write:  # for a program that is killed
                 self.write()
@@ -265,19 +266,77 @@ def _on_stop(number, _frame):
         os.kill(os.getpid(), number)
 
 
+_heard = None  # a pipe where Python writes each signal as it comes: its two ends, and which file it is
+_to_stop = False
+
+
+def _hear_stop():
+    """A signal that comes just before the main thread waits in C is only acted on once that wait has ended: a Pool, which
+    ends its processes with one, would wait for ever. The pipe tells the sampler's thread, which sends it again."""
+    global _heard, _to_stop
+    if not hasattr(signal, "pthread_kill"):
+        return
+    ours, _heard, _to_stop = _heard, None, False
+    before = signal.set_wakeup_fd(-1)
+    if before != -1 and (ours is None or before != ours[1]):  # the program has one of its own
+        signal.set_wakeup_fd(before, warn_on_full_buffer=False)
+        return
+    if ours is not None and _is_pipe(ours):  # the other process's
+        os.close(ours[0])
+        os.close(ours[1])
+    read, write = os.pipe()
+    for end in (read, write):
+        os.set_blocking(end, False)
+    signal.set_wakeup_fd(write, warn_on_full_buffer=False)
+    _heard = read, write, os.fstat(read).st_ino
+
+
+def _is_pipe(heard):
+    """Whether the program has not closed it: its number may be another file's by now."""
+    try:
+        return all(os.fstat(end).st_ino == heard[2] for end in heard[:2])
+    except OSError:
+        return False
+
+
+def _stop_again():
+    """One look after it was heard: the main thread had the time to act on it."""
+    global _to_stop
+    if _heard is None or not _is_pipe(_heard):
+        return
+    if _to_stop and signal.getsignal(signal.SIGTERM) is _on_stop:
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGTERM)
+    with contextlib.suppress(OSError):  # nothing was heard
+        _to_stop = signal.SIGTERM in os.read(_heard[0], 4096)
+
+
 def _note_until_the_end(out):
     atexit.register(_finish)  # first in, last out: after the program's threads and its own atexit
     signal.signal(signal.SIGTERM, _on_stop)
     _note_this_one(out)
-    if _FOLDER in os.environ:
-        _follow_the_copies()
+    _follow_the_copies()
 
 
 def _follow_the_copies():
     global _follows_copies
     if not _follows_copies and hasattr(os, "register_at_fork"):
-        os.register_at_fork(after_in_child=_follow_a_copy)
+        os.register_at_fork(before=_hold_stop, after_in_parent=_let_stop, after_in_child=_follow_a_copy)
         _follows_copies = True
+
+
+_masks = {}  # thread that makes a copy: the signals it had blocked
+
+
+def _hold_stop():
+    """While fork works: the copy forgets a signal that comes before it is ready, and a Pool that has ended it waits for ever.
+    One that is blocked waits in the system."""
+    _masks[threading.get_ident()] = signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
+
+
+def _let_stop():
+    mask = _masks.pop(threading.get_ident(), None)
+    if mask is not None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 def _new_out():
@@ -286,9 +345,19 @@ def _new_out():
 
 def _follow_a_copy():
     """In a process fork has just made."""
+    try:
+        _note_the_copy()
+    finally:
+        _let_stop()
+
+
+def _note_the_copy():
     if _FOLDER not in os.environ:
+        if signal.getsignal(signal.SIGTERM) is _on_stop:  # it has nothing to write: it ends as it would without us
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
         return
     with contextlib.suppress(OSError, RuntimeError, ValueError):  # no folder to be in, no thread more: it runs, not noted
+        _hear_stop()
         if _here is not None:  # of a kernel, in a cell: there the cell is what is noted
             _note_this_one(_new_out(), dict.fromkeys([threading.get_ident()], *_here._inside.values()), _here._cell_of)
             if signal.getsignal(signal.SIGTERM) == signal.SIG_DFL:  # how a Pool ends its processes
@@ -304,6 +373,7 @@ def follow_this_one():
     """In a Python the program has just started."""
     if _FOLDER in os.environ:
         with contextlib.suppress(OSError, RuntimeError, ValueError):  # the last: an interpreter within another
+            _hear_stop()
             _note_until_the_end(_new_out())
 
 

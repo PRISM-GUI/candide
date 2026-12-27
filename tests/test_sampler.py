@@ -194,6 +194,59 @@ def test_the_processes_of_a_pool_are_noted(tmp_path, how):
     assert {stack[0] for stack, _ in profile.stacks} == {"2 processes it started"}
 
 
+MISSED = """
+import os, signal, threading, time, warnings
+warnings.simplefilter("ignore")  # of a fork beside threads
+
+def stopped_elsewhere():
+    time.sleep(0.3)
+    signal.pthread_kill(threading.get_ident(), signal.SIGTERM)  # as one that comes just before the read
+    time.sleep(30)
+
+pid = os.fork()
+if pid == 0:
+    busy(0.3)
+    threading.Thread(target=stopped_elsewhere, daemon=True).start()
+    if {closes}:
+        os.closerange(3, 100)
+    read, write = os.pipe()
+    os.write(write, b"its own")
+    time.sleep(0.1)
+    print(os.read(read, 100), flush=True)
+    os.read(read, 1)
+threading.Timer(8, lambda: os.kill(pid, signal.SIGKILL)).start()
+print(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), flush=True)
+os._exit(0)
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork")
+@pytest.mark.parametrize("closes", [False, True], ids=["a stop is not missed", "a file of the program is not read"])
+def test_a_copy_stopped_just_before_it_waits(tmp_path, closes):
+    done, profile = _others(tmp_path, BUSY + MISSED.format(closes=closes))
+    assert done.stdout.splitlines()[0] == "b'its own'"
+    if not closes:
+        assert done.stdout.splitlines()[1] == "-15" and _row(profile, "busy").own > 0.2
+
+
+MANY_POOLS = """
+import multiprocessing as mp
+
+if __name__ == "__main__":
+    for _ in range(60):
+        with mp.get_context("fork").Pool(4) as pool:
+            pool.map(abs, range(8), chunksize=1)
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork")
+@pytest.mark.parametrize("followed", [True, False])
+def test_a_pool_ended_at_once_does_not_hang(tmp_path, followed):
+    (tmp_path / "processes").mkdir()
+    env = {**os.environ, **({FOLDER: str(tmp_path / "processes")} if followed else {})}
+    assert _run(tmp_path, MANY_POOLS, env=env).returncode == 0
+
+
 def test_a_python_the_program_starts_is_noted_and_sees_little_of_it(tmp_path):
     (tmp_path / "own").mkdir()
     (tmp_path / "own" / "sitecustomize.py").write_text("import builtins\nbuiltins.hidden = 'found'\n")
