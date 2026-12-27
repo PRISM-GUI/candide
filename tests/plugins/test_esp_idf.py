@@ -118,3 +118,20 @@ def test_the_compiler_of_a_chip(tmp_path):
     assert esp_idf.compiler("esp32c3", path) == esp_idf.compiler("esp32s31", path) == shutil.which("riscv32-esp-elf-gcc", path=path)
     assert esp_idf.compiler("esp32s3", path) == shutil.which("xtensa-esp32s3-elf-gcc", path=path)
     assert esp_idf.compiler("esp32", path) is None
+
+
+def test_its_own_clangd_is_the_newest_there(home):
+    idf = make_idf(home / "esp" / "esp-idf")
+    assert esp_idf.clangd(None) is None and esp_idf.clangd(_find(home)) is None
+    for at, version in enumerate(("esp-20", "esp-22")):
+        folder = home / ".espressif/tools/esp-clangd" / version / "esp-clangd/bin"
+        folder.mkdir(parents=True)
+        os.utime(write_program(folder, "clangd", ""), (at + 1, at + 1))
+    assert "esp-22" in esp_idf.clangd(_find(home)) and idf.exists()
+
+
+@pytest.mark.parametrize(("compiler", "ours"), [
+    ("/t/riscv32-esp-elf-g++", True), ("xtensa-esp32s3-elf-gcc", True), ("xtensa-esp-elf-gcc", True), ("riscv32-unknown-elf-gcc", False), ("/usr/bin/gcc", False),
+])
+def test_the_compilers_for_its_chips(compiler, ours):
+    assert esp_idf.makes_for_its_chips(compiler) is ours

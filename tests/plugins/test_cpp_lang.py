@@ -18,7 +18,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, Workspace
 from candide.plugins import module_map
 from candide.plugins.build_compilers import _is_foreign
-from candide.plugins.cpp_lang import _arguments, activate
+from candide.plugins.cpp_lang import CppLanguage, _arguments, activate
 
 needs_clangd = pytest.mark.skipif(shutil.which("clangd") is None, reason="no clangd")
 
@@ -269,3 +269,36 @@ def test_clangd_may_ask_the_cross_compiler_of_a_trusted_folder(core, tmp_path):
     assert _arguments(core, build) == [f"--compile-commands-dir={folder}"]
     Trust().trust(tmp_path)
     assert _arguments(core, build) == [f"--compile-commands-dir={folder}", f"--query-driver={compiler}"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the compiler is a script")
+def test_a_project_for_an_espressif_chip_has_the_clangd_of_esp_idf(core, tmp_path, monkeypatch):
+    from candide.plugins.lsp_language import LspLanguage, Spec
+
+    monkeypatch.setattr(LspLanguage, "_told_now", lambda self: (["/usr/bin/clangd", "--log=error"], {}))
+    monkeypatch.setattr("candide.plugins.esp_idf.find", lambda: None)
+    monkeypatch.setattr(LspLanguage, "__init__", lambda self, core, spec: setattr(self, "_core", core))
+    language = CppLanguage(core, Spec("cpp"))
+    for compiler, brought, program in (
+        ("/t/riscv32-esp-elf-gcc", "/t/esp/clangd", "/t/esp/clangd"), ("/t/riscv32-esp-elf-gcc", None, "/usr/bin/clangd"), ("/t/arm-gcc", "/t/esp/clangd", "/usr/bin/clangd"),
+    ):
+        monkeypatch.setattr("candide.plugins.cpp_lang._compilers", lambda _core: [compiler])
+        monkeypatch.setattr("candide.plugins.esp_idf.clangd", lambda _install: brought)
+        assert language._told_now() == ([program, "--log=error"], {})
+
+
+def test_a_header_that_brings_others_is_a_hint_unless_the_project_asks(core, tmp_path, monkeypatch):
+    from candide.core.location import Position, Range
+    from candide.lsp.session import Diagnostic
+    from candide.plugins.lsp_language import LspLanguage, Spec
+
+    seen = []
+    monkeypatch.setattr(LspLanguage, "__init__", lambda self, core, spec: setattr(self, "_core", core))
+    monkeypatch.setattr(LspLanguage, "_publish_diagnostics", lambda self, path, version, items: seen.append([item.severity for item in items]))
+    at = Range(Position(0, 0), Position(0, 1))
+    items = [Diagnostic(at, "warning", "m", code) for code in ("unused-includes", "-Wunused", "drv_unknown_argument")]
+    language = CppLanguage(core, Spec("cpp"))
+    language._publish_diagnostics("a.c", 1, items)
+    (tmp_path / ".clangd").write_text("Diagnostics:\n  UnusedIncludes: Strict\n")
+    language._publish_diagnostics("a.c", 2, items)
+    assert seen == [["hint", "warning"], ["warning", "warning"]]

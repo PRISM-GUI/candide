@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import pathlib
 import re
@@ -12,9 +13,11 @@ from typing import TYPE_CHECKING
 from candide.core import clang_tidy, setup, struct_layout, tools
 from candide.core.build_system import OF_C, build_system
 from candide.core.core import Core
+from candide.core.files import read_regular
 from candide.core.manual_pages import manual_page
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
+from candide.plugins import esp_idf
 from candide.plugins.assembly import Assembler
 from candide.plugins.binary_sizes import BinarySizes
 from candide.plugins.build_compilers import for_another_machine
@@ -29,6 +32,7 @@ _COMMANDS = "compilationDatabaseChanges"  # clangd's own: https://clangd.llvm.or
 
 # Of the command that compiles the file, on its first line: options of GCC or of another version, which clangd does not
 # know. The compiler that builds the project is the one to say whether they are right.
+_UNUSED_INCLUDES, _MOST_SETTINGS = b"UnusedIncludes", 100_000
 _OF_THE_COMMAND = ("drv_unknown_argument", "drv_unsupported_opt", "-Wunknown-warning-option", "-Wunused-command-line-argument")
 
 
@@ -57,6 +61,15 @@ class CppLanguage(LspLanguage):
             self._tell_commands(self._commands.of_open())
         return session
 
+    def _told_now(self) -> tuple[list[str], dict] | None:
+        told = super()._told_now()
+        if told is None or not any(map(esp_idf.makes_for_its_chips, _compilers(self._core))):
+            return told
+        (program, *arguments), settings = told
+        if not pathlib.PurePath(program).name.startswith("clangd"):
+            return told
+        return [esp_idf.clangd(esp_idf.find()) or program, *arguments], settings
+
     def _read_of_build(self) -> str:
         """clangd looks at the commands again only when a file is edited."""
         return hashlib.sha256((self._core.runner.read_text(commands_file(self._core)) or "").encode()).hexdigest()
@@ -66,7 +79,21 @@ class CppLanguage(LspLanguage):
             self._told.configure({_COMMANDS: commands})
 
     def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
-        super()._publish_diagnostics(path, version, [item for item in items if not item.code.startswith(_OF_THE_COMMAND)])
+        said = [item for item in items if not item.code.startswith(_OF_THE_COMMAND)]
+        super()._publish_diagnostics(path, version, said if self._wants_exact_includes() else [_as_advice(item) for item in said])
+
+    def _wants_exact_includes(self) -> bool:
+        """The project has clangd look at them, by its own settings."""
+        try:
+            settings = read_regular(self._core.workspace.root / ".clangd", _MOST_SETTINGS, allow_symlink=False)
+        except (OSError, ValueError):
+            return False
+        return _UNUSED_INCLUDES in settings
+
+
+def _as_advice(item: Diagnostic) -> Diagnostic:
+    """A header that brings others, as Arduino's or an SDK's, is no mistake: clangd says so of each by default."""
+    return dataclasses.replace(item, severity="hint") if item.code == "unused-includes" else item
 
 
 def _arguments(core: Core, folder: BuildFolder | None) -> list[str]:

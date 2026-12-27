@@ -17,6 +17,8 @@ PAGE = "https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/
 _TOOL = "tools/idf_tools.py"
 _SECONDS = 60
 _USUAL = ("esp/esp-idf", "esp/*/esp-idf", ".espressif/*/esp-idf")  # in the home folder
+_SUFFIX = ".exe" if os.name == "nt" else ""
+_COMPILERS = re.compile(r"(?:riscv32-esp|xtensa-esp\w*)-elf-")
 _VERSION = re.compile(r"IDF_VERSION_(?:MAJOR|MINOR)\s+(\d+)")
 _TOOLS, _PYTHON_ENV, _MADE_FILE = "IDF_TOOLS_PATH", "IDF_PYTHON_ENV_PATH", "IDF_DEACTIVATE_FILE_PATH"
 _INSTALL = "install.bat" if os.name == "nt" else "install.sh"
@@ -132,6 +134,17 @@ def compiler(chip: str, path: str) -> str | None:
     """A chip's own, on `path`: ESP-IDF may be installed for other chips only."""
     names = (f"xtensa-{chip}-elf-gcc", *(() if chip in ("esp32", "esp32s2", "esp32s3") else ("riscv32-esp-elf-gcc",)))
     return next(filter(None, (shutil.which(name, path=path) for name in names)), None)
+
+
+def makes_for_its_chips(compiler: str) -> bool:
+    return _COMPILERS.match(pathlib.PurePath(compiler).name) is not None
+
+
+def clangd(install: Install | None) -> str | None:
+    """Espressif's own, which ESP-IDF brings: another knows neither the names of the newest chips, nor the processor of the first ones, and reads no file for them."""
+    places = (install.tools, install.tools / "tools") if install is not None else ()
+    found = [file for place in places for file in place.glob(f"esp-clangd/*/esp-clangd/bin/clangd{_SUFFIX}")]
+    return str(max(found, key=lambda file: file.stat().st_mtime)) if found else None
 
 
 def add_chip(install: Install, chip: str) -> str:
