@@ -2060,3 +2060,147 @@ def test_the_instructions_are_a_tab_filled_again_at_the_next_stop(long_project, 
             assert arrows == ["\u2192 0x40113a  mov eax, 0x40113a    long.py:16"]
     finally:
         window.close()
+
+
+def _scope_with_x(window, app):
+    """The frame's own scope, open, its rows read."""
+    source = window.debug_vars_source
+    app.wait_until(lambda: source.root_count() == 1, 5)
+    scope = source.root_at(0)
+    source.child_count(scope)
+    app.wait_until(lambda: source.child_count(scope) == 2, 5)
+    return source, scope
+
+
+def test_the_menu_changes_a_variable_but_not_a_scope(prog_project):
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            source, scope = _scope_with_x(window, app)
+            x = source.child_at(scope, 0)
+            menus = []
+            window._post(lambda: menus.extend(window._debug._value_menu(source.expression(node), []) for node in (scope, x)))
+            app.wait_until(lambda: menus, 5)
+
+            assert menus == [["Show as Table", "-"], ["Show as Table", "Change Value\u2026", "-"]]
+
+            window._debug.chosen("Continue")
+            app.wait_until(lambda: window.core.debugger.state.status == "ended", 10)
+            later = []
+            window._post(lambda: later.append(window._debug._value_menu("x", [])))
+            app.wait_until(lambda: later, 5)
+
+            assert later == [["Show as Table", "-"]]  # there is nothing to change once it went on
+    finally:
+        window.close()
+
+
+def done_with(result) -> concurrent.futures.Future:
+    done: concurrent.futures.Future = concurrent.futures.Future()
+    done.set_result(result)
+    return done
+
+
+def test_enter_changes_the_value_of_the_row_it_was_opened_on(prog_project, monkeypatch):
+    window = _debugging_prog(prog_project)
+    ran = []
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            source, scope = _scope_with_x(window, app)
+            monkeypatch.setattr(window.core.debugger, "set_value", lambda *given: ran.append(given) or done_with("10"))
+
+            window._post(lambda: setattr(window.debug_vars, "selected", source.child_at(scope, 0)))
+            window._post(lambda: window._debug._variable_chosen("Change Value\u2026"))
+            app.wait_until(lambda: window.value_popup.open, 5)
+            assert window.value_title.value == "New value of x"
+            assert window.value_text.value == "1"
+
+            window._post(lambda: window._debug._value_submitted("10"))
+            app.wait_until(lambda: ran, 5)
+
+            assert ran == [("x", "10", 10, "x")]
+            assert not window.value_popup.open
+            app.wait_until(lambda: window.status.value == "x is now 10", 5)
+
+            window._post(lambda: window._debug._variable_chosen("Change Value\u2026"))
+            app.wait_until(lambda: window.value_popup.open, 5)
+            state = window.core.debugger.state
+            window._post(lambda: window.core.debugger.publish(dataclasses.replace(state, stop=state.stop + 1)))  # another stop, with other rows
+            app.wait_until(lambda: window._debug._shown_stop == state.stop + 1, 5)
+            window._post(lambda: window._debug._value_submitted("11"))
+            app.wait_until(lambda: "was not changed" in window.status.value, 5)
+            assert len(ran) == 1
+    finally:
+        window.close()
+
+
+def test_a_value_left_as_it_was_asks_for_nothing(prog_project, monkeypatch):
+    window = _debugging_prog(prog_project)
+    ran = []
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            source, scope = _scope_with_x(window, app)
+            monkeypatch.setattr(window.core.debugger, "set_value", lambda *given: ran.append(given))
+            window._post(lambda: setattr(window.debug_vars, "selected", source.child_at(scope, 0)))
+
+            for text in ("  ", "1"):  # empty, then the value it has already
+                window._post(lambda: window._debug._variable_chosen("Change Value\u2026"))
+                app.wait_until(lambda: window.value_popup.open, 5)
+                window._post(lambda: window._debug._value_submitted(text))
+                app.wait_until(lambda: not window.value_popup.open, 5)
+
+            assert ran == []
+    finally:
+        window.close()
+
+
+def test_a_watch_is_changed_by_its_expression(prog_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsSetExpression")
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            window.core.commands.run("debug.add_watch", expression="x")
+            app.wait_until(lambda: _watch_labels(window) == ["x = 1"], 10)
+            window._post(lambda: setattr(window.debug_watches, "selected", window.debug_watches_source.root_at(0)))
+            labels = []
+            window._post(lambda: labels.extend(window._debug._value_menu(window._debug._chosen_watch(), ["Add watch"])))
+            app.wait_until(lambda: labels, 5)
+
+            assert labels == ["Show as Table", "Change Value\u2026", "-", "Add watch"]
+
+            window._post(lambda: window._debug._watches_chosen("Change Value\u2026"))
+            app.wait_until(lambda: window.value_popup.open, 5)
+            assert window.value_title.value == "New value of x"
+            window._post(lambda: window._debug._value_submitted("7"))
+
+            app.wait_until(lambda: window.status.value == "x is now 7", 10)
+            app.wait_until(lambda: _watch_labels(window) == ["x = 7"], 10)
+    finally:
+        window.close()
+
+
+def test_a_changed_value_shows_at_once_beside_the_code_and_in_the_panel(prog_project, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsSetVariable")
+    window = _debugging_prog(prog_project)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _paused_prog(window, app)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py"), 10)
+            source, scope = _scope_with_x(window, app)
+
+            window._post(lambda: setattr(window.debug_vars, "selected", source.child_at(scope, 0)))
+            window._post(lambda: window._debug._variable_chosen("Change Value\u2026"))
+            app.wait_until(lambda: window.value_popup.open, 5)
+            window._post(lambda: window._debug._value_submitted("10"))
+
+            app.wait_until(lambda: window.status.value == "x is now 10", 10)
+            app.wait_until(lambda: window._debug.inline_notes.get("prog.py", [])[-1:] == [(2, "point = Point, x = 10")], 10)
+            source.child_count(scope)
+            app.wait_until(lambda: source.child_count(scope) == 2, 10)
+            assert [source.label(source.child_at(scope, index)) for index in range(2)] == ["x = 10", "point = Point"]
+    finally:
+        window.close()

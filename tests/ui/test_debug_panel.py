@@ -4,7 +4,7 @@ import pytest
 
 prism = pytest.importorskip("prism")
 
-from candide.core.debugger import EvalResult, Frame, Scope, Variable
+from candide.core.debugger import MOST_LISTED, EvalResult, Frame, Scope, Variable
 from candide.ui.debug_panel import VariablesSource, WatchesSource, frame_label
 
 
@@ -146,6 +146,41 @@ def test_a_row_knows_what_gives_its_value():
     assert [source.expression(node) for node in (None, scope, rows, x)] == ["", "", "rows", "self.x"]
     assert [source.expression(source.child_at(rows, index)) for index in range(2)] == ["rows[0]", "rows.size"]
     assert source.value(x) == "1"
+
+
+def test_a_row_knows_the_container_it_is_in_and_the_name_the_debugger_gave_it():
+    source, _changes = _source()
+    source.show(1000)
+    scope = source.root_at(0)
+    source.child_count(scope)
+    x, point = (source.child_at(scope, index) for index in range(2))
+    source.child_count(point)
+    y = source.child_at(point, 0)
+
+    assert [source.held(node) for node in (None, scope, x, point, y)] == [(0, ""), (0, ""), (10, "x"), (10, "point"), (11, "y")]
+
+
+def test_a_watch_holds_no_container_but_the_rows_inside_it_do():
+    source, _debugger, _changes = _watches("point")
+    source.show(1000)
+    watch = source.root_at(0)
+    source.child_count(watch)
+
+    assert source.held(watch) == (0, "")
+    assert source.held(source.child_at(watch, 0)) == (11, "y")
+
+
+def test_the_line_that_says_which_values_are_listed_is_no_value_to_change():
+    debugger = FakeDebugger()
+    debugger.pending[10] = _done([Variable(f"v{number}", "1", "int", 0) for number in range(MOST_LISTED)])
+    source, _changes = _source(debugger)
+    source.show(1000)
+    scope = source.root_at(0)
+    source.child_count(scope)
+    last = source.child_at(scope, MOST_LISTED)
+
+    assert source.label(last).startswith("\u2026 only the first")
+    assert (source.expression(last), source.held(last)) == ("", (0, ""))
 
 
 def test_an_answer_that_comes_after_the_frame_changed_is_dropped():

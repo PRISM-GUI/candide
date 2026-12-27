@@ -121,6 +121,8 @@ class VariableSource(Protocol):
 
     def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future: ...
 
+    def set_value(self, expression: str, value: str, frame_id: int, holder: int = 0, name: str = "") -> Future: ...
+
     def waits(self, threads: tuple[ThreadInfo, ...], is_wanted: Callable[[], bool]) -> Future: ...
 
 
@@ -136,6 +138,7 @@ class Debugger:
         self.inline_values = True
         self._observers: list[Callable[[DebugState], None]] = []
         self._watch_observers: list[Callable[[], None]] = []
+        self._value_observers: list[Callable[[], None]] = []
 
     def publish(self, state: DebugState) -> None:
         if state.status != "paused" or state.stop != self.state.stop:
@@ -158,11 +161,18 @@ class Debugger:
         return unsubscribe
 
     def observe_watches(self, callback: Callable[[], None]) -> Callable[[], None]:
-        self._watch_observers.append(callback)
+        return self._observed(self._watch_observers, callback)
+
+    def observe_values(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """Called when one was changed from here: what was read of the program before may not be true any more."""
+        return self._observed(self._value_observers, callback)
+
+    def _observed(self, observers: list[Callable[[], None]], callback: Callable[[], None]) -> Callable[[], None]:
+        observers.append(callback)
 
         def unsubscribe() -> None:
-            if callback in self._watch_observers:
-                self._watch_observers.remove(callback)
+            if callback in observers:
+                observers.remove(callback)
 
         return unsubscribe
 
@@ -187,11 +197,14 @@ class Debugger:
         return self.inline_values
 
     def _watches_changed(self) -> None:
-        for callback in list(self._watch_observers):
+        self._tell(self._watch_observers)
+
+    def _tell(self, observers: list[Callable[[], None]]) -> None:
+        for callback in list(observers):
             try:
                 callback()
             except Exception:
-                _LOGGER.exception("watch observer failed")
+                _LOGGER.exception("an observer of the debugger failed")
 
     def scopes(self, frame_id: int) -> Future:
         return self._ask(lambda source: source.scopes(frame_id))
@@ -255,6 +268,13 @@ class Debugger:
         """Stop when this value of the shown frame changes, until the program ends."""
         asked = self._in_frame(lambda source, frame: source.stop_on_change(expression, on, frame))
         asked.add_done_callback(lambda _done: self._watches_changed())
+        return asked
+
+    def set_value(self, expression: str, value: str, holder: int = 0, name: str = "") -> Future:
+        """Change a value of the shown frame, as the language of the program writes it; what the debugger says it is now. `holder` and
+        `name`: the container of the row and the name the debugger gave it there, when it is one of the program's variables."""
+        asked = self._in_frame(lambda source, frame: source.set_value(expression, value, frame, holder, name))
+        asked.add_done_callback(lambda done: None if done.cancelled() or done.exception() else self._tell(self._value_observers))
         return asked
 
     def _in_frame(self, ask: Callable[[VariableSource, int], Future]) -> Future:

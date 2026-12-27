@@ -272,6 +272,10 @@ plot of them. An array of many columns is drawn as an image. It is in the Debug 
 selected expression), on a variable, on a watch. The tab is read again at each stop, so beside the code it shows what each step does.
 A value that is no table says why. Python, C, C++, Rust and Fortran give up to two million rows; Go and JavaScript the first two thousand.
 
+**Change Value…**, on a right click on a variable or on a watch while the program is paused, asks for another value, written as the
+language of the program writes it (`5`, `"text"`, `{1, 2}`); Enter sets it. The panel, the code and the tables read the values again at
+once, and a change that the debugger refuses says why in the status bar.
+
 For C, C++, Rust and Fortran, three more, in the same menus:
 
 - **Stop When It Changes**: the program stops each time that value changes, and says from what to what ("total: 2 → 5"). A dot marks it among the

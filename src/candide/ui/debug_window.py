@@ -46,6 +46,8 @@ _STEPS = (
     ("debug_stop", "Stop", False),
 )
 _BREAKPOINT_PROMPTS = {"condition": "Condition", "hit_condition": "Hit count", "log_message": "Log message"}
+CHANGE_VALUE = "Change Value\u2026"
+_VALUE_IN_FIELD = 200  # characters of the value a row has now that its prompt starts with
 
 
 def choose_running(w, act, title: str) -> None:
@@ -66,6 +68,11 @@ def _value_rows(value: str) -> list[tuple[str, str]]:
     return [(line, "normal") for line in value.splitlines() or [""]]
 
 
+def _value_in_field(value: str) -> str:
+    """The value a row has now, when it is short enough to be changed from the field: "" for one of several lines."""
+    return value if "\n" not in value and len(value) <= _VALUE_IN_FIELD else ""
+
+
 class DebugSide:
     """Held by the window, `w`: its debug_*, watch_* and breakpoint_* fields."""
 
@@ -79,6 +86,8 @@ class DebugSide:
         self._history = History()
         self._marked = None  # the call stack tree node the user or the stop selected
         self._breakpoint_at: tuple[str, int, str] | None = None  # what the breakpoint prompt sets
+        self._value_at: tuple[str, tuple[int, str], str, tuple] | None = None  # what the value prompt changes: the expression, its row, the value it had, and when
+        self._inline_asked = 0  # how many times the values beside the code were asked for: an older answer is not shown over a newer one
         self._paused_path: str | None = None  # the file whose paused line is marked
         self._shown_frame = None  # the frame the editor and the Debug panel show
         self._inline_frame = None  # the frame whose values were asked for, to ask once
@@ -102,6 +111,7 @@ class DebugSide:
         window.debug_exceptions_source.changed = window.debug_exceptions.refresh
         window.debug_stack.observe_selection(self._frame_chosen)
         window.breakpoint_text.on_submit(self._breakpoint_submitted)
+        window.value_text.on_submit(self._value_submitted)
         window.debug_console_input.on_submit(self._console_submit)
         window.debug_console_input.on_key(self._console_key)
         window.watch_input.on_submit(self._watch_submit)
@@ -113,6 +123,7 @@ class DebugSide:
             core.debugger.observe(lambda state: post(lambda: self._apply(state))),
             core.exception_filters.observe(lambda: post(self._exception_filters_changed)),
             core.debugger.observe_watches(lambda: post(self._refresh_watches)),
+            core.debugger.observe_values(lambda: post(self._values_changed)),
         ]
 
     def close(self) -> None:
@@ -168,6 +179,9 @@ class DebugSide:
 
     def build_breakpoint(self, vb):
         vb.vstack(lambda: (vb.widget(self.w.breakpoint_title), vb.widget(self.w.breakpoint_text)))
+
+    def build_value(self, vb):
+        vb.vstack(lambda: (vb.widget(self.w.value_title), vb.widget(self.w.value_text)))
 
     def ask_breakpoint(self, field: str) -> None:
         here = self.w._current_line()
@@ -489,8 +503,12 @@ class DebugSide:
             return notes
         return with_exception(notes, frame.line, state.exception) if state.exception else with_note(notes, frame.line, state.changed, "info")
 
+    def _values_changed(self) -> None:
+        if self._shown_frame is not None and self.w.core.debugger.state.status == "paused":
+            self._refresh_frame_values(self._shown_frame)
+
     def _refresh_frame_values(self, frame) -> None:
-        """What depends on the frame's variables, read again: a console line may have changed them."""
+        """What depends on the frame's variables, read again: a console line or the user may have changed them."""
         self._values.clear()
         self._show_inline(frame)
         self.w.debug_vars_source.show(frame.id)
@@ -507,14 +525,16 @@ class DebugSide:
         return self._shown_frame is not None and self._shown_frame.path == path
 
     def _value_menu(self, expression: str, more: list[str]) -> list[str]:
+        """What a right click on a row of the variables or of a watch offers: a value can be changed while it is paused."""
         debugger = self.w.core.debugger
+        change = [CHANGE_VALUE] if expression and debugger.state.status == "paused" else []
         own = [SHOW_MEMORY, DO_NOT_STOP if expression in debugger.stopping_on else STOP_ON_CHANGE] if expression and debugger.has_memory else []
-        return ["Show as Table", *own, "-", *more]
+        return ["Show as Table", *change, *own, "-", *more]
 
     def _chosen_watch(self) -> str:
         return self.w.debug_watches_source.expression(self.w.debug_watches.selected)
 
-    def _on_value(self, label: str, expression: str) -> bool:
+    def _on_value(self, label: str, expression: str, held: tuple[int, str] = (0, ""), present: str = "") -> bool:
         """The lines that both menus have."""
         if label == "Show as Table":
             self.w._file_pages.open_value(expression)
@@ -522,9 +542,44 @@ class DebugSide:
             self.w._file_pages.open_memory(expression)
         elif label in (STOP_ON_CHANGE, DO_NOT_STOP):
             self._stop_on_change(expression, label == STOP_ON_CHANGE)
+        elif label == CHANGE_VALUE:
+            self._ask_value(expression, held, present)
         else:
             return False
         return True
+
+    def _ask_value(self, expression: str, held: tuple[int, str] = (0, ""), present: str = "") -> None:
+        """The prompt that asks for another value, with the one the row has now."""
+        self._value_at = (expression, held, _value_in_field(present), self._moment())
+        self.w.value_title.value = f"New value of {expression}"
+        self.w.value_text.value = self._value_at[2]
+        self.w.value_popup.open = True
+        self.w.value_text.focus()
+
+    def _value_submitted(self, text: str) -> None:
+        self.w.value_popup.open = False
+        asked, self._value_at = self._value_at, None
+        if asked is None:
+            return
+        expression, (holder, name), present, moment = asked
+        if not text.strip() or text == present:
+            return
+        if moment != self._moment():  # the debugger may have given the row's number to another one since
+            self.w.status.value = f"{expression} was not changed: the program went on, or another function is shown"
+            return
+        done = self.w.core.debugger.set_value(expression, text, holder, name)
+        done.add_done_callback(lambda done: self.w._post(lambda: self._value_set(expression, done)))
+
+    def _moment(self) -> tuple:
+        """Which stop of the program is shown, and which of its functions."""
+        state, frame = self.w.core.debugger.state, self._shown_frame
+        return state.status, state.stop, frame.id if frame is not None else None
+
+    def _value_set(self, expression: str, done) -> None:
+        if done.cancelled():
+            return
+        error = done.exception()
+        self.w.status.value = f"{expression} is now {done.result()}" if error is None else f"Cannot change {expression}: {str(error) or 'the debugger did not answer'}"
 
     def _stop_on_change(self, expression: str, on: bool) -> None:
         self.w.core.debugger.add_watch(expression)  # where it shows, and can be taken back
@@ -550,7 +605,7 @@ class DebugSide:
         expression = source.expression(node)
         if not expression:
             self.w.status.value = "Choose a variable first"
-        elif self._on_value(label, expression):
+        elif self._on_value(label, expression, source.held(node), source.value(node)):
             return
         elif label == "Add watch":
             self.w.core.debugger.add_watch(expression)
@@ -578,13 +633,14 @@ class DebugSide:
         if not self.w.core.debugger.inline_values or self._paused_path != frame.path:
             return
         self._inline_frame = frame
+        self._inline_asked = asked = self._inline_asked + 1
         stop = self._shown_stop
         read_locals(self.w.core.debugger, frame.id).add_done_callback(
-            lambda done: self.w._post(lambda: self._inline_read(frame, stop, done))
+            lambda done: self.w._post(lambda: self._inline_read(frame, (stop, asked), done))
         )
 
-    def _inline_read(self, frame, stop: int, done) -> None:
-        shown = self._shown_frame is frame and self._shown_stop == stop
+    def _inline_read(self, frame, asked: tuple[int, int], done) -> None:
+        shown = self._shown_frame is frame and (self._shown_stop, self._inline_asked) == asked
         if shown and done.exception() is not None:
             self._inline_frame = None
         if not shown or done.exception() is not None or not self.w.core.debugger.inline_values:
@@ -637,8 +693,8 @@ class DebugSide:
         error = done.exception()
         rows = [(str(error), "error")] if error else _value_rows(done.result().value)
         self.console_log.write_rows(rows)
-        if error is None and self._shown_frame is not None:
-            self._refresh_frame_values(self._shown_frame)
+        if error is None:
+            self._values_changed()
 
     def _console_key(self, key: str) -> bool:
         if key == "Up":
@@ -658,7 +714,11 @@ class DebugSide:
 
     def _watches_chosen(self, label: str) -> None:
         debugger = self.w.core.debugger
-        if (expression := self._chosen_watch() or self.w.watch_input.value.strip()) and self._on_value(label, expression):
+        source, node = self.w.debug_watches_source, self.w.debug_watches.selected
+        expression, held, present = self._chosen_watch(), source.held(node), source.value(node)
+        if not expression:  # what is being typed in the field, if no watch is chosen
+            expression, held, present = self.w.watch_input.value.strip(), (0, ""), ""
+        if expression and self._on_value(label, expression, held, present):
             return
         if label == "Add watch":
             self._watch_submit(self.w.watch_input.value)

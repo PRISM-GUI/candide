@@ -662,6 +662,83 @@ def test_a_refused_evaluate_is_a_dap_error_with_the_adapters_message(rig):
         r.session.evaluate("boom", 1000, "repl").result(10)
 
 
+SETS_VARIABLE = {"FAKE_DAP_CAPS": "supportsSetVariable"}
+
+
+def test_a_value_is_changed_where_it_is_when_the_adapter_can(rig):
+    r = rig(env=SETS_VARIABLE)
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.set_value("x", "5", 1000, 10, "x").result(10) == "5"
+
+    assert _asked(r, "setVariable") == {"variablesReference": 10, "name": "x", "value": "5"}
+    assert "setExpression" not in r.commands()
+    assert r.session.variables(10).result(10)[0].value == "5"  # what the program says now
+
+
+def test_a_row_that_is_no_variable_of_a_container_is_set_by_its_expression(rig):
+    r = rig(env={"FAKE_DAP_CAPS": "supportsSetVariable,supportsSetExpression"})
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.set_value("x", "5", 1000).result(10) == "5"
+
+    assert _asked(r, "setExpression") == {"expression": "x", "value": "5", "frameId": 1000}
+    assert "setVariable" not in r.commands()
+
+
+def test_lldb_changes_a_value_by_evaluating_the_assignment(rig):
+    r = rig(helper="lldb")
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.session.set_value("x", "10", 1000).result(10) == "10"
+
+    assert _asked(r, "evaluate") == {"expression": "x = 10", "frameId": 1000, "context": "watch"}
+
+
+def test_a_debugger_that_changes_nothing_says_which_values_it_changes(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+
+    with pytest.raises(ValueError, match="this debugger only changes the values listed in Variables"):
+        r.session.set_value("x", "5", 1000).result(10)
+
+
+def test_a_value_the_adapter_refuses_says_why(rig):
+    r = rig(env=SETS_VARIABLE)
+    r.session.start()
+    r.wait_status("paused")
+
+    with pytest.raises(DapError, match="no variable total here"):
+        r.session.set_value("total", "5", 1000, 11, "total").result(10)
+
+
+def test_a_program_that_is_not_paused_has_no_value_to_change(rig):
+    r = rig(env={**SETS_VARIABLE, "FAKE_DAP_STAY": "1"})
+    r.session.start()
+    r.wait_status("paused")
+
+    r.session.resume()
+    r.wait_status("running")
+
+    with pytest.raises(ValueError, match="the program is not paused"):
+        r.session.set_value("x", "5", 1000, 10, "x").result(10)
+    assert "setVariable" not in r.commands()
+
+
+def test_what_is_left_of_a_crash_has_no_value_to_change(rig):
+    r = rig(launch={"request": "attach", "coreFile": "a.core"}, env=SETS_VARIABLE)
+    r.session.start()
+    r.wait_status("paused")
+
+    with pytest.raises(ValueError, match="this program has ended: its values cannot be changed"):
+        r.session.set_value("x", "5", 1000, 10, "x").result(10)
+    assert "setVariable" not in r.commands()
+
+
 ALL = "supportsConditionalBreakpoints,supportsHitConditionalBreakpoints,supportsLogPoints"
 
 

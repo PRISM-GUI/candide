@@ -445,6 +445,7 @@ _NOT_IN_MENUS = {
     "debug.memory": "Reading the memory",
     "debug.instructions": "Showing the instructions",
     "debug.install_adapter": "Installing the debugger",
+    "debug.set_value": "Changing a value",
     "language.install_server": "Installing the language server",
     "language.choose_server": "Choosing the language server",
     "language.update_servers": "Updating the language servers",

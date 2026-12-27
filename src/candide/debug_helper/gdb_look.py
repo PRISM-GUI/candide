@@ -115,9 +115,10 @@ def _whole(expression):
 
 def _look():
     from gdb import printing
-    from gdb.dap import evaluate, varref
+    from gdb.dap import evaluate, scopes, varref
 
     base, reference = varref.BaseReference, varref.VariableReference
+    find = base.find_child_by_name
     children, holds, count, one, update, said = (
         base.fetch_children,
         reference.has_children,
@@ -193,6 +194,14 @@ def _look():
                 pass  # it is not made yet, or its bytes are not there: its type then
         return result
 
+    def find_child_by_name(self, name):
+        """The elements of an array are kept by their numbers, and asked for by their names."""
+        return next((child for key, child in self._by_name.items() if str(key) == name), None) or find(self, name)
+
+    def forget(_event):
+        """A value was changed: a pointer or a reference elsewhere may lead to it."""
+        scopes.frame_to_scope.clear()
+
     begin, value_of, asked = evaluate.EvaluateResult.__init__, evaluate._evaluate, []
 
     def evaluated(expression, *given, **named):
@@ -204,7 +213,9 @@ def _look():
         self._path = asked[0] if asked else ""
 
     evaluate.EvaluateResult.__init__, evaluate._evaluate = of_expression, evaluated
-    base.fetch_children = fetch_children
+    base.fetch_children, base.find_child_by_name = fetch_children, find_child_by_name
+    gdb.events.memory_changed.connect(forget)
+    gdb.events.register_changed.connect(forget)
     reference.has_children, reference.child_count, reference.fetch_one_child = has_children, child_count, fetch_one_child
     reference._update_value, reference.to_object = update_value, to_object
 

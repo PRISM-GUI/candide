@@ -2,6 +2,7 @@
 shows. Runs on its own thread; it reports through `on_state` and `on_output` from there."""
 
 import base64
+import contextlib
 import dataclasses
 import logging
 import pathlib
@@ -9,7 +10,7 @@ import re
 import signal
 import sys
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from types import MappingProxyType
 
@@ -321,6 +322,13 @@ class DebugSession:
     def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future:
         return self.answering(self._memory.watch if on else self._memory.unwatch, expression, frame_id)
 
+    def set_value(self, expression: str, value: str, frame_id: int, holder: int = 0, name: str = "") -> Future:
+        """The value the debugger says once it is set. `holder`: the reference of the container the value is in, and `name`: the name the
+        adapter gave it there (0 and "" for an expression)."""
+        if self._is_crash:
+            return _failed(ValueError("this program has ended: its values cannot be changed"))
+        return self.answering(self._set_value, expression, value, frame_id, holder, name)
+
     def waits(self, threads: tuple[ThreadInfo, ...], is_wanted: Callable[[], bool]) -> Future:
         """What each of them waits for, as a tuple of Wait; `is_wanted`: False once the program went on."""
         return self.answering(lock_waits.read, self, self._helper, self._root, threads, is_wanted)
@@ -568,6 +576,31 @@ class DebugSession:
         kept = {name: value for name, value in vars(previous).items() if name not in ("status", "text")}
         self._publish(previous.status, text, **kept)
 
+    def _set_value(self, expression: str, value: str, frame_id: int, holder: int, name: str) -> str:
+        """Writes the value in the language of the program, in the way this debugger can."""
+        with self._status_lock:
+            paused = self._state.status == "paused"
+        if not paused:
+            raise ValueError("the program is not paused")
+        ways = [*self._ways_to_set(expression, value, frame_id, holder, name)]
+        if not ways:
+            raise ValueError("this debugger only changes the values listed in Variables")
+        for way in ways[:-1]:  # lldb takes a number there, no word nor sum
+            with contextlib.suppress(DapError):
+                return way() or value
+        return ways[-1]() or value
+
+    def _ways_to_set(self, expression: str, value: str, frame_id: int, holder: int, name: str) -> Iterator[Callable[[], str]]:
+        def by(command: str, where: dict) -> Callable[[], str]:
+            return lambda: self._ask(command, {**where, "value": value}).result(_TIMEOUT).get("value", "")
+
+        if holder and self._capabilities.get("supportsSetVariable"):
+            yield by("setVariable", {"variablesReference": holder, "name": name})
+        if self._capabilities.get("supportsSetExpression"):
+            yield by("setExpression", {"expression": expression, "frameId": frame_id})
+        elif self._helper == "lldb" and not self._reads_only:  # on a board an expression only reads
+            yield lambda: self.evaluate(f"{expression} = {value}", frame_id, "watch").result(_TIMEOUT).value
+
     def _pause(self) -> None:
         """The thread that stopped last, if it is still there."""
         try:
@@ -647,7 +680,7 @@ class DebugSession:
             raise
         except Exception as error:  # the stop still shows, and can be stepped from
             _LOGGER.debug("the stack could not be read", exc_info=True)
-            frames, trouble = (), f": the stack could not be read: {error or type(error).__name__}"
+            frames, trouble = (), f": the stack could not be read: {str(error) or type(error).__name__}"
         fault = self._fault_text(frames) or self._thrown_text(frames)
         failed = self._is_crash or reason in ("exception", "signal") or bool(fault or why)
         first = self._first_to_look_at(frames, failed, failed or reason == "pause")

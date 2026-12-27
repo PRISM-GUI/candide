@@ -103,6 +103,7 @@ class DebugPlugin:
             ("debug.remove_watch", self.remove_watch, True),
             ("debug.toggle_inline_values", self.toggle_inline_values, False),
             ("debug.stop_on_change", self.stop_on_change, True),
+            ("debug.set_value", self.set_value, True),
             ("debug.memory", self.memory, True),
             ("debug.instructions", self.instructions, False),
             ("debug.crashes", self.crashes, False),
@@ -547,6 +548,19 @@ class DebugPlugin:
             return _NOT_FOR_AGENTS
         self._core.debugger.stop_on_change(expression, on).result(_EVALUATE_TIMEOUT)
         return f"stops when {expression} changes" if on else f"no longer stops when {expression} changes"
+
+    def set_value(self, expression: str, value: str, holder: int = 0, name: str = "") -> str:
+        """Change a value of the paused program: a variable, a member, an element, the expression of a watch. `value` is written as the
+        language of the program writes it ("5", "\"text\"", "{1, 2}"), and the answer says what the debugger reads afterwards. `holder`: the
+        reference of the row the value is in, and `name`: the name the debugger gave it there, for the debuggers that change a variable where
+        it is; without them the expression itself is set."""
+        if self._is_closed_to_the_caller():
+            return _NOT_FOR_AGENTS
+        try:
+            now = self._core.debugger.set_value(expression, value, holder, name).result(_EVALUATE_TIMEOUT)
+        except Exception as error:
+            return f"cannot change {expression}: {str(error) or 'the debugger did not answer'}"
+        return f"{expression} is now {now}"
 
     def memory(self, expression: str, count: int = 0) -> str:
         """The bytes of a value of the paused program, or of what a pointer leads to, or at an address (0x20000000), as a hexadecimal dump.

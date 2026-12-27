@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from candide.core.debugger import MOST_LISTED, DebugState, Debugger, Frame, ThreadInfo
+from candide.core.debugger import MOST_LISTED, DebugState, Debugger, Frame, ThreadInfo, Variable
 from candide.core.thread_waits import Wait, circle, names_of, said_of, said_of_circle
 from candide.core.exception_filters import ExceptionFilter, ExceptionFilters
 
@@ -169,6 +169,8 @@ class _Node:
     value: str = ""
     children: list[int] | None = None  # None: not read yet
     reading: bool = False
+    holder: int = 0  # the reference of the row it is in, a scope or a value: where its name is known
+    name: str = ""  # the name the debugger gave it there; "" for a scope, and for a row that is no variable
 
 
 @dataclass
@@ -257,16 +259,26 @@ class VariablesSource:
             self.on_scopes(self._rows.roots[0])
 
     def _variables_read(self, node: int, variables: list) -> None:
-        parent = self._rows.nodes[node].expression
-        self._rows.nodes[node].children = [
-            self._add(_row_label(each.name, each.value), each.ref, each.expression or part_of(parent, each.name), each.value, (node, each.name))
-            for each in variables
-        ]
+        parent = self._rows.nodes[node]
+        self._rows.nodes[node].children = [self._variable_row(parent, node, each) for each in variables]
         if len(variables) >= MOST_LISTED:
-            self._rows.nodes[node].children.append(self._add(f"\u2026 only the first {MOST_LISTED:,} are listed: Show as Table has more", 0, parent))
+            self._rows.nodes[node].children.append(self._add(f"\u2026 only the first {MOST_LISTED:,} are listed: Show as Table has more", 0))
+
+    def _variable_row(self, parent: _Node, node: int, each: Variable) -> int:
+        """A row of a container: called as the debugger calls it there, which is where it can be changed."""
+        child = self._add(
+            _row_label(each.name, each.value), each.ref, each.expression or part_of(parent.expression, each.name), each.value, (node, each.name)
+        )
+        self._rows.nodes[child].holder, self._rows.nodes[child].name = parent.ref, each.name
+        return child
 
     def expression(self, node: int | None) -> str:
         return self._rows.nodes[node].expression if node is not None else ""
+
+    def held(self, node: int | None) -> tuple[int, str]:
+        """The reference of the row this one is in, and the name the debugger gave it there: (0, "") for a scope, or a watch at the top."""
+        entry = self._rows.nodes[node] if node is not None else None
+        return (entry.holder, entry.name) if entry is not None else (0, "")
 
     def value(self, node: int | None) -> str:
         return self._rows.nodes[node].value if node is not None else ""

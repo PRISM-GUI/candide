@@ -237,6 +237,7 @@ _DEBUG_COMMANDS = (
     "debug.pause",
     "debug.restart",
     "debug.run_to_cursor",
+    "debug.set_value",
 )
 
 
@@ -660,6 +661,7 @@ class _Window(prism.Model):
                 vb.popup(self.cm_popup, self._git.build_commit_message),
                 vb.popup(self.sa_popup, self._git.build_aside),
                 vb.popup(self.breakpoint_popup, self._debug.build_breakpoint),
+                vb.popup(self.value_popup, self._debug.build_value),
                 vb.popup(self.trust_popup, self._git.build_trust),
                 vb.popup(self.discard_popup, self._git.build_discard),
                 vb.popup(self.file_name_popup, self._files.build_name),
@@ -3540,6 +3542,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         breakpoint_popup = prism.popup(modal=True, width=480)
         breakpoint_title = prism.label("")
         breakpoint_text = prism.text_field("", placeholder="Empty clears")
+        value_popup = prism.popup(modal=True, width=480)
+        value_title = prism.label("")
+        value_text = prism.text_field("", placeholder="A new value, as the language of the program writes it")
         rename_title = prism.label("")
         rename_name = prism.text_field("", placeholder="New name")
         quick_open = prism.popup(modal=True, width=640, height=420, near_top=True)  # it stays in place while one types

@@ -68,7 +68,7 @@ def draw_formula(address: str, light: bool) -> tuple[bytes, float, float | None]
             width, height = drawn.getsize()
             svg = drawn.svg() if 0 < width <= _WIDEST and 0 < height <= _HIGHEST else ""
     except Exception as error:  # its reader raises whatever comes: ParseError, KeyError, AssertionError...
-        raise ValueError(f"it cannot be read: {error or type(error).__name__}") from error
+        raise ValueError(f"it cannot be read: {str(error) or type(error).__name__}") from error
     if not svg:
         raise ValueError("it is empty or too large")
     # the line over or under letters keeps its own colour

@@ -57,6 +57,12 @@ class WithBoard:
     def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future:
         return self._session.stop_on_change(expression, on, frame_id)
 
+    def set_value(self, expression: str, value: str, frame_id: int, holder: int = 0, name: str = "") -> Future:
+        """A register or a task of the chip is no value of the program: only those can be changed."""
+        if holder >= _TASKS:  # the numbers this side makes up, over any that an adapter gives
+            return _failed(ValueError("only the program's own variables can be changed"))
+        return self._session.set_value(expression, value, frame_id, holder, name)
+
     def frames(self, thread: int) -> Future:
         return self._session.frames(thread)
 
@@ -104,3 +110,9 @@ def _now(rows: list[Variable]) -> Future:
     done: Future = Future()
     done.set_result(rows)
     return done
+
+
+def _failed(error: Exception) -> Future:
+    failed: Future = Future()
+    failed.set_exception(error)
+    return failed

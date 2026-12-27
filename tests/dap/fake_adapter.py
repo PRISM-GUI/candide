@@ -11,6 +11,11 @@ FAKE_DAP_THREADS=2 (a second thread, "Worker"), FAKE_DAP_ONE_STOPPED (only the s
 stops), FAKE_DAP_CONSOLE (a console output event at the start), FAKE_DAP_COUNTS (fails when
 it is asked for more variables than there are, as gdb 14 to 17.1).
 
+A value of the program is changed: FAKE_DAP_CAPS names supportsSetVariable or supportsSetExpression,
+which the adapter then acts on; `x` of the Locals (reference 10) is the one value it changes, and any
+other is refused with a message. Without either, an assignment is evaluated instead ("x = 10"), as
+lldb does it, and answers the value as it is now.
+
 Exceptions, restart, run to cursor: FAKE_DAP_FILTERS ("raised:Raised Exceptions:0,uncaught:Uncaught
 Exceptions:1": id:label:default), FAKE_DAP_EXCEPTION (the first stop is an exception; `exceptionInfo`
 says ValueError: boom, the stopped event's text something else), FAKE_DAP_EXCEPTION_TEXT (the
@@ -330,6 +335,24 @@ class Adapter:
             return
         respond(request, {"variables": tables.get(request["arguments"]["variablesReference"], [])})
 
+    def on_setVariable(self, request):
+        """A value is changed where it is: `x` of the Locals is the one this adapter takes."""
+        asked = request["arguments"]
+        if (asked["variablesReference"], asked["name"]) != (10, "x"):
+            respond(request, success=False, message=f"no variable {asked['name']} here")
+            return
+        self.x_set = str(asked["value"])
+        respond(request, {"value": self.x_set, "type": "int", "variablesReference": 0})
+
+    def on_setExpression(self, request):
+        """A value is changed by what gives it: `x` alone here."""
+        asked = request["arguments"]
+        if asked["expression"] != "x":
+            respond(request, success=False, message=f"{asked['expression']} cannot be changed")
+            return
+        self.x_set = str(asked["value"])
+        respond(request, {"value": self.x_set, "type": "int", "variablesReference": 0})
+
     def on_readMemory(self, request):
         """Each byte is the low one of its address; nothing answers from 0xF0000000 on."""
         asked = request["arguments"]
@@ -340,9 +363,9 @@ class Adapter:
     def on_evaluate(self, request):
         arguments = request["arguments"]
         expression = arguments["expression"]
-        if expression == "x = 10":
-            self.x_set = "10"
-            respond(request, {"result": "", "variablesReference": 0})
+        if expression.startswith("x = "):
+            self.x_set = expression.removeprefix("x = ").strip()
+            respond(request, {"result": self.x_set, "type": "int", "variablesReference": 0})
             return
         values = {
             "x": ("100" if arguments.get("frameId") == 1001 else self.x_value(), "int", 0),
