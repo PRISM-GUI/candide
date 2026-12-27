@@ -16,6 +16,7 @@ from typing import NamedTuple
 from candide.core import build_limit
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
+from candide.core.packages_named import asks_another_index
 from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
     FOLDER, PythonProject, Replacing, creation, installation, installing_itself, installed_at, is_incomplete, is_making, mark_incomplete, python_of, read_project,
@@ -54,23 +55,23 @@ class Environment(NamedTuple):
 
 def environment_of(root: pathlib.Path) -> Environment:
     """`root`: the folder that is opened."""
-    python, root = environment_python(root), python_folder(root)
+    opened, python, root = root, environment_python(root), python_folder(root)
     if python is None:
         return Environment(None, is_project=read_project(root) is not None)
     folder, project = folder_of(python), read_project(root)
     ours = folder == root / FOLDER  # another's notes are of what another project asks for
     changed, incomplete = changed_at(root, folder, project), ours and is_incomplete(folder)
     kept_by_another = project is None or incomplete or (ours and (is_noted(folder) or project.by_uv))
-    lacks = () if kept_by_another else _lacking(root, folder, changed)
+    lacks = () if kept_by_another else _lacking(opened, root, folder, changed)
     outdated = bool(lacks) or (ours and is_outdated(root, folder, project))
     return Environment(python, version_of(python), incomplete, outdated, changed, lacks, project is not None)
 
 
 @lru_cache(maxsize=4)
-def _lacking(root: pathlib.Path, folder: pathlib.Path, _changed_at: float) -> tuple[str, ...]:
+def _lacking(opened: pathlib.Path, root: pathlib.Path, folder: pathlib.Path, _changed_at: float) -> tuple[str, ...]:
     """Read again when the packages or the project's files changed: the folder is looked at every two seconds."""
     project = read_project(root)
-    return lacking(root, project, folder) if project else ()
+    return lacking(root, project, folder) if project and not asks_another_index(opened, root, project) else ()
 
 
 def _end(finished: Finished) -> str:

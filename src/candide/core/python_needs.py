@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 from candide.core.files import read_regular
 from candide.core.python_env import PythonProject, installed_at, pyproject_of
+from candide.core.python_setup import needs_in_settings
 
 _NOTE = "candide-needs.json"
 _MOST_BYTES = 1_000_000
@@ -35,6 +36,8 @@ def needs_of(root: pathlib.Path, project: PythonProject) -> str:
     digest = hashlib.sha256(json.dumps(asked, sort_keys=True, default=str).encode())
     for path in _files(root, project)[1:]:
         digest.update(path.relative_to(root).as_posix().encode() + b"\0" + _read(path) + b"\0")
+    if settings := needs_in_settings(root):  # its other lines change often
+        digest.update(json.dumps(settings).encode())
     return digest.hexdigest()
 
 
@@ -67,7 +70,7 @@ def is_outdated(root: pathlib.Path, environment: pathlib.Path, project: PythonPr
 
 def changed_at(root: pathlib.Path, environment: pathlib.Path, project: PythonProject | None) -> float:
     """When the packages, or what the project asks for, last changed."""
-    return max([installed_at(environment), *map(_written_at, _files(root, project) if project else ())])
+    return max([installed_at(environment), *map(_written_at, [*_files(root, project), root / "setup.cfg"] if project else ())])
 
 
 def _files(root: pathlib.Path, project: PythonProject) -> list[pathlib.Path]:

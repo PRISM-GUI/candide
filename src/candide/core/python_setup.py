@@ -12,13 +12,17 @@ from candide.core.files import read_regular
 
 _MOST_BYTES = 500_000
 _DEEPEST = 20  # names that stand for others
-_MOST_LISTS = 200  # added to one another
+_MOST_PARTS = 10_000  # lists, and packages in them, of the whole file: one list may be named again and again
 
 Needs = list[tuple[str, list[str]]]  # what asks ("" for the project itself, or an extra), and the packages
 
 
 def needs_in_setup(root: pathlib.Path) -> Needs:
-    return [*_in_code(_text(root / "setup.py")), *_in_settings(_text(root / "setup.cfg"))]
+    return [*_in_code(_text(root / "setup.py")), *needs_in_settings(root)]
+
+
+def needs_in_settings(root: pathlib.Path) -> Needs:
+    return _in_settings(_text(root / "setup.cfg"))
 
 
 def _text(path: pathlib.Path) -> str:
@@ -37,7 +41,8 @@ def _in_code(text: str) -> Needs:
         found = [("", given.get("install_requires"))]
         if isinstance(extras, ast.Dict):
             found += [(key.value, value) for key, value in zip(extras.keys, extras.values) if isinstance(key, ast.Constant) and isinstance(key.value, str)]
-        return [(place, needs) for place, node in found if (needs := _texts(node, names))]
+        budget = iter(range(_MOST_PARTS))
+        return [(place, needs) for place, node in found if (needs := _texts(node, names, budget))]
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return []
 
@@ -62,21 +67,26 @@ def _known(node: ast.expr | None, names: dict[str, ast.expr]) -> ast.expr | None
     return None
 
 
-def _texts(node: ast.expr | None, names: dict[str, ast.expr]) -> list[str]:
-    """Of a list, a sum of lists, or a text with a package on each line."""
+def _texts(node: ast.expr | None, names: dict[str, ast.expr], budget: Iterator[int]) -> list[str]:
+    """Of a list, a sum of lists, or a text with a package on each line. ValueError when the file asks for more than `budget`."""
     found: list[str] = []
     left = [node]
-    for _ in range(_MOST_LISTS):
-        if not left:
-            return found
+    while left:
+        _spend(budget)
         node = _known(left.pop(), names)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
             left += [node.right, node.left]
         elif isinstance(node, (ast.List, ast.Tuple)):
-            found += [each.value for each in node.elts if isinstance(each, ast.Constant) and isinstance(each.value, str)]
+            found += [each.value for each in node.elts if _spend(budget) and isinstance(each, ast.Constant) and isinstance(each.value, str)]
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            found += _lines(node.value)
-    return []
+            found += [line for line in _lines(node.value) if _spend(budget)]
+    return found
+
+
+def _spend(budget: Iterator[int]) -> bool:
+    if next(budget, None) is None:
+        raise ValueError("a setup.py that asks for too much")
+    return True
 
 
 def _in_settings(text: str) -> Needs:

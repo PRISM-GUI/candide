@@ -24,6 +24,9 @@ _WITH_A_FILE = ("-r", "--requirement", "-c", "--constraint", "-e", "--editable",
 _A_FOLDER = ("-f", "--find-links")
 _HARMLESS = ("--no-index", "--upgrade", "-U", "--force-reinstall", "--no-deps", "--pre", "--quiet", "-q", "--verbose", "-v", "--user")
 _ANOTHER_INDEX = re.compile(r"index[-_]?url|--(?:default-|no-)?index\b|find[-_]links|\b(?:PIP|UV)_\w*INDEX|\bpip3?[ \t]+config\b|\bpip\.(?:conf|ini)\b", re.IGNORECASE)
+_LINKS = re.compile(r"dependency[-_]links|easy_install|find[-_]links|index[-_]url", re.IGNORECASE)  # of a setup.py or a setup.cfg
+_ADDRESS = re.compile(r"^[ \t]*[\"']?url[\"']?[ \t]*=[ \t]*[\"']?([^\"'\n]*)", re.MULTILINE)  # of a Pipfile's server
+_PYPI = ("https://pypi.org/simple", "https://pypi.python.org/simple")
 _SHORT_FOR_IT = re.compile(r"(?<!\S)[\"']?-[A-Za-z]*[if]")  # of "pip install"
 _CI = (".github/workflows/*.yml", ".github/workflows/*.yaml", ".gitlab-ci.yml")
 _REQUIREMENTS = ("*requirements*.txt", "*requirements*.in", "requirements/*", "constraints*.txt")
@@ -99,6 +102,11 @@ def _places(root: pathlib.Path, folder: pathlib.Path) -> list[pathlib.Path]:
     return [folder, *(each for each in folder.parents if each.is_relative_to(root))]  # uv reads its settings in those above too
 
 
+def asks_another_index(root: pathlib.Path, folder: pathlib.Path, project: PythonProject) -> bool:
+    """Or may: what is not read counts as such."""
+    return _ci_of_pypi(root, folder, project) is None
+
+
 def _ci_of_pypi(root: pathlib.Path, folder: pathlib.Path, project: PythonProject) -> list[str] | None:
     """The files of the project's CI; None when its packages may come from another index than PyPI."""
     places = _places(root, folder)
@@ -130,13 +138,21 @@ def _uses_another_index(texts: Iterable[str]) -> bool:
 
 
 def _has_its_own_index(folder: pathlib.Path) -> bool:
-    """As uv, Poetry and PDM have it; or what is not read might say so."""
+    """As uv, Poetry, PDM, Pipenv and setuptools have it; or what is not read might say so."""
     said = pyproject_of(folder)
     tools = _table(said, "tool")
     uv = _table(tools, "uv")
     asked = (uv.get("index"), uv.get("index-url"), uv.get("extra-index-url"), uv.get("find-links"), _table(uv, "pip"), _table(tools, "poetry").get("source"), _table(tools, "pdm").get("source"))
     unread = os.path.lexists(folder / "pyproject.toml") and not said
-    return any(asked) or unread or os.path.lexists(folder / "uv.toml")
+    return any(asked) or unread or os.path.lexists(folder / "uv.toml") or _old_files_do(folder)
+
+
+def _old_files_do(folder: pathlib.Path) -> bool:
+    said, pipfile = _texts(folder, ("setup.py", "setup.cfg")), _texts(folder, ("Pipfile",))
+    if said is None or pipfile is None:
+        return True
+    addresses = [address for text in pipfile for address in _ADDRESS.findall(text)]
+    return any(map(_LINKS.search, said)) or any(address.rstrip("/") not in _PYPI for address in addresses)
 
 
 def _sources(folder: pathlib.Path) -> set[str]:

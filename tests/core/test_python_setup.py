@@ -2,10 +2,11 @@ import time
 
 import pytest
 
-from candide.core.packages_named import packages_for
+from candide.core.packages_named import asks_another_index, packages_for
 from candide.core.python_env import read_project
 from candide.core.python_packages import PROJECT, asked_by
 from candide.core.python_setup import needs_in_setup
+from candide.plugins.python_envs import environment_of
 
 SETUP = """
 from setuptools import setup, find_packages
@@ -37,10 +38,35 @@ def test_a_pyproject_that_names_its_needs_is_the_one_read(tmp_path):
     assert asked_by(tmp_path, read_project(tmp_path)) == {"numpy": (PROJECT,)}
 
 
-@pytest.mark.parametrize("text", ["a = a\nsetup(install_requires=a)", "a = a + a\nsetup(install_requires=a)", "setup(install_requires=" + "[" * 5000, "setup(", "setup(**x)", "\0"],
-                         ids=["itself", "twice", "deep", "broken", "computed", "zero"])
+@pytest.mark.parametrize("text", ["a = a\nsetup(install_requires=a)", "a = a + a\nsetup(install_requires=a)", "setup(install_requires=" + "[" * 5000, "setup(", "setup(**x)", "\0",
+                                  "a = [" + "'x'," * 5000 + "]\nsetup(extras_require={" + ",".join(f"'e{n}': a" for n in range(9000)) + "})"],
+                         ids=["itself", "twice", "deep", "broken", "computed", "zero", "many times"])
 def test_a_setup_py_nothing_is_known_of(tmp_path, text):
     (tmp_path / "setup.py").write_text(text)
     began = time.process_time()
     assert needs_in_setup(tmp_path) == []
     assert time.process_time() - began < 1
+
+
+@pytest.mark.parametrize("name, text", [
+    ("setup.py", SETUP + "\ndependency_links = ['https://own.example/']\n"), ("setup.cfg", "[easy_install]\nindex_url = https://own.example/\n"),
+    ("Pipfile", '[[source]]\nurl = "https://own.example/simple"\n'), ("setup.cfg", "x" * 600_000),
+], ids=["links", "easy_install", "pipfile", "too long"])
+def test_nothing_is_offered_from_pypi_to_a_project_with_its_own_server(tmp_path, name, text):
+    (tmp_path / "setup.py").write_text(SETUP)
+    (tmp_path / "Pipfile").write_text('[[source]]\nurl = "https://pypi.org/simple"\nverify_ssl = true\n')
+    project = read_project(tmp_path)
+    assert packages_for(tmp_path, tmp_path, project, ("PySide2",)) and not asks_another_index(tmp_path, tmp_path, project)
+    (tmp_path / name).write_text(text)
+    assert packages_for(tmp_path, tmp_path, project, ("PySide2", "matplotlib")) == {} and asks_another_index(tmp_path, tmp_path, project)
+
+
+def test_an_environment_made_elsewhere_lacks_nothing_when_another_server_is_asked(tmp_path):
+    (tmp_path / "setup.py").write_text(SETUP)
+    (tmp_path / "env" / "lib" / "python3.14" / "site-packages").mkdir(parents=True)
+    (tmp_path / "env" / "bin").mkdir()
+    (tmp_path / "env" / "bin" / "python").touch()
+    (tmp_path / "env" / "pyvenv.cfg").write_text("version = 3.14.0\n")
+    assert "PySide2" in environment_of(tmp_path).lacking
+    (tmp_path / "setup.cfg").write_text("[easy_install]\nfind_links = https://own.example/\n")
+    assert environment_of(tmp_path).lacking == ()
