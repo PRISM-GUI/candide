@@ -10,6 +10,7 @@ import prism
 from candide.core import debug_adapters, processes
 from candide.core.build_system import NO_TARGETS
 from candide.core.debugger import Frame, ThreadInfo
+from candide.core.download import megabytes
 from candide.plugins.build_model import SCRIPT
 from candide.plugins.debug import NoDebugger, language_of_running
 from candide.plugins.run import language_of_build
@@ -22,6 +23,7 @@ from candide.ui.debug_panel import open_thread
 from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception, with_note
 from candide.ui.editor_lsp import line_of
 from candide.ui.menus import DO_NOT_STOP, SHOW_MEMORY, STOP_ON_CHANGE
+from candide.ui.offers import Offer
 from candide.ui.tests_panel import TestsSide
 
 # The Debug menu items that ask for one field of the breakpoint on the caret's line.
@@ -205,6 +207,8 @@ class DebugSide:
         }
         if label in commands:
             self.w._run_command(commands[label], worker=self.w.core.builder)
+            if label == "Debug on the Board":
+                self._offer_registers()
         elif label == "Debug File":
             self.debug_file()
         elif label == "Debug Target\u2026":
@@ -225,6 +229,15 @@ class DebugSide:
             self.ask_breakpoint(_BREAKPOINT_ITEMS[label])
         elif label == "Toggle Breakpoint Enabled":
             self.w.status.value = self.w.core.commands.run("debug.toggle_breakpoint_enabled")
+
+    def _offer_registers(self) -> None:
+        """The file that names what Peripherals shows, when a collection has it for this chip and the project does not."""
+        found = self.w.core.commands.run("mcu.registers_to_fetch")
+        if found is None:
+            return
+        text = f"See the registers of the {found['chip']} by name while you debug: {found['file']}, {megabytes(found['size'])} from cmsis-svd-data."
+        get = lambda: self.w._run_command("mcu.fetch_registers", worker=self.w._installer)
+        self.w._offers.make(Offer("registers", text, "Get it", get, "No, thanks", first=True))
 
     def debug_file(self) -> None:
         if self.w._path is None:

@@ -1,11 +1,13 @@
 """A microcontroller's project in the window: its menu item, its row on the Start tab. The tools are fake ones."""
 
+import pathlib
 import sys
 
 import prism
 import pytest
 
 from candide.app import build_window
+from candide.core import chip_files
 from candide.core.core import open_workspace
 from plugins.test_mcu import made, tools  # noqa: F401  (a fixture)
 
@@ -44,6 +46,21 @@ def test_the_debug_menu_debugs_on_the_board(window):
     assert "board_debug" in window._menu_bar._there()
     window._post(lambda: window._debug.chosen("Debug on the Board"))
     window.app.wait_until(lambda: window.core.debugger.state.status == "paused", 60)
+    (window.core.workspace.root / "gdb_left").touch()
+    window._post(lambda: window._debug.chosen("Stop"))
+    window.app.wait_until(lambda: window.core.debugger.state.status == "ended", 20)
+
+
+def test_the_names_of_the_registers_are_offered_with_the_debugger(window, monkeypatch):
+    fetched = []
+    monkeypatch.setattr(chip_files, "fetch", lambda chip, said: fetched.append(chip) or pathlib.Path("STM32F446.svd"))
+    window._post(lambda: window._debug.chosen("Debug on the Board"))
+    window.app.wait_until(lambda: window.of_there.value and "STM32F446.svd" in window.of_text.value, 60)
+    assert window.of_text.value == "See the registers of the STM32F446RE by name while you debug: STM32F446.svd, 2 MB from cmsis-svd-data."
+    window.app.wait_until(lambda: window.core.debugger.state.status == "paused", 60)
+    window._post(window._offers._accept)
+    window.app.wait_until(lambda: "STM32F446.svd is here" in window.status.value, 20)
+    assert fetched == ["STM32F446RE"]
     (window.core.workspace.root / "gdb_left").touch()
     window._post(lambda: window._debug.chosen("Stop"))
     window.app.wait_until(lambda: window.core.debugger.state.status == "ended", 20)

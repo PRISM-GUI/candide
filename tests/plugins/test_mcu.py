@@ -3,15 +3,19 @@ loads a board are fake ones. Nothing is plugged in."""
 
 import json
 import os
+import pathlib
 import shlex
 import shutil
 import sys
 
 import pytest
 
+from candide.core import chip_files
+from candide.core.download import DownloadError
 from candide.core.new_project import generate
 from candide.core.setup import Page, Typed
 from candide.core.templates import own_templates
+from candide.core.tools import tools_dir
 from candide.core.trust import Trust
 from candide.plugins import cmake, debug, esp_idf, mcu, mcu_boards, mcu_debug, meson, pico_sdk
 from candide.plugins.cpp_lang import _arguments
@@ -637,6 +641,74 @@ def test_a_makers_file_that_is_wrong_is_said_and_the_program_debugged(debugged, 
     _paused(debugged)
     scope = debugged.debugger.scopes(1000).result(5)[-1]
     assert scope.name.startswith("Peripherals: STM32F446.svd") and said in scope.name and scope.ref == 0
+
+
+@pytest.fixture
+def kept_registers(monkeypatch):
+    """A file of registers fetched for a chip, as the collection would list it."""
+
+    def put(chip: str, name: str, text: str) -> pathlib.Path:
+        announced = chip_files.ChipFile(name, len(text.encode()), "0" * 40, f"https://example.org/data/{name}")
+        monkeypatch.setattr(chip_files, "listed", lambda asked: announced if asked == chip else None)
+        folder = tools_dir().parent / "chips"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / announced.file_name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    return put
+
+
+def test_the_kept_file_names_the_registers_when_the_project_has_none(debugged, kept_registers):
+    kept_registers("STM32F446RE", "STMicro/STM32F446.svd", SVD)
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    assert [scope.name for scope in debugged.debugger.scopes(1000).result(5)] == ["Locals", "Peripherals"]
+    assert _opened(debugged)[0] == ("GPIOA", "General-purpose I/Os")
+
+
+def test_the_project_s_own_file_is_read_before_the_kept_one(debugged, kept_registers):
+    kept_registers("STM32F446RE", "STMicro/STM32F446.svd", SVD.replace("GPIOA", "GPIOC"))
+    (debugged.workspace.root / "STM32F446.svd").write_text(SVD)
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    assert [name for name, _value in _opened(debugged)] == ["GPIOA"]
+
+
+def test_the_file_to_fetch_is_said_with_its_size(debugged):
+    announced = chip_files.listed("STM32F446RE")
+    assert announced.file_name == "STM32F446.svd"
+    assert debugged.commands.run("mcu.registers_to_fetch") == {"chip": "STM32F446RE", "file": "STM32F446.svd", "size": announced.size}
+
+
+def test_nothing_is_to_fetch_once_the_file_is_kept(debugged, kept_registers):
+    assert debugged.commands.run("mcu.registers_to_fetch") is not None
+    kept_registers("STM32F446RE", "STM32F446.svd", SVD)
+    assert debugged.commands.run("mcu.registers_to_fetch") is None
+
+
+def test_nothing_is_to_fetch_when_the_project_has_its_own_file(debugged):
+    (debugged.workspace.root / "STM32F446.svd").write_text(SVD)
+    assert debugged.commands.run("mcu.registers_to_fetch") is None
+
+
+def test_nothing_is_to_fetch_without_a_board(debugged):
+    (debugged.workspace.root / "board.toml").unlink()
+    assert debugged.commands.run("mcu.registers_to_fetch") is None
+
+
+def test_fetching_the_registers_says_where_they_are_or_why_not(debugged, monkeypatch):
+    (info,) = [info for info in debugged.commands.list() if info.name == "mcu.fetch_registers"]
+    assert info.always_asks is True
+    monkeypatch.setattr(chip_files, "fetch", lambda chip, said: pathlib.Path("/elsewhere") / "STM32F446.svd")
+    assert debugged.commands.run("mcu.fetch_registers") == "STM32F446.svd is here: Peripherals has the registers from the next start of the debugger on"
+
+    def refused(chip, said):
+        raise DownloadError(f"no register file of the {chip} is known")
+
+    monkeypatch.setattr(chip_files, "fetch", refused)
+    with pytest.raises(BoardError, match="no register file of the STM32F446RE is known"):
+        debugged.commands.run("mcu.fetch_registers")
 
 
 def test_another_chip_or_none_is_not_debugged(debugged):

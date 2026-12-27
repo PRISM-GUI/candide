@@ -160,8 +160,9 @@ S31, by their own USB port. The Black Pill needs an ST-LINK, a Pico a Raspberry 
 While a program is debugged on a board, the conditions of breakpoints, the log points, the watches and what an agent evaluates only read: no
 call and no change, a hit count is a plain number. What you type in the debug console is yours. OpenOCD opens no port on your computer.
 
-To see the chip's registers by name, put the SVD file its maker publishes anywhere in the project (`STM32F7x6.svd` for an STM32F746): "Peripherals",
-under the variables, then has each peripheral, its registers and their fields. Only the registers of a peripheral you open are read, since reading some changes them.
+To see the chip's registers by name, take the offer "Get it" when you debug on a board of an STM32, an ESP32 or a Pico: Candide fetches the SVD file its maker
+publishes, from the collection [cmsis-svd-data](https://github.com/cmsis-svd/cmsis-svd-data), once for all your projects. Or put such a file anywhere in the project
+(`STM32F7x6.svd` for an STM32F746): it goes first. "Peripherals", under the variables, then has each peripheral, its registers and their fields. Only the registers of a peripheral you open are read, since reading some changes them.
 
 When a program on an STM32 or a Pico goes wrong (a HardFault), the debugger stops at once, on the line that did it, and says why: "it read or wrote where there
 is nothing, at 0x50000000", "it divided by zero", "its stack is full". With FreeRTOS, "Tasks of FreeRTOS", under the variables, has its tasks: which one runs, which

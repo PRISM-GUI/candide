@@ -15,6 +15,7 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
+from candide.core import chip_files, download
 from candide.core.board import Board as ProjectsBoard
 from candide.core.board_addresses import BoardAddresses
 from candide.core.build_system import build_command
@@ -75,8 +76,9 @@ class McuPlugin:
         core = self._core
         core.firmware = self
         core.serial.explained = BoardAddresses(self._root, self._loaded)
-        for name, function in (("load", self.load), ("debug", self.debug)):
+        for name, function in (("load", self.load), ("debug", self.debug), ("fetch_registers", self.fetch_registers)):
             core.commands.command(f"mcu.{name}", always_asks=True)(function)
+        core.commands.command("mcu.registers_to_fetch")(self.registers_to_fetch)
         core.tool_checks.append(self._tool_checks)
         unwatch = (core.workspace.observe(self._files_changed), core.workspace.observe_build(lambda _folder: self._look()))
         self._look()
@@ -357,16 +359,51 @@ class McuPlugin:
         return None
 
     def _registers(self, board: Board) -> Chip | str | None:
-        """Those of its chip, by the SVD file the project has for it; or what is wrong with that file."""
+        """Those of its chip, by the SVD file the project has for it, else the one Candide fetched for it; or what is wrong with
+        that file."""
         path = file_for(board.chip, self._core.workspace.files())
-        if not path:
+        if path:
+            return self._project_registers(path)
+        kept = chip_files.kept(board.chip)
+        if kept is None:
             return None
+        try:
+            return read_chip(kept.read_bytes())
+        except (OSError, RegistersError) as error:
+            return f"{kept.name} cannot be read: {error}"
+
+    def _project_registers(self, path: str) -> Chip | str:
+        """Those of the file the project has for the chip; or what is wrong with that file."""
         if not is_own_file(self._root, path):
             return f"{path} is a link"
         try:
             return read_chip(read_regular(self._root / path, MOST_BYTES, allow_symlink=False))
         except (OSError, RegistersError) as error:
             return f"{path} cannot be read: {error}"
+
+    def fetch_registers(self) -> str:
+        """Get the file that names the registers of the project's board, from the collection cmsis-svd-data: Peripherals then
+        shows them while debugging on the board."""
+        chip = self._known_board().chip
+        try:
+            path = chip_files.fetch(chip, self._core.set_status)
+        except (download.DownloadError, OSError) as error:
+            raise BoardError(str(error)) from error
+        return f"{path.name} is here: Peripherals has the registers from the next start of the debugger on"
+
+    def registers_to_fetch(self) -> dict | None:
+        """The file of registers of the project's board that Peripherals would then show, when one click gets it: what
+        mcu.fetch_registers needs."""
+        try:
+            board = self._board()
+            if board is None or not board.debug or file_for(board.chip, self._core.workspace.files()):
+                return None
+            found = chip_files.listed(board.chip)
+            if found is None or chip_files.kept(board.chip) is not None:
+                return None
+            return {"chip": board.chip, "file": found.file_name, "size": found.size}
+        except (OSError, ValueError):  # a board that cannot be read is said where it is used
+            return None
 
     def _write_argv(self, openocd: str, board: Board, _folder: pathlib.Path) -> list[str]:
         return write_argv(board, openocd, self._debugged_program(board).relative_to(self._root).as_posix())

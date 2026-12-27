@@ -19,7 +19,7 @@ that make sense to that person) and for what the UI and UX can do better. Make C
       stepping by instruction
 - [x] An embedded expert: crash addresses with their lines, why an ARM chip faulted, FreeRTOS tasks, what the linker says at the project's line, STM32CubeMX
       projects, a board by its chip, what fills the flash and the RAM, how deep the stack goes. Stepping by instruction.
-      Left: logs through the probe (RTT, SWO), Zephyr projects, the chip's register file (SVD) found and fetched
+      The chip's register file (SVD) is offered and fetched. Left: logs through the probe (RTT, SWO), Zephyr projects
 - [x] A C++ developer who knows PRISM well: the window of the program beside its code, drawn again after each save, also for an agent. Left: a click on a
       widget of the picture that goes to its code, the tree of widgets
 - [x] A hard-core software optimizer: the time of each line beside the code, what the processor counted (instructions a cycle, branches, caches), the change since the profile before.
