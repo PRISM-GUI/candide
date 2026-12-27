@@ -3545,7 +3545,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         fl_tests = prism.field(False)
         fl_tests_text = prism.label("")
         fl_tests_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
-        su_popup = prism.popup(modal=True, width=640)
+        su_popup = prism.popup(modal=True, width=800)
         su_title = prism.label("What this project and Candide use", heading=True)
         su_note = prism.label("")
         su_rows = prism.list_field([])

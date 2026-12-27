@@ -703,3 +703,48 @@ def test_a_server_starts_again_only_when_the_build_tells_it_something_new(tmp_pa
         assert plugin._running is not second
     finally:
         plugin.stop()
+
+
+def test_a_file_opened_as_the_server_crashes_gets_another_that_stays(tmp_path, monkeypatch):
+    core = _core(tmp_path, Languages([Language("fake", ["*.fake"], "", servers=[_fake_server(tmp_path, "server")])]))
+    for name in ("a.fake", "b.fake"):
+        (tmp_path / name).write_text("x\n", encoding="utf-8")
+    replaced = []
+    plugin = LspLanguage(core, Spec("fake"))
+    monkeypatch.setattr(plugin, "_replace", lambda *given: replaced.append(given))
+    try:
+        core.documents.open("a.fake")
+        _until(lambda: plugin._running is not None and plugin._running._client is not None)
+        dead = plugin._running
+        dead._client._server.kill()
+        _until(lambda: replaced)
+        assert plugin._running is None and not dead.wait_connected(0)
+        core.documents.open("b.fake")
+        new = plugin._running
+        assert new is not None and new is not dead
+        LspLanguage._replace(plugin, *replaced[0])
+        assert plugin._running is new and new._loop is not None and dead._loop is None
+    finally:
+        plugin.stop()
+
+
+@pytest.mark.timeout(90)
+def test_a_server_that_crashes_is_started_again_but_not_for_ever(tmp_path):
+    core = _core(tmp_path, Languages([Language("fake", ["*.fake"], "", servers=[_fake_server(tmp_path, "server")])]))
+    (tmp_path / "a.fake").write_text("x\n", encoding="utf-8")
+    statuses = []
+    core.set_status = statuses.append
+    plugin = LspLanguage(core, Spec("fake"))
+    try:
+        core.documents.open("a.fake")
+        for times in range(1, 4):
+            _until(lambda: _openings(tmp_path) == times)
+            _until(lambda: plugin._running is not None and plugin._running._client is not None)
+            plugin._running._client._server.kill()
+            _until(lambda: len(statuses) == times)
+        assert ["again" in each and "each time" not in each for each in statuses] == [True, True, False]
+        assert plugin._running is None and not plugin.resting
+        plugin._files_changed({"a.fake"})
+        _until(lambda: _openings(tmp_path) == 4)
+    finally:
+        plugin.stop()

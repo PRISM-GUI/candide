@@ -161,3 +161,22 @@ def test_a_language_with_a_few_files_only_is_offered_not_asked_for(machine):
 
 def test_a_cargo_project_needs_cargo(machine):
     assert _found(build="cargo")["Cargo"].needed and "Cargo" not in _found(build="meson")
+
+
+@pytest.mark.parametrize(("toolchain", "command"), [("toolchains/stable", "rustup component add rust-src"), ("usr", "sudo dnf install rust-src")])
+def test_a_rust_without_its_sources_is_told(machine, monkeypatch, tmp_path, toolchain, command):
+    sysroot, folders = tmp_path / toolchain, []
+
+    def output(argv, at_home=False, folder=None, env=None):
+        folders.append("home" if at_home else folder)
+        return str(sysroot)
+
+    monkeypatch.setattr(setup, "_output", output)
+    monkeypatch.delenv("RUST_SRC_PATH", raising=False)
+    rust = Language("rust", ["*.rs"], "rust", "Rust", [Server("rust-analyzer", ["rust-analyzer"])])
+    check = _found([rust], "cargo", project=tmp_path, trusted=True)[setup.RUST_SOURCES]
+    assert check.missing and not check.needed and check.fix == setup.Typed(command) and folders[-1] == tmp_path
+    machine.add("rust-analyzer")
+    assert _found([rust], "cargo", project=tmp_path)[setup.RUST_SOURCES].needed and folders[-1] == "home"
+    (sysroot / "lib/rustlib/src/rust/library").mkdir(parents=True)
+    assert not _found([rust], "cargo")[setup.RUST_SOURCES].missing

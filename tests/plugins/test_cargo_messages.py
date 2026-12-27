@@ -1,6 +1,7 @@
 import json
 import pathlib
 
+from candide.core.build_progress import how_far
 from candide.core.location import Position, Range
 from candide.plugins.cargo_messages import Messages
 
@@ -70,3 +71,16 @@ def test_what_was_made_is_known():
     made = json.dumps({"reason": "compiler-artifact", "fresh": False, "executable": "/t/debug/demo", "target": {}})
     messages, shown, _found = _read(made, json.dumps({"reason": "build-finished", "success": True}))
     assert shown == [] and messages.compiled and list(messages.programs) == [pathlib.Path("/t/debug/demo")]
+
+
+def _bar(done):
+    return f"\x1b[1m\x1b[96m    Building\x1b[0m [====>      ] {done}/80: serde, tokio…\r"
+
+
+def test_cargos_count_is_before_the_line_of_a_crate_that_starts():
+    compiling = "\x1b[1m\x1b[92m   Compiling\x1b[0m serde v1.0"
+    made = json.dumps({"reason": "compiler-artifact", "fresh": False, "executable": None})
+    messages, shown, _ = _read(compiling, _bar(11) + _bar(12) + "\x1b[K" + made, _bar(12) + "\x1b[K" + compiling, compiling, "a\rprinted by a test")
+    assert messages.compiled
+    assert shown == [compiling, "[12/80] " + compiling, "[12/80] " + compiling, "a\rprinted by a test"]
+    assert how_far(shown) == "12 of 80"

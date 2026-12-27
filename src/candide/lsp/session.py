@@ -99,7 +99,8 @@ def _converter():
 
 # Some servers end when one of these is refused. Every change of a file is sent, asked for or not; a question of the server gets no choice.
 _OFFERED_BY = {types.WORKSPACE_SYMBOL: "workspace_symbol_provider", types.WORKSPACE_EXECUTE_COMMAND: "execute_command_provider"}
-_ACCEPTED = ("window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability", "window/showMessageRequest")
+_ACCEPTED = ("window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability", "window/showMessageRequest",
+             "workspace/diagnostic/refresh", "workspace/semanticTokens/refresh", "workspace/inlayHint/refresh", "workspace/codeLens/refresh")
 
 
 class _Client(LanguageClient):
@@ -177,8 +178,11 @@ class LspSession:
         language: str = "python",
         cannot: Collection[str] = (),
         environment: Mapping[str, str] | None = None,
+        on_crash: Callable[[LspSession, int | None], None] | None = None,
     ):
+        """`on_crash`: told on this session's thread when a server that answered ends by itself, with its exit code."""
         self._command = list(command)
+        self._on_crash = on_crash
         self._environment = dict(environment or {})  # besides Candide's own
         self._cannot = frozenset(cannot)  # LSP methods never to send
         self._root = pathlib.Path(root).resolve()
@@ -1179,10 +1183,16 @@ class LspSession:
             _LOGGER.exception("diagnostics callback failed")
 
     def _server_exited(self, server: asyncio.subprocess.Process) -> None:
+        crashed = self._client is not None and not self._stopping
         self._client = None
         self._capabilities = None
         self._indexing = False
-        if not self._stopping:
+        self._connected.clear()
+        self._resolve_pending()
+        if crashed and self._on_crash is not None:
+            self._status_reported = True
+            self._on_crash(self, server.returncode)
+        elif not self._stopping:
             self._report_unavailable(f"server exited with code {server.returncode}")
 
     def _report_unavailable(self, reason: object) -> None:

@@ -12,6 +12,9 @@ from candide.core.location import Location, Position, Range
 from candide.plugins.compiler_output import SOURCE, resolve, shown
 
 FORMAT = "--message-format=json-diagnostic-rendered-ansi"
+PROGRESS = {"CARGO_TERM_PROGRESS_WHEN": "always", "CARGO_TERM_PROGRESS_WIDTH": "80"}  # it says how many there are nowhere else
+_BARS = re.compile(r"(?:.*\r)?(?:\x1b\[\d+m)* *Building(?:\x1b\[0m)? \[=*>? *\] (?P<done>\d+)/(?P<all>\d+)[^\r]*\r(?:\x1b\[K)?")  # drawn over each other, before the line
+_STARTS = re.compile(r"(?:\x1b\[\d+m)* *Compiling\b")
 _MANIFEST = "Cargo.toml"
 _SEVERITIES = {"error": "error", "error: internal compiler error": "error", "warning": "warning"}
 _SUMMARY = re.compile(r"^(aborting due to|\d+ warnings? emitted|could not compile|build failed)")
@@ -29,9 +32,14 @@ class Messages:
         self.programs: dict[pathlib.Path, dict] = {}  # each one made -> its artifact, as cargo tells it
         self.compiled = False  # something was not there already
         self._found: dict[tuple, Fact] = {}
+        self._count = ""  # "[12/80] ", as ninja's
 
     def read(self, line: str) -> list[str]:
         """What to show of it."""
+        if bars := _BARS.match(line):
+            self._count, line = f"[{bars['done']}/{bars['all']}] ", line[bars.end() :]
+        if self._count and _STARTS.match(line):
+            return [self._count + line]
         try:
             return [line] if (said := _json(line)) is None else self._shown(said)
         except (KeyError, TypeError, ValueError, AttributeError, RecursionError):  # a test that prints alike

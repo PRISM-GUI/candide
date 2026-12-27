@@ -16,7 +16,7 @@ from candide.core.rust_coverage import Counter
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins.build_model import BuildModel, Option, ReadText, Target, Test
-from candide.plugins.cargo_messages import FORMAT, Messages
+from candide.plugins.cargo_messages import FORMAT, PROGRESS, Messages
 from candide.plugins.cargo_project import (
     DEFAULT, CargoProject, Crate, feature_flags, feature_names, on_by_default, own_harness, profile_flags, profiles_of, project_of,
 )
@@ -270,7 +270,8 @@ class CargoPlugin(ToolchainPlugin):
         return self._cargo_run(argv_of, whole=whole)[0]
 
     def _cargo_run(self, argv_of, **how) -> tuple[RunResult, Finished | None]:
-        return self._run(argv_of, Messages(self._build.project.root, self._root), **how)
+        env = {**PROGRESS, **(how.pop("env", None) or {})}
+        return self._run(argv_of, Messages(self._build.project.root, self._root), env=env, **how)
 
     def check(self) -> RunResult:
         """Read the project with clippy, cargo's linter; what it says shows in Problems, beside what the build says."""

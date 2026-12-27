@@ -126,6 +126,7 @@ _PACKAGES = {
     "cargo": {"dnf": "cargo", "apt": "cargo", "pacman": "rust", "brew": "rust", "winget": "Rustlang.Rustup"},
     "cargo-llvm-cov": {"pacman": "cargo-llvm-cov", "brew": "cargo-llvm-cov"},
     "llvm": {"dnf": "llvm", "apt": "llvm", "pacman": "llvm", "brew": "llvm"},
+    "rust-src": {"dnf": "rust-src", "apt": "rust-src", "pacman": "rust-src"},
     "rust-analyzer": {"dnf": "rust-analyzer", "pacman": "rust-analyzer", "brew": "rust-analyzer"},
     "gfortran": {"dnf": "gcc-gfortran", "apt": "gfortran", "pacman": "gcc-fortran", "brew": "gcc"},
     "go": {"dnf": "golang", "apt": "golang-go", "pacman": "go", "brew": "go", "winget": "GoLang.Go"},
@@ -156,6 +157,7 @@ _PAGES = {
     "cargo": "https://rustup.rs",
     "cargo-llvm-cov": "https://github.com/taiki-e/cargo-llvm-cov",
     "llvm": "https://releases.llvm.org",
+    "rust-src": "https://rust-analyzer.github.io/book/installation.html",
     "rust-analyzer": "https://rust-analyzer.github.io/book/installation.html",
     "gfortran": "https://fortran-lang.org/learn/os_setup/install_gfortran/",
     "go": "https://go.dev/dl/",
@@ -175,6 +177,9 @@ _XCODE = "xcode-select --install"  # a Mac's compiler and debugger
 def package_manager() -> str | None:
     names = {"darwin": ("brew",), "win32": ("winget",)}.get(sys.platform, ("dnf", "apt", "pacman"))
     return next((name for name in names if shutil.which(name)), None)
+
+
+RUST_SOURCES = "Rust's own sources"
 
 
 def install(program: str, manager: str | None) -> Fix:
@@ -218,6 +223,7 @@ def checks(
     if build == "cargo":
         asked.append(program("cargo", "Cargo", "Builds this project", found=find("cargo"), needed=True))
         asked.append(_rust_coverage(manager))
+        asked += _rust_sources(manager, project if trusted else None, needed=any(server_choice.installed(server_choice.chosen(each)) for each in languages if each.name == "rust"))
     if build == "go":
         asked.append(program("go", "Go", "Builds this project", found=find("go"), needed=True))
     if any(language.name == "fortran" for language in languages):
@@ -291,6 +297,18 @@ def _rust_coverage(manager: str | None) -> Check:
             return Check(title, why, found.program)
 
 
+def _rust_sources(manager: str | None, project: pathlib.Path | None, needed: bool) -> list[Check]:
+    """Of the project's own toolchain in a trusted folder, else of the user's: rustup leaves them out."""
+    asked = ["rustc", "--print", "sysroot"]
+    sysroot = _output(asked, folder=project, env={**os.environ, "RUSTUP_AUTO_INSTALL": "0"}) if project is not None else _output(asked, at_home=True)
+    if not sysroot or os.environ.get("RUST_SRC_PATH"):
+        return []
+    there = pathlib.Path(sysroot, "lib/rustlib/src/rust/library")
+    fix = Typed("rustup component add rust-src") if rust_coverage.by_rustup(sysroot) else install("rust-src", manager)
+    problem = "without them the editor shows errors that are not real"
+    return [Check(RUST_SOURCES, "What the language server knows of `std`", str(there) if there.is_dir() else "", needed, fix=fix, problem=problem)]
+
+
 def _server(language: Language, needed: bool) -> Check:
     server = server_choice.chosen(language)
     fix = server_fix(language.name, server)
@@ -347,15 +365,15 @@ def _runs(argv: list[str]) -> bool:
     return done is not None and done.returncode == 0
 
 
-def _output(argv: list[str], at_home: bool = False) -> str:
+def _output(argv: list[str], at_home: bool = False, folder: pathlib.Path | None = None, env: dict[str, str] | None = None) -> str:
     """`at_home`: not in the folder Candide was started from, whose files could say what runs."""
-    done = _run(argv, pathlib.Path.home() if at_home else None)
+    done = _run(argv, pathlib.Path.home() if at_home else folder, env)
     return done.stdout.decode("utf-8", "replace").strip() if done is not None and done.returncode == 0 else ""
 
 
-def _run(argv: list[str], folder: pathlib.Path | None = None) -> subprocess.CompletedProcess | None:
+def _run(argv: list[str], folder: pathlib.Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(argv, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=_SECONDS)
+        return subprocess.run(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=_SECONDS)
     except (OSError, subprocess.TimeoutExpired):
         return None
 

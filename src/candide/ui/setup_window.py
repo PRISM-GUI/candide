@@ -101,6 +101,8 @@ class SetupSide:
             self.w._github.refresh()
         if came:
             self._start_servers()
+        if setup.RUST_SOURCES in came and isinstance(analyzer := self.w.core.code_model.provider_of("rust"), LspLanguage):
+            analyzer.restart()  # it looks for them as it starts
         self._shown = checks
         self.w.su_rows.replace_all([row(check) for check in checks])
         self.needed = needed = [check for check in missing if check.needed]

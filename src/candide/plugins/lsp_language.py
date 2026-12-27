@@ -45,6 +45,7 @@ if TYPE_CHECKING:  # what it imports takes 0.3 s: when a server starts, not when
     from candide.lsp.session import Diagnostic, LspSession
 
 IDLE_SECONDS = 600.0  # a server nobody asks, in a project without a window, is stopped after that
+_MOST_CRASHES, _CRASHES_SECONDS = 3, 300.0
 
 
 def _no_settings(core: Core, folder: BuildFolder | None, server: Server) -> dict:
@@ -219,6 +220,7 @@ class LspLanguage:
         self._starting = self._stopped = False
         self._told_then: tuple[list[str], dict] | None = None
         self._build_then: object = None
+        self._crashes: list[float] = []  # when it ended by itself, lately
         self._why_not = ""  # said once: why there is no server
         self._open: dict[str, Document] = {}
         self._said: dict[str, list[Fact]] = {}  # by file, what the server says of it
@@ -580,11 +582,36 @@ class LspLanguage:
         if old is not None:
             old.stop()
         self._why_not = ""
+        self._forget_said()
+        if self._open:
+            self._ensure_session()
+
+    def _forget_said(self) -> None:
         with self._saying:
             self._said.clear()
             self._core.facts.clear(self._spec.source)
-        if self._open:
-            self._ensure_session()
+
+    def _crashed(self, session: LspSession, code: int | None) -> None:
+        """On the session's thread. Started again, but not for ever: it may stop on what the project has."""
+        now = time.monotonic()
+        with self._using:
+            if self._running is not session:
+                return
+            self._crashes = [at for at in self._crashes if now - at < _CRASHES_SECONDS] + [now]
+            again = len(self._crashes) < _MOST_CRASHES
+            self._running = None  # at once: a file opened now needs another one. After the last: a file saved or opened tries once more
+        if again:
+            self._forget_said()
+        said = "was started again" if again else "stops each time: it is tried again when you save a file"
+        bundle = self._core.languages.get(self._spec.language)
+        name = bundle.display_name if bundle is not None else self._spec.language
+        self._core.set_status(f"The {name} language server stopped (code {code}) and {said}")
+        threading.Thread(target=self._replace, args=(session, again), name=f"candide-crashed-{self._spec.language}", daemon=True).start()
+
+    def _replace(self, dead: LspSession, again: bool) -> None:
+        dead.stop()
+        if again:
+            self.start_missing()
 
     def _server(self) -> Server | None:
         bundle = self._core.languages.get(self._spec.language)
@@ -651,6 +678,7 @@ class LspLanguage:
             language=self._spec.language,
             cannot=self._server().cannot,
             environment=self._spec.environment(),
+            on_crash=self._crashed,
         )
         session.start()
         self._watch_idle(IDLE_SECONDS)

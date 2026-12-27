@@ -59,6 +59,9 @@ Python package written in Rust shows its Rust tests and its pytest ones together
 offers to build it (`maturin develop`). A file of tests with a harness of its own (`harness = false`) is one test. "Run Target…" lists the
 benchmarks too.
 
+rust-analyzer needs Rust's own sources: without them it shows errors where `println!` or `file!` are used, and there are none. Candide offers to
+install them when they are missing.
+
 "Build > Check the Code" runs clippy: what it says is in Problems, and stays there when you build. rust-analyzer reads the code with the
 features chosen in the Cargo panel.
 
