@@ -90,6 +90,7 @@ is logged in, when that can be known, and offers again what you once refused for
 A project without one gets an offer: Candide makes `.venv` with uv (or pip) and
 installs what the project asks for; it shows the commands first. When the dependencies change later, after a pull say, it offers to install them. The status bar says which Python is used.
 A folder of notebooks or scripts says nothing of what it needs: its environment begins empty, made when you first run something that needs one.
+When no file says what the code needs, Candide then offers to install what it imports, of the packages everybody knows.
 A repository of several packages (a uv workspace) gets all of them, as they are in the folder.
 An old project may import a module that Python itself no longer has (`imp`, `distutils`, `cgi`…): one line says since which version, and offers to make the environment
 with the last Python that has it. The same when it asks for a package too old for your Python (`matplotlib==3.2.2` cannot be built with Python 3.14): PyPI is asked

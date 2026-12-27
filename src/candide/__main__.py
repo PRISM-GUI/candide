@@ -8,6 +8,7 @@ import pathlib
 import sys
 import threading
 import time
+import warnings
 from collections.abc import Callable
 from concurrent.futures import Future, wait
 
@@ -35,6 +36,7 @@ _STOPPING_SECONDS = 15.0  # a project that closes its agents and tools
 
 def main(argv=None):
     complete_path()
+    warnings.filterwarnings("ignore", category=SyntaxWarning)  # of the code that is open: Candide reads it often, on several threads
     parser = argparse.ArgumentParser(
         prog="candide", description="A code editor where AI agents are peers."
     )

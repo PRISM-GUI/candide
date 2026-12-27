@@ -3,6 +3,7 @@ the form that makes it, with the commands it runs. Held by the window, `w`: its 
 
 from __future__ import annotations
 
+import itertools
 import os
 import pathlib
 import re
@@ -14,10 +15,12 @@ import prism
 
 from candide.core.gone_modules import Gone, gone_module, gone_name
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
+from candide.core.imports_read import imported, text_of
 from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
 from candide.core.python_env import PythonProject, installation, uv_program, version_of
 from candide.core.python_packages import absent, lacking_builders, name_in
 from candide.core.trust import Trust
+from candide.core.workspace import is_vendored
 from candide.plugins.maturin import building, rust_modules
 from candide.ui.offers import Offer
 from candide.ui.packages_window import PANEL, PackagesSide
@@ -25,6 +28,7 @@ from candide.ui.packages_window import PANEL, PackagesSide
 _OFFER = "python.environment"
 _OLDER = "python.older"
 _NAMED = 4  # packages in one line
+_MOST_READ = 100  # files of the project, for what they import
 _CREATE = "python.create_environment"
 _OUTDATED = "python.dependencies"
 _ITSELF = "python.itself"
@@ -292,7 +296,7 @@ class PythonSide:
         w.py_version.value = version
         w.py_no_uv.value = uv_program() is None
         w.py_with.value = ", ".join(project.suggested or self._part_shown(project))
-        no_choice = "The project has no extras" if declared else "It begins empty: no file of the project says what it needs"
+        no_choice = "The project has no extras" if declared else "It begins empty: no file of the project says what it needs. What its code imports is offered next."
         w.py_choices.value = f"The {'folder' if project.parts else 'project'} has: {', '.join(project.choices)}" if project.choices else no_choice
         w.py_itself.value = project.installs and (uv_program() is None or not project.compiles)
         trusted = Trust().trusts(self._envs.root)
@@ -378,5 +382,20 @@ class PythonSide:
         if gone := gone_module(modules_not_found([said])) or gone_name(said):
             self._offer_older("The project needs", gone, then)
             return
-        if then is not None and self._envs.current.python is not None and not self._envs.current.incomplete:
+        if self._envs.current.python is None or self._envs.current.incomplete:
+            return
+        if then is not None:
             then()
+        elif self._envs.project() is None:
+            self._worker.submit(self._imports).add_done_callback(lambda done: self.w._post(lambda: self._offer_imports(done.result())))
+
+    def _imports(self) -> tuple[str, ...]:
+        """What the code of a project that declares nothing imports."""
+        root = self._envs.folder
+        listed = (path for path in self.w.core.workspace.files() if path.endswith(".py") and not is_vendored(path))
+        files = [self._envs.root / path for path in itertools.islice(listed, _MOST_READ)]
+        return imported(map(text_of, files), dict.fromkeys([root, root / "src", *(file.parent for file in files)]))
+
+    def _offer_imports(self, modules: tuple[str, ...]) -> None:
+        if modules:
+            self.lacks("The project's code imports", modules, lambda: None)

@@ -530,6 +530,29 @@ def test_a_folder_of_notebooks_gets_an_environment_when_one_is_needed_then_goes_
         window.close()
 
 
+def test_what_the_code_imports_is_offered_once_the_environment_of_a_project_that_declares_nothing_is_made(tmp_path, monkeypatch):
+    for name, text in {"laws/__init__.py": "", "laws/flux.py": "import numexpr, nowhere_at_all\nfrom laws import grid\n", "laws/grid.py": "import numpy\n", "run.py": "import laws.flux, os\n"}.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    installed = []
+    monkeypatch.setattr(window._python._envs, "install", lambda *packages: installed.append(packages))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window._post(window._python.show)
+            app.wait_until(lambda: window.py_popup.open and window.py_ready.value)
+            assert "is offered next" in window.py_choices.value
+            window.py_go.value += 1
+            app.wait_until(lambda: "The project's code imports" in window.of_text.value, 60)
+            assert "numexpr" in window.of_text.value and "nowhere" not in window.of_text.value
+            window.of_yes.value += 1
+            app.wait_until(lambda: installed, 10)
+            assert sorted(installed[0]) == ["numexpr", "numpy"]
+    finally:
+        window.close()
+
+
 def test_packages_that_come_are_seen_by_the_language_server(window, tmp_path, monkeypatch):
     packages = tmp_path / ".venv" / "lib" / "python3.12" / "site-packages"
     packages.mkdir(parents=True)

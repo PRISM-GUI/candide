@@ -36,16 +36,25 @@ _REQUIREMENTS = ("*requirements*.txt", "*requirements*.in", "requirements/*", "c
 _MOST_FILES, _MOST_BYTES, _MOST_COMMANDS = 50, 500_000, 200  # read while the window waits
 _MOST_TOGETHER = 15  # of an extra: a longer one brings much that is not needed
 _CALLED = {  # those whose package has another name
-    "attr": "attrs", "bs4": "beautifulsoup4", "cv2": "opencv-python", "dateutil": "python-dateutil", "docx": "python-docx", "dotenv": "python-dotenv",
-    "fitz": "pymupdf", "git": "gitpython", "jose": "python-jose", "jwt": "pyjwt", "magic": "python-magic", "OpenSSL": "pyopenssl", "PIL": "pillow",
-    "pkg_resources": "setuptools", "pptx": "python-pptx", "serial": "pyserial", "skimage": "scikit-image", "sklearn": "scikit-learn",
-    "usb": "pyusb", "yaml": "pyyaml", "zmq": "pyzmq",
+    "attr": "attrs", "Bio": "biopython", "bs4": "beautifulsoup4", "Crypto": "pycryptodome", "cv2": "opencv-python", "dateutil": "python-dateutil",
+    "docx": "python-docx", "dotenv": "python-dotenv", "elftools": "pyelftools", "fitz": "pymupdf", "fontTools": "fonttools", "git": "gitpython",
+    "jose": "python-jose", "jwt": "pyjwt", "magic": "python-magic", "markdown_it": "markdown-it-py", "OpenGL": "pyopengl", "OpenSSL": "pyopenssl",
+    "paho": "paho-mqtt", "PIL": "pillow", "pkg_resources": "setuptools", "pptx": "python-pptx", "psycopg2": "psycopg2-binary", "pywt": "pywavelets",
+    "serial": "pyserial", "skimage": "scikit-image", "sklearn": "scikit-learn", "socks": "pysocks", "usb": "pyusb", "yaml": "pyyaml", "zmq": "pyzmq",
 }
 # Offered to a project that names them nowhere, as notebooks and scripts do: by the name of the package, each looked at on PyPI.
 _WELL_KNOWN = frozenset(
-    """altair astropy attrs beautifulsoup4 bokeh click dask duckdb h5py httpx hypothesis imageio ipykernel ipywidgets jax jinja2 lxml matplotlib netcdf4
-    networkx numba numpy opencv-python openpyxl pandas pillow plotly polars psutil pyarrow pydantic pyqtgraph pyserial pyside6 pytest python-dateutil
-    pyyaml requests rich scikit-image scikit-learn scipy seaborn speasy sqlalchemy statsmodels sympy torch tqdm xarray zarr""".split()
+    """aiohttp altair appdirs astropy astroquery attrs beautifulsoup4 biopython blosc2 bokeh boto3 botocore cartopy cattrs cdflib certifi cffi click
+    cloudpickle cryptography cvxpy cycler cyclopts cython dask ddt defusedxml diskcache django duckdb emcee fastapi flask fonttools fsspec geopandas
+    gmpy2 gmsh h5netcdf h5py httpx humanize hypothesis igraph imageio ipykernel ipython ipywidgets jax jinja2 joblib jsonpickle jsonschema keras
+    keyring lightgbm llvmlite lmfit lxml markdown markdown-it-py matplotlib mpi4py mpmath msgpack msgspec nbformat netcdf4 networkx nibabel nltk numba
+    numcodecs numexpr numpy openai opencv-python openpyxl orjson packaging paho-mqtt pandas paramiko patsy pillow pint platformdirs playwright plotly
+    polars prettytable psutil psycopg2-binary pyarrow pybind11 pycdfpp pycryptodome pydantic pydot pyelftools pygame pygments pymongo pymupdf pyopengl
+    pypdf pypdfium2 pyqt5 pyqt6 pyqtgraph pyserial pyside2 pyside6 pysocks pytest pytest-cov pytest-mock python-dateutil python-docx pytz pyusb
+    pyvista pywavelets pyyaml pyzmq qtpy redis regex reportlab requests rich s3fs scikit-image scikit-learn scipy seaborn selenium setuptools shapely
+    simpy sounddevice soundfile spacepy speasy spiceypy sqlalchemy starlette statsmodels structlog sunpy sympy tables tabulate tensorflow termcolor
+    tifffile toml torch tornado tqdm transformers trimesh typer typing-extensions uncertainties urllib3 uvicorn vispy vtk watchdog websockets werkzeug
+    xarray xgboost xlrd xlsxwriter xmltodict zarr zstandard""".split()
 )
 
 

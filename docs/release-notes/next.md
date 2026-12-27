@@ -191,6 +191,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - Closing Candide while a script or the tests of a Node, Go or Make project ran waited for them to end, for ever when they do not: they are stopped.
 - **A program that serves pages** (React or vite, uvicorn, Flask, Django, `python -m http.server`): one line above the files says where it answers,
   as `localhost:5173`, with a button that opens it in the browser. It goes when the program ends.
+- A Python project that declares nothing: once its environment is made, Candide offers to install what the code imports. Its list of the packages that
+  everybody knows went from 51 to 179 (numexpr, Flask, Django, IPython, PyQt…), and all that the project's own modules need is asked for at once.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

@@ -192,7 +192,9 @@ def test_a_large_workflow_is_read_fast(tmp_path):
 
 
 def test_what_everybody_knows_is_offered_to_a_folder_that_names_nothing(tmp_path):
-    assert packages_for(tmp_path, tmp_path, PythonProject(), ("numpy", "PIL", "nunpy", "netCDF4")) == {"numpy": "numpy", "PIL": "pillow", "netCDF4": "netcdf4"}
+    assert packages_for(tmp_path, tmp_path, PythonProject(), ("numpy", "PIL", "nunpy", "netCDF4", "numexpr", "pywt")) == {
+        "numpy": "numpy", "PIL": "pillow", "netCDF4": "netcdf4", "numexpr": "numexpr", "pywt": "pywavelets",
+    }  # fmt: skip
     (tmp_path / "numpy").mkdir()
     assert packages_for(tmp_path, tmp_path, PythonProject(), ("numpy",)) == {}
     (tmp_path / "uv.toml").write_text("")
