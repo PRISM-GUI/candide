@@ -1,4 +1,4 @@
-"""The library that Meson, CMake, the compiler or the linker looked for and did not find, and the command that installs it here."""
+"""The library, or the program, that Meson, CMake, the compiler or the linker looked for and did not find, and the command that installs it here."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ _SAID = (
     ("cmake", re.compile(r'package configuration file provided by "([^"]+)"')),
     ("cmake", re.compile(r"CMake Error at \S*FindPackageHandleStandardArgs\.cmake:\d+ \(message\): Could NOT find (\S+)")),
     ("pkgconfig", re.compile(r"The following required packages were not found: - (\S+)")),
+    ("program", re.compile(r"ERROR: Program '([^']+)' not found")),
+    ("program", re.compile(r"Could not find \S+ using the following names: ([^\s,]+)")),
     ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|\bld: library ')([\w.+-]+)")),
     ("header", re.compile(r"fatal error: '?([\w./+-]+)'?(?:: No such file or directory| file not found)")),
 )
@@ -82,6 +84,8 @@ _HEADERS = {
     "google": "protobuf", "zstd.h": "libzstd", "lz4.h": "liblz4", "lzma.h": "liblzma", "bzlib.h": "bzip2", "libusb-1.0": "libusb-1.0", "Python.h": "python3",
     "cblas.h": "blas",
 }
+# The programs whose package has their name everywhere.
+_PROGRAMS = frozenset(("doxygen", "bison", "flex", "nasm", "yasm", "gperf", "swig", "patchelf", "valgrind", "graphviz", "gettext", "cmake"))
 _PARTS = re.compile(r"dependency (\S+) \(modules: ([^)]+)\) found: NO")
 # Qt's parts that come in packages of their own; Homebrew has all in one, and Fedora's say which part they bring.
 _QT_PARTS = {
@@ -92,7 +96,7 @@ _QT_PARTS = {
 
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library" or "header" when it is the one not found
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "header" or "program" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so
 
 
@@ -113,6 +117,9 @@ def command_for(library: Missing, manager: str | None) -> str | None:
     name = library.name.lower()
     if manager not in _MANAGERS:
         return None
+    if library.kind == "program":
+        package = library.name if name in _PROGRAMS else f"/usr/bin/{library.name}" if manager == "dnf" else None
+        return INSTALLS[manager].format(package) if package else None
     if library.kind == "library":
         name = "boost" if name.startswith("boost_") else _LINKED.get(name, name)
     package = _PACKAGES.get(_ALSO.get(name, name), (None,) * len(_MANAGERS))[_MANAGERS.index(manager)]

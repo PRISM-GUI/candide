@@ -12,10 +12,10 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 import prism
 
-from candide.core.python_choice import candidates, chosen, python_in
-from candide.core.packages_named import packages_for
+from candide.core.python_choice import candidates, chosen, folder_of, python_in
+from candide.core.packages_named import builders_with, packages_for
 from candide.core.python_env import installation, uv_program, version_of
-from candide.core.python_packages import name_in
+from candide.core.python_packages import lacking_builders, name_in
 from candide.core.trust import Trust
 from candide.plugins.maturin import building, rust_modules
 from candide.ui.offers import Offer
@@ -187,6 +187,15 @@ class PythonSide:
         elif packages := packages_for(self._envs.root, self._envs.folder, project, modules):
             text = f"{who_needs} {', '.join(packages)}, not in the project's Python environment: {self._command(*packages.values())}"
             self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*packages.values(), then=again), first=True))
+
+    def bringing(self, program: str) -> str:
+        """The command that installs what builds the project, when the environment lacks it and `program` comes with it; else ""."""
+        now, project = self._envs.current, self._envs.project()
+        if now.python is None or project is None:
+            return ""
+        lacking = lacking_builders(project, folder_of(now.python))
+        packages = builders_with(self._envs.root, self._envs.folder, project, lacking, program)
+        return self._command(*packages) if packages else ""
 
     def _install_itself(self, then: Callable[[], None]) -> None:
         self.w.status.value = "Installing the project\u2026"

@@ -96,10 +96,19 @@ def lacking(root: pathlib.Path, project: PythonProject, environment: pathlib.Pat
     places = packages_of(environment)
     if not places or _sees_another(environment):
         return ()
-    there = {canonical(name): each.version for each in _distributions(environment) if (name := each.metadata.get("Name"))}
-    version = version_of(python) if (python := python_in(environment)) else ""
     own = PROJECT if project.declared else "requirements.txt"
     asked = [re.split(r"\s#", need)[0].strip() for place, need in needs_named(root, project) if place == own]
+    return _not_in(environment, asked)
+
+
+def lacking_builders(project: PythonProject, environment: pathlib.Path) -> tuple[str, ...]:
+    """What Meson or CMake needs to build the project, and this environment does not have."""
+    return _not_in(environment, project.builders)
+
+
+def _not_in(environment: pathlib.Path, asked: Iterable[str]) -> tuple[str, ...]:
+    there = {canonical(name): each.version for each in _distributions(environment) if (name := each.metadata.get("Name"))}
+    version = version_of(python) if (python := python_in(environment)) else ""
     return tuple(need for need in dict.fromkeys(asked) if _is_lacking(need, there, version))
 
 

@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from typing import NamedTuple
 
+from candide.core import build_limit
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
 from candide.core.python_choice import candidates, choose, folder_of
@@ -128,7 +129,7 @@ class PythonEnvs:
         project = self.project()
         if project is None:
             raise ValueError("this is not a Python project: no [project] in pyproject.toml, no setup.py, no requirements.txt")
-        return creation(self.folder, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself, keep=keep)
+        return creation(self.folder, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself, keep=keep, most=self._most_at_once)
 
     def create(self, include: list[str] | None = None, version: str = "", install_project: bool = True) -> str:
         """Make the project's .venv and install its needs. One that is there is replaced once the new one is ready. `include`: extras, dependency groups or requirements files (python.environment lists them; those
@@ -201,6 +202,10 @@ class PythonEnvs:
                 replacing.finished()
             return finished, replacing.set_aside
 
+    @property
+    def _most_at_once(self) -> int:
+        return build_limit.files_at_once(self._core.settings.current.build_jobs)
+
     def install(self, *packages: str) -> None:
         """Add packages to the project's environment, never to the Python Candide runs on. ValueError says why not."""
         verb = "is" if len(packages) == 1 else "are"
@@ -209,7 +214,7 @@ class PythonEnvs:
     def install_itself(self) -> None:
         """The project itself in its environment, editable. ValueError says why not."""
         project = self.project() or PythonProject()
-        self.change(lambda python: installing_itself(python, project, uv=uv_program()), "The project is not installed")
+        self.change(lambda python: installing_itself(python, project, uv=uv_program(), most=self._most_at_once), "The project is not installed")
 
     def build_module(self) -> None:
         """The module the project writes in Rust, built into its environment. ValueError says why not."""
@@ -257,7 +262,7 @@ class PythonEnvs:
     def _run(self, commands: list[list[str]], more: dict[str, str] | None = None, programs: pathlib.Path | None = None) -> Finished:
         """`programs`: of the environment, first on the PATH: a project may be built with the Meson that is in there."""
         # One that is active around Candide, or named by the user's shell, is not this project's.
-        env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **(more or {})}
+        env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **build_limit.environment(self._most_at_once), **(more or {})}
         env["PATH"] = os.pathsep.join([str(programs or python_of(self.folder / FOLDER).parent), os.environ.get("PATH", "")])
         for argv in commands:
             if self._cancelled or self._stopped:

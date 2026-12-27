@@ -46,15 +46,12 @@ def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tup
 def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, modules: Iterable[str]) -> dict[str, str]:
     """What to install for each of `modules`, with the versions the project asks for; without those it names nowhere. `folder`:
     where the Python project is, `root` or below it."""
-    places = [folder, *(each for each in folder.parents if each.is_relative_to(root))]  # uv reads its settings in those above too
-    ci, others = _texts(root, _CI), [_texts(place, _REQUIREMENTS) for place in places]
-    if ci is None or None in others or any(map(_has_its_own_index, places)) or sum(len(_INSTALLS.findall(text)) for text in ci) > _MOST_COMMANDS:
-        return {}
-    if _uses_another_index([*(_without_own_wheel(text, project.name) for text in ci), *itertools.chain.from_iterable(others)]):
+    ci = _ci_of_pypi(root, folder, project)
+    if ci is None:
         return {}
     wanted = {canonical(_CALLED.get(module, module)): module for module in modules}
     needs = [*(need for _place, need in needs_named(folder, project)), *itertools.chain.from_iterable(map(_installed_by, ci))]
-    elsewhere = {name_in(need) for need in needs if "@" in need}.union([canonical(project.name)], *map(_sources, places))
+    elsewhere = {name_in(need) for need in needs if "@" in need}.union([canonical(project.name)], *map(_sources, _places(root, folder)))
     found: dict[str, str] = {}
     for need in needs:
         name = name_in(need)
@@ -62,6 +59,29 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
         if module is not None and module not in found and name not in elsewhere and (asked := _plain(need)):
             found[module] = asked
     return {module: found[module] for module in wanted.values() if module in found}
+
+
+def builders_with(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, lacking: tuple[str, ...], name: str) -> tuple[str, ...]:
+    """What to install so that Meson or CMake finds the program `name`: all that builds the project and its environment is `lacking`,
+    when one of these brings it, going by their names. () otherwise."""
+    wanted = canonical(name)
+    brings = [each for each in map(name_in, lacking) if each == wanted or each.startswith(f"{wanted}-")]
+    asked = tuple(map(_plain, lacking))
+    return asked if brings and all(asked) and _ci_of_pypi(root, folder, project) is not None else ()
+
+
+def _places(root: pathlib.Path, folder: pathlib.Path) -> list[pathlib.Path]:
+    return [folder, *(each for each in folder.parents if each.is_relative_to(root))]  # uv reads its settings in those above too
+
+
+def _ci_of_pypi(root: pathlib.Path, folder: pathlib.Path, project: PythonProject) -> list[str] | None:
+    """The files of the project's CI; None when its packages may come from another index than PyPI."""
+    places = _places(root, folder)
+    ci, others = _texts(root, _CI), [_texts(place, _REQUIREMENTS) for place in places]
+    if ci is None or None in others or any(map(_has_its_own_index, places)) or sum(len(_INSTALLS.findall(text)) for text in ci) > _MOST_COMMANDS:
+        return None
+    texts = [*(_without_own_wheel(text, project.name) for text in ci), *itertools.chain.from_iterable(others)]
+    return None if _uses_another_index(texts) else ci
 
 
 def _installs_own_wheel(command: str, name: str) -> bool:

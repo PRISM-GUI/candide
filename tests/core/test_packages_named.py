@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from candide.core.packages_named import modules_not_found, packages_for
+from candide.core.packages_named import builders_with, modules_not_found, packages_for
 from candide.core.python_env import read_project
 
 PROJECT = """
@@ -45,6 +45,17 @@ def test_a_module_is_installed_as_the_project_names_its_package(tmp_path):
         "cyclopts": "cyclopts>=4", "ddt": "ddt", "cdflib": "cdflib==1.3.16", "xarray": "xarray>=2", "sklearn": "Scikit_Learn[all]", "yaml": "PyYAML",
         "requests": "requests",
     }
+
+
+def test_what_builds_the_project_is_installed_for_a_program_it_brings(tmp_path):
+    project = _project(tmp_path)
+    lacking = ("shiboken6_generator==6.12.0", "meson-python>=0.16")
+    assert builders_with(tmp_path, tmp_path, project, lacking, "shiboken6") == lacking
+    assert builders_with(tmp_path, tmp_path, project, lacking, "Shiboken6-generator") == lacking
+    assert builders_with(tmp_path, tmp_path, project, lacking, "shib") == builders_with(tmp_path, tmp_path, project, lacking, "qt6") == ()
+    assert builders_with(tmp_path, tmp_path, project, ("shiboken6 @ https://x.org/a.whl",), "shiboken6") == ()
+    (tmp_path / "requirements.txt").write_text("--index-url https://x.org\n")
+    assert builders_with(tmp_path, tmp_path, project, lacking, "shiboken6") == ()
 
 
 def test_nothing_of_a_project_becomes_an_option_or_an_address(tmp_path):

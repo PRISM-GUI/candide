@@ -65,7 +65,11 @@ def test_a_package_that_builds_itself_again_when_imported_keeps_its_builders(tmp
     kept = ["--no-build-isolation-package", "demo"]
     into = ["uv", "pip", "install", "--python", ".venv"]
     assert creation(tmp_path, found, uv="uv", with_=("dev",)) == [["uv", "venv", ".venv"], [*into, *builders], [*into, *kept, "-e", ".[dev]"]]
-    assert len(creation(tmp_path, found, uv="uv", itself=False)) == 2
+    assert creation(tmp_path, found, uv="uv", itself=False)[1] == [*into, *builders]  # Meson builds it in its folder too
+    assert len(creation(tmp_path, found, uv="uv", itself=False)) == 3
+    scikit = _project(tmp_path, MESON.replace("mesonpy", "scikit_build_core.build"))
+    assert creation(tmp_path, scikit, uv="uv")[1:] == [[*into, *builders[:2]], [*into, "-e", "."]]
+    found = _project(tmp_path, MESON)
     _made, first, then = creation(tmp_path, found, uv=None)
     assert first[4:] == ["install", *builders] and then[4:] == ["install", "--no-build-isolation", "-e", "."]
     python = tmp_path / ".venv" / "bin" / "python"
@@ -78,6 +82,17 @@ def test_a_package_that_builds_itself_again_when_imported_keeps_its_builders(tmp
         ["uv", "pip", "install", "--python", ".venv", *builders],
         ["uv", "sync", "--inexact", "--extra", "dev", *kept],
     ]
+
+
+def test_a_package_meson_builds_takes_no_more_of_the_computer_than_other_builds(tmp_path):
+    found, python = _project(tmp_path, MESON), tmp_path / "python"
+    limit = ["--config-settings-package", "demo:compile-args=-j4"]
+    assert creation(tmp_path, found, uv="uv", most=4)[-1][5:9] == [*limit, *("--no-build-isolation-package", "demo")]
+    assert "--config-settings=compile-args=-j4" in creation(tmp_path, found, uv=None, most=4)[-1]
+    assert installing_itself(python, found, uv="uv", most=4)[-1][5:7] == limit
+    assert not any("compile-args" in str(each) for each in creation(tmp_path, _project(tmp_path, PACKAGE), uv="uv", most=4))
+    (tmp_path / "uv.lock").touch()
+    assert limit[1] in creation(tmp_path, _project(tmp_path, MESON), uv="uv", most=4)[-1]
 
 
 def test_without_uv_another_python_of_this_computer_makes_it(tmp_path, monkeypatch):

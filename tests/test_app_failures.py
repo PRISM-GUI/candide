@@ -106,6 +106,16 @@ def test_the_library_that_a_build_lacks_is_offered_as_a_command_to_read(window, 
         assert window.fl_build_text.value.startswith("The build failed")
 
 
+def test_a_program_that_comes_with_a_package_is_installed_in_the_projects_environment(window, monkeypatch):  # noqa: F811
+    if window._python is None:
+        pytest.skip("no Python plugin here")
+    monkeypatch.setattr(window._python, "bringing", lambda name: "uv pip install --python .venv shiboken6_generator" if name == "shiboken6" else "")
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "meson setup build", "build", "error", "meson.build:9:9: ERROR: Program 'shiboken6' not found or not executable")
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == "shiboken6 is not found: uv pip install --python .venv shiboken6_generator"
+
+
 def test_an_agents_own_failure_is_not_offered(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         caller = CALLER.set(1)

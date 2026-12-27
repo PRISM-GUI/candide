@@ -124,9 +124,11 @@ class FailureSide:
     def _lacks(self, lines: list[str]) -> str:
         """The library that the build looked for, if that is why it failed."""
         library = missing_library(lines[-_LAST:])
-        self._gets = library and command_for(library, package_manager()) or ""
+        python = self.w._python
+        ours = python.bringing(library.name) if library and python is not None else ""
+        self._gets = ours or (library and command_for(library, package_manager())) or ""
         self.w.fl_build_lacks.value = bool(self._gets) and prism.has_terminal
-        return f"{library.name} is not found: {self._gets or 'install its development files'}" if library else ""
+        return f"{library.name} is not found: {self._gets or ('install it' if library.kind == 'program' else 'install its development files')}" if library else ""
 
     def _said(self, what: str) -> str:
         """The tool's last lines hide the error above them."""

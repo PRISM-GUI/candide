@@ -30,12 +30,17 @@ CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:233 
         (["/usr/bin/ld: cannot find -lcfitsio: No such file"], Missing("cfitsio", "library"), "apt", None),
         (["src/a.c:3:10: fatal error: curl/curl.h: No such file or directory"], Missing("curl", "header"), "dnf", "sudo dnf install libcurl-devel"),
         (["a.cpp:1:10: fatal error: 'Eigen/Dense' file not found"], Missing("eigen3", "header"), "apt", "sudo apt install libeigen3-dev"),
+        (["Program shiboken6 found: NO", "", "a/meson.build:14:11: ERROR: Program 'shiboken6' not found or not executable"], Missing("shiboken6", "program"), "dnf", "sudo dnf install /usr/bin/shiboken6"),
+        (["meson.build:4:0: ERROR: Program 'shiboken6' not found or not executable"], Missing("shiboken6", "program"), "apt", None),
+        (["meson.build:4:0: ERROR: Program 'swig' not found or not executable"], Missing("swig", "program"), "brew", "brew install swig"),
+        (["CMake Error at CMakeLists.txt:5 (find_program):", "  Could not find FLEX using the following names: flex, flex++"], Missing("flex", "program"), "apt", "sudo apt install flex"),
+        (["meson.build:4:0: ERROR: Program 'tools/gen.py' not found or not executable"], None, "dnf", None),
         (["The following required packages were not found:", "", "   - gtk4", ""], Missing("gtk4", "pkgconfig"), "pacman", "sudo pacman -S gtk4"),
     ],
 )
 def test_the_library_a_build_lacks_and_how_to_get_it(lines, library, manager, command):
     assert missing_library(lines) == library
-    assert command_for(library, manager) == command
+    assert (library and command_for(library, manager)) == command
 
 
 @pytest.mark.parametrize(

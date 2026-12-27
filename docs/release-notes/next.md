@@ -86,6 +86,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A build that runs out of memory says so, and one click builds again with fewer files at once.
 - In a container, "As the free memory allows" and the Monitor count the memory and the processors the container has, not the whole machine's.
 - CMake with Makefiles no longer compiles every file at the same time: as many as there are processors.
+- The Python environment of a package that Meson or CMake builds has what builds it too, a generator of bindings say, so that the Meson and CMake panels can
+  build it. A program that the build does not find is named with the command that installs it.
 - A build that fails because a Python package is missing offers to install it, or to use the project's environment when CMake was set up with another Python.
 - When a `meson.build` or `CMakeLists.txt` changes after the build was set up (you edited it, or pulled), one line offers to configure again. Until then C and C++ files may show old errors. A build does it too. A file that the build does not compile says so, when it has errors.
 - **Meson and CMake panels.** The build folder in use and how it is set up are at the top. Programs come first in the targets, with buttons to
@@ -151,7 +153,7 @@ Not released yet. It needs prism-gui 0.1.18.
   With several clocks, a path of each is offered, the nearest to its limit first, and those between clocks and to the pins.
   Nearly every cell leads to the code: logic whose line the synthesis forgot leads to that of the register it feeds.
   Each build says what it changed since the one before: cells by module, and the speed of the clock.
-- **Builds.** "As the free memory allows" for the files compiled at once. A long build ends with the two files that took the most.
+- **Builds.** "As the free memory allows" for the files compiled at once. The setting holds for a Python package that is compiled as its environment is made, too. A long build ends with the two files that took the most.
 - **XML and SVG files** have an outline of their elements, and xmllint formats them.
 - A right click on a diagram acts on what is under the pointer, not on what was chosen before.
 - **A missing library is named with the command that installs it** when the compiler lacks its header or the linker the library itself, as when Meson or
