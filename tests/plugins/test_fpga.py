@@ -331,3 +331,14 @@ def test_the_names_of_values_come_from_a_package_and_an_included_file(tmp_path, 
     core = new_core(tmp_path)
     fpga.activate(core)
     assert core.commands.run("fpga.value_names", signals=["a.state"]) == {"a.state": {0: "IDLE", 1: "RUN", 3: "LAST"}}
+
+
+def test_a_design_with_nothing_to_run_nor_to_load_says_so(project):
+    for name in ("fpga.toml", "test/counter_tb.vhd"):
+        (project / name).unlink()
+    (project / "src/counter.vhd").write_text("entity counter is\nport (clk : in bit);\nend entity;\n")
+    commands = _core(project).commands
+    with pytest.raises(ValueError, match="no test bench yet: Run > New Test Bench writes a first one"):
+        commands.run("fpga.test")
+    with pytest.raises(ValueError, match="nothing to build: no test bench yet, and no board, which Build > Board\u2026 chooses"):
+        commands.run("fpga.build")

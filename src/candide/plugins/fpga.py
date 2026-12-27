@@ -505,6 +505,9 @@ class FpgaPlugin(BuildPlugin):
         """Compile every test bench with what it tests, without running it, and make the bitstream when the project names a
         board; errors and warnings become facts."""
         project, found = self._project()
+        in_python = library_of(self._root, read_python_project(self._root))
+        if not found and not project.board and not in_python:
+            raise FpgaError("nothing to build: no test bench yet, and no board, which Build > Board\u2026 chooses")
         started, runs = time.monotonic(), []
         for bench in found:
             runs.append(self._run(project, bench, whole=False))
@@ -514,7 +517,7 @@ class FpgaPlugin(BuildPlugin):
         plan = self._plan(project) if project.board and goes_on else None
         if plan is not None:
             runs.append(self._make(plan))
-        elif goes_on and library_of(self._root, read_python_project(self._root)):
+        elif goes_on and in_python:
             runs.append(self._run_steps(self._reading(project, _TRIED).before))
         return self._built(project, runs, started, plan)
 
@@ -742,6 +745,8 @@ class FpgaPlugin(BuildPlugin):
 
     def _test(self, names: list[str]) -> RunResult:
         project, found = self._project()
+        if not found and not names:
+            raise FpgaError(self._no_bench())
         chosen = self._chosen(found, names)
         runs, results = [], []
         for bench, tests in chosen:
