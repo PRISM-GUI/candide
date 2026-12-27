@@ -100,7 +100,7 @@ def test_the_instructions_are_offered_only_for_a_debugger_that_shows_them():
 def test_what_goes_together_is_one_submenu_unless_the_project_has_one_of_it():
     run = menus.prism_items(menus.RUN_MENU, {}, {"file", "cpp"})
     (profile,) = [item for item in run if item != "-" and item["text"] == "Profile"]
-    assert [item["text"] for item in profile["items"]] == ["Profile File", "Profile a Running Program\u2026", "Profile Compile Time"]
+    assert [item["text"] for item in profile["items"]] == ["Time It\u2026", "Profile File", "Profile a Running Program\u2026", "Profile Compile Time"]
     alone = (menus.Group("More", (menus.Item("One", "x.one"), menus.Item("Two", "x.two", needs="cpp"))),)
     assert [item["text"] for item in menus.prism_items(alone, {}, ())] == ["One"]
 

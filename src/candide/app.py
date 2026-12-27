@@ -129,6 +129,7 @@ from candide.ui.own_commands_window import OwnCommandsSide
 from candide.ui.rst_pages import RstPages, is_rst
 from candide.ui.run_window import RunSide
 from candide.ui.struct_layout_side import StructLayoutSide
+from candide.ui.timing_tab import COMMAND as _TIME, HOW as TIMING_HOW, TIMING_KEY, TimingRows, TimingSide
 from candide.ui.unbuilt_file import UnbuiltFile
 from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
 from candide.ui.window_commands import register_window_commands
@@ -208,7 +209,7 @@ _CHOOSE_SERVER = "language.choose_server"
 _INSTALL_SERVER = "language.install_server"
 _UPDATE_SERVERS = "language.update_servers"
 # these two set the status themselves, on the UI thread, when they switch servers
-_SETS_OWN_STATUS = (_CHOOSE_SERVER, _WINDOW_PICTURE)
+_SETS_OWN_STATUS = (_CHOOSE_SERVER, _WINDOW_PICTURE, _TIME)
 _INSTALLED = {_INSTALL_SERVER: "The language server is installed", "debug.install_adapter": "The debugger is installed"}
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
@@ -263,7 +264,7 @@ def highlight_of(core: Core, path: str) -> str:
 # The tools that open as a tab among the files.
 _TOOL_TITLES = {
     START_KEY: "Start", TRENDS_KEY: "Trends", MODULES_KEY: "Module map", ASSEMBLY_KEY: "Assembly", WAVES_KEY: "Waves",
-    BLOCKS_KEY: "Block Diagram", CHIP_KEY: "Chip", PROFILE_KEY: "Profile", WINDOW_KEY: "Window",
+    BLOCKS_KEY: "Block Diagram", CHIP_KEY: "Chip", PROFILE_KEY: "Profile", TIMING_KEY: "Time", WINDOW_KEY: "Window",
 }
 
 
@@ -492,6 +493,7 @@ class _Window(prism.Model):
         self._chip = ChipSide(self)
         self._profile = ProfileSide(self)
         self._window_tab = WindowSide(self)
+        self._timing = TimingSide(self)
         self._runs = RunSide(self)
         self._own_commands = OwnCommandsSide(self)
         self._watched_runs = FindErrorsSide(self)
@@ -1635,6 +1637,8 @@ class _Window(prism.Model):
             self._profile.choose_sizes()
         elif label == "Stack of a Program\u2026":
             self._profile.choose_stack()
+        elif label == "Time It\u2026":
+            self._timing.choose()
         elif label == "Show Its Window\u2026":
             self._window_tab.choose()
         elif label == "Simulate":
@@ -2283,6 +2287,9 @@ class _Window(prism.Model):
             return
         if path == WINDOW_KEY:
             self._window_tab.build(vb)
+            return
+        if path == TIMING_KEY:
+            self._timing.build(vb)
             return
         if is_page_key(path) or is_value_key(path):
             self._file_pages.build_tab(vb, path)
@@ -3160,6 +3167,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     used = ProgramTable()
     trends = TrendRows()
     timed = FunctionRows()
+    times_taken = TimingRows()
     parts, steps, uses = part_rows(), step_rows(), use_rows()
     signals = SignalTree()
     matrix = MatrixRows()
@@ -3420,6 +3428,15 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ch_has_paths = prism.field(False)
         ch_uses_source = uses
         ch_uses = prism.table_field(uses)
+        ti_title = prism.label("", tooltip=TIMING_HOW)
+        ti_beside = prism.label("Compared with")
+        ti_before = prism.choice([], tooltip="A time measured before: the last one, or one at another commit")
+        ti_again = prism.button("Time Again", primary=False)
+        ti_said = prism.label("", wrap=True)
+        ti_has_said = prism.field(False)
+        ti_there = prism.field(False)
+        ti_rows_source = times_taken
+        ti_rows = prism.table_field(times_taken)
         wn_title = prism.label("", tooltip="Wheel: zoom, drag: move, double click: real size")
         wn_each_save = prism.checkbox(True, "After each save", tooltip="Builds and draws it again when a file of the project is saved")
         wn_again = prism.button("Draw Again", primary=False)

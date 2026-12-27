@@ -88,6 +88,7 @@ _ALSO = {
     "Profile File": "performance slow",
     "What Fills a Program\u2026": "size flash ram memory map bloat",
     "Stack of a Program\u2026": "depth overflow task",
+    "Time It\u2026": "benchmark bench how fast speed duration hyperfine compare commit faster slower",
     "Show Its Window\u2026": "prism preview gui screenshot picture interface",
     "Problems": "errors warnings diagnostics",
 }

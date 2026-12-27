@@ -138,6 +138,18 @@ write; "When each step ran" shows them along time, a row for each level. A `.fol
 write. The last ten profiles are kept in `.candide/profiles`. Agents measure with `run.profile_file` and `run.profile_target`, once you agree,
 and read `run.hottest`.
 
+## Is it faster?
+
+"Run > Profile > Time It…" runs the shown file again and again, or a program of the build that you pick, and says in the Time tab how long it takes: the middle one of
+all runs. The table has the time before beside it, and what changed: "1.8× faster", "3% slower", or "about the same" when chance could make it, or it is less than 5%:
+a computer is that much faster or slower from one minute to the next. So: time it,
+change the code, "Time Again". Each time is kept in `.candide` with its commit, and "Compared with" chooses another one, such as that of the commit you started from.
+
+A program made with a benchmark library has a line for each of its benchmarks: Google Benchmark, nanobench, Criterion, Rust's own and Go's. An interpreter or a
+program that starts slowly hides a small difference: time what does the work many times, in a benchmark. Close what keeps the machine busy first.
+
+An agent has it as `run.time` and `run.timings`, once you agree.
+
 ## The window of a PRISM program
 
 "Run > Show Its Window…" shows, beside the code, the window of a program made with [PRISM](https://prism-gui.readthedocs.io): the Python file that is shown when it

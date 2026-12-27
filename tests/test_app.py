@@ -3837,6 +3837,7 @@ def test_the_run_menu_lists_its_entries():
         "Find Memory Errors\u2026",
         "Prove Assertions",
         "New Test Bench",
+        "Time It…",
         "Profile File",
         "Profile Target…",
         "Profile a Running Program…",

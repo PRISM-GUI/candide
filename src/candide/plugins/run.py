@@ -469,9 +469,11 @@ class RunPlugin:
 
 def activate(core: Core):
     from candide.plugins.profiling import Profiler  # they are made of this one
+    from candide.plugins.timing import Timing
     from candide.plugins.window_pictures import WindowPictures
 
     run = core.programs = RunPlugin(core)
     core.profiler = Profiler(core, run)
     WindowPictures(core, run)
+    Timing(core, run)
     return run.cancel_running

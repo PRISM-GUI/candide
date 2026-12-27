@@ -25,6 +25,8 @@ Not released yet. It needs prism-gui 0.1.18.
   programs it also says how many instructions the processor did in a cycle, the branches it guessed wrong and the cache misses; and each new profile, how much faster it is than the one before.
 - **What fills a program, and how deep its stack goes**: two items of the Run menu show, in the Profile tab, the bytes of each section, folder, file and
   function, for the flash and the RAM of a microcontroller, and the deepest calls of `main`, of each task and interrupt.
+- **Is it faster?** "Run > Profile > Time It…" runs a program many times, says how long it takes and whether a change made it faster than the time before, or than at another
+  commit; each benchmark of Google Benchmark, nanobench, Criterion, Rust or Go has its own line.
 - **The window of a PRISM program beside its code**, in C++ or Python, drawn again after each save: "Run > Show Its Window…", at another size or
   in the light or dark theme too. An agent can look at it too.
 - **Candide opens again at the size and place you left it**, and larger the first time.

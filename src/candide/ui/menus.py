@@ -213,6 +213,7 @@ RUN_MENU = (
     Group(
         "Profile",
         (
+            Item("Time It\u2026", "window.time_it", needs="runs"),
             Item("Profile File", "window.profile_file", needs="file"),
             Item("Profile Target\u2026", "window.profile_target", needs="perf"),
             Item("Profile a Running Program\u2026", "window.profile_running"),
@@ -503,6 +504,7 @@ _NOT_IN_MENUS = {
     "run.profile_compiling": "Timing the compiler",
     "run.sizes": "Reading what fills a program",
     "run.window_picture": "Drawing the window",
+    "run.time": "Timing a program",
     "run.open_profile": "Reading the profile",
 }
 
