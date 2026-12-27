@@ -206,13 +206,13 @@ def stopped_elsewhere():
 pid = os.fork()
 if pid == 0:
     busy(0.3)
-    threading.Thread(target=stopped_elsewhere, daemon=True).start()
     if {closes}:
         os.closerange(3, 100)
     read, write = os.pipe()
     os.write(write, b"its own")
     time.sleep(0.1)
     print(os.read(read, 100), flush=True)
+    threading.Thread(target=stopped_elsewhere, daemon=True).start()
     os.read(read, 1)
 threading.Timer(8, lambda: os.kill(pid, signal.SIGKILL)).start()
 print(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), flush=True)
@@ -227,6 +227,18 @@ def test_a_copy_stopped_just_before_it_waits(tmp_path, closes):
     assert done.stdout.splitlines()[0] == "b'its own'"
     if not closes:
         assert done.stdout.splitlines()[1] == "-15" and _row(profile, "busy").own > 0.2
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork")
+def test_the_sampler_s_own_file_is_at_a_number_no_other_takes():
+    read, write = os.pipe()
+    high = candide.sampler._out_of_the_way(read)
+    others = os.pipe()
+    assert high >= 200 and read in others and os.get_inheritable(high) is False
+    os.write(write, b"x")
+    assert os.read(high, 10) == b"x"
+    for end in (high, write, *others):
+        os.close(end)
 
 
 MANY_POOLS = """

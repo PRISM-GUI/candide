@@ -271,6 +271,7 @@ def _on_stop(number, _frame):
 
 _heard = None  # a pipe where Python writes each signal as it comes: its two ends, and which file it is
 _to_stop = False
+_HIGH = 200  # a Mac allows 256 files
 
 
 def _hear_stop():
@@ -287,11 +288,23 @@ def _hear_stop():
     if ours is not None and _is_pipe(ours):  # the other process's
         os.close(ours[0])
         os.close(ours[1])
-    read, write = os.pipe()
+    read, write = map(_out_of_the_way, os.pipe())
     for end in (read, write):
         os.set_blocking(end, False)
     signal.set_wakeup_fd(write, warn_on_full_buffer=False)
     _heard = read, write, os.fstat(read).st_ino
+
+
+def _out_of_the_way(end):
+    """At a number the program's next files do not take: it may close this one at any time, and one of its own that took the
+    number between the look and the read would lose what is written in it."""
+    import fcntl  # not on Windows, where nothing is heard
+
+    with contextlib.suppress(OSError, ValueError):  # fewer files allowed: it stays where it is
+        high = fcntl.fcntl(end, fcntl.F_DUPFD_CLOEXEC, _HIGH)
+        os.close(end)
+        return high
+    return end
 
 
 def _is_pipe(heard):
