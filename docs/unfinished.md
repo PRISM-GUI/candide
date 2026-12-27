@@ -218,6 +218,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   the debugger is chosen as for Fortran.
 - Go: delve was tried by hand on Linux, never on macOS nor Windows; the tests use another adapter. The times of a benchmark are read by "Time It…" only, not kept in Trends.
   Several modules without a go.work are built and tested one at a time; one further than two folders down is not seen. A test whose name is made by a program shows after a run.
+- QML: tried on Linux with Qt 6.12, on small projects of pages alone. The mistakes in its JavaScript are the server's; it is not debugged, and the server is not told the build folder.
 - JavaScript and TypeScript: the debugger was tried with node, vitest 5 and jest 30, on Linux: not on macOS, not with pnpm, yarn or
   bun, nor in a browser. On Windows it is refused: js-debug would listen where the computer's other users can reach it and run programs as
   you; it needs a named pipe that only the user can open, which node does not make. Candide does not say when a newer js-debug than the one it knows is out. A folder has one build system: beside

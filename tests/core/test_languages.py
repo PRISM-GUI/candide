@@ -21,11 +21,11 @@ def test_each_language_has_its_files():
     languages = Languages.load_builtin()
     named = {path: languages.for_path(path).name for path in (
         "src/main.rs", "a.f90", "a.F", "a.ts", "a.jsx", "a.go", "a.sh", "a.tex", "a.yml", "a.json", "Cargo.toml",
-        "sub/CMakeLists.txt", "meson.build", "a.h", "icon.svg", "docker/Dockerfile", "Dockerfile-base", ".gitpod.Dockerfile", "Containerfile",
+        "sub/CMakeLists.txt", "meson.build", "a.h", "icon.svg", "docker/Dockerfile", "Dockerfile-base", ".gitpod.Dockerfile", "Containerfile", "Main.qml",
     )}
     assert list(named.values()) == [
         "rust", "fortran", "fortran", "javascript", "javascript", "go", "shell", "latex", "yaml", "json", "toml",
-        "cmake", "meson", "cpp", "xml", "dockerfile", "dockerfile", "dockerfile", "dockerfile",
+        "cmake", "meson", "cpp", "xml", "dockerfile", "dockerfile", "dockerfile", "dockerfile", "qml",
     ]
 
 

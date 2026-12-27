@@ -13,6 +13,7 @@
 | YAML, JSON | yaml-language-server, vscode-json-language-server | the server, prettier | |
 | TOML | tombi | tombi | |
 | Dockerfiles, Containerfiles | docker-langserver | the server | "Run File" makes the image, with podman or docker |
+| QML | qmlls, from PySide6 or from Qt | the server | "Run File" shows the page in its window |
 | CMake's files | neocmakelsp | gersemi | |
 | Verilog, SystemVerilog | slang-server | verible | [simulation, boards](boards.md#fpga-modules) |
 | VHDL | vhdl_ls | `ghdl fmt` | [simulation, boards](boards.md#fpga-modules) |
@@ -36,6 +37,9 @@ servers fetch the schema a file names, the Dockerfiles' asks Docker Hub for the 
 
 Without texlab too, the list after `\ref{` offers the labels of the project's papers, after `\cite{` the keys of the bibliography with their titles, and
 after `\input{` or `\includegraphics{` the files. The Outline shows the sections.
+
+The QML server comes with PySide6, which Candide installs for itself (about 250 MB). With modules PySide6 has not, choose `qmlls`, that of the Qt on your PATH. "Run File" on a
+page takes the viewer of the project's PySide6, else that of an installed Qt, else Candide's. A module the project makes is known once it is built, by the `.qmlls.ini` CMake writes.
 
 "Run File" on a Dockerfile or Containerfile makes its image with podman or docker, in a folder you trust. The files it copies are looked for in its own folder,
 then in those above it: `docker/Dockerfile` that copies `src` is built from the project's folder. `images/base/Dockerfile` makes the image `base`, `docker/Dockerfile.dev` of `mango` makes `mango:dev`.

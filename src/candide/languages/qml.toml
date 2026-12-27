@@ -1,0 +1,19 @@
+name = "qml"
+display = "QML"
+patterns = ["*.qml"]
+members = ["."]
+
+[[servers]]
+name = "pyside6-qmlls"
+command = ["pyside6-qmlls", "--no-cmake-calls"]
+install = "PySide6-Essentials"
+trusted_only = true  # a .qmlls.ini names folders of modules, whose plugins it may load
+
+[[servers]]
+name = "qmlls"
+command = ["qmlls", "--no-cmake-calls"]
+get = "https://doc.qt.io/qt-6/qtqml-tooling-qmlls.html"
+trusted_only = true
+
+[[formatters]]
+name = "language server"

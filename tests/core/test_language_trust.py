@@ -47,7 +47,7 @@ def test_every_server_and_formatter_needs_trust_or_says_why_not():
     ("rust", "rust-analyzer"), ("fortran", "fortls"), ("go", "gopls"), ("latex", "texlab"), ("cmake", "neocmakelsp"), ("cmake", "gersemi"),
     ("javascript", "typescript-language-server"), ("javascript", "prettier"), ("yaml", "yaml-language-server"), ("yaml", "prettier"),
     ("json", "prettier"), ("toml", "tombi"), ("arduino", "arduino-language-server"), ("verilog", "slang-server"), ("vhdl", "vhdl_ls"),
-    ("dockerfile", "docker-langserver"),
+    ("dockerfile", "docker-langserver"), ("qml", "pyside6-qmlls"), ("qml", "qmlls"),
 ])
 def test_what_obeys_the_project_needs_trust(key):
     assert _programs()[key].trusted_only
