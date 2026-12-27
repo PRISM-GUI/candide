@@ -196,8 +196,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - latexindent was never run from Candide: only its documentation was read. texlab and neocmakelsp were, on small files. gopls and the TypeScript server were asked
   for the colours of names and for hints only. Nothing of this was tried on
   macOS or Windows.
-- Rust: a breakpoint was never seen to stop (the build machine forbids it): what is started, and with what, is tested. rust-gdb, gdb and
-  lldb-dap are tried in this order; how each shows a `Vec` or an `enum` was not looked at.
+- Rust: breakpoints, steps and panics were tried with rust-gdb on Linux only, not with lldb-dap from Candide. rustc puts `unwrap` before the first address of its line:
+  a breakpoint on such a line is passed over when it fails there (the stop at the panic shows the line).
 - Cargo: no time per test (stable cargo does not say it), no compile time per file in Trends. A benchmark is run, its times are
   not read; a file of tests with a harness of its own is one row, whatever it holds.
 - Cargo: the tests are found by reading the sources: one that a macro makes shows after the first run, and one under a `#[cfg]` that is off

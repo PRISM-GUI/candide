@@ -67,6 +67,8 @@ class Debugger:
     in_terminal: dict | None = None  # what the launch says more to have the program in a terminal; None: it cannot
     helper: str = ""  # "python", "gdb" or "lldb": its console runs Python, which can write a large value to a file (candide.debug_helper)
     needs: str = ""  # another program, which `command` only starts
+    # What the adapter does not know the language calls as a program goes wrong: its reason to stop, to the `label` of the box and the `function`.
+    stops: dict[str, dict[str, str]] = field(default_factory=dict)
 
     @property
     def installable(self) -> bool:

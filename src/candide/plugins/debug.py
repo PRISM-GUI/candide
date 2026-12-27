@@ -660,6 +660,7 @@ class DebugPlugin:
             helper=adapter.helper,
             waits=waits,
             stop_at=stop_at,
+            stops=adapter.stops,
             **({"registers_at": functools.partial(registers_at, chip)} if on_board else {}),
         )
         self._session, self._on_board, self._joined, self._ending = session, on_board, joined, None

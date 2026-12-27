@@ -32,7 +32,7 @@ def wait_for(condition, seconds=10.0):
 
 
 class Rig:
-    def __init__(self, tmp_path, argv=None, env=None, launch=None):
+    def __init__(self, tmp_path, argv=None, env=None, launch=None, **more):
         self.root = tmp_path
         self.log = tmp_path / "dap.log"
         self.breakpoints = Breakpoints()
@@ -49,6 +49,7 @@ class Rig:
             self.states.append,
             self.output.extend,
             exception_filters=self.filters,
+            **more,
         )
 
     @property
@@ -928,6 +929,38 @@ def test_changing_a_filter_while_the_program_is_stopped_sends_them_again(rig):
 
     wait_for(lambda: len(_sent_filters(r)) == 2)
     assert _sent_filters(r)[-1] == ["raised", "uncaught"]
+
+
+PANIC = {"panic": {"label": "Rust panics", "function": "rust_panic"}}
+
+
+def _functions_sent(r):
+    return [[each["name"] for each in q["arguments"]["breakpoints"]] for q in r.requests if q["command"] == "setFunctionBreakpoints"]
+
+
+def test_a_panic_stops_in_the_function_it_calls_beside_the_adapters_own_filters(rig):
+    r = rig(env={**FILTERS, "FAKE_DAP_CAPS": "supportsFunctionBreakpoints", "FAKE_DAP_HIT": "900"}, stops=PANIC)
+    r.session.start()
+    r.wait_status("paused")
+
+    assert [(each.id, each.label, each.default) for each in r.filters.offered()][0] == ("panic", "Rust panics", True)
+    assert _functions_sent(r) == [["rust_panic"]] and _sent_filters(r) == [["uncaught"]]
+    assert "(panic)" in r.last().text
+
+    r.filters.toggle("panic")
+    r.session.set_exception_filters()
+
+    wait_for(lambda: len(_functions_sent(r)) == 2)
+    assert _functions_sent(r)[-1] == [] and _sent_filters(r) == [["uncaught"]]
+
+
+def test_an_adapter_without_function_breakpoints_offers_no_panics(rig):
+    r = rig(stops=PANIC)
+    r.session.start()
+    r.wait_status("paused")
+
+    assert r.filters.offered() == []
+    assert not {"setFunctionBreakpoints", "setExceptionBreakpoints"} & {*r.commands()}
 
 
 def test_an_exception_stop_shows_the_id_and_description_the_adapter_gives(rig):

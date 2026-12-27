@@ -9,8 +9,9 @@ import re
 import signal
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
+from types import MappingProxyType
 
 from candide.core.ansi import with_colours
 from candide.core.breakpoints import Breakpoint, Breakpoints
@@ -83,10 +84,12 @@ class DebugSession:
         waits: Callable[[int], None] | None = None,
         stop_at: tuple[str, int] | None = None,
         registers_at: Callable[[int, int], str] = lambda _address, _size: "",
+        stops: Mapping[str, Mapping[str, str]] = MappingProxyType({}),
     ):
         """`waits`: told the port of this machine where the adapter waits for the program to connect. `stop_at`: a line to stop at once, as well as
         at the breakpoints. `in_terminal`: starts the program for an adapter that was asked to have it there. `reads_only`: no expression but what
-        the user types changes anything, whoever wrote it and when. `registers_at`: what of a board's chip has registers among these bytes."""
+        the user types changes anything, whoever wrote it and when. `registers_at`: what of a board's chip has registers among these bytes. `stops`: the
+        functions to stop in, by why the program is in them (see `Debugger.stops`)."""
         self._argv, self._cwd, self._env = argv, cwd, env
         self._request, self._arguments = _launch_request(launch)
         self._is_crash = "coreFile" in self._arguments  # what is left of a program that ended: nothing runs again
@@ -120,6 +123,9 @@ class DebugSession:
         self._sent: dict[str, dict] = {}  # the last request of each file, to send none twice
         self._asked: dict[int, tuple[str, int]] = {}  # an adapter's breakpoint id -> (file, line)
         self._sent_filters: list[str] | None = None  # the filters the adapter has, to send none twice
+        self._stops_in = stops
+        self._sent_stops: list[str] = []  # those of `stops` the adapter has
+        self._stop_ids: dict[int, str] = {}  # an adapter's breakpoint id -> why the program is in that function
         self._memory = ProgramMemory(self, helper, lambda ability: self._capabilities.get(ability), registers_at)
         self._temporary = stop_at  # run to cursor's breakpoint: never saved or shown
 
@@ -357,7 +363,10 @@ class DebugSession:
     def _start(self) -> None:
         client = {**_CLIENT, "supportsRunInTerminalRequest": self._in_terminal is not None}
         self._capabilities = self._client.request("initialize", client).result(_TIMEOUT)
-        self._filters.offer(_offered_filters(self._capabilities))
+        if not self._capabilities.get("supportsFunctionBreakpoints") or self._is_crash:
+            self._stops_in = {}
+        own = [ExceptionFilter(why, each["label"], True) for why, each in self._stops_in.items()]
+        self._filters.offer([*own, *_offered_filters(self._capabilities)])
         launched = self._client.request(self._request, self._arguments)
         launched.add_done_callback(lambda _future: self._initialized.set())  # a refusal ends the wait
         if not self._initialized.wait(_TIMEOUT if self._waits is None else _CONNECTED_IN):
@@ -396,14 +405,27 @@ class DebugSession:
         return {}
 
     def _send_exception_filters(self) -> None:
-        if not self._filters.offered():
-            return
-        enabled = self._filters.enabled()
-        if enabled == self._sent_filters:
+        wanted = self._filters.enabled()
+        self._send_stops([why for why in wanted if why in self._stops_in])
+        enabled = [each for each in wanted if each not in self._stops_in]
+        if enabled == self._sent_filters or all(each.id in self._stops_in for each in self._filters.offered()):
             return
         try:
             self._client.request("setExceptionBreakpoints", {"filters": enabled}).result(_TIMEOUT)
             self._sent_filters = enabled
+        except AdapterEnded:
+            raise
+        except DapError as error:
+            self._note(f"Exception breakpoints refused: {error}")
+
+    def _send_stops(self, wanted: list[str]) -> None:
+        if wanted == self._sent_stops:
+            return
+        try:
+            places = [{"name": self._stops_in[why]["function"]} for why in wanted]
+            answer = self._client.request("setFunctionBreakpoints", {"breakpoints": places}).result(_TIMEOUT)
+            self._stop_ids = {each["id"]: why for each, why in zip(answer.get("breakpoints") or [], wanted) if isinstance(each.get("id"), int)}
+            self._sent_stops = wanted
         except AdapterEnded:
             raise
         except DapError as error:
@@ -601,7 +623,8 @@ class DebugSession:
             return
         self._sizes.clear()
         self._thread = body.get("threadId", self._thread)
-        reason = body.get("reason", "")
+        why = next((self._stop_ids[each] for each in body.get("hitBreakpointIds") or [] if each in self._stop_ids), "")
+        reason = why or body.get("reason", "")
         threads = self._threads(self._thread, body.get("allThreadsStopped", True))
         self._stopped_threads = {each.id for each in threads if each.stopped}
         try:
@@ -614,10 +637,10 @@ class DebugSession:
             _LOGGER.debug("the stack could not be read", exc_info=True)
             frames, trouble = (), f": the stack could not be read: {error or type(error).__name__}"
         fault = self._fault_text(frames)
-        failed = self._is_crash or reason in ("exception", "signal") or bool(fault)
+        failed = self._is_crash or reason in ("exception", "signal") or bool(fault or why)
         first = self._first_to_look_at(frames, failed, failed or reason == "pause")
         where = f"{frames[first].path}:{frames[first].line + 1}" if frames and frames[first].path else ""
-        exception = fault or (self._exception_text(body, self._thread) if failed else "")
+        exception = fault or (self._exception_text(body, self._thread) if failed and not why else "")
         exception = exception or (self._signal_text(frames[0].id) if (self._is_crash or reason == "signal") and frames else "")
         changed = self._memory.changed(frames[0].id) if frames else ""
         detail = f": {exception or changed}" if exception or changed else ""

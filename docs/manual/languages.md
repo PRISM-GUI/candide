@@ -60,6 +60,9 @@ Python package written in Rust shows its Rust tests and its pytest ones together
 offers to build it (`maturin develop`). A file of tests with a harness of its own (`harness = false`) is one test. "Run Target…" lists the
 benchmarks too.
 
+The debugger stops where the program panics, a failing test too, and shows the line of the project. "Rust panics" in the Debug panel turns that off; do so
+for tests that must panic (`#[should_panic]`).
+
 rust-analyzer needs Rust's own sources: without them it shows errors where `println!` or `file!` are used, and there are none. Candide offers to
 install them when they are missing.
 

@@ -17,7 +17,8 @@ says ValueError: boom, the stopped event's text something else), FAKE_DAP_EXCEPT
 description), FAKE_DAP_EXIT_CODE (what the program exits with), FAKE_DAP_RUN_TO_BREAKS (a continue
 stops at the next breakpoint line instead of ending the program). A `restart` stops again at the
 breakpoint. FAKE_DAP_NO_EXITED (a continue sends `terminated` without `exited`),
-FAKE_DAP_BAD_EXCEPTION_INFO (`exceptionInfo` answers with an id and a description that are no text).
+FAKE_DAP_BAD_EXCEPTION_INFO (`exceptionInfo` answers with an id and a description that are no text),
+FAKE_DAP_HIT (the breakpoint each stop is said to be at; those on functions are 900, 901...).
 
 A start that fails late: FAKE_DAP_LATE_REFUSAL (the launch is refused with this text, once configured),
 FAKE_DAP_NOTHING_THERE (it is said to work, and no program follows). FAKE_DAP_EVENTS_AFTER: seconds
@@ -223,6 +224,9 @@ class Adapter:
     def on_setExceptionBreakpoints(self, request):
         respond(request)
 
+    def on_setFunctionBreakpoints(self, request):
+        respond(request, {"breakpoints": [{"id": 900 + at, "verified": True} for at, _each in enumerate(request["arguments"]["breakpoints"])]})
+
     def on_exceptionInfo(self, request):
         description = os.environ.get("FAKE_DAP_EXCEPTION_TEXT", "boom")
         if os.environ.get("FAKE_DAP_BAD_EXCEPTION_INFO"):
@@ -240,6 +244,8 @@ class Adapter:
         one = bool(os.environ.get("FAKE_DAP_ONE_STOPPED"))
         thread = int(os.environ.get("FAKE_DAP_STEP_THREAD", "1")) if reason == "step" else 1
         extra = {"text": "ValueError (from the event)"} if reason == "exception" else {}
+        if hit := os.environ.get("FAKE_DAP_HIT"):
+            extra["hitBreakpointIds"] = [int(hit)]
         event("stopped", {"reason": reason, "threadId": thread, "allThreadsStopped": not one, **extra})
 
     def on_threads(self, request):

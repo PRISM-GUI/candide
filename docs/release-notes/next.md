@@ -140,6 +140,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - When a debug session ends, the program that serves the board to gdb ends with it. An emulator (QEMU) went on for ever, with a whole processor.
 - **Files compiled at once** can be fewer for one heavy project: see "The same, in this project" in the Settings window. When a build runs out of memory, the button that
   builds again with fewer sets it for that project only.
+- **The debugger stops where a Rust program panics**, a failing test too, on the project's own line. "Rust panics" in the Debug panel turns it off.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).
