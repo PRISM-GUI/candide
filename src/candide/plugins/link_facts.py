@@ -17,7 +17,7 @@ from candide.core.workspace import is_vendored
 from candide.plugins.linker_output import LinkError, Place, last_name, link_errors
 
 SOURCES = (".c", ".cc", ".cpp", ".cxx", ".c++", ".C", ".m", ".mm", ".ino", ".s", ".S", ".f90", ".F90", ".f")
-_BUILD_FILES = ("meson.build", "CMakeLists.txt", "Makefile", "makefile", "GNUmakefile", "sketch.yaml")
+BUILD_FILES = ("meson.build", "CMakeLists.txt", "Makefile", "makefile", "GNUmakefile", "sketch.yaml")
 _MOST_NAMES, _MOST_FILES, _MOST_BYTES = 50_000, 3_000, 1 << 20  # looked at, read, and of each
 _MOST_USES = 20
 _OBJECT_END = re.compile(r"\.(?:o|obj|lo)$")
@@ -81,7 +81,7 @@ class _Project:
     @functools.cached_property
     def _sources(self) -> list[str]:
         # simplify: walked at each build that fails to link. Upgrade: the workspace's own list, which this pure caller does not have.
-        return [path for path in _files(self._root, self._build) if path.endswith(SOURCES)][:_MOST_FILES]
+        return [path for path in files_of(self._root, self._build) if path.endswith(SOURCES)][:_MOST_FILES]
 
     def _text(self, path: str) -> list[str]:
         if path not in self._texts:
@@ -118,12 +118,12 @@ class _Project:
         folder = pathlib.PurePosixPath(program.replace("\\", "/"))
         name = re.escape(re.sub(r"^lib|\.(?:exe|elf|so[\d.]*|dylib|dll|a)$", "", folder.name))
         places = [parent.as_posix() for parent in (folder.parent, pathlib.PurePosixPath("."))]
-        for path in (f"{place}/{file}".removeprefix("./") for place in dict.fromkeys(places) for file in _BUILD_FILES):
+        for path in (f"{place}/{file}".removeprefix("./") for place in dict.fromkeys(places) for file in BUILD_FILES):
             if not is_own_file(self._root, path) or not (self._root / path).is_file():
                 continue
             made = re.compile(rf"(?:executable|library|module|target)\w*\s*\(\s*['\"]?{name}\b", re.IGNORECASE)
             return path, next((number for number, line in enumerate(self._text(path)) if name and made.search(line)), 0)
-        return _BUILD_FILES[0], 0
+        return BUILD_FILES[0], 0
 
 
 def _why_not_found(path: str, symbol: str) -> str:
@@ -134,7 +134,7 @@ def _why_not_found(path: str, symbol: str) -> str:
     return "defined here: is this file among the sources of the program?"
 
 
-def _files(root: pathlib.Path, build: pathlib.Path) -> Iterator[str]:
+def files_of(root: pathlib.Path, build: pathlib.Path) -> Iterator[str]:
     left = _MOST_NAMES
     for folder, folders, names in os.walk(root):
         inside = pathlib.Path(folder)

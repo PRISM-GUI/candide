@@ -1,5 +1,6 @@
 import importlib.metadata
 import json
+import os
 import shutil
 import time
 
@@ -13,9 +14,11 @@ from candide.core.facts import Facts
 from candide.core.languages import Language, Languages, Server
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
+from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, Workspace
 from candide.plugins import module_map
-from candide.plugins.cpp_lang import activate
+from candide.plugins.build_compilers import _is_foreign
+from candide.plugins.cpp_lang import _arguments, activate
 
 needs_clangd = pytest.mark.skipif(shutil.which("clangd") is None, reason="no clangd")
 
@@ -237,3 +240,32 @@ def test_how_a_structure_lies_in_memory(core, tmp_path):
     ]
     assert said[8].startswith("Inner: 4 bytes") and said[10] == "Child: 16 bytes, aligned on 8, 4 bytes unused\n  id: at 8: 4 bytes, then 4 bytes unused"
     assert "template" in said[11] and "Put the caret" in said[1]
+
+
+@pytest.mark.parametrize(
+    ("name", "foreign"),
+    [
+        ("arm-none-eabi-g++", True), ("sparc-rtems-gcc", True), ("aarch64-linux-gnu-gcc-14", True), ("x86_64-w64-mingw32-g++", True),
+        ("x86_64-redhat-linux-gcc", False), ("gcc-14", False), ("c++", False), ("clang++-22", False), ("my-tool", False),
+    ],
+)  # fmt: skip
+def test_a_compiler_for_another_machine_says_so_by_its_name(name, foreign):
+    assert _is_foreign(name, "x86_64-linux") == foreign
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the compiler is a script")
+def test_clangd_may_ask_the_cross_compiler_of_a_trusted_folder(core, tmp_path):
+    compiler = tmp_path.parent / f"{tmp_path.name}-tools" / "sparc-rtems-gcc"
+    compiler.parent.mkdir()
+    compiler.write_text("#!/bin/sh\n")
+    compiler.chmod(0o755)
+    folder = tmp_path / "b"
+    (folder / "meson-info").mkdir(parents=True)
+    said = {"host": {"c": {"exelist": ["ccache", str(compiler)]}, "cpp": {"exelist": ["c++"]}}}
+    (folder / "meson-info" / "intro-compilers.json").write_text(json.dumps(said))
+    (folder / "compile_commands.json").write_text("[]")
+    build = BuildFolder(folder, "b", folder / "compile_commands.json", ())
+    core.workspace.set_active_build(build)
+    assert _arguments(core, build) == [f"--compile-commands-dir={folder}"]
+    Trust().trust(tmp_path)
+    assert _arguments(core, build) == [f"--compile-commands-dir={folder}", f"--query-driver={compiler}"]

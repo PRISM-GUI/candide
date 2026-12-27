@@ -268,3 +268,25 @@ def test_a_flood_of_warnings_does_not_hide_the_error_after_it():
     found = _facts(*flood, "/w/a.c:9:1: note: declared here", "/w/b.c:3:1: error: no", "/w/b.c:4:1: note: here")
     assert [bool(fact.data["notes"]) for fact in found[-2:]] == [False, True]
     assert len(found) == compiler_output.MOST_OF_A_KIND + 1 and found[-1].message == "no"
+
+
+def test_what_the_compiler_says_of_its_command_is_told_once(tmp_path):
+    def failed(name: str) -> list[str]:
+        command = f"arm-none-eabi-g++ -I../src -pthread -MQ {name}.o -o {name}.o -c ../src/{name}"
+        return [f"FAILED: [code=1] {name}.o ", command, "arm-none-eabi-g++: error: unrecognized command-line option '-pthread'"]
+
+    lines = [*failed("a.cpp"), *failed("b.cpp"), "g++ -o prog a.o", "g++: error: a.o: No such file or directory", "clang: error: linker command failed with exit code 1"]
+    facts = diagnostics(lines, tmp_path / "build", tmp_path)
+    assert [(fact.location.path, fact.location.range.start.line, fact.message) for fact in facts] == [
+        ("src/a.cpp", 0, "unrecognized command-line option '-pthread' (the compiler, of the command for this file and 1 other)")
+    ]
+    (tmp_path / "cross.ini").write_text("[binaries]\nc = 'x'\n# '-pthread'\nc_args = ['-pthreads', '-pthread']\n")
+    (fact,) = diagnostics(lines, tmp_path / "build", tmp_path)
+    assert (fact.location.path, fact.location.range.start.line, fact.message.partition(" (")[2]) == ("cross.ini", 3, "the compiler, of the command for a.cpp and 1 other)")
+    clang = ["clang -MQ a.o -o a.o -c ../src/a.c", "clang: error: unknown argument: '-pthread'"]
+    assert diagnostics(clang, tmp_path / "build", tmp_path)[0].location.path == "cross.ini"
+
+
+def test_another_program_that_fails_is_no_compiler(tmp_path):
+    lines = ["cc -o a.o -c ../a.c", "tar: error: no such file", "make: error: x"]
+    assert diagnostics(lines, tmp_path / "build", tmp_path) == []

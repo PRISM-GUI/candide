@@ -120,6 +120,9 @@ Not released yet. It needs prism-gui 0.1.18.
   configures and builds again. A library changed in the Wraps tab is no longer forgotten by the next build: one line offers to configure again.
 - **A cross compiler that is not there** is named in the Build panel, with a button that opens the machine file or toolchain file that says where it is, or
   the command that installs it when a package has it. In "New Build Folder…", a machine file chosen by mistake is taken out with its cross.
+- **An option that the compiler refuses** is one problem, on the line of the build file that writes it, instead of a build that fails without a reason.
+- Code for another machine (an ARM or SPARC processor, Windows from Linux) no longer shows its compiler's own headers as missing: clangd asks the compiler of the
+  build folder where they are, in a folder you trust.
 - A build folder that another version of Meson made is configured again by itself, with its options, then the build goes on.
 - When Meson or CMake does not find a library, the Build panel names it and gives the command that installs it, with a button that types it in a terminal (Fedora,
   Debian and Ubuntu, Arch, Homebrew).

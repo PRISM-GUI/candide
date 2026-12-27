@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import is_vendored
+from candide.plugins.command_errors import command_facts
 from candide.plugins.compiler_column import CompiledSources
 from candide.plugins.link_facts import link_facts
 
@@ -119,7 +120,7 @@ def diagnostics(
         _add_notes(fact, led_to)
         facts.append(_where_it_comes_from(fact, led_to))
         told = True
-    return [*facts, *link_facts(lines, build_folder, root, SOURCE)]
+    return [*facts, *command_facts(lines, build_folder, root, SOURCE), *link_facts(lines, build_folder, root, SOURCE)]
 
 
 @dataclass(frozen=True)

@@ -35,6 +35,7 @@ from candide.plugins.mcu_boards import (
 )
 from candide.plugins.mcu_debug import adapter, arm_gdb, esp_gdb, launch, serve_argv
 from candide.plugins.meson_jobs import Jobs, RunResult
+from candide.plugins.build_compilers import compilers_said
 from candide.plugins.build_plugin import result_of
 from candide.plugins.run import executable_path
 from candide.plugins.stm32_chips import ST_LINKS, chip_board, chip_of_scripts, cube_board, linker_ram, short_name
@@ -45,8 +46,6 @@ _SECONDS = 30
 _SAID_BY = {FILE, "CMakeLists.txt", "sdkconfig", "sdkconfig.defaults"}  # the files a board is read from
 _BUILT_BY = {"meson.build": "meson.build", "CMakeLists.txt": "cmake.build", "Makefile": "make.build"}
 _CUBE_CHIP = re.compile(r"^Mcu\.\w+=STM32", re.MULTILINE)
-_CMAKE_COMPILER = re.compile(r"^CMAKE_C(?:XX)?_COMPILER:\w+=(.+)$", re.MULTILINE)
-_CMAKE_FOUND_COMPILER = re.compile(r'^set\(CMAKE_C(?:XX)?_COMPILER "(.+)"\)$', re.MULTILINE)  # a toolchain file's too
 _NO_IDF = "ESP-IDF is not installed: File > Set Up Tools says how to get it"
 _NO_SDK = "the Pico SDK is not installed: File > Set Up Tools says how to get it"
 
@@ -263,9 +262,7 @@ class McuPlugin:
         if not Trust().trusts(self._root):
             return []
         said = [
-            *_CMAKE_COMPILER.findall(self._read(folder / "CMakeCache.txt") or ""),
-            *(name for file in sorted(folder.glob("CMakeFiles/*/CMakeC*Compiler.cmake")) for name in _CMAKE_FOUND_COMPILER.findall(self._read(file) or "")),
-            *_meson_compilers(self._read(folder / "meson-info" / "intro-compilers.json")),
+            *compilers_said(folder, self._read),
             *_idf_compilers(self._read(folder / "project_description.json")),
             *(self._core.compile_commands.compilers if folder == self._root and self._core.compile_commands is not None else ()),
         ]
@@ -572,13 +569,6 @@ class McuPlugin:
         chip = esp_chip(board.chip).title
         fix = Page(esp_idf.PAGE) if found.script else Typed(esp_idf.add_chip(found, board.chip))
         return [whole, Check(f"{chip} compiler", f"Builds for the {board.title}", needed=True, fix=fix)]
-
-
-def _meson_compilers(text: str | None) -> list[str]:
-    try:
-        return [str(compiler["exelist"][0]) for compiler in json.loads(text or "{}")["host"].values()]
-    except (ValueError, KeyError, TypeError, IndexError):
-        return []
 
 
 def _idf_compilers(text: str | None) -> list[str]:

@@ -13,9 +13,11 @@ from candide.core import clang_tidy, setup, struct_layout, tools
 from candide.core.build_system import OF_C, build_system
 from candide.core.core import Core
 from candide.core.manual_pages import manual_page
+from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins.assembly import Assembler
 from candide.plugins.binary_sizes import BinarySizes
+from candide.plugins.build_compilers import for_another_machine
 from candide.plugins.compile_commands import FileCommands, commands_file
 from candide.plugins.lsp_language import LspLanguage, Spec
 
@@ -86,7 +88,9 @@ def _compilers(core: Core) -> Sequence[str]:
         return core.compile_commands.compilers if core.compile_commands is not None else []
     if core.firmware is not None:
         return core.firmware.compilers(folder.path)
-    return core.compile_commands.compilers if core.compile_commands is not None and core.compile_commands.folder == folder.path else []
+    if core.compile_commands is not None and core.compile_commands.folder == folder.path:
+        return core.compile_commands.compilers
+    return for_another_machine(folder.path, core.runner.read_text) if Trust().trusts(core.workspace.root) else []
 
 
 def _told(folder: pathlib.Path, compilers: Sequence[str]) -> list[str]:
