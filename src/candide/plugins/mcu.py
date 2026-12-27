@@ -608,8 +608,8 @@ class McuPlugin:
             self._check_workspace()
 
     def _check_workspace(self) -> None:
-        if (other := zephyr.not_the_users(self._root)) is not None:
-            raise BoardError(f"{other} holds a west workspace of another user, or that anybody can write in: what it says would be run")
+        if why := zephyr.refusal(self._top):
+            raise BoardError(why)
 
     def _check_loader(self, board: Board | None) -> None:
         if board is not None and board.loader:

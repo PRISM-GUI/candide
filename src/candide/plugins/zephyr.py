@@ -73,10 +73,12 @@ def workspace_of(root: str | pathlib.Path) -> pathlib.Path | None:
     return found if found is not None and _is_the_users(found) and _is_the_users(found / _WORKSPACE) else None
 
 
-def not_the_users(root: str | pathlib.Path) -> pathlib.Path | None:
-    """The workspace that `west` would use for `root` though it is another user's: nothing is run there."""
+def refusal(root: str | pathlib.Path) -> str:
+    """Why nothing of the application in `root` is run: `west` would use a workspace that is another user's. "" when it may be."""
     found = _nearest_workspace(pathlib.Path(root))
-    return found if found is not None and workspace_of(root) is None else None
+    if found is None or workspace_of(root) is not None:
+        return ""
+    return f"{found} holds a west workspace of another user, or that anybody can write in: what it says would be run"
 
 
 def _nearest_workspace(folder: pathlib.Path) -> pathlib.Path | None:

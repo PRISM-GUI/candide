@@ -17,6 +17,7 @@ from candide.core.ansi import strip_ansi
 from candide.core.build_sources import TOP, chosen, made_from, sources_of
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, is_vendored
+from candide.plugins import zephyr
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
 from candide.plugins.build_plugin import result_of
 from candide.plugins.cmake_model import (
@@ -227,6 +228,10 @@ class CMakePlugin(SetUpPlugin):
             self.select(made)
         return result_of(finished, command=" ".join(argv))
 
+    def _check_workspace(self, source: pathlib.Path) -> None:
+        if zephyr.is_zephyr(self._core.runner.read_text(source / "CMakeLists.txt") or "") and (why := zephyr.refusal(source)):
+            raise ValueError(why)
+
     def setup(
         self,
         name: str,
@@ -244,6 +249,7 @@ class CMakePlugin(SetUpPlugin):
         folder = (self._root / name).resolve()
         if folder == self._root.resolve() or not folder.is_relative_to(self._root.resolve()):
             raise ValueError("a build folder goes in a folder of its own in the project")
+        self._check_workspace(self._root / source)
         kind = _BUILD_TYPES.get(buildtype, buildtype)
         argv = [program("cmake"), "-S", source, "-B", name, *_ninja(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
         argv += [f"-DCMAKE_BUILD_TYPE={kind}"] if kind else []

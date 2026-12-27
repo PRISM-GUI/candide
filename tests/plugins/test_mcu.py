@@ -623,8 +623,19 @@ def test_a_zephyr_program_for_this_computer_is_run_as_any_other(tmp_path, zephyr
     (tmp_path / ".west").mkdir()
     tmp_path.chmod(0o777)
     for command, given in (("cmake.build", {}), ("cmake.setup", {"name": "other", "options": ["BOARD=native_sim"]})):
-        with pytest.raises(BoardError, match="of another user"):
+        with pytest.raises(ValueError, match="of another user"):
             core.commands.run(command, **given)
+    core.close()
+
+
+def test_an_application_in_a_folder_below_is_not_set_up_in_a_workspace_of_another_user(tmp_path, zephyr_base):
+    make_application(tmp_path / "all" / "one")
+    make_application(tmp_path / "all" / "two")
+    core = opened(tmp_path / "all", cmake)
+    (tmp_path / ".west").mkdir()
+    tmp_path.chmod(0o777)
+    with pytest.raises(ValueError, match="of another user"):
+        core.commands.run("cmake.setup", name="build", source="two", options=["BOARD=nrf5340dk"])
     core.close()
 
 
