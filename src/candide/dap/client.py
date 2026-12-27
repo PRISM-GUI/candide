@@ -1,6 +1,7 @@
 """A debug adapter as a child process, asked over its stdio. One that speaks over the network only
 (delve) is told a port of this machine, "{port}" in its command, and calls it."""
 
+import contextlib
 import logging
 import os
 import pathlib
@@ -47,6 +48,7 @@ class DapClient(Connection):
             **OWN_GROUP,
         )
         own_group(self.process)
+        self._started: list[psutil.Process] = []
         self._stderr_reader = self._draining(self.process.stderr)
         self.open(self._streams)
 
@@ -64,6 +66,7 @@ class DapClient(Connection):
 
     def close(self, grace: float = 2.0) -> None:
         """Ends the adapter, and what it started: politely first, then for good."""
+        self.note_started()
         signal_group(self.process, kill=False)
         try:
             self.process.wait(grace)
@@ -71,6 +74,13 @@ class DapClient(Connection):
             pass
         signal_group(self.process, kill=True)
         self.process.wait()
+        _end(self._started, grace)
+
+    def note_started(self) -> None:
+        """What the adapter itself started, to be asked while it is there: gdb gives the server of a board a session of its
+        own, out of the group."""
+        with contextlib.suppress(psutil.Error):
+            self._started = psutil.Process(self.process.pid).children() or self._started
 
     def _streams(self):
         """Where the adapter answers, and where it is asked."""
@@ -103,6 +113,16 @@ class DapClient(Connection):
         for line in printed:
             if text := line.decode(errors="replace").rstrip():
                 self._stderr.append(text)
+
+
+def _end(processes: list[psutil.Process], grace: float) -> None:
+    """Most end by themselves once nobody asks them anything; an emulator would run for ever."""
+    _gone, left = psutil.wait_procs(processes, grace)
+    for end in (psutil.Process.terminate, psutil.Process.kill):
+        for process in left:
+            with contextlib.suppress(psutil.Error):
+                end(process)
+        _gone, left = psutil.wait_procs(left, grace)
 
 
 def _is_from(pid: int, address: tuple[str, int]) -> bool:

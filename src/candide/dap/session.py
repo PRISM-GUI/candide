@@ -199,6 +199,7 @@ class DebugSession:
             return
         client = self._client
         if client is not None:
+            client.note_started()
             try:
                 if self._request == "attach" and self._state.status == "running" and self._waits is None:
                     self._hold()

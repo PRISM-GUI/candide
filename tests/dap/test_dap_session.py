@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 
+import psutil
 import pytest
 from conftest import process_alive as _alive
 
@@ -87,6 +88,19 @@ def test_the_client_answers_a_request_with_its_body_and_an_error_with_an_excepti
             client.request("nonsense").result(10)
     finally:
         client.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="there, what it starts is in its job")
+def test_the_server_that_a_debugger_started_in_a_session_of_its_own_ends_with_it(tmp_path):
+    """As gdb does with that of a board, which it talks to by a pipe: QEMU went on for ever, with a whole processor."""
+    server = "import time; time.sleep(60)"
+    adapter = f"import subprocess, sys, time; print(subprocess.Popen([sys.executable, '-c', {server!r}], start_new_session=True).pid, file=sys.stderr, flush=True); time.sleep(60)"
+    client = DapClient([sys.executable, "-c", adapter], tmp_path, None, lambda *_: None, lambda: None)
+    wait_for(lambda: client._stderr)
+    started = psutil.Process(int(client._stderr[0]))
+    client.close(0.5)
+    assert not started.is_running() or started.status() == psutil.STATUS_ZOMBIE
+
 
 
 def test_the_client_closing_ends_the_adapter(tmp_path):
