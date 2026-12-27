@@ -236,7 +236,7 @@ class NodePlugin(ToolchainPlugin):
         counting = _counting(framework, counts) if coverage and not lacks else []
         if names or (counting and framework is NODE):  # node takes these flags from its own command only
             every = [test.name for test in self._all_tests() if self._package_of(test.name) is package]
-            argv, env = self._these(package, framework, words, names or every, report, counting)
+            argv, env = self._these(package, framework, words, names or every, report, counting, os.environ)
         else:
             argv, env = self._every(package, framework, report, counting)
         result, ended = self._plain_run(argv, {**OWN_COLOURS, **env}, self._folder(package))
@@ -277,12 +277,13 @@ class NodePlugin(ToolchainPlugin):
         return [*argv, "run", "test", *between, *flags], env | _telling(framework, report, {})
 
     def _these(
-        self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str], report: pathlib.Path, counting: list[str]
+        self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str], report: pathlib.Path, counting: list[str],
+        users: Mapping[str, str],
     ) -> tuple[list[str], dict[str, str]]:
-        """With what the script asks of the framework; none of what it runs before."""
+        """With what the script asks of the framework; none of what it runs before. `users`: the variables its script may use."""
         node, *rest = self._choosing(package, framework, words, chosen)
         before, after = (counting, []) if framework is NODE else ([], counting)
-        return [node, *before, *rest, *_reporting(framework, report), *after], _telling(framework, report, variables_of(package, "test"))
+        return [node, *before, *rest, *_reporting(framework, report), *after], _telling(framework, report, variables_of(package, "test", users))
 
     def _choosing(self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str]) -> list[str]:
         there = {test.name: test.path for test in self._all_tests()}
@@ -307,7 +308,7 @@ class NodePlugin(ToolchainPlugin):
             argv, env = self._manager(package)
             argv = [*argv, "run", "test"]
         else:
-            argv, env = [*self._choosing(package, framework, words, [name]), *_IN_DEBUGGER.get(framework, [])], variables_of(package, "test")
+            argv, env = [*self._choosing(package, framework, words, [name]), *_IN_DEBUGGER.get(framework, [])], variables_of(package, "test", _harmless())
         return Target(name, SCRIPT, name, (), folder=str(self._folder(package)), command=tuple(argv), environment=tuple(env.items()))
 
     def test_reported(self, name: str, report: str) -> Target:
@@ -317,7 +318,7 @@ class NodePlugin(ToolchainPlugin):
         framework, words = _framework(package)
         if framework is None:
             raise ToolError(f"only {FILE} knows how it runs them: Candide cannot run one of its package's tests alone")
-        argv, env = self._these(package, framework, words, [name], pathlib.Path(report), [])
+        argv, env = self._these(package, framework, words, [name], pathlib.Path(report), [], _harmless())
         return Target(name, SCRIPT, name, (), folder=str(self._folder(package)), command=tuple(argv), environment=tuple(env.items()))
 
     def _program(self, package: NodeProject, framework: Framework) -> pathlib.Path:
@@ -347,6 +348,11 @@ class NodePlugin(ToolchainPlugin):
 def _framework(package: NodeProject) -> tuple[Framework | None, list[str]]:
     words = node_tests.as_node(words_run(package, "test"))
     return node_tests.framework_of(words), words
+
+
+def _harmless() -> dict[str, str]:
+    """The user's variables that a command's answer may show: agents read it without being allowed to, and a script may name a secret."""
+    return {name: value for name, value in os.environ.items() if name in ("NODE_OPTIONS", "NODE_PATH")}
 
 
 def _in_turn(runs: Iterable[RunResult]) -> RunResult:

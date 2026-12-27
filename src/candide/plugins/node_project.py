@@ -5,10 +5,9 @@ from __future__ import annotations
 
 import json
 import pathlib
-import os
 import re
 import shlex
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 
@@ -201,10 +200,11 @@ def words_run(project: NodeProject, script: str) -> list[str]:
     return _begun(project, script)[1]
 
 
-def variables_of(project: NodeProject, script: str) -> dict[str, str]:
-    """What the last command a script runs is given before it: `NODE_OPTIONS=--experimental-vm-modules jest`, with cross-env or not."""
+def variables_of(project: NodeProject, script: str, users: Mapping[str, str]) -> dict[str, str]:
+    """What the last command a script runs is given before it: `NODE_OPTIONS=--experimental-vm-modules jest`, with cross-env or not.
+    `users`: the variables it may use the value of."""
     given = (word.partition("=") for word in _begun(project, script)[0] if _VARIABLE.match(word))
-    return {name: _USED.sub(lambda used: os.environ.get(used[1] or used[2], ""), value) for name, _, value in given}
+    return {name: _USED.sub(lambda used: users.get(used[1] or used[2], ""), value) for name, _, value in given}
 
 
 def _begun(project: NodeProject, script: str) -> tuple[list[str], list[str]]:

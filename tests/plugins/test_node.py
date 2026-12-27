@@ -150,16 +150,18 @@ def test_vitest_and_jest(opened, tmp_path, name, script, start):
 
 
 @posix
-def test_a_test_alone_has_the_variables_its_script_gives(opened, tmp_path):
+def test_a_test_alone_has_the_variables_its_script_gives(opened, tmp_path, monkeypatch):
     """jest cannot read a module in the ES form without its option of node."""
-    script = "NODE_OPTIONS=--experimental-vm-modules TZ=UTC jest"
+    monkeypatch.setenv("MY_KEY", "a secret")
+    script = "NODE_OPTIONS=--experimental-vm-modules TZ=UTC KEY=$MY_KEY jest"
     files = {"package.json": json.dumps({"scripts": {"test": script}, "devDependencies": {"jest": "1"}}), "a.test.ts": "it('adds', () => {});\nit('waits', () => {});\n"}
-    fake_framework(write(tmp_path, files), "jest", "import fs from 'node:fs';\nfs.writeFileSync('env.json', JSON.stringify([process.env.NODE_OPTIONS, process.env.TZ]));")
+    fake_framework(write(tmp_path, files), "jest", "import fs from 'node:fs';\nfs.writeFileSync('env.json', JSON.stringify([process.env.NODE_OPTIONS, process.env.TZ, process.env.KEY]));")
     core = opened(tmp_path)
     _looked_at(core)
     core.commands.run("node.test_one", name="a.test.ts::adds")
-    assert json.loads((tmp_path / "env.json").read_text()) == ["--experimental-vm-modules", "UTC"]
-    assert dict(core.commands.run("node.test_command", name="a.test.ts::adds").environment) == {"NODE_OPTIONS": "--experimental-vm-modules", "TZ": "UTC"}
+    assert json.loads((tmp_path / "env.json").read_text()) == ["--experimental-vm-modules", "UTC", "a secret"]
+    for asked in (core.commands.run("node.test_command", name="a.test.ts::adds"), core.commands.run("node.test_reported", name="a.test.ts::adds", report="r")):
+        assert dict(asked.environment) == {"NODE_OPTIONS": "--experimental-vm-modules", "TZ": "UTC", "KEY": ""}  # any agent may read it
 
 
 @posix

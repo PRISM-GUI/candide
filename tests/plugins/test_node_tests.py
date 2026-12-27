@@ -175,9 +175,8 @@ def test_a_script_that_has_other_packages_run_theirs(script, others):
     ("tsc && npm run unit", {}),
     ("jest --config=a.js", {}),
 ])
-def test_the_variables_a_script_gives_its_tests(monkeypatch, script, given):
-    monkeypatch.setenv("NODE_OPTIONS", "--mine")
-    assert variables_of(_project(script, unit="vitest"), "test") == given
+def test_the_variables_a_script_gives_its_tests(script, given):
+    assert variables_of(_project(script, unit="vitest"), "test", {"NODE_OPTIONS": "--mine"}) == given
 
 
 def test_an_option_of_jest_keeps_its_value():
