@@ -1,0 +1,43 @@
+import io
+import json
+
+import pytest
+
+from candide.core.ready_made import last_python, not_built
+
+FILES = [
+    "matplotlib-3.2.2-cp37-cp37m-manylinux1_x86_64.whl", "matplotlib-3.2.2-cp38-cp38-manylinux1_x86_64.whl", "matplotlib-3.2.2-cp38-cp38-macosx_10_9_x86_64.whl",
+    "matplotlib-3.2.2-cp39-cp39-win_amd64.whl", "matplotlib-3.2.2-pp36-pypy36_pp73-win32.whl", "matplotlib-3.2.2.tar.gz",
+]
+
+
+def answering(files, asked=None):
+    def open_url(address, timeout):
+        if asked is not None:
+            asked.append(address)
+        return io.BytesIO(json.dumps({"urls": [{"filename": name, "yanked": False} for name in files]}).encode())
+
+    return open_url
+
+
+def test_the_package_that_uv_could_not_build():
+    said = ["   Building matplotlib==3.2.2", "error: Failed to build `matplotlib==3.2.2`", "  cause: The build backend returned an error"]
+    assert not_built(said) == ("matplotlib", "3.2.2") and not_built(["error: no"]) is None
+
+
+@pytest.mark.parametrize(("system", "machine", "last"), [("linux", "x86_64", "3.8"), ("darwin", "x86_64", "3.8"), ("darwin", "arm64", ""), ("win32", "AMD64", "3.9"), ("linux", "aarch64", "")])
+def test_the_newest_python_it_is_ready_for_on_this_computer(system, machine, last):
+    asked = []
+    assert last_python("matplotlib", "3.2.2", answering(FILES, asked), system, machine) == last
+    assert asked == ["https://pypi.org/pypi/matplotlib/3.2.2/json"]
+
+
+def test_one_file_for_every_python_says_nothing():
+    assert last_python("a", "1", answering(["a-1-cp38-abi3-manylinux1_x86_64.whl", "a-1-py3-none-any.whl"]), "linux", "x86_64") == ""
+
+
+def test_no_answer_is_no_reason_to_fail():
+    def refused(address, timeout):
+        raise OSError("no network")
+
+    assert last_python("a", "1", refused) == "" and last_python("a", "1", lambda address, timeout: io.BytesIO(b"[1]")) == ""

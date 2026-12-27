@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from typing import NamedTuple
 
-from candide.core import build_limit, python_workspace
+from candide.core import build_limit, python_workspace, ready_made
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
 from candide.core.packages_named import of_pypi
@@ -90,6 +90,11 @@ def _reason(finished: Finished) -> str:
     return f"{reason.rstrip(':')}: {why[1]}" if why else reason
 
 
+class TooOld(NamedTuple):
+    package: str  # and its version
+    python: str  # the last it was made for
+
+
 class PythonEnvs:
     def __init__(self, core: Core):
         self._core = core
@@ -99,6 +104,7 @@ class PythonEnvs:
         self._observers: list[Callable[[], None]] = []
         self._wake, self._stopped = threading.Event(), False
         self._cancelled = False  # what runs under _making
+        self.too_old: TooOld | None = None  # what the last environment could not be made with
         self.current = environment_of(self.root)
         self._packages_seen = self._packages_served = self._packages_at()
         core.commands.command("python.environment")(self.environment)
@@ -148,6 +154,7 @@ class PythonEnvs:
         project = self.project()
         wanted = list(project.suggested) if include is None and project else include or []
         commands = self.commands(wanted, version, install_project)
+        self.too_old = None
         with self._alone():
             finished, kept = self._replace(commands) if "--clear" in commands[0] else (self._run(commands), False)
             if done := finished.exit_code == 0:
@@ -159,8 +166,18 @@ class PythonEnvs:
         if done:
             made = environment_of(self.root)
             return f"Python {made.version} in {made.folder}"
+        self.too_old = None if finished.cancelled else self._too_old(finished, project or PythonProject())
         end = "Stopped" if finished.cancelled else f"The environment is not ready: {_reason(finished)}"
-        return f"{end}. The one from before is still there" if kept else end
+        why = f" ({self.too_old.package} was last made for Python {self.too_old.python})" if self.too_old else ""
+        return f"{end}{why}. The one from before is still there" if kept else f"{end}{why}"
+
+    def _too_old(self, finished: Finished, project: PythonProject) -> TooOld | None:
+        """The package that could not be built, when PyPI has it ready to install for another Python only."""
+        found = ready_made.not_built(map(strip_ansi, finished.lines))
+        if found is None or not of_pypi(self.root, self.folder, project, ["==".join(found)]):
+            return None
+        last = ready_made.last_python(*found)
+        return TooOld(" ".join(found), last) if last else None
 
     def update(self) -> str:
         """Install what the project asks for now in the environment Candide made, as it was installed then; in another, what it

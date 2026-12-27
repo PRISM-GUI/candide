@@ -11,6 +11,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.refused import is_refused
 from candide.core.trust import Trust
+from candide.plugins.python_envs import TooOld
 from candide.plugins.meson_jobs import RunResult
 from candide.ui.offers import Offer
 from candide.core.workspace import project_python
@@ -207,6 +208,16 @@ def test_an_older_python_is_proposed_for_a_module_python_no_longer_has(window, t
         window.py_version.value = ""
         window.py_go.value += 1
         app.wait_until(lambda: window.of_text.value.startswith("The project needs imp") and not window.py_popup.open, 10)
+        said = "The environment is not ready: AttributeError: module 'pkgutil' has no attribute 'ImpImporter'"  # an old package that is built
+        window._post(window._python.show)
+        app.wait_until(lambda: window.py_popup.open)
+        window.py_go.value += 1
+        app.wait_until(lambda: window.of_text.value.startswith("The project needs pkgutil.ImpImporter, which Python no longer has since 3.12"), 10)
+        window.core.python_envs.too_old = TooOld("matplotlib 3.2.2", "3.8")
+        window._post(window._python.show)
+        app.wait_until(lambda: window.py_popup.open)
+        window.py_go.value += 1
+        app.wait_until(lambda: window.of_yes.text == "Use 3.8\u2026" and window.of_text.value.startswith("matplotlib 3.2.2, which the project asks for"), 10)
 
 
 def _done(result):

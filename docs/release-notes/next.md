@@ -169,7 +169,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).
 - In a narrow window, the status bar cuts its longest texts first: the number of errors and the line stay whole.
-- An old Python project that needs a module Python no longer has (`imp`, `distutils`, `cgi`…) is offered an environment with the last Python that has it.
+- An old Python project that needs a module Python no longer has (`imp`, `distutils`, `cgi`…), or packages too old to be built with it, is offered an environment with the last Python that has it.
 - The Python part of a library in another language is found: when the opened folder is no Python project and one folder below it is (`python/`, `crates/demo-py`), its
   environment, packages and pytest settings are the project's.
 - Running one CMake test builds only the program it runs, not the whole project; also when `mpirun`, `valgrind` or a script starts it.

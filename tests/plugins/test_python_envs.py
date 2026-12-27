@@ -159,3 +159,24 @@ def test_the_environment_of_a_python_project_below_the_opened_folder(tmp_path, m
         assert not environment_of(tmp_path).outdated and core.python_envs.note_of(below / ".venv") is not None
     finally:
         core.close()
+
+
+NOT_BUILT = "print('error: Failed to build \\x1b[36m`matplotlib==3.2.2`\\x1b[39m'); print('AttributeError: no'); raise SystemExit(1)"
+
+
+def test_a_package_too_old_for_this_python_is_said_with_the_one_it_was_made_for(envs, monkeypatch):
+    asked = []
+    monkeypatch.setattr(python_envs.ready_made, "last_python", lambda *package: asked.append(package) or "3.8")
+    envs.commands_are(MAKE, NOT_BUILT)
+    assert envs.create() == "The environment is not ready: AttributeError: no (matplotlib 3.2.2 was last made for Python 3.8). The one from before is still there"
+    assert asked == [("matplotlib", "3.2.2")] and envs.too_old == ("matplotlib 3.2.2", "3.8")
+    envs.commands_are(MAKE, "pass")
+    envs.create()
+    assert envs.too_old is None
+
+
+def test_pypi_is_not_asked_about_a_package_of_another_index(envs, monkeypatch):
+    monkeypatch.setattr(python_envs.ready_made, "last_python", lambda *_package: pytest.fail("asked"))
+    (envs.root / "requirements.txt").write_text("--index-url https://packages.example.org/simple\nmatplotlib==3.2.2\n")
+    envs.commands_are(MAKE, NOT_BUILT)
+    assert "last made" not in envs.create()

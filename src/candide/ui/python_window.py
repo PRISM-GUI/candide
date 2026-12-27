@@ -12,7 +12,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 import prism
 
-from candide.core.gone_modules import Gone, gone_module
+from candide.core.gone_modules import Gone, gone_module, gone_name
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
 from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
 from candide.core.python_env import PythonProject, installation, uv_program, version_of
@@ -203,8 +203,11 @@ class PythonSide:
             self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*wanted, then=again), first=True))
 
     def _offer_older(self, who_needs: str, gone: Gone, then: Callable[[], object] | None) -> None:
-        text = f"{who_needs} {gone.module}, which Python no longer has since {gone.since}: Candide can make the environment with {gone.last}."
-        self.w._offers.make(Offer(_OLDER, text, f"Use {gone.last}\u2026", lambda: self.show(then, gone.last), first=True))
+        text = f"{who_needs} {gone.name}, which Python no longer has since {gone.since}: Candide can make the environment with {gone.last}."
+        self._offer_python(text, gone.last, then)
+
+    def _offer_python(self, text: str, version: str, then: Callable[[], object] | None) -> None:
+        self.w._offers.make(Offer(_OLDER, text, f"Use {version}\u2026", lambda: self.show(then, version), first=True))
 
     def bringing(self, program: str) -> str:
         """The command that installs what builds the project, when the environment lacks it and `program` comes with it; else ""."""
@@ -359,7 +362,11 @@ class PythonSide:
         self.refresh()
         then, self._after = self._after, None
         said = "" if done.cancelled() or done.exception() else str(done.result())
-        if gone := gone_module(modules_not_found([said])):
+        if old := self._envs.too_old:
+            text = f"{old.package}, which the project asks for, was last made for Python {old.python}: Candide can make the environment with it."
+            self._offer_python(text, old.python, then)
+            return
+        if gone := gone_module(modules_not_found([said])) or gone_name(said):
             self._offer_older("The project needs", gone, then)
             return
         if then is not None and self._envs.current.python is not None and not self._envs.current.incomplete:
