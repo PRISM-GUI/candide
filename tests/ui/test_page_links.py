@@ -3,7 +3,7 @@
 import pytest
 
 from candide.ui import page_links
-from candide.ui.page_links import Place, heading_line, headings, line_of_fragment, place_of, slug_of
+from candide.ui.page_links import Place, follow, heading_line, headings, line_of_fragment, page_of_the_site, place_of, slug_of
 
 PAGE = """# Speasy
 
@@ -82,3 +82,37 @@ def test_a_link_is_followed(followed, tmp_path):
     assert followed("file:///etc/passwd")[0][0] == "say"
     (tmp_path / "docs/out.md").symlink_to("/etc/passwd")
     assert followed("out.md")[0][0] == "say"
+
+
+@pytest.fixture
+def site(tmp_path):
+    for path in ("README.md", "content/index.md", "content/tutorials/Basic Plotting Workflow.md", "content/2D plots/index.md", "content/guides/a.md", "content/guides/b.rst"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("# A\n")
+    (tmp_path.parent / "outside.md").write_text("# Out\n")
+    return tmp_path
+
+
+@pytest.mark.parametrize(("target", "path"), [
+    ("/tutorials/Basic-Plotting-Workflow", "content/tutorials/Basic Plotting Workflow.md"),
+    ("/tutorials/basic-plotting-workflow#a", "content/tutorials/Basic Plotting Workflow.md"),
+    ("../tutorials/Basic-Plotting-Workflow", "content/tutorials/Basic Plotting Workflow.md"),
+    ("/2d-plots/", "content/2D plots/index.md"),
+    ("b.html", "content/guides/b.rst"),
+    ("b", "content/guides/b.rst"),
+    ("/#a", "README.md"),
+    ("/tutorials/Nothing", None),
+    ("/tutorials/", None),
+    ("../../../outside", None),
+    ("//web/tutorials", None),
+    ("mailto:a", None),
+    ("/%00", None),
+])
+def test_a_link_as_the_web_site_has_it(site, target, path):
+    assert page_of_the_site(target, "content/guides/a.md", site) == path
+
+
+def test_such_a_link_is_followed_to_its_heading(site):
+    went = []
+    follow("/tutorials/Basic-Plotting-Workflow#a", "content/guides/a.md", site, open_file=went.append, go_to=lambda *place: went.append(place), say=went.append)
+    assert went == ["content/tutorials/Basic Plotting Workflow.md", ("content/tutorials/Basic Plotting Workflow.md", "a")]

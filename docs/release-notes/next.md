@@ -134,6 +134,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - Profiling a Python program that uses `multiprocessing.Pool` could wait for ever at the end of the pool. It no longer does.
 - **Each test of a file in Python with cocotb** is a row of the Tests panel, with its result, its line and its own time, under the name of the file; one
   runs alone, and the waves of a test are those of its bench. A test written for several cases shows each of them once it ran.
+- Markdown preview: a link as the web site has it (`/guides/First-steps`, `setup.html`) opens the page it is made of.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

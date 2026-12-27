@@ -14,6 +14,8 @@ from candide.core.files import is_own_file
 from candide.core.page_notes import slug_of
 from candide.core.workspace import names_a_project_file
 
+_PAGES = (".md", ".markdown", ".mdx", ".rst")
+_FIRST_PAGES = ("index", "_index", "readme")  # what a site shows for a folder
 _LINE = re.compile(r"L(\d+)(?:-L?\d+)?")
 _ATX = re.compile(r" {0,3}#{1,6}(?=[ \t]|$)")
 _UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*$")
@@ -46,6 +48,42 @@ def place_of(target: str, page: str) -> Place | None:
     path = path[1:] if from_root else posixpath.join(posixpath.dirname(page), path)
     path = posixpath.normpath(path)
     return Place(path, fragment) if names_a_project_file(path) else None
+
+
+def page_of_the_site(target: str, page: str, root: pathlib.Path) -> str | None:
+    """The file of the project behind a link written as the web site made of its pages has it: `/guides/First-steps` is
+    `content/guides/First steps.md`. The site begins in one of the folders `page` is in."""
+    address = target.partition("#")[0].partition("?")[0]
+    path, beside = urllib.parse.unquote(address), pathlib.PurePosixPath(page).parent
+    if not path or "\0" in path or path.startswith("//") or urllib.parse.urlsplit(address).scheme:
+        return None
+    folders = [folder.as_posix() for folder in reversed((beside, *beside.parents))]
+    if not path.startswith("/"):
+        path, folders = posixpath.join(beside.as_posix(), path), ["."]
+    parts = [part for part in posixpath.normpath(path).split("/") if part not in ("", ".")]
+    if ".." in parts:
+        return None
+    found = next((file for folder in folders if (file := _page_at(root / folder, parts)) is not None), None)
+    return None if found is None else found.relative_to(root).as_posix()
+
+
+def _page_at(folder: pathlib.Path, parts: list[str]) -> pathlib.Path | None:
+    try:
+        there = sorted(folder.iterdir())
+    except OSError:
+        return None
+    pages = [each for each in there if each.suffix.lower() in _PAGES and each.is_file()]
+    if not parts:
+        return next((each for name in _FIRST_PAGES for each in pages if each.stem.lower() == name), None)
+    first, *others = parts
+    if not others and (named := next((each for each in pages if _as_address(each.stem) == _as_address(first.removesuffix(".html"))), None)):
+        return named
+    inside = (_page_at(each, others) for each in there if _as_address(each.name) == _as_address(first) and each.is_dir() and not each.is_symlink())
+    return next(filter(None, inside), None)
+
+
+def _as_address(name: str) -> str:
+    return name.lower().replace(" ", "-")
 
 
 def headings(text: str) -> Iterator[tuple[int, str]]:
@@ -98,6 +136,8 @@ def follow(target: str, page: str, root: pathlib.Path, *, open_file: Callable, g
     if open_web(target):
         return
     place = place_of(target, page)
+    if (place is None or not (root / place.path).is_file()) and (path := page_of_the_site(target, page, root)) is not None:
+        place = Place(path, target.partition("#")[2])
     if place is None or not is_own_file(root, place.path):
         say(f"cannot open {target}: not a web address nor a file of the project")
         return
