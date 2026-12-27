@@ -405,3 +405,39 @@ def test_a_cmake_build_with_another_python_is_offered_the_environment(tmp_path, 
             app.wait_until(lambda: "/usr/bin/python3.15" not in window.of_text.value or not window.of_there.value, 10)
     finally:
         window.close()
+
+
+def test_a_folder_of_notebooks_gets_an_environment_when_one_is_needed_then_goes_on(tmp_path, monkeypatch):
+    (tmp_path / "a.ipynb").write_text('{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}')
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    installed, again = [], []
+    monkeypatch.setattr(window._python._envs, "install", lambda *packages: installed.append(packages))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window._post(lambda: window._python.offer_package("ipykernel", lambda: again.append(1)))
+            app.wait_until(lambda: window.of_there.value and window.of_yes.text == "Create one\u2026", 10)
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.py_popup.open and window.py_ready.value)
+            assert "begins empty" in window.py_choices.value and len(window.py_commands.value.splitlines()) == 1
+            window.py_go.value += 1
+            app.wait_until(lambda: again == [1], 60)
+            assert installed == [("ipykernel",)] and project_python(tmp_path).is_relative_to(tmp_path)
+            window._post(lambda: window._python.lacks("This needs", ("matplotlib", "nowhere_at_all"), lambda: None))
+            app.wait_until(lambda: window.of_there.value and "This needs matplotlib," in window.of_text.value, 10)
+    finally:
+        window.close()
+
+
+def test_packages_that_come_are_seen_by_the_language_server(window, tmp_path, monkeypatch):
+    packages = tmp_path / ".venv" / "lib" / "python3.12" / "site-packages"
+    packages.mkdir(parents=True)
+    (tmp_path / ".venv" / "bin").mkdir()
+    (tmp_path / ".venv" / "bin" / "python").touch()
+    (tmp_path / ".venv" / "pyvenv.cfg").write_text("version = 3.12.1\n")
+    restarted = []
+    with prism.headless(window, timeout=30) as app:
+        app.wait_until(lambda: window.py_state.text.startswith("Python 3.12.1"), 10)
+        monkeypatch.setattr(window.core.code_model.provider_of("python"), "restart", lambda: restarted.append(1))
+        (packages / "numpy").mkdir()
+        app.wait_until(lambda: restarted == [1], 15)

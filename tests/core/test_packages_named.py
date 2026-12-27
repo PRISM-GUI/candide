@@ -3,7 +3,7 @@ import time
 import pytest
 
 from candide.core.packages_named import builders_with, modules_not_found, packages_for
-from candide.core.python_env import read_project
+from candide.core.python_env import PythonProject, read_project
 
 PROJECT = """
 [project]
@@ -154,3 +154,11 @@ def test_a_large_workflow_is_read_fast(tmp_path):
     started = time.process_time()
     packages_for(tmp_path, tmp_path, project, ("ddt",))
     assert time.process_time() - started < 1
+
+
+def test_what_everybody_knows_is_offered_to_a_folder_that_names_nothing(tmp_path):
+    assert packages_for(tmp_path, tmp_path, PythonProject(), ("numpy", "PIL", "nunpy", "netCDF4")) == {"numpy": "numpy", "PIL": "pillow", "netCDF4": "netcdf4"}
+    (tmp_path / "numpy").mkdir()
+    assert packages_for(tmp_path, tmp_path, PythonProject(), ("numpy",)) == {}
+    (tmp_path / "uv.toml").write_text("")
+    assert packages_for(tmp_path, tmp_path, PythonProject(), ("PIL",)) == {}

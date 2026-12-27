@@ -27,6 +27,8 @@ Not released yet. It needs prism-gui 0.1.18.
   function, for the flash and the RAM of a microcontroller, and the deepest calls of `main`, of each task and interrupt.
 - **A program that hangs**: pause it, and each thread says which lock it waits for and which thread has it; a deadlock is said as such (C and C++).
 - **From a widget to its code**: click a widget in the picture of a PRISM program's window, and the line that makes it opens.
+- **Notebooks and scripts alone in a folder**: running one that needs a Python environment offers to make it, installs `ipykernel`, then the packages it lacks
+  among those everybody knows, one click each, and goes on. Packages that are installed are no longer underlined as missing.
 - **The registers of a board's chip in one click**: while you debug on a board, Candide offers the file that names them (STM32, ESP32, Pico) and fetches it.
 - **Is it faster?** "Run > Profile > Time It…" runs a program many times, says how long it takes and whether a change made it faster than the time before, or than at another
   commit; each benchmark of Google Benchmark, nanobench, Criterion, Rust or Go has its own line.

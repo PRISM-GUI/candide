@@ -18,7 +18,7 @@ from candide.core.ansi import strip_ansi
 from candide.core.core import Core
 from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
-    FOLDER, PythonProject, Replacing, creation, installation, installing_itself, is_incomplete, is_making, mark_incomplete, python_of, read_project,
+    FOLDER, PythonProject, Replacing, creation, installation, installing_itself, installed_at, is_incomplete, is_making, mark_incomplete, python_of, read_project,
     uv_program, version_of,
 )
 from candide.core.python_folder import python_folder
@@ -94,6 +94,7 @@ class PythonEnvs:
         self._wake, self._stopped = threading.Event(), False
         self._cancelled = False  # what runs under _making
         self.current = environment_of(self.root)
+        self._packages_seen = self._packages_served = self._packages_at()
         core.commands.command("python.environment")(self.environment)
         core.commands.command("python.create_environment", mutating=True)(self.create)
         core.commands.command("python.choose_environment", mutating=True)(self.choose)
@@ -126,9 +127,7 @@ class PythonEnvs:
         }
 
     def commands(self, include: list[str], version: str = "", itself: bool = True, keep: bool = False) -> list[list[str]]:
-        project = self.project()
-        if project is None:
-            raise ValueError("this is not a Python project: no [project] in pyproject.toml, no setup.py, no requirements.txt")
+        project = self.project() or PythonProject()  # notebooks or scripts alone: it begins empty
         return creation(self.folder, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself, keep=keep, most=self._most_at_once)
 
     def create(self, include: list[str] | None = None, version: str = "", install_project: bool = True) -> str:
@@ -290,16 +289,34 @@ class PythonEnvs:
             except Exception:
                 _LOGGER.exception("looking for the project's Python environment failed")
 
+    def _packages_at(self) -> tuple[str, float]:
+        python = self.current.python
+        return (str(python), installed_at(folder_of(python))) if python else ("", 0.0)
+
     def _look(self) -> None:
+        self._look_at_environment()
+        seen, self._packages_seen = self._packages_seen, self._packages_at()
+        if self._packages_seen[0] != self._packages_served[0]:
+            self._packages_served = self._packages_seen  # another environment: its server is a new one already
+        elif self._packages_seen != self._packages_served and seen == self._packages_seen:  # and no more come, in a terminal say
+            self._packages_served = self._packages_seen
+            self._restart_server()
+
+    def _restart_server(self) -> None:
+        """It does not look again for the packages it did not find."""
+        provider = self._core.code_model.provider_of("python")
+        if isinstance(provider, LspLanguage):
+            self._core.post(provider.restart)
+
+    def _look_at_environment(self) -> None:
         now = environment_of(self.root)
         if now == self.current:
             return
         same = {"outdated": False, "changed_at": 0.0, "lacking": (), "is_project": False}
         other = now._replace(**same) != self.current._replace(**same)
         self.current = now
-        provider = self._core.code_model.provider_of("python")
-        if other and isinstance(provider, LspLanguage):
-            self._core.post(provider.restart)
+        if other:
+            self._restart_server()
         self._tell()
 
     def _tell(self) -> None:

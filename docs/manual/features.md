@@ -87,12 +87,13 @@ is logged in, when that can be known, and offers again what you once refused for
 
 A project without one gets an offer: Candide makes `.venv` with uv (or pip) and
 installs what the project asks for; it shows the commands first. When the dependencies change later, after a pull say, it offers to install them. The status bar says which Python is used.
+A folder of notebooks or scripts says nothing of what it needs: its environment begins empty, made when you first run something that needs one.
 
 The Python project may be a folder below the one you opened, as the bindings of a C++ or Rust library are (`python/`, `crates/demo-py`): its `.venv` is made there.
 When there are several, open the one you want.
 
-When tests, a program, a notebook's cell or the Console fail because packages are missing, Candide offers to install those the project names in an extra, a group, a requirements file or the `pip install`
-lines of its CI. It never guesses a package from the name of a module, and offers nothing in a project that uses another index than PyPI.
+When tests, a program, a notebook's cell or the Console fail because packages are missing, Candide offers to install those the project names in an extra, a group, a requirements file, a `setup.py` (read, never run) or the `pip install`
+lines of its CI, and those everybody knows (NumPy, Matplotlib, pandas…). It never guesses another package from the name of a module, and offers nothing in a project that uses another index than PyPI.
 
 ## Search
 

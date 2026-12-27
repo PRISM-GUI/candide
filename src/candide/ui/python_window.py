@@ -14,7 +14,7 @@ import prism
 
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
 from candide.core.packages_named import builders_with, packages_for
-from candide.core.python_env import installation, uv_program, version_of
+from candide.core.python_env import PythonProject, installation, uv_program, version_of
 from candide.core.python_packages import lacking_builders, name_in
 from candide.core.trust import Trust
 from candide.plugins.maturin import building, rust_modules
@@ -156,9 +156,8 @@ class PythonSide:
         """What the user asked for needs a package. `then` does it again, once the package is there."""
         key = f"{_OFFER}.{package}"
         if self._envs.current.python is None:
-            if self._envs.project() is not None:
-                text = f"This needs {package}, and the project has no Python environment to install it in."
-                self.w._offers.make(Offer(key, text, "Create one\u2026", self.show, first=True))
+            text = f"This needs {package}, and the project has no Python environment to install it in."
+            self.w._offers.make(Offer(key, text, "Create one\u2026", lambda: self.show(lambda: self._install(package, then=then)), first=True))
             return
         text = f"This needs {package}, which is not in the project's Python environment: {self._command(package)}"
         self.w._offers.make(Offer(key, text, "Install it", lambda: self._install(package, then=then), first=True))
@@ -167,13 +166,11 @@ class PythonSide:
         """`who_needs`: "The tests need" or "The build needs"; it failed without `modules`. `afresh`: again in a new Python, since one that runs does not see
         a project installed where its sources are. What the project declares and lacks has its own offer; the name of a
         module does not tell which package to install, unless the project says it."""
-        now, project = self._envs.current, self._envs.project()
+        now, project = self._envs.current, self._envs.project() or PythonProject()
         named = ", ".join(modules[:_NAMED])
-        if project is None:
-            return
         if now.python is None:
             text = f"{who_needs} {named}, and the project has no Python environment: Candide can make one and install what it needs."
-            self.w._offers.make(Offer(_OFFER, text, "Create it\u2026", self.show, first=True))
+            self.w._offers.make(Offer(_OFFER, text, "Create it\u2026", lambda: self.show(afresh or again), first=True))
         elif (used := self._python_of_build()) and not self._build_switched:
             text = f"{who_needs} {named}. {self._other_python(used)}"
             self.w._offers.make(Offer(_OF_BUILD, text, "Use the environment", lambda: self._switch_build(again), first=True))
@@ -246,12 +243,12 @@ class PythonSide:
             )
         )
 
-    def show(self) -> None:
+    def show(self, then: Callable[[], None] | None = None) -> None:
+        """`then`: what waits for the environment."""
         w, now = self.w, self._envs.current
-        self._project = project = self._envs.project()
-        if project is None:
-            w.status.value = "Not a Python project: no [project] in pyproject.toml, no setup.py, no requirements.txt"
-            return
+        declared = self._envs.project()
+        self._project = project = declared or PythonProject()
+        self._after = then
         if self._envs.making:
             w.status.value = "The environment is being made: see its output"
             return
@@ -262,7 +259,8 @@ class PythonSide:
         w.py_version.value = ""
         w.py_no_uv.value = uv_program() is None
         w.py_with.value = ", ".join(project.suggested)
-        w.py_choices.value = f"The project has: {', '.join(project.choices)}" if project.choices else "The project has no extras"
+        no_choice = "The project has no extras" if declared else "It begins empty: no file of the project says what it needs"
+        w.py_choices.value = f"The project has: {', '.join(project.choices)}" if project.choices else no_choice
         w.py_itself.value = project.package and (uv_program() is None or not project.compiles)
         trusted = Trust().trusts(self._envs.root)
         w.py_go.text = ("Make it again" if now.python else "Create") if trusted else "Trust this folder and create"
@@ -323,4 +321,10 @@ class PythonSide:
             self.w.offer_reopen()
         self.w._reveal_panel("build")
         future = self.w._run_command(_CREATE, worker=self._worker, **self._asked())
-        future.add_done_callback(lambda _future: self.w._post(self.refresh))
+        future.add_done_callback(lambda _future: self.w._post(self._made))
+
+    def _made(self) -> None:
+        self.refresh()
+        then, self._after = self._after, None
+        if then is not None and self._envs.current.python is not None and not self._envs.current.incomplete:
+            then()

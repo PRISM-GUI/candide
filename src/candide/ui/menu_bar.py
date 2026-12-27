@@ -41,7 +41,7 @@ class MenuBar:
         self.w = window
         self._keys = keys
         self._shown: dict[str, list] = {}
-        self._has_cpp = False
+        self._has_cpp = self._has_python = False
         self._has_presets = False
         for menu in menus.BAR:
             getattr(window, menu).on_choice(functools.partial(self._choose, menu))
@@ -59,6 +59,7 @@ class MenuBar:
         languages = (core.languages.for_path(f"a.{suffix}") for suffix in suffixes)
         self._has_presets = bool({"CMakePresets.json", "CMakeUserPresets.json"} & set(core.workspace.files()))
         self._has_cpp = any(language is not None and language.name == "cpp" for language in languages)
+        self._has_python = bool({"py", "ipynb"} & set(suffixes))
         self.w._window_tab.files_changed()
         self._has_latex = "tex" in suffixes and core.papers is not None
         self.refresh()
@@ -123,7 +124,7 @@ class MenuBar:
             "presets": w._meson.system == "cmake" and self._has_presets,
             "cpp": self._has_cpp,
             "latex": self._has_latex,
-            "python": w._python is not None and w._python.there,
+            "python": w._python is not None and (w._python.there or self._has_python),
             "review": w.rv_active.value,
             "git": w._pulls is not None,
             "github": w._github is not None and w.current_path is not None,

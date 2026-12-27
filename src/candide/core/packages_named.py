@@ -1,6 +1,6 @@
 """The package to install for a module that a project's tests did not find. The name of a module does not tell: one of that name
 may be anybody's. So it is only one that the project names itself: in an extra, a group, a requirements file, or the
-`pip install` lines of its CI. And none of a project that uses another index than PyPI, where the same name may be anybody's:
+`pip install` lines of its CI; or one of a few that everybody knows. And none of a project that uses another index than PyPI, where the same name may be anybody's:
 which of its packages come from which is not to be guessed."""
 
 from __future__ import annotations
@@ -34,6 +34,12 @@ _CALLED = {  # those whose package has another name
     "pkg_resources": "setuptools", "pptx": "python-pptx", "serial": "pyserial", "skimage": "scikit-image", "sklearn": "scikit-learn",
     "usb": "pyusb", "yaml": "pyyaml", "zmq": "pyzmq",
 }
+# Offered to a project that names them nowhere, as notebooks and scripts do: by the name of the package, each looked at on PyPI.
+_WELL_KNOWN = frozenset(
+    """altair astropy attrs beautifulsoup4 bokeh click dask duckdb h5py httpx hypothesis imageio ipykernel ipywidgets jax jinja2 lxml matplotlib netcdf4
+    networkx numba numpy opencv-python openpyxl pandas pillow plotly polars psutil pyarrow pydantic pyqtgraph pyserial pyside6 pytest python-dateutil
+    pyyaml requests rich scikit-image scikit-learn scipy seaborn speasy sqlalchemy statsmodels sympy torch tqdm xarray zarr""".split()
+)
 
 
 def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tuple[str, ...]:
@@ -44,8 +50,8 @@ def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tup
 
 
 def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, modules: Iterable[str]) -> dict[str, str]:
-    """What to install for each of `modules`, with the versions the project asks for; without those it names nowhere. `folder`:
-    where the Python project is, `root` or below it."""
+    """What to install for each of `modules`, with the versions the project asks for; without those it names nowhere, but for
+    the well-known. `folder`: where the Python project is, `root` or below it."""
     ci = _ci_of_pypi(root, folder, project)
     if ci is None:
         return {}
@@ -58,6 +64,12 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
         module = wanted.get(name)
         if module is not None and module not in found and name not in elsewhere and (asked := _plain(need)):
             found[module] = asked
+    installs = canonical(" ".join(line["words"] for text in ci for line in _INSTALLS.finditer(text)))  # as something else: a folder, a file
+    for name in _WELL_KNOWN.intersection(wanted).difference(elsewhere):
+        if name in installs:
+            continue
+        if not any((folder / there).exists() for there in (wanted[name], f"{wanted[name]}.py")):  # its own module, not found from there
+            found.setdefault(wanted[name], name)
     return {module: found[module] for module in wanted.values() if module in found}
 
 
