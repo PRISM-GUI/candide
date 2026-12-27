@@ -631,6 +631,11 @@ def test_the_boards_are_listed_by_an_older_west_and_by_none(tmp_path, zephyr_bas
     (tools / "boards").unlink()
     with pytest.raises(BoardError, match="west did not list the boards: .*"):
         core.commands.run("mcu.boards")
+    (tmp_path / ".west").mkdir()
+    tmp_path.chmod(0o777)
+    for command, given in (("mcu.boards", {}), ("mcu.build_for", {"board": "nrf5340dk"}), ("mcu.load", {})):
+        with pytest.raises(BoardError, match="of another user"):
+            core.commands.run(command, **given)
     Trust().distrust(core.workspace.root)
     with pytest.raises(BoardError, match="trust"):
         core.commands.run("mcu.boards")

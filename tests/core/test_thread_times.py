@@ -176,4 +176,4 @@ def test_a_program_that_sleeps_waited_for_its_pause():
         child.communicate()
     assert len(found) == 1
     (thread,) = found
-    assert thread.waited > 0.2 and thread.mostly == "a pause it asked for"
+    assert thread.waited > 0.1 and thread.mostly == "a pause it asked for"

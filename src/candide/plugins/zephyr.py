@@ -3,6 +3,7 @@ its commands need. Nothing of it is Candide's: the user installs it."""
 
 from __future__ import annotations
 
+import itertools
 import os
 import pathlib
 import re
@@ -68,8 +69,18 @@ def workspace_of(root: str | pathlib.Path) -> pathlib.Path | None:
     """The west workspace `root` is in, looking up from it; None when it is in none, or in one that is not the user's: programs of it are run."""
     folder = pathlib.Path(root)
     folder = folder if folder.is_dir() else folder.parent
-    found = next((found for found in (folder, *folder.parents) if (found / _WORKSPACE).is_dir()), None)
+    found = _nearest_workspace(folder)
     return found if found is not None and _is_the_users(found) and _is_the_users(found / _WORKSPACE) else None
+
+
+def not_the_users(root: str | pathlib.Path) -> pathlib.Path | None:
+    """The workspace that `west` would use for `root` though it is another user's: nothing is run there."""
+    found = _nearest_workspace(pathlib.Path(root))
+    return found if found is not None and workspace_of(root) is None else None
+
+
+def _nearest_workspace(folder: pathlib.Path) -> pathlib.Path | None:
+    return next((found for found in (folder, *folder.parents) if (found / _WORKSPACE).is_dir()), None)
 
 
 def _is_the_users(folder: pathlib.Path) -> bool:
@@ -197,8 +208,13 @@ def title_of(folders: Iterable[str | pathlib.Path], name: str) -> str:
     """What the file of the board `name` calls it; `name` when none is found."""
     files = (file for folder in folders for depth in ("*", "*/*") for file in pathlib.Path(folder).glob(f"{depth}/{name}/board.yml"))
     text = next((text for file in files if (text := _read(file)) is not None), "")
-    said = re.search(rf"^\s*(?:-\s+)?name:\s*{re.escape(name)}\s*\n(?:.*\n)*?\s*full_name:\s*(.+?)\s*$", text, re.MULTILINE)
-    return said.group(1).strip("\"'") if said else name
+    lines = [line.strip().removeprefix("- ").partition(":") for line in text.splitlines()]
+    named = itertools.dropwhile(lambda said: (said[0], _plain(said[2])) != ("name", name), lines)
+    return next((_plain(value) for key, _colon, value in named if key == "full_name"), name)
+
+
+def _plain(value: str) -> str:
+    return value.strip().strip("\"'")
 
 
 def _said_in(text: str, section: str, key: str) -> str:

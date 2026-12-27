@@ -182,6 +182,7 @@ def test_a_workspace_that_anybody_writes_in_is_not_used(tmp_path):
     assert zephyr.find(shared / "app", {}, tmp_path / "home") is not None
     shared.chmod(0o777)  # as /tmp: another user can put a workspace there
     assert zephyr.find(shared / "app", {}, tmp_path / "home") is None
+    assert zephyr.not_the_users(shared / "app") == shared and zephyr.not_the_users(tmp_path / "home") is None
 
 
 def test_a_workspace_names_nothing_outside_itself(tmp_path):

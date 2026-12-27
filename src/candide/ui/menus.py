@@ -442,6 +442,7 @@ _ITEM_OF = {
     "debug.running": "window.debug_running",
 }
 _NOT_IN_MENUS = {
+    "mcu.boards": "Listing the boards of Zephyr",
     "debug.test": "Debugging the test",
     "debug.memory": "Reading the memory",
     "debug.instructions": "Showing the instructions",

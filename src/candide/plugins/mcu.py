@@ -97,7 +97,7 @@ class McuPlugin:
         for name, function in (("load", self.load), ("debug", self.debug), ("fetch_registers", self.fetch_registers)):
             core.commands.command(f"mcu.{name}", always_asks=True)(function)
         core.commands.command("mcu.registers_to_fetch")(self.registers_to_fetch)
-        core.commands.command("mcu.boards")(self.boards)
+        core.commands.command("mcu.boards", mutating=True)(self.boards)  # it runs `west`, and what the workspace adds to it
         core.commands.command("mcu.build_for", mutating=True)(self.build_for)
         core.tool_checks.append(self._tool_checks)
         unwatch = (core.workspace.observe(self._files_changed), core.workspace.observe_build(lambda _folder: self._look()))
@@ -600,6 +600,8 @@ class McuPlugin:
     def _check_trusted(self) -> None:
         if not Trust().trusts(self._root):
             raise BoardError("trust this folder first: building it runs its files")
+        if self._is_zephyr() and (other := zephyr.not_the_users(self._root)) is not None:
+            raise BoardError(f"{other} holds a west workspace of another user, or that anybody can write in: what it says would be run")
 
     def _check_loader(self, board: Board | None) -> None:
         if board is not None and board.loader:
