@@ -206,7 +206,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   is started with the options of the `test` script, not by it: what the script does before does not run. Windows and macOS were not tried.
 - Fortran: a file alone is compiled with the modules of its own folder, not of others. In a project of both C++ and Fortran
   the debugger is chosen as for Fortran.
-- Go: delve was never run: that Candide listens and an adapter calls it back is tested with another one. Benchmarks are not listed.
+- Go: delve was tried by hand on Linux, never on macOS nor Windows; the tests use another adapter. Benchmarks are not listed.
   Several modules without a go.work are built and tested one at a time; one further than two folders down is not seen. A test whose name is made by a program shows after a run.
 - JavaScript and TypeScript: the debugger was tried with node, vitest 5 and jest 30, on Linux: not on macOS, not with pnpm, yarn or
   bun, nor in a browser. On Windows it is refused: js-debug would listen where the computer's other users can reach it and run programs as

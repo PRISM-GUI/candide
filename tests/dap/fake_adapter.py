@@ -26,7 +26,9 @@ between the answer to the launch and the events of the program.
 Stepping by instruction and disassembling: FAKE_DAP_POINTER (the address of the top frame's instruction, four
 bytes further at each stop; without it the frames say nothing of it), FAKE_DAP_DISASSEMBLED (the file the
 instructions are said to come from, the program by default), FAKE_DAP_START (where the function starts: the
-instructions asked for before it are the padding of hint "invalid")."""
+instructions asked for before it are the padding of hint "invalid").
+
+FAKE_DAP_SOURCE: the file of the frames ("none": they say none); FAKE_DAP_CALLED_BY_IT: the outer one stays in the program."""
 
 import base64
 import json
@@ -255,13 +257,14 @@ class Adapter:
         override = os.environ.get("FAKE_DAP_SOURCE")
         source = {"path": override or self.program}
         extra = {} if override == "none" else {"source": source}
+        outer = {"source": {"path": self.program}} if os.environ.get("FAKE_DAP_CALLED_BY_IT") else extra
         if os.environ.get("FAKE_DAP_BAD_STACK"):
             respond(request, {"stackFrames": [{"name": "no id", "line": 1}]})
             return
         pointer = self.instruction_pointer()
         respond(request, {"stackFrames": [
             {"id": 1000, "name": "main", "line": self.line, "column": 1, **extra, **({"instructionPointerReference": pointer} if pointer else {})},
-            {"id": 1001, "name": "<module>", "line": int(os.environ.get("FAKE_DAP_OUTER_LINE", "99")), "column": 1, **extra},
+            {"id": 1001, "name": "<module>", "line": int(os.environ.get("FAKE_DAP_OUTER_LINE", "99")), "column": 1, **outer},
         ]})
 
     def instruction_pointer(self) -> str:

@@ -304,6 +304,23 @@ def test_an_adapter_that_disassembles_nothing_has_no_instructions(rig):
     assert r.session.has_instructions is False
 
 
+def test_pause_inside_a_library_shows_the_line_of_the_project_that_called_it(rig, tmp_path, tmp_path_factory, monkeypatch):
+    library = tmp_path_factory.mktemp("lib") / "sleep.py"
+    library.write_text("\n")
+    (tmp_path / "a.py").write_text("\n")
+    monkeypatch.setenv("FAKE_DAP_SOURCE", str(library))
+    monkeypatch.setenv("FAKE_DAP_CALLED_BY_IT", "1")
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+    assert r.last().first == 0 and r.last().text.startswith(f"Paused at {library}")  # a breakpoint there is where one wants to be
+
+    r.session.pause()
+
+    wait_for(lambda: "(pause)" in r.last().text)
+    assert r.last().first == 1 and r.last().text.startswith("Paused at a.py:99")
+
+
 def test_pause_asks_the_last_stopped_thread(rig):
     r = rig()
     r.session.start()

@@ -605,7 +605,7 @@ class DebugSession:
             frames, trouble = (), f": the stack could not be read: {error or type(error).__name__}"
         fault = self._fault_text(frames)
         failed = self._is_crash or reason in ("exception", "signal") or bool(fault)
-        first = self._first_to_look_at(frames, failed)
+        first = self._first_to_look_at(frames, failed, failed or reason == "pause")
         where = f"{frames[first].path}:{frames[first].line + 1}" if frames and frames[first].path else ""
         exception = fault or (self._exception_text(body, self._thread) if failed else "")
         exception = exception or (self._signal_text(frames[0].id) if (self._is_crash or reason == "signal") and frames else "")
@@ -635,11 +635,12 @@ class DebugSession:
         said = _LLDB_SIGNAL.sub("", named or body.get("text") or body.get("description") or "")
         return _one_line(_with_meaning(said), _EXCEPTION_CHARS)
 
-    def _first_to_look_at(self, frames: tuple[Frame, ...], failed: bool) -> int:
-        """The first one whose file is there; after a failure the first one of the project, which called the library that says so."""
+    def _first_to_look_at(self, frames: tuple[Frame, ...], failed: bool, anywhere: bool) -> int:
+        """The first one whose file is there; where the program stopped `anywhere`, not at a place one asked for, the first one of the project:
+        it called the library that fails or waits."""
         interrupted = next((at for at, each in enumerate(frames) if each.name == _INTERRUPTED), 0) if failed else 0
         there = [at for at, each in enumerate(frames) if at >= interrupted and each.path and (self._root / each.path).is_file()]
-        own = [at for at in there if failed and not pathlib.PurePath(frames[at].path).is_absolute()]
+        own = [at for at in there if anywhere and not pathlib.PurePath(frames[at].path).is_absolute()]
         return next(iter(own or there), 0)
 
     def _fault_text(self, frames: tuple[Frame, ...]) -> str:
