@@ -42,6 +42,25 @@ def test_a_python_project_without_an_environment_gets_an_offer_once(window, tmp_
         assert not window.of_there.value and window.py_there.value
 
 
+def test_the_package_one_works_on_is_proposed_among_several(tmp_path):
+    for name in ("plots", "radio"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "pyproject.toml").write_text(f'[project]\nname = "{name}"\nversion = "1"\n[build-system]\nrequires = []\nbuild-backend = "setuptools.build_meta"\n')
+        (tmp_path / name / "main.py").write_text("x = 1\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._open("radio/main.py"))
+            app.wait_until(lambda: window.core.shown_file() == "radio/main.py")
+            window._post(window._python.show)
+            app.wait_until(lambda: window.py_popup.open)
+            assert window.py_choices.value == "The folder has: plots, radio" and window.py_with.value == "radio"
+            app.wait_until(lambda: "-e radio" in window.py_commands.value)
+    finally:
+        window.close()
+
+
 def test_the_form_shows_the_commands_and_makes_the_environment(window, tmp_path, monkeypatch):
     # what follows the environment would go on the web
     monkeypatch.setattr("candide.plugins.python_envs.creation", lambda *a, **k: _only_the_folder(*a, **k))

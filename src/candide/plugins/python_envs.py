@@ -22,7 +22,7 @@ from candide.core.python_env import (
     FOLDER, PythonProject, Replacing, creation, installation, installing_itself, installed_at, is_incomplete, is_making, mark_incomplete, pyproject_of, python_of, read_project,
     uv_program, version_of,
 )
-from candide.core.python_folder import python_folder
+from candide.core.python_folder import packages_side_by_side, python_folder
 from candide.core.python_needs import Installed, changed_at, is_noted, is_outdated, needs_of, read_note, write_note
 from candide.core.python_packages import lacking
 from candide.core.trust import Trust
@@ -113,7 +113,7 @@ class PythonEnvs:
         return python_folder(self.root)
 
     def project(self) -> PythonProject | None:
-        return read_project(self.folder)
+        return read_project(self.folder) or packages_side_by_side(self.folder)
 
     @property
     def making(self) -> bool:

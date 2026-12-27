@@ -53,6 +53,7 @@ class PythonProject:
     with_pytest: tuple[str, ...] = ()  # the extras and groups that name it
 
     workspace: bool = False  # its folder has several packages that go together
+    parts: tuple[str, ...] = ()  # the folders of packages that are side by side, in one that says nothing: each can be installed
 
     @property
     def installs(self) -> bool:
@@ -62,7 +63,7 @@ class PythonProject:
     @property
     def choices(self) -> tuple[str, ...]:
         """What can be installed beside the project's own dependencies."""
-        return tuple(dict.fromkeys([*self.extras, *self.groups, *self.files]))
+        return tuple(dict.fromkeys([*self.extras, *self.groups, *self.files, *self.parts]))
 
     @property
     def suggested(self) -> tuple[str, ...]:
@@ -212,8 +213,9 @@ def creation(
     extras = [name for name in with_ if name in project.extras]
     groups = [name for name in with_ if name in project.groups and name not in project.extras]
     files = [name for name in with_ if name in project.files]
+    parts = [each for name in with_ if name in project.parts for each in _part(root, name)]
     if uv is None:
-        return _with_pip(root, project, version, extras, groups, files, itself, most)
+        return _with_pip(root, project, version, extras, groups, files, itself, most, parts)
     python = ["--python", version] if version else []
     if project.by_uv:
         chosen = [*python, *(["--all-packages"] if project.workspace else []), *_each("--extra", extras), *_each("--group", groups)]
@@ -234,7 +236,7 @@ def creation(
         wanted = ["-r", "pyproject.toml", *_each("-r", [f"{folder}/pyproject.toml" for folder in members]), *_each("--extra", extras), *_each("--group", groups)]
     else:
         wanted = _each("--group", groups)
-    wanted += _each("-r", files)
+    wanted += [*_each("-r", files), *parts]
     return [made, *([uv, "pip", "install", "--python", FOLDER, *each] for each in (project.builders, wanted) if each)]
 
 
@@ -267,7 +269,7 @@ def _not_apart(project: PythonProject, uv: str | None, most: int) -> list[str]:
     return [*limited, *(["--no-build-isolation-package", project.name] if alone else ["--no-build-isolation"])]
 
 
-def _with_pip(root, project, version, extras, groups, files, itself, most) -> list[list[str]]:
+def _with_pip(root, project, version, extras, groups, files, itself, most, parts=()) -> list[list[str]]:
     python = _python_named(version) if version else sys.executable
     if project.declared and not (itself and project.package):
         raise ValueError("installing the dependencies alone needs uv: https://docs.astral.sh/uv")
@@ -275,7 +277,7 @@ def _with_pip(root, project, version, extras, groups, files, itself, most) -> li
     with_itself = itself and project.package
     members = python_workspace.members(root, pyproject_of(root), pyproject_of) if itself and project.workspace else ()
     own = [*([*_not_apart(project, None, most), *_editable(extras)] if with_itself else []), *_each("-e", members)]
-    wanted = [*own, *_each("--group", groups), *_each("-r", files)]
+    wanted = [*own, *_each("--group", groups), *_each("-r", files), *parts]
     pip = [str(python_of(pathlib.Path(FOLDER))), *PIP, "install"]
     return [[python, "-I", "-m", "venv", *clear, FOLDER], *([*pip, *each] for each in (project.builders, wanted) if each)]
 
@@ -285,6 +287,14 @@ def _python_named(version: str) -> str:
     if found := programs.find(f"python{version}"):
         return found
     raise ValueError(f"Python {version} is not on this computer; uv gets any: https://docs.astral.sh/uv")
+
+
+def _part(root: pathlib.Path, folder: str) -> list[str]:
+    """What installs one of the packages that are side by side, with what its own tests need."""
+    project = read_project(root / folder) or PythonProject()
+    extras = [name for name in project.suggested if name in project.extras]
+    groups = [f"{folder}/pyproject.toml:{name}" for name in project.suggested if name in project.groups and name not in extras]
+    return ["-e", f"{folder}[{','.join(extras)}]" if extras else folder, *_each("--group", groups)]
 
 
 def _editable(extras: list[str]) -> list[str]:

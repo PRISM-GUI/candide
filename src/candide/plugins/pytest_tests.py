@@ -19,6 +19,7 @@ from candide.core.build_system import WITH_TESTS, build_system
 from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.core.files import read_regular
+from candide.core import packages_named
 from candide.core.python_env import pyproject_of
 from candide.core.python_folder import python_folder
 from candide.core.trust import Trust
@@ -235,6 +236,9 @@ class PytestPlugin:
             told = self._ended(finished, following.records, chosen, python, lines, ran=channel == CHANNEL)
             return replace(told, runs=_times_run(following.records)) if repeat > 1 and not told.problem else told
 
+    def _modules_not_found(self, lines: Iterable[str]) -> tuple[str, ...]:
+        return packages_named.modules_not_found(map(strip_ansi, lines), rust_modules(python_folder(self._core.workspace.root)))
+
     def _covered(self, report: pathlib.Path, started: float) -> list[Fact]:
         root = self._core.workspace.root
         lines = coverage_model.from_coverage_py(self._core.runner.read_text(report) or "")
@@ -254,7 +258,8 @@ class PytestPlugin:
         missing = _missing(finished, told)
         problem = _NEEDS[missing].format(python) if missing else _problem(finished, told, self._core.workspace.root)
         if problem:
-            return TestRun(finished.exit_code, finished.cancelled, finished.seconds, "", problem=problem, missing=missing, elsewhere=self._elsewhere())
+            lacking = () if missing else self._modules_not_found(finished.lines)  # of a conftest.py
+            return TestRun(finished.exit_code, finished.cancelled, finished.seconds, "", problem=problem, missing=missing, elsewhere=self._elsewhere(), not_found=lacking)
         seen = {id for record in told for id in _ids(record)}
         whole = not finished.cancelled and any(r["kind"] == "end" and not r["stopped"] for r in told)
         before = self.known()
@@ -398,7 +403,7 @@ def _problem(finished: Finished, told: list[dict], root: pathlib.Path) -> str:
     if stopped := _stopped_by(finished.lines, root):
         return f"pytest could not run: {stopped}"
     if finished.exit_code in _FAILED_START or not told:
-        said = [line for line in finished.lines if line.strip()]
+        said = [strip_ansi(line).removeprefix("E  ") for line in finished.lines if line.strip()]
         errors = [line for line in said if "error:" in line.lower()]
         return f"pytest could not run: {(errors or said or ['it said nothing'])[-1].strip()}"
     return ""

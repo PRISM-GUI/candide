@@ -111,7 +111,8 @@ def python_env(core: Core) -> dict[str, str]:
     paths = [str(path) for path in importable_from(folder.python_paths)] if folder is not None else []
     inherited = os.environ.get("PYTHONPATH")
     modules = {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
-    return {**environment_of(core.workspace.root), **modules}
+    root = core.workspace.root
+    return {**(environment_of(root) if Trust().trusts(root) else {}), **modules}  # else its .venv could bring a program named as one of the system's
 
 
 def built_first(core: Core) -> dict[str, str]:

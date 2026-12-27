@@ -3,6 +3,7 @@ import pathlib
 import pytest
 
 from candide.core.python_env import creation, installing_itself, pyproject_of, read_project
+from candide.core.python_folder import packages_side_by_side
 from candide.core.python_workspace import members
 
 BUILD = '[build-system]\nrequires = []\nbuild-backend = "{}"\n'
@@ -67,3 +68,18 @@ def test_with_a_lock_uv_installs_them_all(root):
 def test_one_that_is_compiled_says_so(root):
     _package(root / "plugins" / "fast", backend="maturin")
     assert read_project(root).compiles
+
+
+def test_packages_side_by_side_can_each_be_installed(tmp_path):
+    for name in ("radio", "tools/plots", "notes"):
+        _package(tmp_path / name, backend="" if name == "notes" else "hatchling.build")
+    with (tmp_path / "radio" / "pyproject.toml").open("a") as file:
+        file.write('[project.optional-dependencies]\ntest = ["pytest"]\n[dependency-groups]\ndev = ["ruff"]\n')
+    assert read_project(tmp_path) is None
+    found = packages_side_by_side(tmp_path)
+    assert found.choices == ("radio", "tools/plots") and found.suggested == ()
+    assert creation(tmp_path, found, uv="uv", with_=("radio",))[1][5:] == ["-e", "radio[test]", "--group", "radio/pyproject.toml:dev"]
+    assert creation(tmp_path, found, uv=None, with_=("tools/plots",))[1][5:] == ["-e", "tools/plots"]
+    assert len(creation(tmp_path, found, uv="uv")) == 1
+    (tmp_path / "requirements.txt").touch()
+    assert packages_side_by_side(tmp_path) is None

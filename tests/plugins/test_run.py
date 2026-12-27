@@ -10,6 +10,7 @@ from conftest import write_program
 
 from candide.core.python_env import names_its_needs
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins import pytest_tests
 from candide.plugins.meson_jobs import RunResult
@@ -288,6 +289,7 @@ def test_programs_of_the_environment_are_found_by_their_names(tmp_path):
     program = tmp_path / ".venv" / "bin" / "demo-tool"
     program.write_text("#!/bin/sh\necho from the environment\n")
     program.chmod(0o755)
+    Trust().trust(tmp_path)
     _script(tmp_path, "show.py", "import subprocess\nprint(subprocess.run(['demo-tool'], capture_output=True, text=True).stdout.strip())\n")
     core = _core(tmp_path)
     events = _capture(core)
@@ -296,6 +298,8 @@ def test_programs_of_the_environment_are_found_by_their_names(tmp_path):
 
     assert _shown(events)[1] == "from the environment"
     assert pytest_tests._env(core, tmp_path / "report")["PATH"].startswith(str(program.parent))
+    Trust().distrust(tmp_path)
+    assert "PATH" not in pytest_tests._env(core, tmp_path / "report")
 
 
 def test_three_quick_runs_leave_only_the_last_one_running(tmp_path):

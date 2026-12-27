@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from candide.core.packages_named import builders_with, modules_not_found, packages_for
+from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
 from candide.core.python_env import PythonProject, read_project
 
 PROJECT = """
@@ -46,6 +46,18 @@ def test_a_module_is_installed_as_the_project_names_its_package(tmp_path):
         "cyclopts": "cyclopts>=4", "ddt": "ddt", "cdflib": "cdflib==1.3.16", "xarray": "xarray>=2", "sklearn": "Scikit_Learn[all]", "yaml": "PyYAML",
         "requests": "requests",
     }
+
+
+def test_the_rest_of_the_extra_comes_with_a_package_of_it(tmp_path):
+    project = _project(tmp_path)
+    assert with_its_extra(tmp_path, tmp_path, project, ["cyclopts>=4"]) == ("cli", ("cyclopts>=4", "rich>=13"))
+    assert with_its_extra(tmp_path, tmp_path, project, ["cyclopts>=4", "ddt"]) == ("", ("cyclopts>=4", "ddt"))
+    assert with_its_extra(tmp_path, tmp_path, project, ["PyYAML"]) == ("test", ("PyYAML",))
+    (tmp_path / "pyproject.toml").write_text(PROJECT.replace('"rich>=13"', '"rich>=13", "pywin32; sys_platform == \'win32\'", "own @ https://x.org/own.whl"'))
+    assert with_its_extra(tmp_path, tmp_path, read_project(tmp_path), ["cyclopts>=4"]) == ("cli", ("cyclopts>=4", "rich>=13"))
+    many = ", ".join(f'"p{number}"' for number in range(40))
+    (tmp_path / "pyproject.toml").write_text(PROJECT.replace('"rich>=13"', many))
+    assert with_its_extra(tmp_path, tmp_path, read_project(tmp_path), ["cyclopts>=4"]) == ("", ("cyclopts>=4",))
 
 
 def test_what_builds_the_project_is_installed_for_a_program_it_brings(tmp_path):

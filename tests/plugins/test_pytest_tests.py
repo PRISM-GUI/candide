@@ -240,6 +240,12 @@ def test_a_file_that_ends_pytest_as_it_is_read_is_named(make):
     assert core.commands.run("tests.find").problem == "pytest could not run: tools/test_probe.py stops it, at line 5 (SystemExit: 2)"
 
 
+def test_a_package_that_a_conftest_does_not_find_is_told(make):
+    result = make({"test_a.py": "def test_x(): pass\n", "conftest.py": "import nowhere_at_all\n"}).commands.run("tests.run")
+    assert result.not_found == ("nowhere_at_all",)
+    assert result.problem == "pytest could not run: ModuleNotFoundError: No module named 'nowhere_at_all'"
+
+
 def test_options_pytest_refuses_are_said(make):
     core = make({"test_a.py": "def test_x(): pass\n", "pytest.ini": "[pytest]\naddopts = --no-such-option\n"})
     assert "unrecognized arguments: --no-such-option" in str(core.commands.run("tests.run"))

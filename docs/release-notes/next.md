@@ -96,6 +96,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - Run All Tests in a Meson or CMake build that leaves the project's own tests out (`with_tests`, `BUILD_TESTING`…) says which option is off, and turns it on in a click.
 - A Python repository of several packages (a uv workspace) gets an environment with all of them, as they are in the folder: before, the released ones from PyPI could be installed instead.
 - What Candide runs, tests, debugs or profiles in Python finds the programs of the project's environment by their names, as in a terminal where it is activated.
+- A package that a `conftest.py` needs and the project names, in an extra say, is offered too.
+- A missing package that an extra or a group of the project names is offered with the rest of it: one click, not one a package.
+- In a folder with several Python packages side by side, the form of a new environment names them and proposes the one of the file you work on.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

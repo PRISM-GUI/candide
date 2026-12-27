@@ -24,6 +24,11 @@ def members(root: pathlib.Path, said: dict, read: Callable[[pathlib.Path], dict]
     return tuple(folder for folder in _found(root, _patterns(said, "members")) if folder not in without and _is_package(read(root / folder)))
 
 
+def is_plain(folder: str) -> bool:
+    """Whether it can go in a command."""
+    return _FOLDER.fullmatch(folder) is not None
+
+
 def _patterns(said: object, name: str) -> list[str]:
     for part in ("tool", "uv", "workspace", name):
         said = said.get(part) if isinstance(said, dict) else None
@@ -34,7 +39,7 @@ def _patterns(said: object, name: str) -> list[str]:
 def _found(root: pathlib.Path, patterns: list[str]) -> list[str]:
     found = itertools.islice((path for pattern in patterns for path in root.glob(pattern)), 10 * _MOST)
     own = {path.relative_to(root).as_posix() for path in found if path.is_dir() and path.resolve() == root.resolve() / path.relative_to(root)}
-    return sorted(filter(_FOLDER.fullmatch, own))[:_MOST]
+    return sorted(filter(is_plain, own))[:_MOST]
 
 
 def _is_package(said: dict) -> bool:

@@ -11,7 +11,7 @@ import pathlib
 import re
 import shlex
 import tomllib
-from collections.abc import Container, Iterable, Iterator
+from collections.abc import Collection, Container, Iterable, Iterator
 
 from candide.core.files import read_regular
 from candide.core.python_env import PythonProject, pyproject_of
@@ -32,6 +32,7 @@ _SHORT_FOR_IT = re.compile(r"(?<!\S)[\"']?-[A-Za-z]*[if]")  # of "pip install"
 _CI = (".github/workflows/*.yml", ".github/workflows/*.yaml", ".gitlab-ci.yml")
 _REQUIREMENTS = ("*requirements*.txt", "*requirements*.in", "requirements/*", "constraints*.txt")
 _MOST_FILES, _MOST_BYTES, _MOST_COMMANDS = 50, 500_000, 200  # read while the window waits
+_MOST_TOGETHER = 15  # of an extra: a longer one brings much that is not needed
 _CALLED = {  # those whose package has another name
     "attr": "attrs", "bs4": "beautifulsoup4", "cv2": "opencv-python", "dateutil": "python-dateutil", "docx": "python-docx", "dotenv": "python-dotenv",
     "fitz": "pymupdf", "git": "gitpython", "jose": "python-jose", "jwt": "pyjwt", "magic": "python-magic", "OpenSSL": "pyopenssl", "PIL": "pillow",
@@ -81,6 +82,20 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
         if not any((folder / there).exists() for there in (wanted[name], f"{wanted[name]}.py")):  # its own module, not found from there
             found.setdefault(wanted[name], name)
     return {module: found[module] for module in wanted.values() if module in found}
+
+
+def with_its_extra(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, packages: Collection[str]) -> tuple[str, tuple[str, ...]]:
+    """The extra or group that names all of `packages`, and them with the rest of it: what needs one of them soon needs the others. The
+    name is "" when there is none, or one too long to be asked for whole."""
+    needs = needs_named(folder, project)
+    ci = _ci_of_pypi(root, folder, project)
+    elsewhere = _from_elsewhere(root, folder, project, _needs(folder, project, ci)) if ci is not None else set()
+    for extra in (*project.extras, *project.groups):
+        asked = [need for place, need in needs if place == extra]
+        own = tuple(plain for need in asked if name_in(need) not in elsewhere and (plain := _plain(need)) and (";" not in need or plain in packages))
+        if ci is not None and set(packages) <= set(own) and len(own) <= _MOST_TOGETHER:
+            return extra, own
+    return "", tuple(packages)
 
 
 def builders_with(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, lacking: tuple[str, ...], name: str) -> tuple[str, ...]:

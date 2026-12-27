@@ -14,7 +14,7 @@ import prism
 
 from candide.core.gone_modules import Gone, gone_module
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
-from candide.core.packages_named import builders_with, modules_not_found, packages_for
+from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
 from candide.core.python_env import PythonProject, installation, uv_program, version_of
 from candide.core.python_packages import lacking_builders, name_in
 from candide.core.trust import Trust
@@ -187,8 +187,10 @@ class PythonSide:
             text = f"{who_needs} {named}: the project itself is not installed in its Python environment ({now.folder})."
             self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(afresh or again), first=True))
         elif packages := packages_for(self._envs.root, self._envs.folder, project, modules):
-            text = f"{who_needs} {', '.join(packages)}, not in the project's Python environment: {self._command(*packages.values())}"
-            self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*packages.values(), then=again), first=True))
+            extra, wanted = with_its_extra(self._envs.root, self._envs.folder, project, packages.values())
+            whose = f"of the project's {'extra' if extra in project.extras else 'group'} \u201c{extra}\u201d" if extra else "not in the project's Python environment"
+            text = f"{who_needs} {', '.join(packages)}, {whose}: {self._command(*wanted)}"
+            self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*wanted, then=again), first=True))
 
     def _offer_older(self, who_needs: str, gone: Gone, then: Callable[[], object] | None) -> None:
         text = f"{who_needs} {gone.module}, which Python no longer has since {gone.since}: Candide can make the environment with {gone.last}."
@@ -267,9 +269,9 @@ class PythonSide:
         )
         w.py_version.value = version
         w.py_no_uv.value = uv_program() is None
-        w.py_with.value = ", ".join(project.suggested)
+        w.py_with.value = ", ".join(project.suggested or self._part_shown(project))
         no_choice = "The project has no extras" if declared else "It begins empty: no file of the project says what it needs"
-        w.py_choices.value = f"The project has: {', '.join(project.choices)}" if project.choices else no_choice
+        w.py_choices.value = f"The {'folder' if project.parts else 'project'} has: {', '.join(project.choices)}" if project.choices else no_choice
         w.py_itself.value = project.installs and (uv_program() is None or not project.compiles)
         trusted = Trust().trusts(self._envs.root)
         w.py_go.text = ("Make it again" if now.python else "Create") if trusted else "Trust this folder and create"
@@ -280,6 +282,11 @@ class PythonSide:
         """Whether one of these modules is written in the project."""
         folder = self._envs.folder
         return any(_holds(own, module) for own in (folder, *(folder / member for member in self._envs.members())) for module in modules)
+
+    def _part_shown(self, project: PythonProject) -> list[str]:
+        """The package, among several side by side, of the file one works on."""
+        shown = f"{self._envs.root / (self.w.core.shown_file() or '')}"
+        return [part for part in project.parts if shown.startswith(f"{self._envs.folder / part}{os.sep}")]
 
     def choose(self) -> None:
         """The quick popup, with the environments there are."""

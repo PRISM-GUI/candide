@@ -93,7 +93,7 @@ An old project may import a module that Python itself no longer has (`imp`, `dis
 with the last Python that has it. uv downloads that Python when it is not there.
 
 The Python project may be a folder below the one you opened, as the bindings of a C++ or Rust library are (`python/`, `crates/demo-py`): its `.venv` is made there.
-When there are several, open the one you want.
+When there are several, the form lists them: name those to install, that of the file you work on is proposed.
 
 When tests, a program, a notebook's cell or the Console fail because packages are missing, Candide offers to install those the project names in an extra, a group, a requirements file, a `setup.py` (read, never run) or the `pip install`
 lines of its CI, and those everybody knows (NumPy, Matplotlib, pandas…). It never guesses another package from the name of a module, and offers nothing in a project that uses another index than PyPI.
