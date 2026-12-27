@@ -64,6 +64,7 @@ class PythonSide:
         self.w = window
         self._envs = envs
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-python")
+        self._after: Callable[[], object] | None = None  # what waits for the environment being made
         self._unsubscribe = envs.observe(lambda: window._post(self.refresh))
         self._project = None
         self._build_switched = False
@@ -86,7 +87,7 @@ class PythonSide:
 
     @property
     def there(self) -> bool:
-        return self._envs.current.python is not None or self._envs.project() is not None
+        return self._envs.current.python is not None or self._envs.current.is_project
 
     @property
     def summary(self) -> str:

@@ -89,6 +89,10 @@ Not released yet. It needs prism-gui 0.1.18.
   `pip install` lines of its CI. This works for the Python tests of Meson and CMake projects too, for a file you run, and for a cell of a notebook, a script or
   the Console. When it is the project itself that is not installed, it says so and installs it.
 - **A Python file inside a package** (`from . import main`) can be run, debugged and profiled: Candide starts it as a part of its package.
+- When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
+- What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
+- Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).
+- In a narrow window, the status bar cuts its longest texts first: the number of errors and the line stay whole.
 - An old Python project that needs a module Python no longer has (`imp`, `distutils`, `cgi`…) is offered an environment with the last Python that has it.
 - The Python part of a library in another language is found: when the opened folder is no Python project and one folder below it is (`python/`, `crates/demo-py`), its
   environment, packages and pytest settings are the project's.

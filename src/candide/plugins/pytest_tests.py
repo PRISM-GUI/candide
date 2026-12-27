@@ -11,10 +11,10 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
-from candide.core.ansi import OWN_COLOURS
+from candide.core.ansi import OWN_COLOURS, strip_ansi
 from candide.core.build_system import WITH_TESTS, build_system
 from candide.core.core import Core
 from candide.core.facts import Fact
@@ -24,6 +24,7 @@ from candide.core.python_folder import python_folder
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored, project_python, vendored_folders, worktree_owner
 from candide.plugins import coverage_model
+from candide.plugins.build_model import shown_path
 from candide.plugins.hdl_cocotb import are_tests
 from candide.plugins.hdl_project import VERILOG, VHDL, language_of
 from candide.plugins.meson_jobs import Finished, Jobs, said_of_runs
@@ -50,6 +51,8 @@ _NEEDS = {
     "pytest": "pytest is not installed for {}",
     "pytest-cov": "Coverage needs pytest-cov, which is not installed for {}",
 }
+_INTERNAL = re.compile(r"INTERNALERROR> (.*)")
+_FRAME = re.compile(r'\s*File "([^"\n]+)", line (\d+)')
 _FAILED_START = (3, 4)  # pytest's internal error, and options it refuses
 
 
@@ -249,7 +252,7 @@ class PytestPlugin:
         self, finished: Finished, told: list[dict], chosen: tuple[str, ...], python: str, lines: list[Fact], ran: bool
     ) -> TestRun:
         missing = _missing(finished, told)
-        problem = _NEEDS[missing].format(python) if missing else _problem(finished, told)
+        problem = _NEEDS[missing].format(python) if missing else _problem(finished, told, self._core.workspace.root)
         if problem:
             return TestRun(finished.exit_code, finished.cancelled, finished.seconds, "", problem=problem, missing=missing, elsewhere=self._elsewhere())
         seen = {id for record in told for id in _ids(record)}
@@ -389,14 +392,24 @@ def _missing(finished: Finished, told: list[dict]) -> str:
     return ""
 
 
-def _problem(finished: Finished, told: list[dict]) -> str:
+def _problem(finished: Finished, told: list[dict], root: pathlib.Path) -> str:
     if finished.cancelled:
         return ""
+    if stopped := _stopped_by(finished.lines, root):
+        return f"pytest could not run: {stopped}"
     if finished.exit_code in _FAILED_START or not told:
         said = [line for line in finished.lines if line.strip()]
         errors = [line for line in said if "error:" in line.lower()]
         return f"pytest could not run: {(errors or said or ['it said nothing'])[-1].strip()}"
     return ""
+
+
+def _stopped_by(lines: Iterable[str], root: pathlib.Path) -> str:
+    """The project's file in which pytest itself ended: a script that reads its arguments as it is imported, say."""
+    said = [text[1] for line in lines if (text := _INTERNAL.match(strip_ansi(line)))]
+    frames = [(shown_path(place[1], root), place[2]) for line in said if (place := _FRAME.match(line))]
+    places = [(path, line) for path, line in frames if not os.path.isabs(path) and not is_vendored(path) and "site-packages" not in path]
+    return "{} stops it, at line {} ({})".format(*places[-1], said[-1]) if places else ""
 
 
 def _told(test: Test) -> str:

@@ -57,6 +57,7 @@ def _versions(root):
 def test_an_environment_made_again_replaces_the_old_one(envs):
     envs.commands_are(MAKE, "pass")
     assert envs.create() == "Python 3.14.0 in .venv"
+    assert envs.current.version == "3.14.0"  # at once: what waited for it goes on
     assert _versions(envs.root) == {".venv": "3.14.0"}
 
 

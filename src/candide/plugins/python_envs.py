@@ -90,7 +90,7 @@ class PythonEnvs:
         self._core = core
         self.root = core.workspace.root
         self._jobs = Jobs(core.runner, core.output, summarize=_end)
-        self._making = threading.Lock()
+        self._making, self._looking = threading.Lock(), threading.Lock()
         self._observers: list[Callable[[], None]] = []
         self._wake, self._stopped = threading.Event(), False
         self._cancelled = False  # what runs under _making
@@ -280,8 +280,9 @@ class PythonEnvs:
         return lambda: self._observers.remove(changed)
 
     def look(self) -> None:
-        """Any thread: looks at the project's folder now."""
-        self._wake.set()
+        """Any thread: `current` is what the project's folder has now."""
+        with self._looking:
+            self._look_at_environment()
 
     def _watch(self) -> None:
         while not self._stopped:
@@ -298,7 +299,7 @@ class PythonEnvs:
         return (str(python), installed_at(folder_of(python))) if python else ("", 0.0)
 
     def _look(self) -> None:
-        self._look_at_environment()
+        self.look()
         seen, self._packages_seen = self._packages_seen, self._packages_at()
         if self._packages_seen[0] != self._packages_served[0]:
             self._packages_served = self._packages_seen  # another environment: its server is a new one already

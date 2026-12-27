@@ -235,6 +235,11 @@ def test_modules_that_are_not_installed_are_named(make):
     assert "Not installed" not in str(core.commands.run("tests.run", ids=["test_b.py::test_ok"]))
 
 
+def test_a_file_that_ends_pytest_as_it_is_read_is_named(make):
+    core = make({"test_a.py": "def test_x(): pass\n", "tools/test_probe.py": "import argparse\n\nparser = argparse.ArgumentParser()\nparser.add_argument('board')\nparser.parse_args([])\n"})
+    assert core.commands.run("tests.find").problem == "pytest could not run: tools/test_probe.py stops it, at line 5 (SystemExit: 2)"
+
+
 def test_options_pytest_refuses_are_said(make):
     core = make({"test_a.py": "def test_x(): pass\n", "pytest.ini": "[pytest]\naddopts = --no-such-option\n"})
     assert "unrecognized arguments: --no-such-option" in str(core.commands.run("tests.run"))
