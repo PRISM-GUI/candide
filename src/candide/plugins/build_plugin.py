@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable, Sequence
 from candide.core import build_limit, python_choice
 from candide.core.ansi import OWN_COLOURS
 from candide.core.commands import CALLER
+from candide.core.build_system import build_system
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.location import Location, Position, Range
@@ -343,8 +344,13 @@ class BuildPlugin:
         chosen = chosen or (folders[0] if folders else None)
         if chosen is None:
             return None
-        self._core.post(lambda: self._core.workspace.set_active_build(chosen))
+        self._core.post(lambda: self._make_active(chosen))
         return chosen.name
+
+    def _make_active(self, folder: BuildFolder) -> None:
+        """Not for a part that another system builds, as the `package.json` of a CMake project: CMake would run in it. Posted, when all plugins are there."""
+        if build_system(self._core) in (self._build.name, None):
+            self._core.workspace.set_active_build(folder)
 
     def _restore(self, saved: dict) -> None:
         """What a build system keeps of its own, before a folder is chosen."""

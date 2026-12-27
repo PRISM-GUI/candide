@@ -16,6 +16,7 @@ from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.build_plugin import result_of
 from candide.plugins.build_model import BuildModel, ReadText, json_list, json_of, python_paths
 from candide.plugins.set_up_plugin import SetUpPlugin
+from candide.plugins.configure_messages import with_the_log
 from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, machine_files, meson_options, options_given
 from candide.plugins.meson_model import files_of_tests, python_of, read_model
 from candide.plugins.meson_wraps import (
@@ -49,7 +50,7 @@ class MesonBuild:
             _build_folder(folder, self.root, self._read_text)
             for above in dict.fromkeys((TOP, *self.sources()))
             for folder in (self.root / above).iterdir()
-            if (folder / "meson-info").is_dir()
+            if (folder / "meson-info" / "intro-targets.json").is_file()  # not there when its first set-up failed: Meson refuses to build it
         ]
         return sorted(folders, key=_first)
 
@@ -156,6 +157,14 @@ class MesonPlugin(SetUpPlugin):
         argv = self._set_up_again("--reconfigure", folder.path)
         return self._jobs.run(folder.name, argv, self._core.workspace.root, cancellable=False).exit_code == 0
 
+    def _reader(self, folder: pathlib.Path) -> Callable[[str], list[str]]:
+        log = lambda: self._core.runner.read_text(folder / "meson-logs" / "meson-log.txt") or ""
+        return lambda line: with_the_log(line, log)
+
+    def _on_active(self, argv_of, cancellable: bool, then=None, cwd: pathlib.Path | None = None, **how) -> RunResult:
+        folder = self._core.workspace.active_build
+        return super()._on_active(argv_of, cancellable, then, cwd, **({} if folder is None else {"read": self._reader(folder.path)}), **how)
+
     def _set_up_again(self, how: str, folder: pathlib.Path) -> list[str]:
         """Meson looks for the project where it runs, not where the folder says it is."""
         source = self._build.made_from(folder) or TOP
@@ -187,7 +196,7 @@ class MesonPlugin(SetUpPlugin):
         argv += [f"--native-file={path}" for path in native_files or []]
         argv += [f"--cross-file={path}" for path in cross_files or []]
         argv += [f"-D{option}" for option in options or []]
-        finished = self._jobs.run(name, argv, self._core.workspace.root, cancellable=False)
+        finished = self._jobs.run(name, argv, self._core.workspace.root, cancellable=False, read=self._reader(self._core.workspace.root / name))
         self._say_configured(self._core.workspace.root / name, finished, source)
         if finished.exit_code == 0:
             self.select(name)

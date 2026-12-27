@@ -2,7 +2,8 @@
 
 import pytest
 
-from candide.plugins.configure_messages import configure_errors, configure_warnings, first_reason, says_where
+from candide.core.ansi import strip_ansi
+from candide.plugins.configure_messages import configure_errors, configure_warnings, first_reason, says_where, with_the_log
 
 MODULE = """\
 CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:290 (message):
@@ -209,3 +210,42 @@ def test_a_mistake_in_the_overlay_of_the_devicetree_is_said_at_its_line(tmp_path
 )
 def test_the_first_reason_is_said_in_the_tools_own_words(lines, reason):
     assert first_reason(lines) == reason
+
+
+LOG = """\
+Running command: /usr/bin/python3 -c "import one"
+--- stdout ---
+--- stderr ---
+not this one
+
+Running command: /usr/bin/python3 ci/cache.py a+.cpp
+b.cpp
+--- stdout ---
+
+--- stderr ---
+Traceback (most recent call last):
+    from typeguard import typechecked
+\x1b[1;35mModuleNotFoundError\x1b[0m: \x1b[35mNo module named 'typeguard'\x1b[0m
+
+
+meson.build:67:2: ERROR: Command `/usr/bin/python3 ci/cache.py a+.cpp
+b.cpp` failed with status 1.
+"""
+SEE = "A full log can be found at /p/b/meson-logs/meson-log.txt"
+
+
+def test_what_a_command_of_meson_printed_before_it_failed_is_shown():
+    shown = with_the_log(SEE, lambda: LOG)
+    assert [strip_ansi(line) for line in shown] == [
+        "What the command printed:", "Traceback (most recent call last):", "    from typeguard import typechecked", "ModuleNotFoundError: No module named 'typeguard'", "", SEE,
+    ]
+    said = ["meson.build:67:2: ERROR: Command `/usr/bin/python3 ci/cache.py a+.cpp", "b.cpp` failed with status 1.", "", *shown]
+    assert first_reason(said) == "a command of meson.build failed: ModuleNotFoundError: No module named 'typeguard'"
+
+
+@pytest.mark.parametrize("log", [
+    "", "meson.build:1:2: ERROR: Unknown function", LOG.replace("Traceback", "\nRunning command: x\nTraceback"),
+    "--- stderr ---\n\nmeson.build:1:2: ERROR: Command `x` failed with status 1.\n", "\n--- stderr ---\n\n\nmeson.build:1:2: ERROR: Command `x` failed with status 1.\n",
+])
+def test_nothing_is_added_when_the_log_does_not_tell(log):
+    assert with_the_log(SEE, lambda: log) == [SEE] and with_the_log("a", lambda: LOG) == ["a"]

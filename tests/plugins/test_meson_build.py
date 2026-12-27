@@ -18,6 +18,7 @@ from candide.core.languages import Languages
 from candide.core.panels import Panels
 from candide.core.trust import Trust
 from candide.core.workspace import Workspace
+from candide.plugins.configure_messages import first_reason
 from candide.plugins import meson
 
 FIXTURE = pathlib.Path(__file__).parent.parent / "fixtures" / "c_project"
@@ -588,3 +589,23 @@ def test_the_python_of_a_folder_is_the_environment_s_once_reconfigured(project):
     file.write_text(plain + "\npy = import('python').find_installation(pure: false)\n")
     run("meson.reconfigure")
     assert run("meson.python") == ""  # the one of Meson, whatever the environment
+
+
+@needs_meson
+@pytest.mark.timeout(120)
+def test_what_a_command_printed_before_it_failed_is_shown_and_the_module_it_lacks_known(project):
+    asked = "run_command(find_program('python3'), '-c', 'import nope_at_all', check: true)\n"
+    (project / "meson.build").write_text(f"project('a')\nif get_option('buildtype') == 'release'\n{asked}endif\n")
+    core = _core(project)
+    result = core.commands.run("meson.setup", name="b", buildtype="release")
+    assert result.not_found == ("nope_at_all",)
+    _start, lines, _summary = core.output.last("build")
+    assert "What the command printed:" in lines and first_reason(lines).endswith("No module named 'nope_at_all'")
+    assert core.commands.run("meson.folders") == []
+    assert core.commands.run("meson.setup", name="b2").exit_code == 0
+    core.wait_until_posted()
+    again = core.commands.run("meson.configure", name="buildtype", value="release")
+    assert again.exit_code == 0
+    assert core.commands.run("meson.reconfigure").not_found == ("nope_at_all",)
+    assert core.commands.run("meson.folders") == ["b2"]
+    core.close()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 import pathlib
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 
 from candide.core.ansi import strip_ansi
 from candide.core.facts import Fact, Location, Position, Range
@@ -20,6 +20,9 @@ _CMAKE = re.compile(r"CMake Error at (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+)
 _CALLED = re.compile(r"  (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+) \((?P<command>[^)]*)\)$")
 _GOES_ON = re.compile(r"[a-z]|/|[A-Z]:[/\\]")  # a sentence, or the path that CMake sets apart in the middle of one
 _PLACELESS = "CMake Error: "
+_SEE_THE_LOG = "A full log can be found at "
+_MOST_LOG, _MOST_PRINTED = 1_000_000, 40  # letters read of its end, and lines shown
+PRINTED = "What the command printed:"
 _CALLS = "Call Stack (most recent call first):"
 # What a function of the project does for the one who calls it: the mistake is in what it was given. And the commands that read a file, not a function.
 _FOR_ITS_CALLER = re.compile(r"message|find_package|target_\w+", re.IGNORECASE)
@@ -45,11 +48,35 @@ def _of_meson(lines: list[str], root: pathlib.Path, folder: pathlib.Path) -> Ite
             yield _error(path, int(match["line"]), int(match["column"]), match["said"])
 
 
+def with_the_log(line: str, log: Callable[[], str]) -> list[str]:
+    """What to show of `line`, one that Meson prints. Of a command of the project that failed it only tells the status, and keeps in `log` what it printed."""
+    return [*_printed(log()[-_MOST_LOG:]), line] if line.startswith(_SEE_THE_LOG) else [line]
+
+
+def _printed(log: str) -> list[str]:
+    before, stopped, _ = log.rpartition("ERROR: Command `")
+    _rest, there, errors = before.rpartition("\n--- stderr ---\n")
+    if not stopped or not there or "\nRunning command: " in errors:
+        return []
+    lines = [line for line in errors.splitlines()[:-1] if line.strip()]  # the last one is the start of Meson's own
+    return [PRINTED, *lines[-_MOST_PRINTED:], ""] if lines else []
+
+
+def _last_printed(lines: list[str]) -> str:
+    """The last line of what a command said before it failed: where Python names the error."""
+    if PRINTED not in lines:
+        return ""
+    said = itertools.takewhile(str.strip, lines[lines.index(PRINTED) + 1:])
+    return list(said)[-1:][0].strip()
+
+
 def first_reason(lines: Iterable[str]) -> str:
     """Why it stopped, in the words of Meson or CMake; "" when they do not say."""
     plain = [strip_ansi(line) for line in lines]
     for at, line in enumerate(plain):
         if match := _MESON.match(line):
+            if match["said"].startswith("Command `") and (said := _last_printed(plain)):
+                return f"a command of {pathlib.PurePath(match['file']).name} failed: {said}"
             return match["said"].removeprefix("Problem encountered: ")
         if _CMAKE.match(line):
             return _paragraphs(plain[at + 1:])[0]

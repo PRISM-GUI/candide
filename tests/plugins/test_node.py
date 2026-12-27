@@ -523,3 +523,11 @@ def test_beside_another_build_a_script_needs_a_trusted_folder(opened, tmp_path):
     core = opened(write(tmp_path, {"CMakeLists.txt": "project(a)\n", "web/package.json": SCRIPTS_BESIDE}, trusted=False))
     assert core.commands.run("node.scripts") == ["web: where"]
     assert "trust this folder first" in core.commands.run("run.target", target="web: where")
+
+
+@pytest.mark.parametrize(("file", "said"), [("CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(a C)\n"), ("meson.build", "project('a', 'c')\n")])
+def test_a_project_built_by_another_has_no_build_folder_of_node(tmp_path, opened, file, said):
+    core = opened(write(tmp_path, {f"app/{file}": said, "app/package.json": '{"scripts": {"test": "node --test"}}', "app/a.test.js": ""}, trusted=True))
+    core.wait_until_posted()
+    assert "node.model" in {command.name for command in core.commands.list()}
+    assert core.workspace.active_build is None
