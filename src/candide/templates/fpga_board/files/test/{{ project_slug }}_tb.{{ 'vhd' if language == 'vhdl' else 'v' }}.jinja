@@ -1,4 +1,4 @@
-{% set on, off = ('1', '0') if board == 'ulx3s' else ('0', '1') %}
+{% set on, off = ('1', '0') if board in ['ulx3s', 'icestick', 'ice40_hx8k'] else ('0', '1') %}
 {% if language == 'vhdl' %}
 -- With a half of 4 periods, the LED is lit after 4 edges of the clock and dark again after 8.
 

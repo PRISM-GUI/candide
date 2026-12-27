@@ -354,7 +354,7 @@ More: [GitHub](github.md).
 (with GHDL or Icarus Verilog, which Set Up Tools can download, or in Python) and opens its waves: values where they start, zoom, a cursor with each
 signal's value, the time between two places. A test bench is also a test: one that fails opens its waves at the time it failed.
 The design is also a diagram: its modules as boxes, the wires between them with their names and widths.
-"FPGA board" makes a blinking LED for a Tang Nano 20K, a ULX3S or an Olimex GateMateA1-EVB: Ctrl+B makes the bitstream with Yosys and
+"FPGA board" makes a blinking LED for a Tang Nano 20K, a ULX3S, an Olimex GateMateA1-EVB, an iCEBreaker, an iCEstick or an iCE40-HX8K board: Ctrl+B makes the bitstream with Yosys and
 nextpnr, "Build > Load into the Board" runs it, and the Board panel shows how full the chip is and what the board writes on its serial port. With LiteX, it can be a small processor with a serial port.
 
 More: [FPGA modules](boards.md#fpga-modules).

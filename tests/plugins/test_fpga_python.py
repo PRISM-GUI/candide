@@ -330,6 +330,11 @@ def test_a_board_whose_chip_the_library_does_not_know(project, core):
     assert not (project / "fpga.toml").exists()
 
 
-@pytest.mark.parametrize("board, chip, said", [("tangnano20k", "", "apicula"), ("ulx3s", "85F", 'device="LFE5U-85F"'), ("gatemate_evb", "", "peppercorn")])
+@pytest.mark.parametrize("board, chip, said", [("tangnano20k", "", "apicula"), ("ulx3s", "85F", 'device="LFE5U-85F"'), ("gatemate_evb", "", "peppercorn"), ("icebreaker", "", "icestorm")])
 def test_what_describes_a_board_to_litex(board, chip, said):
     assert said in board_text("litex", board, chip) and said in board_text("migen", board, chip)
+
+
+def test_a_board_that_a_library_does_not_know():
+    assert board_text("litex", "icestick", "") == board_text("amaranth", "gatemate_evb", "") == ""
+    assert "UpduinoV3Platform" in board_text("amaranth", "upduino", "") and "ICEStickPlatform" in board_text("amaranth", "icestick", "")

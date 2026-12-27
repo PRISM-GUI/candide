@@ -152,7 +152,7 @@ def test_a_module_is_not_named_as_the_language_forbids():
 
 
 @pytest.mark.parametrize(("language", "suffix"), [("vhdl", "vhd"), ("verilog", "v")])
-@pytest.mark.parametrize(("board", "ending"), [("tangnano20k", "cst"), ("ulx3s", "lpf"), ("gatemate_evb", "ccf")])
+@pytest.mark.parametrize(("board", "ending"), [("tangnano20k", "cst"), ("ulx3s", "lpf"), ("gatemate_evb", "ccf"), ("icebreaker", "pcf"), ("icestick", "pcf"), ("ice40_hx8k", "pcf")])
 def test_a_blinking_led_is_ready_for_its_board(tmp_path, board, ending, language, suffix):
     from candide.plugins.fpga_boards import read_board
     from candide.plugins.hdl_project import benches, files_of, read_project
@@ -175,7 +175,7 @@ def test_the_form_offers_every_board_and_chip():
     from candide.plugins.fpga_boards import _files, read_board
 
     questions = {q.name: q for q in load_questions(pathlib.Path(FPGA_BOARD.source) / "copier.yml", {})}
-    assert {value for _, value in questions["board"].choices} == set(_files())
+    assert {value for _, value in questions["board"].choices} == set(_files()) - {"upduino"}  # its clock needs a jumper to be soldered first
     assert [value for _, value in questions["chip"].choices] == list(read_board("ulx3s").chips)
 
 
@@ -184,7 +184,8 @@ def test_the_form_offers_every_board_and_chip():
     [
         (FPGA, {"language": "amaranth"}, "amaranth"),
         (FPGA, {"language": "migen"}, "migen"),
-        *((FPGA_BOARD, {"language": "amaranth", "board": board, "chip": "25F"}, "amaranth") for board in ("tangnano20k", "ulx3s", "gatemate_evb")),
+        *((FPGA_BOARD, {"language": "amaranth", "board": board, "chip": "25F"}, "amaranth") for board in ("tangnano20k", "ulx3s", "gatemate_evb", "icebreaker", "icestick", "ice40_hx8k")),
+        (FPGA_BOARD, {"language": "litex", "board": "icebreaker"}, "litex"),
         *(
             (FPGA_BOARD, {"language": "litex", "board": board, "chip": "25F", "design": design}, "litex")
             for board in ("tangnano20k", "ulx3s", "gatemate_evb") for design in ("led", "soc")

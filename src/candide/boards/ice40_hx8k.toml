@@ -1,0 +1,15 @@
+title = "iCE40-HX8K Breakout Board"
+family = "ice40"
+loader = "iceprog"
+clock = 12  # MHz
+usb = "0403:6010"
+
+[pins]
+clock = "J3"
+leds = ["C3", "B3", "C4", "C5", "A1", "A2", "B4", "B5"]
+tx = "B12"
+rx = "B10"
+note = "Its jumpers J6 say whether its USB writes the flash or the memory of the chip."
+
+[chips]
+HX8K = { size = "hx8k", package = "ct256" }

@@ -305,7 +305,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Block diagram: past 200
   boxes only those nearest the module's ports are drawn, and it is said (a filter shows the others). A clock is drawn to what reads it as data; what a
   block of the chip does with one is not known, so its pins only name it.
-- FPGA boards: nothing was loaded into a real board yet, nor written to a flash. The size of a ULX3S's chip is asked in New Project, and checked
+- FPGA boards: nothing was loaded into a real board yet, nor written to a flash; those of the iCE40 are written by `iceprog`, never tried. The size of a ULX3S's chip is asked in New Project, and checked
   against the board before loading, by a name openFPGALoader is expected to say; its flash is not written when the board does not say it.
 - The chip and VHDL: a cell leads to its line with the GHDL that Set Up Tools gets; older ones, as the distributions have, were not tried.
 - Amaranth and LiteX: Candide's own steps make the bitstream (Amaranth's for Gowin asks for a `nextpnr-gowin` that is no longer in the tools). What a

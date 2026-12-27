@@ -22,8 +22,8 @@ _GOWIN_SHORT = re.compile(r"(X\d+Y\d+)/([NSEW])1(\d)0")
 _SOURCE = re.compile(r"(.+):(\d{1,9})\.\d+(?:-\d+\.\d+)?")
 _REGISTER = re.compile(r"FF", re.IGNORECASE)
 # What the synthesis adds to the name of a wire of the code: count_TRELLIS_FF_Q_3, led_DFFR_Q, sum_LUT4_F_I0
-_MADE_OF = re.compile(r"_(?:TRELLIS|LUT\d|MUX\d?|L6MUX|PFUMX|CCU2C|MULT|ALU|DFF|CC_|CPE)")
-_BUFFER = re.compile(r"^\$(?:glbnet|iopadmap)\$|_IBUF_.*$")  # around the name of a clock
+_MADE_OF = re.compile(r"_(?:TRELLIS|LUT\d|MUX\d?|L6MUX|PFUMX|CCU2C|MULT|ALU|DFF|CC_|CPE|SB_)")
+_BUFFER = re.compile(r"^\$(?:glbnet|iopadmap)\$|_IBUF_.*$|_\$glb_\w+$")  # around the name of a clock
 _FALLING = ", falling"
 _NUMBERS = re.compile(r"(\d+)")
 _MOST_TILES = 1000  # of a wire that is followed: the time grows with their square
@@ -33,6 +33,8 @@ _MOST_PARTS = 40
 _PLAIN = {  # the makers' names of what a chip has
     "TRELLIS_COMB": "Logic", "TRELLIS_FF": "Registers", "TRELLIS_RAMW": "Small memories", "DP16KD": "Memory blocks",
     "MULT18X18D": "Multipliers", "TRELLIS_IO": "Pins", "DCCA": "Clock lines", "EHXPLLL": "Clock makers (PLL)",
+    "ICESTORM_LC": "Logic", "ICESTORM_RAM": "Memory blocks", "ICESTORM_SPRAM": "Large memories", "ICESTORM_DSP": "Multipliers", "SB_IO": "Pins",
+    "SB_GB": "Clock lines", "ICESTORM_PLL": "Clock makers (PLL)", "ICESTORM_HFOSC": "Fast clock of the chip", "ICESTORM_LFOSC": "Slow clock of the chip",
     "LUT4": "Logic", "ALU": "Adders", "DFF": "Registers", "BSRAM": "Memory blocks", "IOB": "Pins", "BUFG": "Clock lines", "PLL": "Clock makers (PLL)",
 }
 
@@ -59,11 +61,12 @@ class Cell:
     slot: str  # where in its tile
     part: str  # the modules it is inside, from the top one: "u1.fifo"; "" for the top one's own
     sources: tuple[Source, ...]  # the project's, in the order of the synthesis
+    with_register: bool = False  # logic and its register are one cell, on an iCE40
     feeds: str = ""  # the register or the wire the sources are those of, when nothing says its own
 
     @property
     def is_register(self) -> bool:
-        return bool(_REGISTER.search(self.slot))
+        return self.with_register or bool(_REGISTER.search(self.slot))
 
 
 @dataclass(frozen=True)
@@ -184,7 +187,8 @@ def _cells(module: dict, root: pathlib.Path) -> Iterator[Cell]:
             sources = own[feeds or name] or _sources_in(nets.get(wire, {}), root)
             part = _part(name) or _part(_drives(said, wires))
             named = plain(feeds) if feeds else wire if sources and not own[name] else ""
-            yield Cell(name, str(said.get("type", "")), int(place[1]), int(place[2]), place[3], part, sources, named)
+            clocked = str(said.get("parameters", {}).get("DFF_ENABLE", "")).endswith("1")
+            yield Cell(name, str(said.get("type", "")), int(place[1]), int(place[2]), place[3], part, sources, clocked, named)
 
 
 def _sources_in(said: dict, root: pathlib.Path) -> tuple[Source, ...]:

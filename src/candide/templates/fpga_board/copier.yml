@@ -26,6 +26,9 @@ board:
     Tang Nano 20K: tangnano20k
     ULX3S: ulx3s
     Olimex GateMateA1-EVB: gatemate_evb
+    iCEBreaker: icebreaker
+    iCEstick: icestick
+    iCE40-HX8K Breakout Board: ice40_hx8k
   default: tangnano20k
 
 chip:
@@ -44,6 +47,8 @@ language:
     Python, with Amaranth: amaranth
     Python, with LiteX: litex
   default: vhdl
+  validator: >-
+    {% if language == 'litex' and board in ['icestick', 'ice40_hx8k'] %}LiteX does not know this board: choose another language.{% endif %}
 
 design:
   type: str
@@ -52,4 +57,4 @@ design:
     A LED blinks: led
     A processor with a serial port, and the LED: soc
   default: led
-  when: "{{ language == 'litex' }}"
+  when: "{{ language == 'litex' and board != 'icebreaker' }}"

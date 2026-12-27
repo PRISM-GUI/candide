@@ -20,8 +20,8 @@ def _plan(name, chip="", design=VERILOG):
     return steps(board, board.chip(chip), design, "pins/it", str)
 
 
-def test_the_three_boards_are_there():
-    assert LISTED == ["gatemate_evb", "tangnano20k", "ulx3s"]
+def test_the_boards_are_there():
+    assert LISTED == ["gatemate_evb", "ice40_hx8k", "icebreaker", "icestick", "tangnano20k", "ulx3s", "upduino"]
     for name in LISTED:
         board = read_board(name)
         assert board.title and board.clock and board.chips and steps(board, board.chip(""), VERILOG, "p", str)
@@ -63,6 +63,20 @@ def test_the_gatemate_board():
     ]
 
 
+def test_the_boards_of_the_ice40():
+    out = "build/board/icebreaker"
+    assert [" ".join(step) for step in _plan("icebreaker").steps] == [
+        f"yosys -q -f verilog -sv -p synth_ice40 -top blink -device u -dsp -json {out}/blink.json src/blink.v",
+        f"nextpnr-ice40 -q --up5k --package sg48 --pcf pins/it --json {out}/blink.json --asc {out}/blink.asc"
+        f" --write {out}/blink.pnr.json --freq 12 --report {out}/report.json",
+        f"icepack {out}/blink.asc {out}/blink.bin",
+    ]
+    assert "-dsp" not in _plan("icestick").steps[0][-2]
+    assert load_steps(read_board("ice40_hx8k"), "a.bin", False, str) == ("iceprog", "-S", "a.bin")
+    assert load_steps(read_board("icestick"), "a.bin", True, str) == ("iceprog", "a.bin")
+    assert [name for name in LISTED if read_board(name).only_flash] == ["icebreaker", "icestick", "upduino"]
+
+
 def test_what_makes_the_design_comes_first_and_its_own_pins_are_taken():
     design = Reading("Top", "python", (("python", "it"),), "script it.ys; ", pins="made.pins")
     first, second, third, _ = _plan("ulx3s", design=design).steps
@@ -89,7 +103,7 @@ def test_a_board_of_the_users_own():
     text = (pathlib.Path(read_board.__code__.co_filename).parent.parent / "boards/tangnano20k.toml").read_text()
     (folder / "mine.toml").write_text(text.replace("Tang Nano 20K", "Mine"))
     assert read_board("mine").title == "Mine"
-    with pytest.raises(BoardError, match="no board named other; there are gatemate_evb, mine, tangnano20k, ulx3s"):
+    with pytest.raises(BoardError, match="no board named other; there are gatemate_evb, ice40_hx8k, icebreaker, icestick, mine, tangnano20k, ulx3s, upduino"):
         read_board("other")
 
 

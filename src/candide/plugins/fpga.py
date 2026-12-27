@@ -294,7 +294,7 @@ class FpgaPlugin(BuildPlugin):
     def _say_board(self) -> None:
         board = self._board_or_none()
         said = None if board is None else ProjectsBoard(
-            board.title, (board.usb,), build="fpga.build", load="fpga.load", flash="fpga.write_flash", note=self._how_full(board)
+            board.title, (board.usb,), build="fpga.build", load="fpga.load", flash="" if board.only_flash else "fpga.write_flash", note=self._how_full(board)
         )
         self._core.board.show(said)
 
@@ -413,7 +413,7 @@ class FpgaPlugin(BuildPlugin):
         if self.in_python():
             return self._use_board_in_python(chosen, chip or next(iter(chosen.chips)), project)
         top = file_of_top(self._root, project, files_of(self._root, project.sources), self._core.runner.read_text)
-        pins = f"pins/{name}{suffix_of(chosen.family)}"
+        pins = self._own_pins(suffix_of(chosen.family)) or f"pins/{name}{suffix_of(chosen.family)}"
         design = header_of(top, self._core.runner.read_text(self._root / top) or "", project.top)
         wired = wire(chosen.title, chosen.family, chosen.clock, chosen.pins, design, language_of(top) == VHDL)
         there = (self._root / pins).exists()
@@ -427,6 +427,12 @@ class FpgaPlugin(BuildPlugin):
             return f"{chosen.title}, with the pins {pins} already says"
         missing = f"; {', '.join(wired.left[:5])}{' and others' if len(wired.left) > 5 else ''} have none yet" if wired.left else ""
         return f"{chosen.title}: the pins of {project.top} are in {pins}{missing}"
+
+    def _own_pins(self, suffix: str) -> str:
+        """The file of pins the project came with, when there is one only: none that Candide wrote for a board."""
+        ours = {f"pins/{board.name}{suffix}" for board in known_boards()}
+        found = [path for path in self._core.workspace.files() if path.endswith(suffix) and path not in ours and is_own_file(self._root, path)]
+        return found[0] if len(found) == 1 else ""
 
     def _use_board_in_python(self, board: Board, chip: str, project: Project) -> str:
         library = library_of(self._root, read_python_project(self._root))
@@ -491,7 +497,8 @@ class FpgaPlugin(BuildPlugin):
         return self._built(project, runs, started, plan)
 
     def load(self) -> RunResult:
-        """Build the bitstream and load it into the memory of the board's chip: it runs until the power goes off."""
+        """Build the bitstream and load it into the memory of the board's chip: it runs until the power goes off. Into the flash of a board
+        whose USB reaches nothing else, as an iCEBreaker."""
         return self._load(flash=False)
 
     def write_flash(self) -> RunResult:
@@ -503,6 +510,7 @@ class FpgaPlugin(BuildPlugin):
         if not project.board:
             raise FpgaError(f"{FILE} names no board")
         board, started, plan = read_board(project.board), time.monotonic(), self._plan(project)
+        flash = flash or board.only_flash
         loader = load_steps(board, plan.bitstream, flash, self._program)
         built = self._built(project, [self._make(plan)], started, plan)
         if built.cancelled or built.exit_code != 0:

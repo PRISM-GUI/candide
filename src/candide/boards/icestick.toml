@@ -1,0 +1,15 @@
+title = "iCEstick"
+family = "ice40"
+loader = "iceprog"
+clock = 12  # MHz
+usb = "0403:6010"
+only_flash = true  # the design is lost only when another is written
+
+[pins]
+clock = "21"
+leds = ["99", "98", "97", "96", "95"]
+tx = "8"
+rx = "9"
+
+[chips]
+HX1K = { size = "hx1k", package = "tq144" }

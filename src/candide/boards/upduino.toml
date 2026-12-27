@@ -1,0 +1,14 @@
+title = "UPduino 3"
+family = "ice40"
+loader = "iceprog"
+clock = 12  # MHz
+usb = "0403:6014"
+only_flash = true  # the design is lost only when another is written
+
+[pins]
+clock = "20"
+leds = ["41", "39", "40"]
+note = "A LED is lit by a 0. The clock comes to pin 20 when the jumper OSC is soldered; without it, SB_HFOSC inside the chip makes one."
+
+[chips]
+UP5K = { size = "up5k", package = "sg48" }

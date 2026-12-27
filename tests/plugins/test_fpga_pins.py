@@ -89,6 +89,20 @@ def test_a_plain_folder_gets_its_board(core):
     assert (root / "pins/ulx3s.lpf").read_text() == "mine"
 
 
+def test_the_file_of_pins_a_project_has_is_the_one_used(core):
+    root, run = core.workspace.root, core.commands.run
+    (root / "hdl").mkdir()
+    (root / "hdl/top.pcf").write_text("set_io clk 35\n")
+    assert run("fpga.use_board", board="icebreaker") == "iCEBreaker, with the pins hdl/top.pcf already says"
+    assert 'pins = "hdl/top.pcf"' in (root / "fpga.toml").read_text() and not (root / "pins").exists()
+    assert "pins/ulx3s.lpf" in run("fpga.use_board", board="ulx3s")
+    (root / "hdl/other.pcf").write_text("")
+    assert "are in pins/icestick.pcf" in run("fpga.use_board", board="icestick")  # which of the two is not known
+    (root / "hdl/other.pcf").unlink()
+    (root / "hdl/top.pcf").unlink()
+    assert "are in pins/icebreaker.pcf" in run("fpga.use_board", board="icebreaker")  # not the one written for the iCEstick
+
+
 def test_a_new_file_is_part_of_a_project_that_only_names_its_board(core):
     core.commands.run("fpga.use_board", board="tangnano20k")
     (core.workspace.root / "blinky_tb.v").write_text("module blinky_tb;\n  blinky dut ();\nendmodule\n")
@@ -122,12 +136,14 @@ def test_a_folder_with_two_tops_asks_which(core):
     assert "pins of other" in core.commands.run("fpga.use_board", board="tangnano20k")
 
 
-@pytest.mark.parametrize("board", ["tangnano20k", "ulx3s 85F", "gatemate_evb"])
+@pytest.mark.parametrize("board", ["tangnano20k", "ulx3s 85F", "gatemate_evb", "icebreaker", "icestick", "ice40_hx8k"])
 def test_the_real_tools_make_a_bitstream(core, board):
     if shutil.which("nextpnr-ecp5") is None:
         pytest.skip("the FPGA tools are not here")
     if board == "gatemate_evb":  # one LED
         (core.workspace.root / "blinky.v").write_text(BLINKY.replace("output [1:0] led", "output led").replace("count[N-1:N-2]", "count[N-1]"))
+    if board in ("icestick", "ice40_hx8k"):  # no button
+        (core.workspace.root / "blinky.v").write_text("module blinky(input clk, output reg [1:0] led);\n  always @(posedge clk) led <= led + 1;\nendmodule\n")
     core.commands.run("fpga.use_board", board=board)
     result = core.commands.run("fpga.build")
     assert result.exit_code == 0, [fact.message for fact in core.facts.all("diagnostic")]

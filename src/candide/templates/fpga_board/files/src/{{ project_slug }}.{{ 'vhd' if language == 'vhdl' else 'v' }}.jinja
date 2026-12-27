@@ -1,5 +1,5 @@
-{% set half = {'tangnano20k': 13500000, 'ulx3s': 12500000, 'gatemate_evb': 5000000}[board] %}
-{% set on, off = ('1', '0') if board == 'ulx3s' else ('0', '1') %}
+{% set half = {'tangnano20k': 13500000, 'ulx3s': 12500000, 'gatemate_evb': 5000000}[board] | default(6000000) %}
+{% set on, off = ('1', '0') if board in ['ulx3s', 'icestick', 'ice40_hx8k'] else ('0', '1') %}
 {% if language == 'vhdl' %}
 -- Lights a LED for half a second, and leaves it dark for the next half.
 

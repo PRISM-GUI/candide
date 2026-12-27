@@ -1,6 +1,6 @@
 {% set name = project_slug | replace('_', ' ') | title | replace(' ', '') %}
-{% set clock = {'tangnano20k': '27e6', 'ulx3s': '25e6', 'gatemate_evb': '10e6'}[board] %}
-{% set led = {'tangnano20k': 'led_n', 'ulx3s': 'user_led', 'gatemate_evb': 'user_led_n'}[board] %}
+{% set clock = {'tangnano20k': '27e6', 'ulx3s': '25e6', 'gatemate_evb': '10e6'}[board] | default('12e6') %}
+{% set led = {'tangnano20k': 'led_n', 'ulx3s': 'user_led', 'gatemate_evb': 'user_led_n'}[board] | default('user_led_n') %}
 {% if design == 'soc' %}
 """A small processor with a serial port, and a LED that blinks beside it once a second.
 

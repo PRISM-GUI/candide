@@ -1,9 +1,9 @@
 # {{ project_name }}
 
 {% if design == 'soc' %}
-A small processor with a serial port, and a LED that blinks once a second, on the {{ {'tangnano20k': 'Tang Nano 20K', 'ulx3s': 'ULX3S', 'gatemate_evb': 'Olimex GateMateA1-EVB'}[board] }}, written in Python with [LiteX](https://github.com/enjoy-digital/litex/wiki).
+A small processor with a serial port, and a LED that blinks once a second, on the {{ {'tangnano20k': 'Tang Nano 20K', 'ulx3s': 'ULX3S', 'gatemate_evb': 'Olimex GateMateA1-EVB', 'icebreaker': 'iCEBreaker', 'icestick': 'iCEstick', 'ice40_hx8k': 'iCE40-HX8K Breakout Board'}[board] }}, written in Python with [LiteX](https://github.com/enjoy-digital/litex/wiki).
 {% else %}
-A LED that blinks once a second on the {{ {'tangnano20k': 'Tang Nano 20K', 'ulx3s': 'ULX3S', 'gatemate_evb': 'Olimex GateMateA1-EVB'}[board] }}, written in Python with [LiteX](https://github.com/enjoy-digital/litex/wiki).
+A LED that blinks once a second on the {{ {'tangnano20k': 'Tang Nano 20K', 'ulx3s': 'ULX3S', 'gatemate_evb': 'Olimex GateMateA1-EVB', 'icebreaker': 'iCEBreaker', 'icestick': 'iCEstick', 'ice40_hx8k': 'iCE40-HX8K Breakout Board'}[board] }}, written in Python with [LiteX](https://github.com/enjoy-digital/litex/wiki).
 {% endif %}
 
 `src/` has the module and the description of the board, `test/` its test bench, and `fpga.toml` names them all.
@@ -13,7 +13,11 @@ In Candide:
 - "Run > Python Environment…" makes the environment, the first time.
 - F5 simulates the test bench and shows its waves.
 - Ctrl+B makes the bitstream, and says how full the chip is.
+{% if board in ['icebreaker', 'icestick'] %}
+- "Build > Load into the Board" writes it to the board's flash: the board runs it, and starts with it from then on.
+{% else %}
 - "Build > Load into the Board" runs it on the board until the power goes off; "Write to Flash…" keeps it there.
+{% endif %}
 {% if design == 'soc' %}
 - The processor speaks on the board's serial port, at 115200 bauds: type `help`.
 

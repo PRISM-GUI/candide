@@ -182,6 +182,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - **Libraries of VHDL.** `library maths; use maths.filters.all;` works without a word: the files of a folder `maths`, or those the code names so, are that library, for
   simulation, proofs, diagrams, bitstreams and the language server; `[libraries]` in `fpga.toml` says the rest. `std_logic_unsigned` and shared variables are
   accepted, a library that is not in the project no longer fills Problems with what follows from it, and up to 2,000 files need no `fpga.toml` (300 before).
+  An entity GHDL does not find is one problem, not two, and what Vivado and Quartus write beside a project is left alone.
+- **iCE40 boards.** The iCEBreaker, the iCEstick, the iCE40-HX8K board and the UPduino 3: "Build > Board…", a new project, the bitstream, the
+  chip's picture. A file of pins the project already has is used as it is.
 - **Verilog, SystemVerilog and VHDL as real languages.** Go to definition, uses, renaming across files, completion, errors as you type and what
   drives a wire, with slang-server and vhdl_ls. Files are formatted by verible or GHDL. Nothing to configure.
 - **Test benches in Python with cocotb** run with F5 like the others, for Verilog and VHDL, without a Makefile: the failed line is marked, and the waves open at

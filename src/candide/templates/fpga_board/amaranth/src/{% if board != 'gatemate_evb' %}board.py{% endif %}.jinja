@@ -19,6 +19,15 @@ class Platform(GowinPlatform):
         UARTResource(0, rx="70", tx="69", attrs=_LVCMOS33),
     ]
     connectors = []
+{% elif board in ['icebreaker', 'icestick', 'ice40_hx8k', 'upduino'] %}
+{% set module, name = {'icebreaker': ('icebreaker', 'ICEBreaker'), 'icestick': ('icestick', 'ICEStick'), 'ice40_hx8k': ('ice40_hx8k_b_evn', 'ICE40HX8KBEVN'), 'upduino': ('upduino_v3', 'UpduinoV3')}[board] %}
+"""The board of amaranth-boards, built with the open tools."""
+
+from amaranth_boards.{{ module }} import {{ name }}Platform
+
+
+class Platform({{ name }}Platform):
+    pass
 {% else %}
 """The ULX3S of amaranth-boards, and the pin that keeps its ESP32 from starting the board again."""
 

@@ -1,0 +1,17 @@
+title = "iCEBreaker"
+family = "ice40"
+loader = "iceprog"
+clock = 12  # MHz
+usb = "0403:6010"
+only_flash = true  # the design is lost only when another is written
+
+[pins]
+clock = "35"
+leds = ["11", "37"]
+buttons = ["10"]
+tx = "9"
+rx = "6"
+note = "A LED is lit by a 0, and a button that is pressed gives a 0."
+
+[chips]
+UP5K = { size = "up5k", package = "sg48" }

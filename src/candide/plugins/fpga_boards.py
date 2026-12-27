@@ -18,6 +18,7 @@ from candide.plugins.hdl_design import YOSYS, Reading
 
 FOLDER = "build/board"
 LOADER = "openFPGALoader"
+ICEPROG = "iceprog"  # knows the boards of the iCE40 without a name, those with a single serial port too
 _MOST_SAID = 5
 _OURS = {"-top": 1, "-json": 1, "-family": 1, "-device": 1, "-edif": 1, "-vlog": 1, "-vout": 1}  # of the synthesis, with how many words after it
 _BUNDLED = pathlib.Path(__file__).parent.parent / "boards"
@@ -40,6 +41,7 @@ class Board:
     usb: str  # vendor:product
     chips: dict[str, dict[str, str]]  # the first is the usual one
     pins: Pins = Pins()
+    only_flash: bool = False  # its USB does not reach the chip's own memory
 
     def chip(self, name: str) -> dict[str, str]:
         names = list(self.chips)
@@ -109,6 +111,17 @@ def _gatemate(job: _Job):
     )
 
 
+def _ice40(job: _Job):
+    size = job.chip["size"]
+    dsp = " -device u -dsp" if size.startswith("u") else ""  # the UltraPlus alone has multipliers
+    return ".bin", (
+        job.yosys(f"synth_ice40{job.design.top_option}{dsp}"),
+        (job.program("nextpnr-ice40"), "-q", f"--{size}", "--package", job.chip["package"], "--pcf", job.pins,
+         "--json", f"{job.made}.json", "--asc", f"{job.made}.asc", *job.placed),
+        (job.program("icepack"), f"{job.made}.asc", f"{job.made}.bin"),
+    )
+
+
 @dataclass(frozen=True)
 class _Family:
     steps: Callable[[_Job], tuple[str, tuple]]
@@ -117,6 +130,7 @@ class _Family:
     memory: str
     programs: tuple[str, ...]
     options: frozenset[str]  # of the synthesis, those a project may add: they choose how, and name no file
+    loader: str = LOADER
 
 
 def _options(names: str) -> frozenset[str]:
@@ -136,11 +150,16 @@ _FAMILIES = {
         _gatemate, frozenset({"device"}), "CPE_LT", "RAM_HALF", ("yosys", "nextpnr-himbaechel", "gmpack"),
         _options("noflatten dff retime nobram noaddf nomult nomx8 nomx4 luttree noiopad noclkbuf abc_new"),
     ),
+    "ice40": _Family(
+        _ice40, frozenset({"size", "package"}), "ICESTORM_LC", "ICESTORM_RAM", ("yosys", "nextpnr-ice40", "icepack"),
+        _options("noflatten dff retime nocarry nodffe nobram spram dsp noabc no-rw-check"), loader=ICEPROG,
+    ),
 }
 
 
 def programs(board: Board) -> tuple[str, ...]:
-    return (*_FAMILIES[board.family].programs, LOADER)
+    family = _FAMILIES[board.family]
+    return (*family.programs, family.loader)
 
 
 def folder_of(board: Board) -> str:
@@ -185,6 +204,8 @@ def options_refused(board: Board, said: str) -> str:
 
 def load_steps(board: Board, bitstream: str, flash: bool, program: Callable[[str], str]) -> tuple[str, ...]:
     """Into the chip's memory, lost at power off; or into its flash, which it starts from."""
+    if _FAMILIES[board.family].loader == ICEPROG:
+        return (program(ICEPROG), *([] if flash else ["-S"]), bitstream)
     return (program(LOADER), "-b", board.loader, *(["-f"] if flash else []), bitstream)
 
 
@@ -275,7 +296,7 @@ def _files() -> dict[str, pathlib.Path]:
 
 
 def _board(name: str, said: dict) -> Board:
-    if set(said) - {"pins"} != _KEYS:
+    if set(said) - {"pins", "only_flash"} != _KEYS or type(said.get("only_flash", False)) is not bool:
         raise ValueError(f"a board has {', '.join(sorted(_KEYS))}")
     if said["family"] not in _FAMILIES:
         raise ValueError(f"family is {_either(list(_FAMILIES))}")
@@ -293,7 +314,7 @@ def _board(name: str, said: dict) -> Board:
     words = [name, said["loader"], *chips, *(value for chip in chips.values() for value in chip.values())]
     if wrong := [word for word in words if not isinstance(word, str) or not _WORD.fullmatch(word)]:
         raise ValueError(f"{wrong[0]!r} is not a plain word")
-    return Board(name, str(said["title"]), said["family"], said["loader"], said["clock"], said["usb"], chips, read_pins(said.get("pins", {})))
+    return Board(name, str(said["title"]), said["family"], said["loader"], said["clock"], said["usb"], chips, read_pins(said.get("pins", {})), said.get("only_flash", False))
 
 
 def _either(names: list[str]) -> str:

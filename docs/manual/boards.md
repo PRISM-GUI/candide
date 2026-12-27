@@ -123,19 +123,21 @@ clock up to 98 MHz (25 needed, 100 before)".
 Three more lines of `fpga.toml` name the board; "Build > Board…" and "New Project… > FPGA board" write them:
 
 ```toml
-board = "ulx3s"  # or tangnano20k, gatemate_evb
+board = "ulx3s"  # or tangnano20k, gatemate_evb, icebreaker, icestick, ice40_hx8k, upduino
 chip = "12F"  # for a board sold with several
-pins = "pins/ulx3s.lpf"  # which pin is which port of the top module: a .cst, .lpf or .ccf file, as nextpnr reads it
+pins = "pins/ulx3s.lpf"  # which pin is which port of the top module: a .cst, .lpf, .ccf or .pcf file, as nextpnr reads it
 ```
+
+When the project already has one such file for the board's family of chips, "Board…" names it and writes none.
 
 In Python the board can be described there instead, and "Board…" writes `board.py` beside the design: `platform = "board:Platform"` is what makes the description, a class or a function without
 arguments, in the project's `board.py` or in a package (`"amaranth_boards.ulx3s:ULX3S_85F_Platform"`). Amaranth knows no chip of GateMate:
-there its top module has ports, and `pins` names their file. The template has all of it, for the three boards. LiteX comes from its own releases on
+there its top module has ports, and `pins` names their file. The template has all of it. LiteX has no description of the iCEstick nor of the iCE40-HX8K board. LiteX comes from its own releases on
 GitHub, since those on PyPI are old; its processor needs a RISC-V GCC too, which Set Up Tools looks for.
 
 "Build" then also makes the bitstream, in `build/board`, and says how much of the chip is used and how fast the clock could be; what Yosys
 and nextpnr say goes to Problems. "Build > Load into the Board" builds and writes the chip's memory: the design runs until the power goes
-off. "Write to Flash…" asks first, and takes the place of what the board starts with. An agent's request to load or to write the
+off. On an iCEBreaker, an iCEstick or a UPduino the USB reaches the flash only, so that "Load into the Board" writes it, and the design stays. "Write to Flash…" asks first, and takes the place of what the board starts with. An agent's request to load or to write the
 flash always waits for your yes, also when you let it work without asking. On Linux the board's USB must be allowed once: when it does not answer,
 the Build console shows the lines to run.
 
@@ -148,7 +150,7 @@ When the board writes numbers, a "Curves" button draws them as they come: `tempe
 at a time, each name its curve. Lines that say anything else are left out of the drawing.
 
 A board is a file of plain data. For one of your own, copy
-[one of Candide's](../../src/candide/boards) into `boards/` beside your `settings.toml`; `family` is `gowin`, `ecp5` or `gatemate`, and `pins`
+[one of Candide's](../../src/candide/boards) into `boards/` beside your `settings.toml`; `family` is `gowin`, `ecp5`, `gatemate` or `ice40`, and `pins`
 says which pins are its clock, LEDs, buttons, switches and serial port, so that "Board…" can wire them.
 
 ## Microcontrollers

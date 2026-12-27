@@ -125,11 +125,16 @@ def _ccf(port: str, pin: str, kind: str, clock: int) -> list[str]:
     return [f'Pin_{kind} "{port}" Loc = "{pin}"{" | SCHMITT_TRIGGER=true" if clock else ""};']
 
 
+def _pcf(port: str, pin: str, _kind: str, clock: int) -> list[str]:
+    return [f"set_io {port} {pin}", *([f"set_frequency {port} {clock}"] if clock else [])]
+
+
 _FAMILIES = {
     "gowin": _Writer("//", ".cst", _cst),
     "ecp5": _Writer("#", ".lpf", _lpf, (
         "SYSCONFIG CONFIG_IOVOLTAGE=3.3 COMPRESS_CONFIG=ON MCCLK_FREQ=62 SLAVE_SPI_PORT=DISABLE MASTER_SPI_PORT=ENABLE SLAVE_PARALLEL_PORT=DISABLE;",)),
     "gatemate": _Writer("##", ".ccf", _ccf),
+    "ice40": _Writer("#", ".pcf", _pcf),
 }
 
 

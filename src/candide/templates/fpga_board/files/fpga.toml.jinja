@@ -12,4 +12,4 @@ board = "{{ board }}"
 chip = "{{ chip }}"
 {% endif %}
 # Which pin of the chip is which port of the top module.
-pins = "pins/{{ board }}.{{ endings[board] }}"
+pins = "pins/{{ board }}.{{ endings[board] | default('pcf') }}"
