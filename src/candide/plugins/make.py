@@ -153,7 +153,8 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
 
     def outdated(self) -> list[str]:
         """The makefiles that changed since make was asked what it would run: until it is again, the targets and the flags are the old ones."""
-        return sorted(name for name, text in self._makefiles().items() if self._read_as.get(name) != text) if self._looked else []
+        asked = self._looked and makefile_of(self._root)  # before `configure` made one, there is nothing to ask
+        return sorted(name for name, text in self._makefiles().items() if self._read_as.get(name) != text) if asked else []
 
     def _makefiles(self) -> dict[str, str]:
         """Those there are, with what tells whether they changed."""

@@ -124,6 +124,13 @@ def test_what_starts_a_program_of_a_board_is_offered(window, monkeypatch):  # no
         assert window.fl_run_text.value.startswith("The program failed")
 
 
+def test_configure_says_itself_why_it_stops(window):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "sh ./configure", "build", "error", "configure: error: \"yacc not found\"")
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == 'configure says: "yacc not found"'
+
+
 def test_the_browsers_that_tests_lack_are_offered(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         said = "to download new browsers: \u2551 \u2551 \u2551     pnpm exec playwright install    \u2551"

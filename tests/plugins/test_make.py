@@ -170,6 +170,13 @@ def test_an_agent_builds_programs_and_runs_no_other_target(opened, tmp_path):
 
 
 @needs_make
+def test_a_clone_that_has_no_makefile_yet_has_nothing_to_ask_make(opened, tmp_path):
+    core = opened(write(tmp_path, {"autogen.sh": "exit 1\n", "configure.ac": "AC_INIT\n", "a.c": "int main(void) { return 0; }\n"}))
+    core.commands.run("make.build")
+    assert core.commands.run("make.outdated") == []
+
+
+@needs_make
 def test_a_project_with_a_configure_runs_it_first(opened, tmp_path):
     files = {"configure": "#!/bin/sh\necho checking\nprintf 'app: a.c\\n\\tgcc -o app a.c\\n' > Makefile\n", "configure.ac": "", "a.c": "int main(void) { return 0; }\n"}
     core = opened(write(tmp_path, files))

@@ -29,6 +29,7 @@ from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 
 _LOGGER = logging.getLogger(__name__)
+_LONGEST = 200
 _LAST = 200  # lines of a failed build in which the missing library is named
 _MACHINE_FILE = 1_000_000  # bytes
 _TEST = "test"  # where one test alone passed, whatever ran it
@@ -238,6 +239,9 @@ class FailureSide:
 
     def _said(self, what: str, lines: list[str]) -> str:
         """The tool's last lines hide the error above them."""
+        of_configure = next((line.partition("configure: error: ")[2].strip() for line in map(strip_ansi, reversed(lines[-_LAST:])) if line.startswith("configure: error: ")), "")
+        if of_configure:
+            return f"configure says: {of_configure[:_LONGEST]}"
         key = self.w._keys.get("window.next_problem", "")
         placed = what == "The build failed" or what == "The build could not be set up" and says_where(lines)
         return f"{what}. {key} goes to the first error" if key and placed else what

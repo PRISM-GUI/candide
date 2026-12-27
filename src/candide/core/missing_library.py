@@ -19,7 +19,9 @@ _SAID = (
     ("pkgconfig", re.compile(r'ERROR: Dependency "([^"]+)" not found')),
     ("cmake", re.compile(r'package configuration file provided by "([^"]+)"')),
     ("cmake", re.compile(r"CMake Error at \S*FindPackageHandleStandardArgs\.cmake:\d+ \(message\): Could NOT find (\S+)")),
-    ("pkgconfig", re.compile(r"The following required packages were not found: - (\S+)")),
+    ("pkgconfig", re.compile(r"The following required packages were not found: - ([^\s<>=!]+)")),
+    ("pkgconfig", re.compile(r"configure: error: Package requirements \(.{1,2000}?\) were not met: No package '([^']+)' found")),
+    ("pkgconfig", re.compile(r"\w headers not found; install (?:lib)?(\w+) development package")),  # GLFW's
     ("compiler", re.compile(r"ERROR: Unknown compiler\(s\): \[\['([^']+)'\]\]")),
     ("compiler", re.compile(r"The CMAKE_\w+_COMPILER: (\S[^:]*?) is not a full path (?:to an existing compiler tool|and was not found)")),
     ("program", re.compile(r"ERROR: Program '([^' ]+)[^']*' not found")),
@@ -27,6 +29,7 @@ _SAID = (
     ("rust target", re.compile(r"the `([^`]+)` target may not be installed")),
     ("compiler", re.compile(r"error: linker `([^`]+)` not found")),
     ("program", re.compile(r"error: could not execute process `(\S+)[^`]*` \(never executed\)")),
+    ("program", re.compile(r"(?:: |Can't exec \")((?:aclocal|auto(?:make|conf|reconf|header)|libtoolize)(?:-[\d.]+)?)(?:: (?:command )?not found|\": No such file)")),
     ("static", re.compile(r"ERROR: \S+ static library '([^']+)' not found")),
     ("library", re.compile(r"ERROR: \S+ (?:shared (?:or static )?)?library '([^']+)' not found")),
     ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|\bld: library ')([\w.+-]+)")),
@@ -71,6 +74,11 @@ _PACKAGES = {
     "glfw3": ("glfw-devel", "libglfw3-dev", "glfw", "glfw"),
     "gl": ("mesa-libGL-devel", "libgl-dev", "libglvnd", None),
     "x11": ("libX11-devel", "libx11-dev", "libx11", None),
+    "xrandr": (  # of a program that opens windows by itself, as with GLFW: it lacks the next when it has the first
+        "libXcursor-devel libXi-devel libXinerama-devel libXrandr-devel", "libxcursor-dev libxi-dev libxinerama-dev libxrandr-dev",
+        "libxcursor libxi libxinerama libxrandr", None,
+    ),
+    "autotools": ("autoconf automake libtool", "autoconf automake libtool", "autoconf automake libtool", "autoconf automake libtool"),
     "vulkan": ("vulkan-loader-devel", "libvulkan-dev", "vulkan-icd-loader", "vulkan-loader"),
     "glib-2.0": ("glib2-devel", "libglib2.0-dev", "glib2", "glib"),
     "gtk4": ("gtk4-devel", "libgtk-4-dev", "gtk4", "gtk4"),
@@ -100,6 +108,7 @@ _PACKAGES = {
 _ALSO = {
     "png": "libpng", "opengl": "gl", "libcurl": "curl", "libssl": "openssl", "libcrypto": "openssl", "lapack": "blas", "openblas": "blas",
     "zstd": "libzstd", "lz4": "liblz4", "libusb": "libusb-1.0", "freetype": "freetype2", "sqlite": "sqlite3", "python": "python3", "glfw": "glfw3",
+    "xinerama": "xrandr", "xcursor": "xrandr", "xi": "xrandr", "xext": "xrandr",
 }
 
 
@@ -118,6 +127,8 @@ _HEADERS = {
     "jpeglib.h": "libjpeg", "ffi.h": "libffi", "lber.h": "openldap", "ldap.h": "openldap", "portaudio.h": "portaudio", "cairo.h": "cairo",
     "graphviz": "graphviz", "geos_c.h": "geos",
 }
+_OF_WINDOWS = re.compile(r"X11/(?:extensions|Xcursor)/")
+_AUTOTOOLS = re.compile(r"(?:aclocal|auto(?:make|conf|reconf|header)|libtoolize)(?:-[\d.]+)?")
 # The programs whose package has their name everywhere.
 _PROGRAMS = frozenset(("doxygen", "bison", "flex", "nasm", "yasm", "gperf", "swig", "patchelf", "valgrind", "graphviz", "gettext", "cmake"))
 # The programs that link or start what Rust makes for a board or for the web, and the crate that cargo installs each from.
@@ -184,7 +195,7 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return Missing(qt[2], "cmake", lacking_in="" if qt[1].startswith(_OF_A_MANAGER) else qt[1])
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
     if found is not None and found[0] == "header":  # the project's own may be missing too: only one that is known
-        known = _HEADERS.get(found[1].partition("/")[0])
+        known = "xrandr" if _OF_WINDOWS.match(found[1]) else _HEADERS.get(found[1].partition("/")[0])
         return Missing(known, "header") if known else None
     if found is not None and found[1] in _OF_CARGO:
         return Missing(found[1], "program")
@@ -228,6 +239,8 @@ def command_for(library: Missing, manager: str | None) -> str | None:
         return None
     if library.kind == "compiler":  # one whose folder is said must be there: a package puts it elsewhere
         return _compiler_command(library.name, manager)
+    if library.kind == "program" and _AUTOTOOLS.fullmatch(library.name):
+        return INSTALLS[manager].format(_PACKAGES["autotools"][_MANAGERS.index(manager)])
     if library.kind == "program":
         package = library.name if name in _PROGRAMS else f"/usr/bin/{library.name}" if manager == "dnf" else None
         return INSTALLS[manager].format(package) if package else None
