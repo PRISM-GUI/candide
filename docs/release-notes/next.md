@@ -119,6 +119,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - In the Debug panel the variables of the frame are open at the first stop, and what you open stays open from one stop to the next.
 - Opening a very long array in the variables of a C++ program no longer hangs lldb, the debugger of a Mac: the first 2,000 values are listed.
 - A table of many columns can be drawn as an image.
+- **reStructuredText pages** (`.rst`) are shown beside their text, as Markdown ones are, with Sphinx's directives, roles and links between the
+  pages.
 - **Writing Markdown**: lists go on with Enter, links are completed with the files and headings of the project, an address pasted on words makes
   them a link, a pasted picture is saved beside the page (in LaTeX too), and "Format Document" aligns the tables.
 - **CMake's language server** (neocmakelsp) works: it ended right after it started.

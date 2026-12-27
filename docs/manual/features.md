@@ -7,6 +7,8 @@ A tour, one subject after the other. The other pages of [the manual](README.md) 
 Files open in tabs you can move and split; each opens again where its caret was. Syntax is coloured for 280 languages (KDE's
 definitions) and code folds with the triangles beside the lines. Drop files on the window to open them, or a picture to show it to the
 agent. A Markdown page is shown beside its source as on GitHub, with its pictures and badges; one that cannot be shown is in Problems.
+So is a reStructuredText one (`.rst`), with Sphinx's directives and roles: links between the pages, tables, cards, notes, formulas, files that
+are included. What Sphinx works out from the code (`autoclass`) or an extension draws is named by its line, and the project's `conf.py` is never run.
 Issues, pull requests and releases show the pictures GitHub hosts.
 
 | To do this | Keys |

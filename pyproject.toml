@@ -30,6 +30,7 @@ dependencies = [
   "resvg-py>=0.5",  # an SVG with its text, for Markdown pages: PRISM's decoder draws none
   "pypdfium2>=5",  # PDF files, by the library Chrome shows them with
   "ziamath>=0.13",  # formulas of Markdown pages and notebooks
+  "docutils>=0.22",  # reStructuredText files shown as pages
   "regex",  # find in files: a time limit re does not have
   "agent-client-protocol>=1.1",
   "nodejs-wheel-binaries",

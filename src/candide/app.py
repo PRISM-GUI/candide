@@ -126,6 +126,7 @@ from candide.ui.chip_tab import CHIP_KEY, HOW as CHIP_HOW, ChipSide, part_rows, 
 from candide.ui.papers_side import PapersSide
 from candide.ui.profile_tab import BY_FUNCTION, BY_LINE, COUNTED as PROFILE_COUNTED, HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
 from candide.ui.own_commands_window import OwnCommandsSide
+from candide.ui.rst_pages import RstPages, is_rst
 from candide.ui.run_window import RunSide
 from candide.ui.struct_layout_side import StructLayoutSide
 from candide.ui.unbuilt_file import UnbuiltFile
@@ -545,9 +546,10 @@ class _Window(prism.Model):
         self._settings = SettingsSide(self)
         self._unsubscribers.append(core.settings.observe(self._settings_changed))
         self._indents: dict[str, Indent] = {}
-        # Each open Markdown file rendered, shown beside its editor.
+        # Each open Markdown or reStructuredText file rendered, shown beside its editor.
         self._rendered: dict[str, object] = {}
         self._page_pictures = PagePictures(self)
+        self._rst_pages = RstPages(self)
         # What F2 renames: where the caret was, and the word there.
         self._rename_at = None
         self._fitting = FittingPanels(self)
@@ -1238,6 +1240,7 @@ class _Window(prism.Model):
             unsubscribe()
         self._debug.close()
         self._page_pictures.stop()
+        self._rst_pages.stop()
         self._looks.stop()
         self._spelling.close()
         self._suggestions.close()
@@ -1509,13 +1512,21 @@ class _Window(prism.Model):
         )
 
     def rendered(self, path: str):
-        """The rendered Markdown shown beside `path`'s editor."""
+        """The rendered page shown beside `path`'s editor."""
         return self._rendered[path]
 
     def _render(self, path: str) -> None:
-        if path in self._rendered:
-            self._rendered[path].set_text(with_drawings(self._documents[path].text), markdown=True)
-            self._page_pictures.show(path, self._rendered[path])
+        if path not in self._rendered:
+            return
+        if is_rst(path):
+            self._rst_pages.show(path)
+        else:
+            self.show_page(path, self._documents[path].text)
+
+    def show_page(self, path: str, markdown: str) -> None:
+        """What the page beside `path`'s editor says."""
+        self._rendered[path].set_text(with_drawings(markdown), markdown=True)
+        self._page_pictures.show(path, self._rendered[path])
 
     def _build_folder_changed(self) -> None:
         self._meson.refresh()
@@ -2178,7 +2189,9 @@ class _Window(prism.Model):
 
         def go_to(path: str, fragment: str) -> None:
             document = self._documents.get(path)
-            line = line_of_fragment(document.text, fragment) if document is not None else None
+            if document is None:
+                return
+            line = line_of_fragment(self._rst_pages.text(path) if is_rst(path) else document.text, fragment)
             if line is None:
                 self.status.value = f"no {fragment} in {path}"
             else:
@@ -2610,7 +2623,7 @@ class _Window(prism.Model):
 
     def _show_project_file(self, path: str) -> None:
         """What is shown with a document because of its name."""
-        if prism.has_markdown and _is_markdown(path):
+        if prism.has_markdown and (_is_markdown(path) or is_rst(path)):
             self._rendered[path] = self.new_document("")
             self._rendered[path].set_link_click(functools.partial(self._follow_in_page, path))
             self._render(path)
@@ -2721,6 +2734,7 @@ class _Window(prism.Model):
             self._looks.forget(path)
             self._spelling.forget(path)
             self._papers.closed(path)
+            self._rst_pages.closed(path)
             self._scripts.closed(path)
         self._tabs.closed(gone & self._documents.keys())
         self._profile.lines.closed(gone)

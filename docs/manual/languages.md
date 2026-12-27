@@ -18,6 +18,7 @@
 | Meson's files | none that is still maintained | `meson format` | |
 | XML, SVG | none; the Outline shows the elements | xmllint | |
 | Markdown | none; the Outline shows the headings | Candide aligns the tables | |
+| reStructuredText | none; its page is shown beside it | | |
 
 In a Python project, Candide reports type errors when the project sets up a type checker (`[tool.pyright]`, `[tool.mypy]`, `ty.toml`…). In the others it reports
 what is surely wrong: a name that does not exist, an import that is not found, a missing argument, a forgotten `await`. Settings > "Report the type errors of every

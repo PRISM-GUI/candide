@@ -119,7 +119,7 @@ What people reach for without thinking and Candide lacked on 2026-12-25 (looked 
 - What a call takes, shown while it is typed, and the other uses of the name under the caret, lit: done 2026-12-25.
 - Long lines wrapped: done the same day (View menu, Alt+Z).
 
-- [ ] A preview of reStructuredText (`.rst`) beside its text, as Markdown has: Sphinx's directives and roles too, links between the pages. Asked for on
+- [x] A preview of reStructuredText (`.rst`) beside its text, as Markdown has: Sphinx's directives and roles too, links between the pages. Asked for on
       2026-12-27; Speasy's documentation (`speasy/docs`, 142 files) to try it on.
 
 ## A Herdr client
