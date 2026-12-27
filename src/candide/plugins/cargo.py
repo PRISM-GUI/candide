@@ -199,7 +199,7 @@ class CargoPlugin(ToolchainPlugin):
         if not crate.runs:
             return Target(crate.shown, "library", crate.package, ())
         program = self._built_at.get((folder.name, crate.shown)) or crate.program(folder, _SUFFIX)
-        command = (self._cargo(), "run", *self._asked(folder, crate)) if self._for_another_machine() else ()
+        command = (self._cargo(), "run", *self._asked(folder, crate), "--") if self._for_another_machine() else ()
         return Target(crate.shown, "executable", crate.package, (str(program),), source=source, folder=str(self._root), command=command)
 
     def _for_another_machine(self) -> bool:

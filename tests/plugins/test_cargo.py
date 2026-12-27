@@ -347,7 +347,7 @@ def test_a_program_for_a_board_is_started_by_cargo(opened, tmp_path):
     core = opened(root)
     looked_at(core)
     program = next(each for each in core.commands.run("cargo.model").targets if each.name == "demo")
-    assert program.type == "executable" and program.command[1:] == ("run", "-p", "demo", "--bin", "demo") and program.folder == str(root)
+    assert program.type == "executable" and program.command[1:] == ("run", "-p", "demo", "--bin", "demo", "--") and program.folder == str(root)
     assert "another machine" in core.commands.run("debug.target", target="demo")
     (root / ".cargo/config.toml").write_text("[build]\njobs = 2\n")
     assert not any(each.command for each in core.commands.run("cargo.model").targets if each.type == "executable")
