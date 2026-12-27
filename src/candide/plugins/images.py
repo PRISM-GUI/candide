@@ -9,6 +9,7 @@ from candide.core.facts import Fact
 from candide.core.files import is_own_file
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
+from candide.core.workspace import names_a_project_file
 from candide.plugins.run import Program, exit_line
 
 SOURCE = "image"
@@ -29,13 +30,15 @@ class ImagesPlugin:
         are taken from its own folder, or from one above it when they are there. Why it failed is in the problems, on its line."""
         if not Trust().trusts(self._root):
             return "Making an image runs what its file says: trust the folder first"
-        if not is_own_file(self._root, path):
+        file = self._root / path
+        if not names_a_project_file(path) or not is_own_file(self._root, path) or not file.is_file():
             return f"{path} is no file of the project"
         if (program := self._program()) is None:
             return _NONE
-        text = self._core.runner.read_text(self._root / path) or ""
+        if (text := self._core.runner.read_text(file)) is None:
+            return f"{path} cannot be read"
         name, context = images.name_of(path, self._root.resolve().name), images.context_of(self._root, path, text)
-        argv = [program, "build", "-f", path, "-t", name, str(context)]
+        argv = [program, "build", "-f", str(file), "-t", name, str(context)]
         finished = self._core.programs.run(Program(argv, self._root, {}))
         ok = finished.exit_code == 0 and not finished.cancelled
         wrong = None if ok or finished.cancelled else images.wrong([strip_ansi(line) for line in finished.lines], text)

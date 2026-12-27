@@ -199,6 +199,17 @@ def test_a_private_value_is_named_however_it_gets_there_and_is_never_in_the_ques
     assert not any(value in str((said, wrong)) for value in ("s3cret", "k3y", "t3nant"))
 
 
+def test_a_private_server_and_a_value_that_cannot_be_filled_are_not_in_the_question(tmp_path):
+    core = opened(tmp_path, {
+        "api.http": "GET /missions\nHost: {{host}}\n### Two\nGET http://127.0.0.1:9/{{odd}}\n### Three\nGET http://127.0.0.1:9/{{ none }}\n",
+        "http-client.private.env.json": json.dumps({"dev": {"host": "a.b:8/t3nant", "odd": "x{{s3cret}}"}}),
+    })
+    asked = {"path": "api.http", "environment": "dev"}
+    assert _asked(core, line=1, **asked)["sends"] == "GET http://a.b:8, as {{host}}/missions"
+    assert _asked(core, line=4, **asked)["sends"] == "nothing: a value of http-client.private.env.json asks for another one, which cannot be filled in"
+    assert _asked(core, line=6, **asked)["sends"] == "nothing: No value for {{none}}"
+
+
 def test_a_value_of_the_file_may_use_one_of_the_environment(tmp_path):
     with Web() as web:
         core = opened(tmp_path, {"api.http": f"@auth = Bearer {{{{token}}}}\nGET {web.url}/echo\nX-Auth: {{{{auth}}}}\n", "http-client.env.json": '{"dev": {"token": "t"}}'})

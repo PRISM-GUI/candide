@@ -29,6 +29,7 @@ _HIDDEN = ("set-cookie", "authorization")  # what it tells of the user, which an
 _REFUSED = "the request, or what it is filled with, is not the one the user was asked about: ask again"
 # What the user was asked about, of the call that asks and then sends: another one, of the same request, has its own.
 _APPROVED: contextvars.ContextVar["Whole | None"] = contextvars.ContextVar("approved request", default=None)
+_NOT_FILLED = f"a value of {_PRIVATE} asks for another one, which cannot be filled in"
 _MARK = "\ue000"  # of a private use, as Unicode says
 _CUT = "\u2026 cut"
 
@@ -57,6 +58,13 @@ class Whole(NamedTuple):
         written = self.file.decode("utf-8", errors="replace") if request.fills_file else request.body
         body = self.file if request.body_file and not request.fills_file else http_file.filled(written, values).encode("utf-8")
         return http_send.Sent(request.method, http_file.filled(request.address, values), headers, body)
+
+    def sent_or_silent(self) -> http_send.Sent:
+        """Its error holds no value."""
+        try:
+            return self.sent()
+        except http_file.HttpError:
+            raise http_file.HttpError(_NOT_FILLED) from None
 
     def secrets_in(self, marked: http_send.Sent) -> list[str]:
         written = "\n".join((marked.address, *(value for _name, value in marked.headers), marked.body.decode("utf-8", errors="replace")))
@@ -102,7 +110,8 @@ class HttpPlugin:
             path, line, environment = str(arguments["path"]), int(arguments["line"]), str(arguments.get("environment", ""))
             text, request = self._request(path, line)
             whole = self._whole(path, text, request, environment)
-            sent = whole.sent()
+            whole.sent(whole.marked)
+            sent = whole.sent_or_silent()
             said = {**arguments, "sends": f"{sent.method} {_where(whole, sent)}", "along": _along(whole, sent)}
         except (KeyError, TypeError, ValueError) as error:
             return {**arguments, "sends": f"nothing: {error}"}
@@ -125,7 +134,11 @@ class HttpPlugin:
         values = known.get(environment, {})
         marked = {**values, **{name: f"{_MARK}{at}{_MARK}" for at, name in enumerate(secret)}}
         file = self._body_file(path, request) if request.body_file else b""
-        return Whole(request, http_file.variables_of(text, values), http_file.variables_of(text, marked), secret, file)
+        marks = http_file.variables_of(text, marked)  # first: what is wrong with these is said without a private value
+        try:
+            return Whole(request, http_file.variables_of(text, values), marks, secret, file)
+        except http_file.HttpError:
+            raise http_file.HttpError(_NOT_FILLED) from None
 
     def read(self, path: str, text: str) -> Reading:
         """What the window needs of a file, as its editor has it."""
@@ -200,7 +213,10 @@ def _is_private(file: pathlib.Path) -> bool:
 
 def _where(whole: Whole, sent: http_send.Sent) -> str:
     """The server as it is, the rest without a private value: the conversation is kept."""
-    marked = whole.unmarked(whole.sent(whole.marked).address.partition("?")[0])
+    written = whole.sent(whole.marked)
+    marked = whole.unmarked(http_send.whole_address(written).partition("?")[0])
+    if "://" not in written.address:
+        marked = marked.removeprefix("http://")  # added to it: a private value may already begin so
     try:
         address = http_send.address_of(sent).partition("?")[0]
         parts = urllib.parse.urlsplit(address)

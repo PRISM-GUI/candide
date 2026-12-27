@@ -75,7 +75,7 @@ class Sending:
 
     def run(self) -> Answer:
         started = time.monotonic()
-        sent, address = self._sent, _whole(self._sent)
+        sent, address = self._sent, whole_address(self._sent)
         for hop in range(MOST_REDIRECTS + 1):
             parts = _split(address)
             status, reason, headers, body, cut, more = self._once(parts, sent)
@@ -164,7 +164,7 @@ def size_of(count: int) -> str:
     return f"{count / 1_000_000:.1f} MB" if count >= 1_000_000 else f"{count / 1000:.1f} KB"
 
 
-def _whole(sent: Sent) -> str:
+def whole_address(sent: Sent) -> str:
     """An address without a scheme is asked as plain http, as a browser would; one that is only a path goes to the `Host` of its headers."""
     host = next((value for name, value in sent.headers if name.lower() == "host"), "")
     address = f"{host}{sent.address}" if sent.address.startswith("/") else sent.address
@@ -173,7 +173,7 @@ def _whole(sent: Sent) -> str:
 
 def address_of(sent: Sent) -> str:
     """Where it goes, as one shows it."""
-    return without_password(_whole(sent))
+    return without_password(whole_address(sent))
 
 
 def shown_address(address: str) -> str:

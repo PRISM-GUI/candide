@@ -66,7 +66,7 @@ def context_of(root: pathlib.Path, path: str, text: str) -> pathlib.Path:
     """Of the file's folder and those above it in the project, the nearest one that has the most of what the file copies."""
     wanted = [source for each in instructions(text) for source in _copied(each.words)]
     folder = pathlib.PurePosixPath(path).parent
-    candidates = [root / each for each in (folder, *folder.parents)]
+    candidates = [candidate for each in (folder, *folder.parents) if (candidate := root / each).is_relative_to(root)]
     return max(candidates, key=lambda candidate: sum(_has(candidate, source) for source in wanted))
 
 
