@@ -138,6 +138,7 @@ from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tab import COMMAND as _WINDOW_PICTURE, SIZES as _WINDOW_SIZES, THEMES as _WINDOW_THEMES, WINDOW_KEY, WindowSide
 from candide.ui.window_tools import WindowTools
 from candide.ui.window_tree import WidgetSource
+from candide.ui.workflows_offer import WorkflowsOffer
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.compiler_column import column_said
 from candide.plugins import coverage_model
@@ -538,6 +539,7 @@ class _Window(prism.Model):
         self._board = BoardSide(self)
         self._failures = FailureSide(self, self._agents.start_for if core.agents is not None else None)
         self._offers = Offers(self)
+        self._workflow_offer = WorkflowsOffer(self)
         self._setup = SetupSide(self)
         self.gh_setup.observe(lambda _clicks: self._setup.show())
         self._python = PythonSide(self, core.python_envs) if core.python_envs is not None else None
@@ -2716,6 +2718,7 @@ class _Window(prism.Model):
             if not self._http.takes(path):  # its colours are Candide's own
                 self._looks.look(path, self._documents[path], self.core.settings.current.code_hints, after)
             self._spelling.look(path)
+            self._workflow_offer.look(path)
 
     def _kept_heads(self, path: str) -> int:
         """Not in prose, whose indented lists are no functions, nor with Neovim's keys: Neovim puts the caret on the lines they
@@ -2766,6 +2769,7 @@ class _Window(prism.Model):
             self._documents[path].close_find()
             self._looks.forget(path)
             self._spelling.forget(path)
+            self._workflow_offer.forget(path)
             self._papers.closed(path)
             self._rst_pages.closed(path)
             self._scripts.closed(path)

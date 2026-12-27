@@ -1,0 +1,83 @@
+[
+    {
+        "message": "unexpected key \"branchs\" for \"push\" section. expected one of \"branches\", \"branches-ignore\", \"paths\", \"paths-ignore\", \"tags\", \"tags-ignore\", \"types\", \"workflows\"",
+        "filepath": ".github/workflows/t.yml",
+        "line": 4,
+        "column": 5,
+        "kind": "syntax-check",
+        "snippet": "    branchs: [main]\n    ^~~~~~~~",
+        "end_column": 12
+    },
+    {
+        "message": "input \"fetch_depth\" is not defined in action \"actions/checkout@v4\". available inputs are \"clean\", \"fetch-depth\", \"fetch-tags\", \"filter\", \"github-server-url\", \"lfs\", \"path\", \"persist-credentials\", \"ref\", \"repository\", \"set-safe-directory\", \"show-progress\", \"sparse-checkout\", \"sparse-checkout-cone-mode\", \"ssh-key\", \"ssh-known-hosts\", \"ssh-strict\", \"ssh-user\", \"submodules\", \"token\"",
+        "filepath": ".github/workflows/t.yml",
+        "line": 14,
+        "column": 11,
+        "kind": "action",
+        "snippet": "          fetch_depth: 0\n          ^~~~~~~~~~~~",
+        "end_column": 22
+    },
+    {
+        "message": "property \"pyton\" is not defined in object type {python: number}",
+        "filepath": ".github/workflows/t.yml",
+        "line": 15,
+        "column": 23,
+        "kind": "expression",
+        "snippet": "      - run: echo ${{ matrix.pyton }}\n                      ^~~~~~~~~~~~",
+        "end_column": 34
+    },
+    {
+        "message": "property \"event_nam\" is not defined in object type {action: string; action_path: string; action_ref: string; action_repository: string; action_status: string; actor: string; actor_id: string; api_url: string; artifact_cache_size_limit: number; base_ref: string; env: string; event: object; event_name: string; event_path: string; graphql_url: string; head_ref: string; job: string; output: string; path: string; ref: string; ref_name: string; ref_protected: bool; ref_type: string; repository: string; repository_id: string; repository_owner: string; repository_owner_id: string; repository_visibility: string; repositoryurl: string; retention_days: number; run_attempt: string; run_id: string; run_number: string; secret_source: string; server_url: string; sha: string; state: string; step_summary: string; token: string; triggering_actor: string; workflow: string; workflow_ref: string; workflow_sha: string; workspace: string}",
+        "filepath": ".github/workflows/t.yml",
+        "line": 16,
+        "column": 13,
+        "kind": "expression",
+        "snippet": "        if: github.event_nam == 'push'\n            ^~~~~~~~~~~~~~~~",
+        "end_column": 28
+    },
+    {
+        "message": "\"github.event.pull_request.title\" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details",
+        "filepath": ".github/workflows/t.yml",
+        "line": 17,
+        "column": 23,
+        "kind": "expression",
+        "snippet": "      - run: echo ${{ github.event.pull_request.title }}\n                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+        "end_column": 53
+    },
+    {
+        "message": "unexpected key \"shel\" for step to run shell command. expected one of \"continue-on-error\", \"env\", \"id\", \"if\", \"name\", \"run\", \"shell\", \"timeout-minutes\", \"working-directory\"",
+        "filepath": ".github/workflows/t.yml",
+        "line": 19,
+        "column": 9,
+        "kind": "syntax-check",
+        "snippet": "        shel: bash\n        ^~~~~",
+        "end_column": 13
+    },
+    {
+        "message": "job \"deploy\" needs job \"buld\" which does not exist in this workflow",
+        "filepath": ".github/workflows/t.yml",
+        "line": 21,
+        "column": 3,
+        "kind": "job-needs",
+        "snippet": "  deploy:\n  ^~~~~~~",
+        "end_column": 9
+    },
+    {
+        "message": "label \"ubuntu-latst\" is unknown. available labels are \"windows-latest\", \"windows-latest-8-cores\", \"windows-2025\", \"windows-2025-vs2026\", \"windows-2022\", \"windows-11-arm\", \"ubuntu-slim\", \"ubuntu-latest\", \"ubuntu-latest-4-cores\", \"ubuntu-latest-8-cores\", \"ubuntu-latest-16-cores\", \"ubuntu-24.04\", \"ubuntu-24.04-arm\", \"ubuntu-22.04\", \"ubuntu-22.04-arm\", \"macos-latest\", \"macos-latest-xlarge\", \"macos-latest-large\", \"macos-26-intel\", \"macos-26-xlarge\", \"macos-26-large\", \"macos-26\", \"macos-15-intel\", \"macos-15-xlarge\", \"macos-15-large\", \"macos-15\", \"macos-14-xlarge\", \"macos-14-large\", \"macos-14\", \"self-hosted\", \"x64\", \"arm\", \"arm64\", \"linux\", \"macos\", \"windows\". if it is a custom label for self-hosted runner, set list of labels in actionlint.yaml config file",
+        "filepath": ".github/workflows/t.yml",
+        "line": 23,
+        "column": 14,
+        "kind": "runner-label",
+        "snippet": "    runs-on: ubuntu-latst\n             ^~~~~~~~~~~~",
+        "end_column": 25
+    },
+    {
+        "message": "property \"a\" is not defined in object type {}",
+        "filepath": ".github/workflows/t.yml",
+        "line": 25,
+        "column": 23,
+        "kind": "expression",
+        "snippet": "      - run: echo ${{ steps.a.outputs.b }}\n                      ^~~~~~~~~~~~~~~~~",
+        "end_column": 39
+    }
+]

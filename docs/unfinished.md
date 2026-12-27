@@ -283,6 +283,13 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   have those, and the question says so.
 - Commits that are signed with a key that asks for its password in a terminal were not tried.
 
+## GitHub workflows
+
+- Only the files directly in `.github/workflows` are read: those of another CI (GitLab's, Jenkins'), and the `action.yml` of a composite
+  action, are not checked.
+- Tried with actionlint 1.7.12 on Linux only: on 43 workflows of real projects.
+- A workflow over 1 MB is not checked, and a project with more than 200 of them has only the first 200 read; nothing says so.
+
 ## History and monitor
 
 - Monitor: on macOS and Windows, memory shared between processes is counted in each (it is said there), and the processor time of compilers

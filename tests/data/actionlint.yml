@@ -1,0 +1,25 @@
+name: t
+on:
+  push:
+    branchs: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", 3.11]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch_depth: 0
+      - run: echo ${{ matrix.pyton }}
+        if: github.event_nam == 'push'
+      - run: echo ${{ github.event.pull_request.title }}
+      - name: x
+        shel: bash
+        run: cd $FOO; echo hi
+  deploy:
+    needs: [buld]
+    runs-on: ubuntu-latst
+    steps:
+      - run: echo ${{ steps.a.outputs.b }}

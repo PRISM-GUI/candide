@@ -504,6 +504,7 @@ _NOT_IN_MENUS = {
     "image.build": "Making the image",
     "spelling.accept": "Misspelt words",
     "spelling.install": "Installing typos",
+    "workflows.install": "Installing actionlint",
     "cpp.install_clang_tidy": "Installing clang-tidy",
     "run.profile_file": "Profiling a file",
     "run.profile_target": "Profiling a target",

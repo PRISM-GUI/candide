@@ -340,6 +340,11 @@ The Git panel stages, commits, pulls, pushes, switches and makes branches, with 
 change bars in the editor. With nothing staged, its button commits every change. The GitHub panel lists, checks out and opens pull requests, through `gh`.
 A right click > "Copy GitHub Link" copies the address of the selected lines, at the last commit GitHub has: it goes on showing the same lines when the file changes.
 
+The workflows in `.github/workflows` are read as one types them: [actionlint](https://github.com/rhysd/actionlint) underlines what is
+wrong in them, and lists it in the Problems panel, before the workflow is pushed. Candide offers to install it for itself the first time
+such a file is opened. A key that does not exist, an input an action does not have, a `needs:` of no job, a runner's name it does not
+know are what it says. Besides the workflows it reads the project's own `.github/actionlint.yaml`, and the actions of the project they use.
+
 - *Part of a file.* In a file's diff, "Stage" and "Discard" stand above each change; a right click, or Ctrl+Alt+A and Ctrl+Alt+Z,
   does it for the selected lines. A notebook goes cell by cell.
 - *The last commit.* The "…" menu of the Changes tab amends it (its message comes back in the box) or undoes it. When the server has it
