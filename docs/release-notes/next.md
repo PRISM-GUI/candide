@@ -208,6 +208,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - With CMake, the tests of a library are no longer offered as the project's own.
 - **The tests of a Django project, and of one whose tests are in `tests.py`**, are found and run: the Tests panel no longer says the project has none. A Django project's tests use pytest-django, which Candide offers to install, and the settings module its `manage.py` names.
 - **mocha**: its tests are in the Tests panel one by one, with their result; one, a file or all are run, and one is debugged. A script that starts mocha behind `nyc` or `c8` is read too.
+- A **component of ESP-IDF** opened by itself no longer fails to configure: its examples are the projects that can be set up.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

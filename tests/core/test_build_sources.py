@@ -39,6 +39,12 @@ def test_those_below_that_are_projects_by_themselves(tmp_path):
     assert sources_of(tmp_path, list(BELOW), "CMakeLists.txt") == ("stm32", "examples/one")
 
 
+def test_the_examples_of_a_component_of_esp_idf(tmp_path):
+    texts = {"CMakeLists.txt": 'idf_component_register (SRCS "a.c")\nproject(a)\n', "examples/one/CMakeLists.txt": CMAKE, "a.c": ""}
+    assert _sources(tmp_path, texts) == ("examples/one",)
+    assert _sources(tmp_path / "library", {**texts, "examples/one/CMakeLists.txt": ""}) == ()
+
+
 def test_what_is_for_another_system_comes_last(tmp_path):
     """As the examples of Dear ImGui, of which the first by name is for Android."""
     texts = {f"examples/example_{name}/CMakeLists.txt": CMAKE for name in ("android_opengl3", "glfw_vulkan", "sdl3_wgpu", "androids")}
