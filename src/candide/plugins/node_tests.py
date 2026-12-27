@@ -65,6 +65,13 @@ JEST = Framework("jest", "jest", (_NAMED_SO, _IN_TESTS), frozenset({"-c", "--con
 NODE = Framework("node", "", (_NODES,), frozenset({"--import", "-r", "--require", "--loader", "--experimental-loader", "-C", "--conditions"}))
 
 
+def as_node(words: list[str]) -> list[str]:
+    """`tsx --test` is node, reading TypeScript: https://tsx.is/node-enhancement"""
+    if words and pathlib.PurePosixPath(words[0]).name == "tsx" and "--test" in words and "watch" not in words:
+        return ["node", "--import", "tsx", *words[1:]]
+    return words
+
+
 def framework_of(words: list[str]) -> Framework | None:
     """Which one a script's command starts."""
     program = pathlib.PurePosixPath(words[0]).name if words else ""

@@ -184,3 +184,15 @@ def test_a_mermaid_block_is_drawn_in_its_page_and_a_click_opens_it_in_a_tab(tmp_
             assert not window.core.facts.all("diagnostic")
     finally:
         window.close()
+
+
+def test_a_page_of_notes_links_by_name(tmp_path):
+    window = _open(tmp_path, trusted=True)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            app.wait_until(lambda: "docs/page.md" in window._documents, 10)
+            window._documents["docs/page.md"].set_text("---\ntitle: One\n---\nSee [[page|this one]].")
+            app.wait_until(lambda: "See this one." in window.rendered("docs/page.md").text, 10)
+            assert "title: One\n" in window.rendered("docs/page.md").text
+    finally:
+        window.close()

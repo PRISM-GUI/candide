@@ -330,7 +330,7 @@ class NodePlugin(ToolchainPlugin):
 
 
 def _framework(package: NodeProject) -> tuple[Framework | None, list[str]]:
-    words = words_run(package, "test")
+    words = node_tests.as_node(words_run(package, "test"))
     return node_tests.framework_of(words), words
 
 

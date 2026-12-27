@@ -124,6 +124,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - Meson: tests that lack a package ("No module named numpy") because the build folder was set up with another Python than the project's environment are offered the environment. The package was offered again and again, though it was installed.
 - **Rust in Miri**: "Run > Find Memory Errors…" runs a Cargo project's tests in Miri, Rust's interpreter, which finds undefined behaviour, data races between threads and memory that was never freed. Each shows on your line, with where the memory was allocated or freed. A test that Miri cannot run is skipped, not failed. It needs a nightly toolchain, which "File > Set Up Tools…" installs.
 - A Rust crate in a folder below the opened one (`native/`, `crates/core`) is built, tested and debugged when nothing else builds the project, without opening its folder.
+- Markdown preview: the settings above a page (`title: ...`) are a block of code, no longer words run together, and links by name (`[[Page#Heading|words]]`, `![[picture.png]]`, as Obsidian and Quartz write them) can be followed.
+- Node projects: tests that a script runs with `tsx --test` are listed and run one by one.
+- A folder cloned inside a trusted one is never taken for that folder's project before it is trusted itself.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

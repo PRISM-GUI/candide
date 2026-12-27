@@ -6,7 +6,7 @@ import pytest
 
 from candide.plugins.node_project import lacks_packages, packages_in, project_of, runs_the_tests_of_others, words_run
 from candide.plugins.node_tests import (
-    JEST, NODE, VITEST, command_of, framework_of, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
+    JEST, NODE, VITEST, as_node, command_of, framework_of, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
 )
 
 SOURCE = r'''
@@ -52,6 +52,12 @@ def _project(test, **more):
 ])
 def test_which_framework_the_script_starts(script, framework):
     assert framework_of(words_run(_project(script, unit="vitest"), "test")) is framework
+
+
+def test_nodes_tests_through_tsx():
+    words = as_node(words_run(_project("npx tsx --test src/*.ts"), "test"))
+    assert words == ["node", "--import", "tsx", "--test", "src/*.ts"] and framework_of(words) is NODE
+    assert as_node(["tsx", "test/run.ts"]) == ["tsx", "test/run.ts"] and as_node([]) == []
 
 
 def test_what_the_script_asks_of_it():

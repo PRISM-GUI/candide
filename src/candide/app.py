@@ -25,6 +25,7 @@ from candide.core.files import read_json, read_regular, save_text, write_atomic
 from candide.core.edits import apply_edits, changed_span
 from candide.core.mermaid import block_index_at, mermaid_blocks, parse
 from candide.core.page_drawings import DIAGRAM, diagram_at, with_drawings
+from candide.core.page_notes import as_github
 from candide.core.languages import Server
 from candide.core.indent import Indent, editorconfig, indent_of
 from candide.core.on_save import tidied
@@ -1526,7 +1527,7 @@ class _Window(prism.Model):
         if is_rst(path):
             self._rst_pages.show(path)
         else:
-            self.show_page(path, self._documents[path].text)
+            self.show_page(path, as_github(self._documents[path].text, self.core.workspace.files))
 
     def show_page(self, path: str, markdown: str) -> None:
         """What the page beside `path`'s editor says."""

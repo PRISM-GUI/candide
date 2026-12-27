@@ -11,13 +11,13 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from candide.core.files import is_own_file
+from candide.core.page_notes import slug_of
 from candide.core.workspace import names_a_project_file
 
 _LINE = re.compile(r"L(\d+)(?:-L?\d+)?")
 _ATX = re.compile(r" {0,3}#{1,6}(?=[ \t]|$)")
 _UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*$")
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
-_LINK_WORDS = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 
 
 @dataclass(frozen=True)
@@ -74,12 +74,6 @@ def _without_closing_marks(words: str) -> str:
     words = words.strip()
     bare = words.rstrip("#")
     return bare.rstrip() if not bare or bare[-1] in " \t" else words
-
-
-def slug_of(words: str) -> str:
-    """A heading's name in a link, as GitHub makes it: lower case, dashes for spaces, no punctuation."""
-    said = _LINK_WORDS.sub(r"\1", words).strip().lower()
-    return re.sub(r"[^\w\- ]", "", said).replace(" ", "-")
 
 
 def heading_line(text: str, name: str) -> int | None:
