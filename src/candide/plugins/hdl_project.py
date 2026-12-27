@@ -73,6 +73,7 @@ class Bench:
     design: str = ""  # the module that a file with cocotb's tests drives; none: which is not known
     cocotb: bool = False
     proof: bool = False  # no test bench: a module whose assertions are proved, or a .sby file
+    written: tuple[hdl_cocotb.Written, ...] = ()  # the tests a file with cocotb's writes, each a row of the Tests panel
 
     @property
     def language(self) -> str:
@@ -237,7 +238,7 @@ def describes_hardware(text: str) -> bool:
 
 def _benches_in(path: str, text: str) -> list[Bench]:
     if language_of(path) == PYTHON and (at := hdl_cocotb.first_test(text)) is not None:
-        return [Bench(pathlib.PurePath(path).stem, path, text.count("\n", 0, at), cocotb=True)]
+        return [Bench(pathlib.PurePath(path).stem, path, text.count("\n", 0, at), cocotb=True, written=tuple(hdl_cocotb.written_in(text)))]
     if language_of(path) == PYTHON:
         found = [(pathlib.PurePath(path).stem, _SIMULATES.search(text).start())] if simulates(text) else []
     elif language_of(path) == VHDL:

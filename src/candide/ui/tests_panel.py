@@ -15,10 +15,9 @@ from candide.core.imports_read import imported, text_of
 from candide.core.trust import Trust
 from candide.core.wrapping import wraps
 from candide.plugins.build_model import BuildModel, python_modules, runs_pytest
-from candide.plugins import cargo_tests, go_tests, node_tests
+from candide.plugins import cargo_tests, go_tests, hdl_cocotb, node_tests
 from candide.plugins.cargo_tests import doc_place
 from candide.plugins.compiler_output import shown
-from candide.plugins.hdl_cocotb import are_tests
 from candide.plugins.hdl_project import FILE as FPGA_FILE
 from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of, under, written_at
 from candide.plugins.pytest_tests import CHANNEL, is_configured
@@ -36,7 +35,7 @@ _REPEATED = ("meson", "cmake")  # whose tests can
 MENU = ["Run", UNTIL_IT_FAILS, "Debug", "Profile", "Open", "-", "Copy name", "Copy error"]
 BUILD_MENU = ["Run", "-", "Copy name", "Copy error"]
 ASK = "Ask an agent\u2026"
-_COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}", "fpga": "fpga.simulate {id}"}
+_COMMANDS = {"meson": "meson test -C {folder} {id}", "cmake": "ctest --test-dir {folder} -R {id}", "fpga": "fpga.test_one {id}"}
 _COMMAND_OF = {"cargo": cargo_tests.command_of, "go": go_tests.command_of, "node": node_tests.command_of, "make": lambda _id: "make check"}
 _FROM_SOURCES = (*TOOLCHAINS, "platformio")  # whose tests are read from the sources, at the lines they are written on
 _BUILD, _PYTEST = "build", "pytest"  # who has tests
@@ -157,7 +156,7 @@ class TestsSide:
 
     def _has_simulations(self, paths: list[str]) -> bool:
         """That pytest does not run: it does those of designs in Python."""
-        return any(not path.endswith(".py") for path in paths) or bool(are_tests(self.w.core.workspace.root, paths))
+        return any(not path.endswith(".py") for path in paths) or bool(hdl_cocotb.are_tests(self.w.core.workspace.root, paths))
 
     def _runners(self) -> tuple[str, ...]:
         """Who has tests to show."""
@@ -242,9 +241,10 @@ class TestsSide:
         w, runners, tests = self.w, self._runners(), self._known()
         for runner in runners:
             self._note_passed(runner)
+        by_name = self._system != "fpga" and self._system not in _FROM_SOURCES
         w.tests_by_pytest.value = _PYTEST in runners
         w.tests_counted.value = _PYTEST in runners or self._system in COUNT_LINES
-        w.tests_source.show(tests, w.tests_failed_only.value, flat=self._build_tests if (runners == (_BUILD,) or self._has_both) and self._system not in _FROM_SOURCES else (), suites=suites_of(self._model))
+        w.tests_source.show(tests, w.tests_failed_only.value, flat=self._build_tests if by_name and (runners == (_BUILD,) or self._has_both) else (), suites=suites_of(self._model))
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
         if failed - self._unfolded:
@@ -370,14 +370,19 @@ class TestsSide:
         runners = self._runners()
         here = self.w._caret_line()
         by_pytest = _PYTEST in runners and here is not None and here[0].endswith(".py")
-        if _BUILD in runners and self._system not in _FROM_SOURCES and not by_pytest:
+        if _BUILD in runners and self._system not in (*_FROM_SOURCES, "fpga") and not by_pytest:
             self.w.status.value = _NO_PLACE
             return None
-        id = None if here is None else self.written_at(*here) or at_line(self._known().values(), *here)
+        id = None if here is None else self._simulated_at(*here) or self.written_at(*here) or at_line(self._known().values(), *here)
         if id is None:
             more = ": \u201cFind\u201d in the Tests panel looks for new ones" if _PYTEST in runners else ""
             self.w.status.value = f"No known test at the caret{more}"
         return id
+
+    def _simulated_at(self, path: str, line: int) -> str | None:
+        """All the cases of a test for the simulator, in a project for an FPGA."""
+        id = at_line(self._build_tests.values(), path, line) if self._system == "fpga" else None
+        return id and hdl_cocotb.test_of(id)
 
     def written_at(self, path: str, line: int) -> str | None:
         """pytest's test in the text of `path` as it is now, found by the panel or not."""

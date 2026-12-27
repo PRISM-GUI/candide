@@ -1,5 +1,5 @@
 """FPGA projects, those with a fpga.toml, folders of VHDL or Verilog files, and those in Python that ask for Amaranth or LiteX: their test benches run by a simulator, through the same jobs, facts and Tests panel as a
-Meson or CMake build. A test bench is a test, and leaves its waves."""
+Meson or CMake build. A test bench is a test, and leaves its waves; a file with cocotb's tests has a row for each of them."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import re
 import shutil
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from itertools import chain
 
@@ -202,6 +202,7 @@ class FpgaPlugin(BuildPlugin):
     def __init__(self, core):
         self._root = core.workspace.root
         self._results: dict[str, TestResult] = {}
+        self._cases: dict[str, int] = {}  # the tests only a run told of, by their name, and the line of the test they are a case of
         self._simulated: dict[str, Simulated] = {}
         self._earlier: dict[str, Simulated] = {}
         self._runs = 0
@@ -366,11 +367,28 @@ class FpgaPlugin(BuildPlugin):
         }
 
     def model(self) -> BuildModel:
-        """The project's test benches and their last results."""
+        """The project's test benches, a row for each test of them, and their last results."""
         found = self._benches()
-        tests = tuple(Test(bench.name, path=bench.path, line=bench.line) for bench in found)
+        tests = tuple(test for bench in found for test in self._tests_of(bench))
         results = tuple(self._results[test.name] for test in tests if test.name in self._results)
         return BuildModel(self._root, tests=tests, results=results)
+
+    def _tests_of(self, bench: Bench) -> list[Test]:
+        """A row for each test of a file in Python, grouped under its bench; a bench whose tests are not read is one row."""
+        if not bench.written:
+            return [Test(bench.name, path=bench.path, line=bench.line)]
+        return [Test(name, suites=(bench.name,), path=bench.path, line=line) for name, line in self._rows_of(bench)]
+
+    def _rows_of(self, bench: Bench) -> list[tuple[str, int]]:
+        """Each test of the bench, with its line: one of a table is its cases once a run told them, and those of a factory only."""
+        if not bench.written:
+            return [(bench.name, bench.line)]
+        written = {f"{bench.name}::{test.name}": test for test in bench.written}
+        rows = []
+        for name, test in written.items():
+            cases = [(case, test.line) for case in self._cases if hdl_cocotb.test_of(case) == name]
+            rows += cases if test.several and cases else [(name, test.line)]
+        return rows + [(case, line) for case, line in self._cases.items() if bench_of(case) == bench.name and hdl_cocotb.test_of(case) not in written]
 
     def new_bench(self, module: str = "", path: str = "") -> str:
         """Writes a first test bench for a module in VHDL or Verilog: its clock, its reset, all its ports, and where to say what is
@@ -587,12 +605,14 @@ class FpgaPlugin(BuildPlugin):
         return "; ".join(filter(None, [self._how_full(board), refused and f"not taken from the platform's options: {refused}"]))
 
     def test(self, names: list[str] | None = None) -> RunResult:
-        """Simulate the test benches, or those of `names`; the results become facts."""
+        """Simulate the test benches, or those of `names`; the results become facts. One test of a file written with cocotb is
+        named `<bench>::<test>`, as fpga.tests lists them."""
         return self._test(names or [])
 
     def simulate(self, bench: str = "") -> RunResult:
-        """Simulate a test bench (without a name: the one simulated last, else the first); fpga.waves then reads its waves."""
-        return self._test([bench or self._usual()])
+        """Simulate a test bench (without a name: the one simulated last, else the first); fpga.waves then reads its waves. The name of
+        one of its tests runs all of them."""
+        return self._test([bench_of(bench or self._usual())])
 
     def prove(self, path: str = "") -> RunResult:
         """Prove the assertions of a file's modules (without a path, or when it has none, of all) for every way the inputs may
@@ -603,8 +623,9 @@ class FpgaPlugin(BuildPlugin):
         return self._test([bench.name for bench in known if bench.path == path] or [bench.name for bench in known])
 
     def simulated(self, bench: str = "") -> Simulated | None:
-        """The last simulation, or the last one of a test bench: where its waves are and when it failed."""
-        runs = [run for run in self._simulated.values() if bench in ("", run.bench)]
+        """The last simulation, or the last one of a test bench: where its waves are and when it failed. The name of one of its tests is
+        its bench's."""
+        runs = [run for run in self._simulated.values() if bench_of(bench) in ("", run.bench)]
         return max(runs, key=lambda run: run.number, default=None)
 
     def simulations(self) -> list[Simulated]:
@@ -677,7 +698,7 @@ class FpgaPlugin(BuildPlugin):
         return "" if board is None else folder_of(board)
 
     def _usual(self) -> str:
-        last, known = self.simulated(), self.tests()
+        last, known = self.simulated(), [bench.name for bench in self._benches()]
         if last is not None and last.bench in known:
             return last.bench
         if not known:
@@ -718,28 +739,46 @@ class FpgaPlugin(BuildPlugin):
 
     def _test(self, names: list[str]) -> RunResult:
         project, found = self._project()
-        chosen = [bench for bench in found if not names or bench.name in names]
-        if missing := set(names) - {bench.name for bench in chosen}:
-            raise FpgaError(f"no test bench named {', '.join(sorted(missing))}")
-        runs = []
-        for bench in chosen:
-            finished = self._run(project, bench, whole=True)
-            runs.append(finished)
+        chosen = self._chosen(found, names)
+        runs, results = [], []
+        for bench, tests in chosen:
+            finished = self._run(project, bench, whole=True, tests=tests)
+            kept = [] if finished.cancelled else self._keep_results(bench, finished, tests)
+            failed = any(result.result == "FAIL" for result in kept)
+            runs.append(replace(finished, exit_code=1) if failed and not finished.exit_code else finished)  # cocotb is content when no test ran
             if finished.cancelled:
                 break
-            self._keep_result(bench, finished)
+            results += kept
         said = self._keep_messages(runs)
-        ran = replace(self.model(), results=tuple(self._results[bench.name] for bench, run in zip(chosen, runs) if not run.cancelled))
+        ran = replace(self.model(), results=tuple(results))
         ended = self._keep_tests(ran, _joined(runs), not names)
         self._tell()
         return replace(self._result(runs, said), **ended)
 
-    def _run(self, project: Project, bench: Bench, whole: bool) -> Finished:
+    def _chosen(self, found: list[Bench], names: list[str]) -> list[tuple[Bench, list[str]]]:
+        """The test benches to run, each with those of its tests that were named: none of them for all of its tests."""
+        chosen = []
+        for bench in found:
+            rows = {each for name, _line in self._rows_of(bench) for each in (name, hdl_cocotb.test_of(name))}
+            if not names or bench.name in names:
+                chosen.append((bench, []))
+            elif asked := list(dict.fromkeys(name for name in names if name in rows)):
+                chosen.append((bench, asked))
+        known = {bench.name for bench, _asked in chosen} | {name for _bench, asked in chosen for name in asked}
+        if missing := set(names) - known:
+            what = "test bench" if all(name == bench_of(name) for name in missing) else "test"
+            raise FpgaError(f"no {what} named {', '.join(sorted(missing))}")
+        return chosen
+
+    def _run(self, project: Project, bench: Bench, whole: bool, tests: Collection[str] = ()) -> Finished:
         files = list(dict.fromkeys(files_of(self._root, self._hardware_of(project, bench))))
         if bench.proof:
             return self._prove(project, bench, files)
         try:
-            plan = simulation(self._root, bench, files, project.stop, self._program, self._core.runner.read_text, self._libraries(project, files))
+            plan = simulation(
+                self._root, bench, files, project.stop, self._program, self._core.runner.read_text, self._libraries(project, files),
+                hdl_cocotb.only_of(bench.path, tests, bench.written),
+            )
         except ProjectError as why:  # of this test bench: the others run
             return Finished(1, False, 0.0, (f"{bench.path}:{bench.line + 1}: error: {why}",))
         self._prepare(plan, whole)
@@ -849,10 +888,25 @@ class FpgaPlugin(BuildPlugin):
     def _read(self, lines: Iterable[str], pins: str = "") -> Said:
         return read_messages(lines, self._root, pins)
 
-    def _keep_result(self, bench: Bench, finished: Finished) -> None:
+    def _keep_results(self, bench: Bench, finished: Finished, tests: list[str]) -> list[TestResult]:
+        """`tests`: those that were asked for; none for all of them."""
         ok = finished.exit_code == 0 and not self._read(finished.lines).count("error")
         output = "" if ok else "\n".join(finished.lines)[-MAX_OUTPUT_CHARS:]
-        self._results[bench.name] = TestResult(bench.name, "OK" if ok else "FAIL", finished.seconds, output)
+        told = hdl_cocotb.results_of(bench.name, bench.path, tests, finished.lines) if bench.written else []
+        if told:
+            self._note_cases(bench, told, complete=not tests)
+        if not tests:  # one the run did not come to has no result any more
+            self._results = {name: result for name, result in self._results.items() if bench_of(name) != bench.name}
+        names = tests or [name for name, _line in self._rows_of(bench)]
+        results = told or [TestResult(name, "OK" if ok else "FAIL", finished.seconds, output) for name in names]
+        self._results |= {result.name: result for result in results}
+        return results
+
+    def _note_cases(self, bench: Bench, told: list[TestResult], complete: bool) -> None:
+        """The tests that only a run tells of: the cases of a table, and those a factory made."""
+        written = {f"{bench.name}::{test.name}" for test in bench.written}
+        others = {name: line for name, line in self._cases.items() if not (complete and bench_of(name) == bench.name)}
+        self._cases = others | {result.name: result.written_at[1] for result in told if result.name not in written and result.written_at}
 
     def _keep_messages(self, runs: list[Finished], pins: str = "") -> Said:
         said = self._read(dict.fromkeys(line for run in runs for line in run.lines), pins)
@@ -880,6 +934,11 @@ def _has(python: pathlib.Path, library: str) -> bool:
 def _aside(plan: Simulation) -> str:
     """Where the last waves wait for the new ones."""
     return f"{plan.waves}.last"
+
+
+def bench_of(name: str) -> str:
+    """The test bench a name is of: a test of a file in Python is named `<bench>::<test>`."""
+    return name.partition("::")[0]
 
 
 def _each_of(run: Simulated) -> list[Simulated]:

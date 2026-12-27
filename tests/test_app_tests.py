@@ -328,3 +328,23 @@ def test_the_pytest_tests_of_a_package_that_meson_builds_show_beside_mesons_and_
             app.wait_until(lambda: window.tests_summary.value == "1 failed, 1 passed" and _done(window), 60)
     finally:
         window.close()
+
+
+def test_the_cocotb_test_at_the_caret_runs_with_all_its_cases(tmp_path, monkeypatch):
+    (tmp_path / "counter.sv").write_text("module counter (input logic clk);\nendmodule\n")
+    test = "@cocotb.test()\nasync def test_it(dut):\n    ...\n"
+    (tmp_path / "test_counter.py").write_text(f"import cocotb\n{test}@cocotb.parametrize(a=[1, 2])\n{test.replace('test_it', 'table')}")
+    (tmp_path / "test_tool.py").write_text("def test_a():\n    pass\n")  # pytest's, which has nothing to say of the others
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    ran = []
+    monkeypatch.setattr(window._tests, "run", lambda ids=None, **_how: ran.append(ids))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            for line, name in ((2, "test_it"), (6, "table")):
+                window._post(lambda line=line: window._go_to_line("test_counter.py", line))
+                app.wait_until(lambda line=line: window._current_line() == ("test_counter.py", line), 10)
+                window._post(window._tests.run_at_caret)
+                app.wait_until(lambda name=name: ran[-1:] == [[f"test_counter::{name}"]], 10)
+    finally:
+        window.close()

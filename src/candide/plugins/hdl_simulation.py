@@ -40,13 +40,13 @@ def programs(bench: Bench) -> tuple[str, ...]:
 
 def simulation(
     root: pathlib.Path, bench: Bench, files: list[str], stop: str, program: Callable[[str], str], read_text: ReadText,
-    libraries: Libraries = Libraries(),
+    libraries: Libraries = Libraries(), only: str = "",
 ) -> Simulation:
     folder = f"{FOLDER}/{bench.name}"
     waves = f"{folder}/{bench.name}.vcd"
     ours = in_language(files, bench.language)
     if bench.cocotb:
-        writes, steps, before = *_by_cocotb(root, bench, files, stop or hdl_cocotb.STOP, program, folder, waves, libraries), None
+        writes, steps, before = *_by_cocotb(root, bench, files, stop or hdl_cocotb.STOP, program, folder, waves, libraries, only), None
     elif bench.language == PYTHON:
         writes, steps, before = (), (simulate_step(root, ours, bench.path, waves, stop, program),), None
     else:
@@ -57,7 +57,7 @@ def simulation(
     return Simulation(folder, waves, f"{folder}/{bench.name}.before.vcd", f"{folder}/each", writes, chain(before or (), steps[:-1]), steps[-1], before and before.own)
 
 
-def _by_cocotb(root: pathlib.Path, bench: Bench, files: list[str], stop: str, program, folder: str, waves: str, libraries: Libraries):
+def _by_cocotb(root: pathlib.Path, bench: Bench, files: list[str], stop: str, program, folder: str, waves: str, libraries: Libraries, only: str):
     vhdl, verilog = in_language(files, VHDL), in_language(files, VERILOG)
     if not bench.design:
         raise ProjectError("which module does it test? Name the file after it, as test_counter.py, or say the top one in fpga.toml")
@@ -74,7 +74,10 @@ def _by_cocotb(root: pathlib.Path, bench: Bench, files: list[str], stop: str, pr
     imports = libraries.imports(program("ghdl"), (*VHDL_RULES, f"--workdir={folder}"), others) if others else ()
     before = [tuple(str((root / word).resolve()) if word in libraries.of else word for word in step) for step in imports]
     ours = [path for path in ours if libraries.of.get(path) == its_own]
-    return writes, (*before, hdl_cocotb.step(program(hdl_cocotb.PROGRAM), simulator, bench.design, bench.path, folder, waves, stop, folders, ours),)
+    return writes, (
+        *before,
+        hdl_cocotb.step(program(hdl_cocotb.PROGRAM), simulator, bench.design, bench.path, folder, waves, stop, folders, ours, only),
+    )
 
 
 def _before(root: pathlib.Path, bench: Bench, files: list[str], folder: str, program, read_text: ReadText, libraries: Libraries) -> Conversion | None:

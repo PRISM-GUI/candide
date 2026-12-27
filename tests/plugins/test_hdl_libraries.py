@@ -144,7 +144,7 @@ def _said(core):
 
 
 def test_a_library_and_what_uses_it_are_simulated_and_proved(core):
-    assert sorted(core.commands.run("fpga.tests")) == ["counter_tb", "prove counter", "test_counter", "test_top", "top_tb"]
+    assert sorted(core.commands.run("fpga.tests")) == ["counter_tb", "prove counter", "test_counter::counts", "test_top::counts", "top_tb"]
     for bench in ("counter_tb", "top_tb", "test_counter", "test_top"):
         result = core.commands.run("fpga.simulate", bench=bench)
         assert (bench, result.exit_code, result.errors, _said(core)) == (bench, 0, 0, [])

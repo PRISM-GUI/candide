@@ -132,6 +132,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - **All the packages a notebook, a script or the tests need** are offered at once, with the first one that is missing. Before, it was one click for each.
 - When a cell stops "Run All Cells", the notebook says which one, and "Show It" goes there.
 - Profiling a Python program that uses `multiprocessing.Pool` could wait for ever at the end of the pool. It no longer does.
+- **Each test of a file in Python with cocotb** is a row of the Tests panel, with its result, its line and its own time, under the name of the file; one
+  runs alone, and the waves of a test are those of its bench. A test written for several cases shows each of them once it ran.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

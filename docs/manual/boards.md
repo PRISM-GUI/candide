@@ -13,7 +13,9 @@ the words of slang for Verilog and of GHDL for VHDL; Verilator adds what is allo
 - "Build > Load into the Board" then does the rest.
 
 Test benches may be written in Python with [cocotb](https://www.cocotb.org): a file with `@cocotb.test()` is one, for Verilog and VHDL alike, with no
-Makefile to write. The module it drives is the one the file is named after (`test_fifo.py` drives `fifo`), the one a Makefile beside it names, or
+Makefile to write. Each of its tests is a row of the Tests panel, under the name of the file, with its result, its line and its own time, and one runs
+alone; a test written for several cases (`@cocotb.parametrize`) shows each of them from the first run on. The module it drives is the one the file is
+named after (`test_fifo.py` drives `fifo`), the one a Makefile beside it names, or
 the top one. A failed `assert` is marked on its line, and the cursor of the waves is at its time. The FPGA tools bring cocotb; when the project's own
 Python environment has it, that one runs. pytest leaves these files alone, and its tests show beside them.
 
