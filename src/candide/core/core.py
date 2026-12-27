@@ -10,6 +10,7 @@ from candide.core.ansi import strip_ansi
 from candide.core.board import ProjectBoard
 from candide.core.bookmarks import Bookmarks
 from candide.core.breakpoints import Breakpoints
+from candide.core.build_system import TITLES
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.debugger import Debugger
@@ -40,7 +41,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 NO_WINDOW = "no window is open"
-STOPS = ("meson.cancel", "cmake.cancel", "cargo.cancel", "fpga.cancel", "arduino.cancel", "platformio.cancel", "run.stop", "tests.stop", "debug.stop")
+STOPS = (*(f"{system}.cancel" for system in TITLES), "run.stop", "tests.stop", "debug.stop")
 
 
 class NoWindow(RuntimeError):

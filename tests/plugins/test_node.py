@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 import time
 
 import pytest
@@ -205,6 +206,17 @@ const folder = said('--coverage.reportsDirectory=') ?? said('--coverageDirectory
 if (folder) { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(folder + '/lcov.info', 'SF:a.ts\\nDA:1,1\\nDA:2,0\\nend_of_record\\nSF:/etc/passwd\\nDA:1,1\\n'); }
 fs.writeFileSync(said('--outputFile.json=') ?? said('--outputFile='), JSON.stringify({ testResults: [{ name: process.cwd() + '/a.test.ts', status: 'passed', assertionResults: [{ ancestorTitles: [], title: 'one', status: 'passed', duration: 1, failureMessages: [] }] }] }));
 """
+
+
+def test_closing_ends_tests_that_never_do(tmp_path):
+    core = open_workspace(write(tmp_path, {"package.json": json.dumps({"scripts": {"test": "node wait.mjs"}}), "wait.mjs": "console.log('here');\nsetInterval(() => {}, 1000);\n"}))
+    _looked_at(core)
+    running = core.builder.submit(core.commands.run, "node.test")
+    until(lambda: any("here" in line for line in (core.output.last("build") or core.output.last("tests") or (None, []))[1]))
+    started = time.monotonic()
+    threading.Timer(20, lambda: core.commands.run("node.cancel")).start()  # a test that fails must end too
+    core.close()
+    assert time.monotonic() - started < 10 and running.done()
 
 
 @posix
