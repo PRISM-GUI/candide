@@ -280,3 +280,9 @@ holds it. Most useful first:
 - [ ] Who owns what: the fields that keep a type alive, beside `mem::forget`, `Box::leak`, `release()`.
 - [ ] From a Python call to the native function in another project whose sources are on this computer.
 - [ ] In a review: comments that state a cost nobody measured.
+
+## Building and running on another machine (2026-12-27; to agree with Alexis)
+
+- [ ] The files here, the compiler, the tests, the debugger and the language servers on a stronger machine: a Coder workspace or any computer reached by
+      ssh. Alexis builds PRISM there by hand today, to save the memory of the laptop. To settle first: a copy kept up to date (as Candide's own
+      remote agents have it), or a Candide server there with the window here, as VS Code does.
