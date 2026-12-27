@@ -120,6 +120,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - What a language server has to say ("gopls not found") leaves the status bar after 20 seconds: it stayed there for ever, also once it was no longer true.
 - Debugging: Pause shows the line of your code that waits, not the inside of the library it called. Go programs and tests were debugged with the real delve.
 - Debugging Go: long slices and maps are listed whole (64 values were shown, and nothing said so), "Show Value as Table" has the keys of a map and the fields behind pointers, and a program that runs already can be joined.
+- **Go's benchmarks** are in "Run > Run Target…", each named with its package (`BenchmarkJoin (geo)`), and in "Time It…", which compares its times with those measured before.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

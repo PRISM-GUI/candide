@@ -69,7 +69,7 @@ class TargetsTree:
         target = self.target(node)
         if target is None:
             return None
-        return [BUILD, *([RUN, DEBUG] if target.runs else []), *([SHOW, LINKS] if target.declared else []), COPY]
+        return [BUILD, *([RUN] if target.runs else []), *([DEBUG] if target.runs and target.type != "benchmark" else []), *([SHOW, LINKS] if target.declared else []), COPY]
 
     def activate(self, node: int) -> None:
         """A script runs, a program or a library is built, a source file opens."""

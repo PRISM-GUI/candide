@@ -76,7 +76,7 @@ def folder_of(model: BuildModel, name: str) -> pathlib.Path:
 def target_made_of(core: Core, path: str) -> str | None:
     """The program that the build makes of this file: Cargo's src/main.rs, or an example."""
     model = core.commands.run(build_command(core, "model")) if build_system(core) else None
-    return next((target.name for target in model.targets if target.source == path), None) if model else None
+    return next((target.name for target in model.targets if target.source == path and target.type != "benchmark"), None) if model else None
 
 
 def language_of_build(core: Core) -> Language | None:

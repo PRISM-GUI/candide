@@ -65,3 +65,9 @@ def test_a_node_keeps_its_number_when_the_build_is_read_again():
     after = _tops(tree)
     assert {name: before[name] for name in after} == after
     assert tree.label(before["docs"]) and tree.child_count(before["docs"]) == 0  # one the tree still asks about
+
+
+def test_a_benchmark_is_run_not_debugged():
+    tree, _ = _tree([Target("BenchmarkJoin (geo)", "benchmark", "1", (), command=("go", "test"))])
+    [text] = [str(tree.menu(node)) for node in _tops(tree).values()]
+    assert RUN in text and DEBUG not in text

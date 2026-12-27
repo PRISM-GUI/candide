@@ -67,6 +67,7 @@ class GoPlugin(ToolchainPlugin):
         self.packages: list[Package] = []
         self._everything = ["./..."]
         self._sources: dict[str, Written] = {}  # by id, those of the sources and those a run told of
+        self._benchmarks: list[Written] = []  # of the files of tests, for the targets
         self._made = None if core.persist_dir else tempfile.TemporaryDirectory(prefix="candide-go-", ignore_cleanup_errors=True)
         self._looked: str | None = None  # the module that was asked about
         self._raced: set[str] = set()  # the tests that a race made fail, the last time they ran
@@ -108,7 +109,7 @@ class GoPlugin(ToolchainPlugin):
 
     def _module_chosen(self, _folder: BuildFolder | None) -> None:
         if self._looked is not None and self._module != self._looked:
-            self.packages, self._written, self._met = [], [], {}
+            self.packages, self._written, self._met, self._benchmarks = [], [], {}, []
             self._look_soon(0)
 
     def _go(self) -> str:
@@ -131,15 +132,16 @@ class GoPlugin(ToolchainPlugin):
         self.packages = [package for package in packages_of("\n".join(lines), self._core.runner.read_text) if package.folder.is_relative_to(self._root)]
 
     def _read_tests(self) -> list[Test]:
-        found = go_tests.read_tests(self.packages, self._root, self._core.runner.read_text)
+        found, self._benchmarks = go_tests.read_tests(self.packages, self._root, self._core.runner.read_text)
         self._sources |= {test.id: test for test in found}
         return [Test(test.id, (), test.path, test.line) for test in found]
 
     # What the window and the agents read
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
+        programs = [self._target(package, folder) for package in self.packages if package.program]
         return BuildModel(
-            folder, targets=tuple(self._target(package, folder) for package in self.packages if package.program),
+            folder, targets=(*programs, *map(self._benchmark, self._benchmarks)),
             tests=tuple(self._with_program(test, folder) for test in self._all_tests()),
             results=self._results.get(_shown(self._module), ()), printed_from=self._home,
         )
@@ -154,6 +156,13 @@ class GoPlugin(ToolchainPlugin):
         name = next(name for name, each in self._named().items() if each == package)
         source = shown(package.folder / package.main_file, self._root) if package.main_file else ""
         return Target(name, "executable", package.name, (str(_program_in(folder, name)),), source=source, folder=str(self._home))
+
+    def _benchmark(self, written: Written) -> Target:
+        """`BenchmarkJoin (geo)`: its folder, unless its package is the module's own."""
+        package = self._folder_of(written.package)
+        name = written.name if package == self._home else f"{written.name} ({shown(package, self._root)})"
+        command = (self._go(), "test", "-run=^$", f"-bench=^{written.name}$", "-benchmem", _package_in(package, self._home))
+        return Target(name, "benchmark", written.id, (), source=written.path, folder=str(self._home), command=command, line=written.line)
 
     def _with_program(self, test: Test, folder: pathlib.Path) -> Test:
         """Once it is built, the program of its package's tests."""
@@ -181,7 +190,9 @@ class GoPlugin(ToolchainPlugin):
         return self._go_run(["build", "-v", *out, *self._everything], whole=True)
 
     def build_target(self, target: str, for_debugger: bool = False) -> RunResult:
-        """Build one program of the project. `for_debugger`: without the optimizations that hide its variables."""
+        """Build one program of the project, or the one that runs a benchmark. `for_debugger`: without the optimizations that hide its variables."""
+        if benchmark := next((each for each in self._benchmarks if self._benchmark(each).name == target), None):
+            return self._go_run(["test", "-c", f"-o={_tests_in(self._programs, benchmark.package)}", benchmark.package])
         if (package := self._named().get(target)) is None:
             raise ToolError(f"no program named {target!r}")
         flags = [_FOR_DEBUGGER] if for_debugger else []
@@ -271,6 +282,12 @@ def _pattern(module: str) -> str:
 
 def _program_in(folder: pathlib.Path, name: str) -> pathlib.Path:
     return folder / f"{name.replace('/', '_')}{_SUFFIX}"
+
+
+def _package_in(package: pathlib.Path, home: pathlib.Path) -> str:
+    """The package as go's command names it from where it runs: `./geo`, or `.` at the module's top."""
+    folder = shown(package, home)
+    return "." if folder == "." else f"./{folder}"
 
 
 def _tests_in(folder: pathlib.Path, package: str) -> pathlib.Path:

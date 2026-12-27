@@ -14,7 +14,8 @@ from candide.plugins.go import modules_of
 from candide.plugins.go_messages import GoMessages
 from candide.plugins.go_project import packages_of, used_modules
 from candide.plugins.go_races import WORDS as RACE_WORDS, races_of
-from candide.plugins.go_tests import command_of, pattern_of, tests_of as read_tests
+from candide.plugins.run import target_made_of
+from candide.plugins.go_tests import benchmarks_of, command_of, pattern_of, tests_of as read_tests
 from candide.plugins.toolchain import ToolError
 
 T = "geo/geo_test.go::"
@@ -131,6 +132,26 @@ func ExampleSilent() {
 def test_a_choice_of_tests_and_what_a_user_types():
     assert pattern_of(["TestA", "TestB/one_(1)"]) == r"^TestA$|^TestB$/^one_\(1\)$"
     assert command_of(f"{T}TestArea") == "go test -run '^TestArea$' ./geo" and command_of("a_test.go") == "go test ."
+
+
+def test_the_benchmarks_are_read_from_the_sources():
+    text = GO["geo/geo_test.go"] + '''
+// func BenchmarkNo(b *testing.B) {}
+const s = `
+func BenchmarkNeither(b *testing.B) {}
+`
+func Benchmarkjoin(b *testing.B) {}
+const said = "func BenchmarkInAString(b *testing.B) {}"
+func BenchmarkJoin(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		Area(2, 3)
+	}
+}
+func BenchmarkÉté(b *testing.B) {}
+'''
+    found = {bench.name: bench.line for bench in benchmarks_of("p", "a_test.go", text)}
+    assert list(found) == ["BenchmarkJoin", "BenchmarkÉté"] and found["BenchmarkJoin"] == 33
+    assert found["BenchmarkÉté"] == 38
 
 
 def test_what_go_list_says():
@@ -324,6 +345,55 @@ def test_a_test_knows_its_program_once_built(opened, tmp_path):
     assert core.commands.run("go.build_test", name=T + "TestArea", for_debugger=True).exit_code == 0
     test = next(test for test in core.commands.run("go.model").tests if test.name == T + "TestArea")
     assert test.command[1:] == ("-test.run=^TestArea$", "-test.v") and test.folder == str(tmp_path / "geo")
+
+
+BENCH_AT_THE_TOP = '''package demo
+
+import "testing"
+
+func BenchmarkDouble(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		Double(2)
+	}
+}
+'''
+BENCH_IN_GEO = '''package geo
+
+import "testing"
+
+func BenchmarkArea(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		Area(2, 3)
+	}
+}
+'''
+
+
+def _benchmarks(core):
+    """The model's benchmarks, once those of the two packages are read."""
+
+    def read():
+        found = [target for target in core.commands.run("go.model").targets if target.type == "benchmark"]
+        return found if len(found) == 2 else None
+
+    return until(read)
+
+
+@needs_go
+def test_a_benchmark_is_a_target_which_runs(opened, tmp_path):
+    double = "package demo\n\nfunc Double(n int) int {\n\treturn 2 * n\n}\n"
+    core = opened(write(tmp_path, {**GO, "demo.go": double, "demo_test.go": BENCH_AT_THE_TOP, "geo/area_bench_test.go": BENCH_IN_GEO}))
+    top, geo = _benchmarks(core)
+    assert [target.name for target in core.commands.run("go.model").targets] == ["hello", "BenchmarkDouble", "BenchmarkArea (geo)"]
+    assert (top.source, top.line, top.folder) == ("demo_test.go", 4, str(tmp_path))
+    assert (geo.source, geo.line, geo.folder) == ("geo/area_bench_test.go", 4, str(tmp_path))
+    assert top.command[1:] == ("test", "-run=^$", "-bench=^BenchmarkDouble$", "-benchmem", ".")
+    assert geo.command[1:] == ("test", "-run=^$", "-bench=^BenchmarkArea$", "-benchmem", "./geo")
+    assert top.id != geo.id and not any("Benchmark" in name for name in core.commands.run("go.tests"))
+    assert core.commands.run("run.target", target="BenchmarkArea (geo)") == "exited with code 0"
+    assert "ns/op" in "\n".join(core.output.last("run")[1])
+    assert core.commands.run("go.build_target", target="BenchmarkArea (geo)").exit_code == 0
+    assert target_made_of(core, "geo/area_bench_test.go") is None  # "Run File" on a file of tests is about the tests
 
 
 @needs_go

@@ -71,7 +71,8 @@ project builds.
 ## Go
 
 A folder with a `go.mod` or a `go.work` builds with go. "Build > Check the Code" runs `go vet`. The Tests panel lists the tests as they are
-written in the sources, then each case of `t.Run` once it ran, with its time. "Debug Target…" and "Debug" on a test need
+written in the sources, then each case of `t.Run` once it ran, with its time. "Run Target…" lists the benchmarks of the tests' files too,
+each named with its package (`BenchmarkJoin (geo)`), and runs it with `go test -bench`. "Debug Target…" and "Debug" on a test need
 [delve](https://github.com/go-delve/delve). The programs go in `.candide/go`, nothing in your folders. Candide never lets go download another
 version of itself, even when `go.mod` asks for one. In a folder you do not trust, go does not run.
 

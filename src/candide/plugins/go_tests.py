@@ -1,5 +1,6 @@
 """The tests of a Go project: where they are written, read from the sources without running anything, and what a run of
-`go test` says of each. A test's name here is its file, then go's own: `geo/geo_test.go::TestArea::small`."""
+`go test` says of each. A test's name here is its file, then go's own: `geo/geo_test.go::TestArea::small`. The
+benchmarks are read there too, for the project's targets."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from candide.plugins.go_messages import TestRun
 
 _NOT_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|`[^`]*`', re.DOTALL)
 _TEST = re.compile(r"^func (?P<name>(?:Test|Fuzz)(?![a-z])\w*)\(\s*\w+\s+\*\w+\.(?:T|F)\s*\)", re.MULTILINE)
+_BENCHMARK = re.compile(r"^func (?P<name>Benchmark(?![a-z])\w*)\(\s*\w+\s+\*testing\.B\s*\)", re.MULTILINE)
 _EXAMPLE = re.compile(r"^func (?P<name>Example(?![a-z])\w*)\(\).*?^\}", re.MULTILINE | re.DOTALL)
 _EXPECTED = re.compile(r"^\s*//\s*(?:unordered )?output:", re.MULTILINE | re.IGNORECASE)  # without it go does not run one
 _PLACE = re.compile(r"^\s*(?P<file>[^\s:]+\.go):(?P<line>\d+): (?P<message>.*)$")
@@ -36,9 +38,24 @@ class Written:
 
 
 def tests_of(package: str, path: str, text: str) -> list[Written]:
-    code = _NOT_CODE.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), text)
+    code = _code(text)
     examples = [match for match in _EXAMPLE.finditer(code) if _EXPECTED.search(text, match.start(), match.end())]
     found = sorted([*_TEST.finditer(code), *examples], key=lambda match: match.start())
+    return _written(package, path, code, found)
+
+
+def benchmarks_of(package: str, path: str, text: str) -> list[Written]:
+    """Those of a file of tests: `func BenchmarkJoin(b *testing.B)`, told from the rest as a test is."""
+    code = _code(text)
+    return _written(package, path, code, _BENCHMARK.finditer(code))
+
+
+def _code(text: str) -> str:
+    """The text without its comments and its strings, each character still on its line."""
+    return _NOT_CODE.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), text)
+
+
+def _written(package: str, path: str, code: str, found: Iterable[re.Match]) -> list[Written]:
     return [Written(id_of(path, match["name"]), path, code.count("\n", 0, match.start()), package, match["name"]) for match in found]
 
 
@@ -95,6 +112,7 @@ def _in_project(match: re.Match, folder: pathlib.Path, root: pathlib.Path) -> tu
     return (path, max(int(match["line"]) - 1, 0)) if names_a_project_file(path) and (root / path).is_file() else None
 
 
-def read_tests(packages: Iterable, root: pathlib.Path, read: Callable[[pathlib.Path], str | None]) -> list[Written]:
-    files = ((package.name, package.folder / file) for package in packages for file in package.test_files)
-    return [test for package, file in files for test in tests_of(package, shown(file, root), read(file) or "")]
+def read_tests(packages: Iterable, root: pathlib.Path, read: Callable[[pathlib.Path], str | None]) -> tuple[list[Written], list[Written]]:
+    """The tests of the packages, and their benchmarks."""
+    files = [(package.name, shown(package.folder / file, root), read(package.folder / file) or "") for package in packages for file in package.test_files]
+    return [test for file in files for test in tests_of(*file)], [benchmark for file in files for benchmark in benchmarks_of(*file)]
