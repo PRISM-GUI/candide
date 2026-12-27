@@ -87,6 +87,20 @@ def _read(manifest: str) -> dict:
         return {}
 
 
+def built_for(configuration: str) -> str:
+    """The machine that a .cargo/config.toml has the project built for; "" when it says none, or several."""
+    said = _read(configuration).get("build")
+    target = said.get("target") if isinstance(said, dict) else None
+    target = target[0] if isinstance(target, list) and len(target) == 1 else target
+    return target.rpartition("/")[2].removesuffix(".json") if isinstance(target, str) else ""
+
+
+def runs_here(machine: str, system: str, processor: str) -> bool:
+    """Whether a program for `machine`, as thumbv6m-none-eabi or x86_64-unknown-linux-musl, runs on this computer."""
+    processor = {"arm64": "aarch64", "amd64": "x86_64"}.get(processor.lower(), processor.lower())
+    return machine.startswith(f"{processor}-") and system.lower() in machine.split("-")[1:]
+
+
 def profiles_of(manifest: str) -> list[str]:
     """The folder names of the profiles a Cargo.toml gives: debug and release, then its own."""
     declared = _read(manifest).get("profile", {})

@@ -16,7 +16,7 @@ from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import SET_UP
 from candide.core.files import read_regular
-from candide.core.missing_library import command_for, missing_library, named_in, placed_in
+from candide.core.missing_library import NEVER_STARTED, asked_of_pkg_config, command_for, missing_library, named_in, placed_in
 from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
@@ -34,7 +34,7 @@ _MACHINE_FILE = 1_000_000  # bytes
 _TEST = "test"  # where one test alone passed, whatever ran it
 _PANELS = {"build": "build", RUN_CHANNEL: "run", TESTS_CHANNEL: "run"}  # where a channel shows
 _BUTTONS = {  # of each panel's line: what it is shown for, and the button
-    "run": (("fl_run_program", "fl_run_debug"),),
+    "run": (("fl_run_lacks", "fl_run_get"), ("fl_run_program", "fl_run_debug")),
     "build": (("fl_build_lacks", "fl_build_get"), ("fl_build_old", "fl_build_update"), ("fl_build_named", "fl_build_file"), ("fl_build_c", "fl_build_allow")),
 }
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|ctest(\.exe)?)\b")
@@ -74,6 +74,8 @@ class FailureSide:
         window.fl_run_debug.observe(lambda _clicks: window._runs.debug())
         self._gets = ""  # the library that the last build lacks: a command
         window.fl_build_get.observe(lambda _clicks: window._setup.do(Typed(self._gets)))
+        self._starts_it = ""  # what gets the program that was to start the last one: a command
+        window.fl_run_get.observe(lambda _clicks: window._setup.do(Typed(self._starts_it)))
         self._old: Wrap | None = None  # the library of the project in which the last build failed
         window.fl_build_update.observe(lambda _clicks: self._old and window._wraps.update_and_build(self._old))
         self._c: OldC | None = None  # what a newer compiler refuses in the last build
@@ -148,14 +150,27 @@ class FailureSide:
         what = what_failed(channel, start.title)
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
-            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or (panel == "build" and self._lacks(start.title, lines)) or self._said(what, lines)
+            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or self._why(panel, start.title, lines) or self._said(what, lines)
             getattr(self.w, f"fl_{panel}").value = failed
         if _PANELS[channel] == "run":
-            self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug
+            self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug and not self._starts_it
+
+    def _why(self, panel: str, command: str, lines: list[str]) -> str:
+        if panel == "build":
+            return self._lacks(command, lines)
+        return self._never_started(lines) if panel == "run" else ""
+
+    def _never_started(self, lines: list[str]) -> str:
+        """The program that cargo was to start the user's with, as probe-rs for one of a board, when it is not there."""
+        starter = missing_library(line for line in lines[-_LAST:] if NEVER_STARTED in line)
+        self._starts_it = (starter and command_for(starter, package_manager())) or ""
+        self.w.fl_run_lacks.value = bool(self._starts_it) and prism.has_terminal
+        return f"{starter.name}, which starts it, is not installed" + (f": {self._starts_it}" if self._starts_it else "") if starter else ""
 
     def _lacks(self, command: str, lines: list[str]) -> str:
         """The library that the build looked for or did not compile, if that is why it failed."""
         library = missing_library(lines[-_LAST:])
+        library = library and asked_of_pkg_config(library, lines[-_LAST:], self._read)
         python = self.w._python
         ours = python.bringing(library.name) if library and python is not None else ""
         firmware = self.w.core.firmware

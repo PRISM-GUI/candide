@@ -192,6 +192,8 @@ class DebugPlugin:
             return self._built("build") or self._core.firmware.debug_emulated()
         if model is None:
             return NO_BUILD_FOLDER
+        if script is not None and script.type == "executable":
+            return f"{target} is made for another machine, and Candide does not debug Rust there yet: Run starts it as .cargo/config.toml says"
         executable = executable_path(model, target)
         if executable is None:
             return f"{target} is not an executable target"

@@ -359,6 +359,8 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
         """All of them each time: make has no name for one."""
         self._check_trusted()
         if (goal := self._test_goal) is None:
+            if not (self._root / self.file).is_file():
+                raise ToolError(f"there is no {self.file} yet: the first build makes it, with {CONFIGURE}")
             raise ToolError(f"the {self.file} has no target named check or test")
         messages = MakeMessages(self._root)
         with self._making:

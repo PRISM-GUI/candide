@@ -7,6 +7,7 @@ import functools
 import json
 import os
 import pathlib
+import platform
 import tempfile
 import time
 import tomllib
@@ -21,7 +22,7 @@ from candide.plugins.below import folders_with
 from candide.plugins.build_model import BuildModel, Option, ReadText, Target, Test, TestResult
 from candide.plugins.cargo_messages import FORMAT, PROGRESS, Messages
 from candide.plugins.cargo_project import (
-    DEFAULT, CargoProject, Crate, feature_flags, feature_names, on_by_default, own_harness, profile_flags, profiles_of, project_of,
+    DEFAULT, CargoProject, Crate, built_for, feature_flags, feature_names, on_by_default, own_harness, profile_flags, profiles_of, project_of, runs_here,
 )
 from candide.plugins.cargo_tests import OWN_HARNESS, doc_filter, doc_place, results_of, tests_of
 from candide.plugins.compiler_output import resolve, shown
@@ -70,6 +71,11 @@ def manifest_of(root: pathlib.Path) -> str | None:
         return manifest.relative_to(root).as_posix() if manifest.is_file() else None
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return None
+
+
+def _up_to(folder: pathlib.Path, root: pathlib.Path) -> list[pathlib.Path]:
+    """Where cargo reads its configuration, of the project's own folders: the nearest first."""
+    return [each for each in (folder, *folder.parents) if each.is_relative_to(root)]
 
 
 def _only_one_below(core) -> str | None:
@@ -193,7 +199,15 @@ class CargoPlugin(ToolchainPlugin):
         if not crate.runs:
             return Target(crate.shown, "library", crate.package, ())
         program = self._built_at.get((folder.name, crate.shown)) or crate.program(folder, _SUFFIX)
-        return Target(crate.shown, "executable", crate.package, (str(program),), source=source, folder=str(self._root))
+        command = (self._cargo(), "run", *self._asked(folder, crate)) if self._for_another_machine() else ()
+        return Target(crate.shown, "executable", crate.package, (str(program),), source=source, folder=str(self._root), command=command)
+
+    def _for_another_machine(self) -> bool:
+        """A board, or the web: cargo starts such a program with the one that the project names, as probe-rs."""
+        folder = self._build.project.root
+        texts = (self._core.runner.read_text(above / ".cargo" / name) for above in _up_to(folder, self._root) for name in ("config.toml", "config"))
+        machine = next(filter(None, (built_for(text) for text in texts if text)), "")
+        return bool(machine) and not runs_here(machine, platform.system(), platform.machine())
 
     def _with_program(self, test: Test, profile: str) -> Test:
         crate = None if doc_place(test.name) else self._crate_of(test.name)

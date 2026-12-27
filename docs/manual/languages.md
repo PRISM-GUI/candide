@@ -87,7 +87,8 @@ rust-analyzer needs Rust's own sources: without them it shows errors where `prin
 install them when they are missing.
 
 "Build > Check the Code" runs clippy: what it says is in Problems, and stays there when you build. rust-analyzer reads the code with the
-features chosen in the Cargo panel.
+features chosen in the Cargo panel. A program for a board, or for the web (`target` in `.cargo/config.toml`), is started by the `runner` that this file names, such as
+`probe-rs`; it is not debugged from Candide yet.
 
 "Run > Find Memory Errors…" runs the tests in [Miri](https://github.com/rust-lang/miri), Rust's interpreter: see
 [Tests and runs](tests-and-runs.md).

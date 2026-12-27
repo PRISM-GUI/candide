@@ -109,6 +109,21 @@ def test_the_library_that_a_build_lacks_is_offered_as_a_command_to_read(window, 
         assert window.fl_build_text.value.startswith("The build failed")
 
 
+def test_what_starts_a_program_of_a_board_is_offered(window, monkeypatch):  # noqa: F811
+    typed = []
+    monkeypatch.setattr(window._terminals, "type", lambda command: typed.append(command))
+    with prism.headless(window, timeout=30) as app:
+        said = "error: could not execute process `probe-rs run --chip RP2040 target/thumbv6m-none-eabi/debug/app` (never executed)"
+        _run(window, "cargo run --bin app", "run", "error", said)
+        app.wait_until(lambda: window.fl_run.value and window.fl_run_lacks.value, 5)
+        assert window.fl_run_text.value == "probe-rs, which starts it, is not installed: cargo install --locked probe-rs-tools"
+        window.fl_run_get.value += 1
+        app.wait_until(lambda: typed == ["cargo install --locked probe-rs-tools"], 5)
+        _run(window, "./app", "run", "error", "fatal error: fmt/core.h: No such file or directory")
+        app.wait_until(lambda: not window.fl_run_lacks.value, 5)
+        assert window.fl_run_text.value.startswith("The program failed")
+
+
 def test_the_file_that_names_a_compiler_that_is_not_there_opens(window):  # noqa: F811
     root = window.core.workspace.root
     (root / "sparc.ini").write_text("[binaries]\nc = '/opt/none/sparc-rtems-gcc'\n")

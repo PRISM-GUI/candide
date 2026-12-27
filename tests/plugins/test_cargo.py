@@ -339,6 +339,20 @@ def test_programs_and_tests_are_debugged_once_built(opened, tmp_path, monkeypatc
     assert "debugged through a target" in core.commands.run("debug.file", path="src/geo.rs")
 
 
+def test_a_program_for_a_board_is_started_by_cargo(opened, tmp_path):
+    """Which knows the program that the project names for it, as probe-rs."""
+    root = make_project(tmp_path)
+    (root / ".cargo").mkdir()
+    (root / ".cargo/config.toml").write_text('[build]\ntarget = "thumbv6m-none-eabi"\n\n[target.thumbv6m-none-eabi]\nrunner = "probe-rs run"\n')
+    core = opened(root)
+    looked_at(core)
+    program = next(each for each in core.commands.run("cargo.model").targets if each.name == "demo")
+    assert program.type == "executable" and program.command[1:] == ("run", "-p", "demo", "--bin", "demo") and program.folder == str(root)
+    assert "another machine" in core.commands.run("debug.target", target="demo")
+    (root / ".cargo/config.toml").write_text("[build]\njobs = 2\n")
+    assert not any(each.command for each in core.commands.run("cargo.model").targets if each.type == "executable")
+
+
 OWN = MANIFEST + """
 [[test]]
 name = "own"

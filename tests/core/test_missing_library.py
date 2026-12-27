@@ -1,6 +1,6 @@
 import pytest
 
-from candide.core.missing_library import Missing, command_for, missing_library, named_in, placed_in, wrapped_library
+from candide.core.missing_library import Missing, asked_of_pkg_config, command_for, missing_library, named_in, placed_in, wrapped_library
 
 MESON = ["Run-time dependency fmt found: NO (tried pkg-config and cmake)", "", '\x1b[31mmeson.build:9:9: ERROR: Dependency "fmt" not found (tried pkg-config and cmake)\x1b[0m']
 CMAKE = """CMake Error at CMakeLists.txt:3 (find_package):
@@ -37,6 +37,11 @@ CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:233 
         (["a.cpp:1:10: fatal error: 'Eigen/Dense' file not found"], Missing("eigen3", "header"), "apt", "sudo apt install libeigen3-dev"),
         (["Program shiboken6 found: NO", "", "a/meson.build:14:11: ERROR: Program 'shiboken6' not found or not executable"], Missing("shiboken6", "program"), "dnf", "sudo dnf install /usr/bin/shiboken6"),
         (["meson.build:4:0: ERROR: Program 'shiboken6' not found or not executable"], Missing("shiboken6", "program"), "apt", None),
+        (["error[E0463]: can't find crate for `core`", "  = note: the `thumbv6m-none-eabi` target may not be installed"], Missing("thumbv6m-none-eabi", "rust target"), None, "rustup target add thumbv6m-none-eabi"),
+        (["error: linker `flip-link` not found"], Missing("flip-link", "program"), None, "cargo install --locked flip-link"),
+        (["error: linker `cc` not found"], Missing("cc", "compiler"), "apt", "sudo apt install gcc"),
+        (["error: linker `arm-none-eabi-gcc` not found"], Missing("arm-none-eabi-gcc", "compiler"), "brew", "brew install --cask gcc-arm-embedded"),
+        (["error: could not execute process `probe-rs run --chip RP2040 target/thumbv6m-none-eabi/debug/app` (never executed)"], Missing("probe-rs", "program"), "apt", "cargo install --locked probe-rs-tools"),
         (["meson.build:4:0: ERROR: Program 'swig' not found or not executable"], Missing("swig", "program"), "brew", "brew install swig"),
         (["CMake Error at CMakeLists.txt:5 (find_program):", "  Could not find FLEX using the following names: flex, flex++"], Missing("flex", "program"), "apt", "sudo apt install flex"),
         (["meson.build:4:0: ERROR: Program 'tools/gen.py' not found or not executable"], None, "dnf", None),
@@ -146,3 +151,28 @@ def test_the_file_of_the_project_that_says_a_folder_that_is_not_there():
     texts = {"src/a.c": "/path/to/toolchain", "CMakeLists.txt": "# /path", "cmake/arm.cmake": "set(TOOLCHAIN_DIR /path/to/toolchain)\nset(BIN ${TOOLCHAIN_DIR}/bin)"}
     assert placed_in(texts, "/path/to/toolchain/bin/arm-none-eabi-as", texts.get) == "cmake/arm.cmake"
     assert placed_in(texts, "arm-none-eabi-as", texts.get) == placed_in(texts, "/path/gcc", texts.get) == ""
+
+
+MODULE_OF_CURL = ["CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:290 (message):", "  Could NOT find Libpsl (missing: LIBPSL_LIBRARY)",
+    "Call Stack (most recent call first):", "  /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:654 (_FPHSA_FAILURE_MESSAGE)",
+    "  CMake/FindLibpsl.cmake:66 (find_package_handle_standard_args)", "  CMakeLists.txt:1376 (find_package)"]  # fmt: skip
+
+
+@pytest.mark.parametrize(("module", "command"), [
+    ('set(_libpsl_pc_requires "libpsl")\nif(X)\n  pkg_check_modules(_libpsl ${_libpsl_pc_requires})', "sudo dnf install 'pkgconfig(libpsl)'"),
+    ("pkg_check_modules(PSL QUIET IMPORTED_TARGET libpsl>=0.21 other)", "sudo dnf install 'pkgconfig(libpsl)'"),
+    ("  pkg_search_module(PSL REQUIRED libpsl)", "sudo dnf install 'pkgconfig(libpsl)'"),
+    ("pkg_check_modules(PSL ${unknown})", "sudo dnf install 'cmake(Libpsl)'"),
+    ("pkg_check_modules(PSL x;id)", "sudo dnf install 'cmake(Libpsl)'"),
+    ("find_path(A b.h)", "sudo dnf install 'cmake(Libpsl)'"),
+    (None, "sudo dnf install 'cmake(Libpsl)'"),
+])  # fmt: skip
+def test_what_a_module_of_cmake_looks_for_goes_by_its_other_name(module, command):
+    asked = []
+    found = asked_of_pkg_config(missing_library(MODULE_OF_CURL), MODULE_OF_CURL, lambda path: asked.append(path) or module)
+    assert command_for(found, "dnf") == command and asked == ["CMake/FindLibpsl.cmake"]
+
+
+def test_a_library_whose_package_is_known_needs_no_other_name():
+    lines = [line.replace("Libpsl", "CURL") for line in MODULE_OF_CURL]
+    assert command_for(asked_of_pkg_config(missing_library(lines), lines, lambda _path: "pkg_check_modules(A b)"), "dnf") == "sudo dnf install libcurl-devel"

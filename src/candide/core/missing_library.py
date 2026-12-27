@@ -24,6 +24,9 @@ _SAID = (
     ("compiler", re.compile(r"The CMAKE_\w+_COMPILER: (\S[^:]*?) is not a full path (?:to an existing compiler tool|and was not found)")),
     ("program", re.compile(r"ERROR: Program '([^' ]+)[^']*' not found")),
     ("program", re.compile(r"Could not find \S+ using the following names: ([^\s,]+)")),
+    ("rust target", re.compile(r"the `([^`]+)` target may not be installed")),
+    ("compiler", re.compile(r"error: linker `([^`]+)` not found")),
+    ("program", re.compile(r"error: could not execute process `(\S+)[^`]*` \(never executed\)")),
     ("static", re.compile(r"ERROR: \S+ static library '([^']+)' not found")),
     ("library", re.compile(r"ERROR: \S+ (?:shared (?:or static )?)?library '([^']+)' not found")),
     ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|\bld: library ')([\w.+-]+)")),
@@ -38,6 +41,7 @@ _WRAPPED = (
     ("gcc", re.compile(r"command '(?:\S*/)?(?:\S+-)?gcc' failed: No such file or directory|No such file or directory: '(?:\S+-)?gcc'")),
     ("gcc-c++", re.compile(r"command '(?:\S*/)?(?:\S+-)?g\+\+' failed: No such file or directory|No such file or directory: '(?:\S+-)?g\+\+'")),
 )
+NEVER_STARTED = "(never executed)"  # cargo, of a program that is not there
 _MANAGERS = ("dnf", "apt", "pacman", "brew")
 _PACKAGES = {
     "qt6": ("qt6-qtbase-devel", "qt6-base-dev", "qt6-base", "qt"),
@@ -116,6 +120,11 @@ _HEADERS = {
 }
 # The programs whose package has their name everywhere.
 _PROGRAMS = frozenset(("doxygen", "bison", "flex", "nasm", "yasm", "gperf", "swig", "patchelf", "valgrind", "graphviz", "gettext", "cmake"))
+# The programs that link or start what Rust makes for a board or for the web, and the crate that cargo installs each from.
+_OF_CARGO = {
+    "flip-link": "flip-link", "probe-rs": "probe-rs-tools", "elf2uf2-rs": "elf2uf2-rs", "espflash": "espflash", "ldproxy": "ldproxy",
+    "cargo-embed": "probe-rs-tools", "wasm-bindgen-test-runner": "wasm-bindgen-cli", "bootimage": "bootimage",
+}
 _OF_GCC = frozenset(("quadmath", "gfortran", "stdc++", "asan", "tsan", "ubsan"))  # in a folder that has its version
 _PARTS = re.compile(r"dependency (\S+) \(modules: ([^)]+)\) found: NO")
 # Qt's parts that come in packages of their own; Homebrew has all in one, and Fedora's say which part they bring.
@@ -135,9 +144,18 @@ _MOST_FILES = 200
 _GIVEN = re.compile(r"(?:--(?:cross|native)-file=|-DCMAKE_TOOLCHAIN_FILE=)(.+)")
 
 
+# A module that looks for a library, in the lines that say where CMake was; what it asks pkg-config for, and a variable it gives.
+_MODULE = re.compile(r"(\S*\bFind\w+\.cmake):\d+ \(find_package_handle_standard_args\)", re.IGNORECASE)
+_ASKED = re.compile(
+    r"^\s*pkg_(?:check_modules|search_module)\s*\(\s*\w+(?:\s+(?:QUIET|REQUIRED|IMPORTED_TARGET|GLOBAL|NO_CMAKE_PATH|NO_CMAKE_ENVIRONMENT_PATH))*\s+\"?([^\s\"<>=)]+)",
+    re.MULTILINE,
+)
+_SET = re.compile(r"^\s*set\s*\(\s*(\w+)\s+\"?([\w.+-]+)\"?\s*\)", re.MULTILINE)
+
+
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program" or "compiler" when it is the one not found
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program", "compiler" or "rust target" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so
     lacking_in: str = ""  # the folder of the Qt that has not this part of it, when no package can add it there
 
@@ -157,6 +175,8 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
     if found is not None and found[0] == "header":  # the project's own may be missing too: only one that is known
         known = _HEADERS.get(found[1].partition("/")[0])
         return Missing(known, "header") if known else None
+    if found is not None and found[1] in _OF_CARGO:
+        return Missing(found[1], "program")
     if found is not None and found[0] == "compiler":
         return Missing(found[1], "compiler")
     if found is None or not _PLAIN.fullmatch(found[1]):
@@ -165,9 +185,31 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
     return Missing(found[1], found[0], tuple(filter(_PLAIN.fullmatch, parts.split(", "))))
 
 
+def asked_of_pkg_config(library: Missing, lines: Iterable[str], read: Callable[[str], str | None]) -> Missing:
+    """By the name that pkg-config, and so its package, knows it by: what CMake looks for with a module of its own, as FindLibpsl.cmake,
+    has the name of the module, which no package brings. The module says the other."""
+    said = " ".join(" ".join(map(strip_ansi, lines)).split())
+    if library.kind != "cmake" or _known(library.name) or (module := _MODULE.search(said)) is None:
+        return library
+    text = read(module[1]) or ""
+    asked = _ASKED.search(text)
+    if asked is None:
+        return library
+    name = next((each[2] for each in _SET.finditer(text) if asked[1] == f"${{{each[1]}}}"), asked[1]) if asked[1].startswith("$") else asked[1]
+    return Missing(name, "pkgconfig") if _PLAIN.fullmatch(name) else library
+
+
+def _known(name: str) -> bool:
+    return _ALSO.get(name.lower(), name.lower()) in _PACKAGES
+
+
 def command_for(library: Missing, manager: str | None) -> str | None:
     """None when its package is not known."""
     name = library.name.lower()
+    if library.kind == "rust target":
+        return f"rustup target add {library.name}"
+    if library.name in _OF_CARGO:
+        return f"cargo install --locked {_OF_CARGO[library.name]}"
     if manager not in _MANAGERS or library.lacking_in:
         return None
     if library.kind == "compiler":  # one whose folder is said must be there: a package puts it elsewhere
@@ -191,6 +233,8 @@ def command_for(library: Missing, manager: str | None) -> str | None:
 def _compiler_command(name: str, manager: str) -> str | None:
     if not _PLAIN.fullmatch(name):
         return None
+    if name in ("cc", "gcc"):
+        return command_for(Missing("gcc", "header"), manager)
     if name in ("arm-none-eabi-gcc", "arm-none-eabi-g++"):
         return getattr(install("arm-none-eabi-gcc", manager), "command", None)
     return INSTALLS[manager].format(f"/usr/bin/{name}") if manager == "dnf" else None
