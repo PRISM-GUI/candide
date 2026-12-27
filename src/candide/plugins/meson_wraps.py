@@ -3,9 +3,13 @@ values out, no subprocess."""
 
 import configparser
 import pathlib
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 _KINDS = ("wrap-file", "wrap-git", "wrap-hg", "wrap-svn", "wrap-redirect")
+
+_ERROR = re.compile(r"(?P<path>(?:[A-Za-z]:)?[^:(]+)(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\)) ?: (?:fatal )?error\b")
 
 
 @dataclass(frozen=True)
@@ -30,6 +34,14 @@ def read_wraps(root: pathlib.Path) -> list[Wrap]:
         _wrap(path, subprojects)
         for path in sorted(subprojects.glob("*.wrap"), key=lambda p: p.stem)
     ]
+
+
+def fails_in(lines: Iterable[str], wraps: Iterable[Wrap]) -> Wrap | None:
+    """The library of WrapDB in which are all the errors that a compiler printed."""
+    found = [match["path"].replace("\\", "/") for line in lines if (match := _ERROR.match(line))]
+    inside = [re.search(r"(?:^|/)subprojects/([^/]+)/", path) for path in found]
+    folders = {each and each[1] for each in inside}
+    return next((wrap for wrap in wraps if wrap.wrapdb and folders == {wrap.directory}), None)
 
 
 def parse_wrap_status(text: str) -> dict[str, str]:

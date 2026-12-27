@@ -6,8 +6,9 @@ adding one from WrapDB. Reads run on the window's command worker, changes on its
 from __future__ import annotations
 
 import functools
+from concurrent.futures import Future
 
-from candide.plugins.meson_wraps import stale_copies
+from candide.plugins.meson_wraps import Wrap, read_wraps, stale_copies
 from candide.ui.git_view import Row
 from candide.ui.wraps_view import wrap_rows
 
@@ -22,6 +23,10 @@ OUTPUT_ROWS = 6
 
 def _nothing() -> None:
     pass
+
+
+def _worked(done: Future) -> bool:
+    return not done.cancelled() and done.exception() is None and done.result().exit_code == 0
 
 
 def _lost_text(lost: dict) -> str:
@@ -144,6 +149,19 @@ class WrapsSide:
 
     def _update(self, name: str | None) -> None:
         self._change(self._command("meson.wrap_update", name=name), then=self._updated)
+
+    def update_and_build(self, wrap: Wrap) -> None:
+        """After a build that failed in `wrap`."""
+        self._change(self._command("meson.wrap_update", name=wrap.name), then=functools.partial(self._build_with, wrap))
+
+    def _build_with(self, before: Wrap, lost: dict) -> None:
+        self._updated(lost)
+        now = next((each for each in read_wraps(self.w.core.workspace.root) if each.name == before.name), before)
+        if now.version == before.version:
+            self.w.status.value = f"{before.name} {before.version} is the newest there is on WrapDB"
+        elif not lost:  # else the user looks at that first
+            configured = self.w._run_command("meson.reconfigure", worker=self.w.core.builder)
+            configured.add_done_callback(lambda done: self.w._post(lambda: _worked(done) and self.w._run_command("meson.build", worker=self.w.core.builder)))
 
     def _updated(self, lost: dict) -> None:
         self._status = {}  # what was outdated may not be any more

@@ -212,7 +212,8 @@ The Meson or CMake panel, on the right, begins with the build folder in use, ano
 - **Options**: the project's own first. Change as many as you like, then Apply: the build is configured once. What differs from the
   project's default has a colour, and says that default under the pointer.
 - **Libraries** (Dependencies for CMake): what the build found on the computer, with versions, and what the project downloads.
-- **Wraps** for Meson.
+- **Wraps** for Meson: the libraries it downloads in `subprojects/`, which are out of date, and their update. When a build fails in one
+  of them, the Build panel says so, and "Update It and Build" takes the newest one, configures and builds again.
 
 Its "…" menu, and the Build menu, also clean, install (into a folder aside, to look at what it installs, or for good; all of it, or one
 component of CMake, one tag of Meson), make a package (`meson dist`, `cpack`) and delete a build folder. Build > Build Folders > "Compare Build

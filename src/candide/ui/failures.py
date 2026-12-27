@@ -17,6 +17,7 @@ from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
 from candide.plugins.meson_jobs import NOT_INSTALLED
+from candide.plugins.meson_wraps import Wrap, fails_in, read_wraps
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 
@@ -57,6 +58,8 @@ class FailureSide:
         window.fl_run_debug.observe(lambda _clicks: window._runs.debug())
         self._gets = ""  # the library that the last build lacks: a command
         window.fl_build_get.observe(lambda _clicks: window._setup.do(Typed(self._gets)))
+        self._old: Wrap | None = None  # the library of the project in which the last build failed
+        window.fl_build_update.observe(lambda _clicks: self._old and window._wraps.update_and_build(self._old))
         self._unsubscribe = window.core.output.observe(self._arrived, past=self._seen_late)
 
     def close(self) -> None:
@@ -65,7 +68,7 @@ class FailureSide:
     def line(self, vb, panel: str) -> None:
         w = self.w
         text, ask = getattr(w, f"fl_{panel}_text"), getattr(w, f"fl_{panel}_ask")
-        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), panel == "run" and vb.visible_if(w.fl_run_program, lambda: vb.widget(w.fl_run_debug)), panel == "build" and vb.visible_if(w.fl_build_lacks, lambda: vb.widget(w.fl_build_get)), self.can_ask and vb.widget(ask))))
+        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), panel == "run" and vb.visible_if(w.fl_run_program, lambda: vb.widget(w.fl_run_debug)), panel == "build" and vb.visible_if(w.fl_build_lacks, lambda: vb.widget(w.fl_build_get)), panel == "build" and vb.visible_if(w.fl_build_old, lambda: vb.widget(w.fl_build_update)), self.can_ask and vb.widget(ask))))
 
     def _arrived(self, event: OutputEvent) -> None:
         if event.kind == "start" and event.channel in _PANELS:
@@ -122,13 +125,18 @@ class FailureSide:
             self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug
 
     def _lacks(self, lines: list[str]) -> str:
-        """The library that the build looked for, if that is why it failed."""
+        """The library that the build looked for or did not compile, if that is why it failed."""
         library = missing_library(lines[-_LAST:])
         python = self.w._python
         ours = python.bringing(library.name) if library and python is not None else ""
         self._gets = ours or (library and command_for(library, package_manager())) or ""
         self.w.fl_build_lacks.value = bool(self._gets) and prism.has_terminal
-        return f"{library.name} is not found: {self._gets or ('install it' if library.kind == 'program' else 'install its development files')}" if library else ""
+        of_meson = library is None and self.w._meson.system == "meson"
+        self._old = fails_in(map(strip_ansi, lines), read_wraps(self.w.core.workspace.root)) if of_meson else None
+        self.w.fl_build_old.value = self._old is not None
+        if library:
+            return f"{library.name} is not found: {self._gets or ('install it' if library.kind == 'program' else 'install its development files')}"
+        return f"The build failed in {self._old.name} {self._old.version}, a library in subprojects/: a newer one may compile" if self._old else ""
 
     def _said(self, what: str) -> str:
         """The tool's last lines hide the error above them."""

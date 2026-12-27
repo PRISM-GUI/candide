@@ -119,7 +119,9 @@ class MesonPlugin(SetUpPlugin):
     def _changed_files(self, folder: pathlib.Path) -> list[str]:
         files = json_list(self._core.runner.read_text, folder / "meson-info" / "intro-buildsystem_files.json")
         # Not meson-info.json, which a failed run writes too; ninja compares with this one as well.
-        return changed_since(self._core.workspace.root, map(str, files), folder / "build.ninja")
+        root = self._core.workspace.root
+        wraps = [str(wrap.path) for wrap in read_wraps(root)]  # ninja does not look at these: the build goes on with the old library
+        return changed_since(root, [*map(str, files), *wraps], folder / "build.ninja")
 
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
         return [*meson_program(), "compile", "-C", str(folder), *self._jobs_asked(), *targets]

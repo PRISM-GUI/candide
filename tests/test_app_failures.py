@@ -1,6 +1,7 @@
 """What failed here is given to an agent, from the panel that shows it, with a fake one."""
 
 import subprocess
+from concurrent.futures import Future
 
 import prism
 import pytest
@@ -11,8 +12,10 @@ from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
+from candide.plugins.meson_jobs import RunResult
 from candide.ui.failures import what_failed
 from test_app_agents import _on_logic_thread, _start_session, window  # noqa: F401  (fixture)
+from test_app_tests import meson_window  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -104,6 +107,38 @@ def test_the_library_that_a_build_lacks_is_offered_as_a_command_to_read(window, 
         _run(window, "ninja -C b", "build", "error")
         app.wait_until(lambda: not window.fl_build_lacks.value, 5)
         assert window.fl_build_text.value.startswith("The build failed")
+
+
+def test_a_build_that_fails_in_an_old_library_updates_it_then_builds(meson_window, monkeypatch):  # noqa: F811
+    window = meson_window
+    wrap = window.core.workspace.root / "subprojects" / "catch2.wrap"
+    wrap.parent.mkdir()
+    write = lambda version: wrap.write_text(f"[wrap-file]\ndirectory = Catch2-{version}\nwrapdb_version = {version}-1\n")  # noqa: E731
+    write("3.2.0")
+    ran, newest = [], ["3.2.0"]
+
+    def run(command, /, worker=None, **given):
+        ran.append(command)
+        done = Future()
+        done.set_result(RunResult(command, 0, False, 0.1))
+        return done
+
+    real = window.core.commands.run
+    update = lambda **given: (ran.append(given["name"]), write(newest[0]), {})[2]  # noqa: E731
+    monkeypatch.setattr(window.core.commands, "run", lambda name, /, **given: update(**given) if name == "meson.wrap_update" else real(name, **given))
+    monkeypatch.setattr(window, "_run_command", run)
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "ninja -C b", "build", "error", "../subprojects/Catch2-3.2.0/src/a.hpp:47:14: \x1b[31merror: \x1b[mno type")
+        app.wait_until(lambda: window.fl_build.value and window.fl_build_old.value, 5)
+        assert window.fl_build_text.value == "The build failed in catch2 3.2.0-1, a library in subprojects/: a newer one may compile"
+        window.fl_build_update.value += 1
+        app.wait_until(lambda: window.status.value == "catch2 3.2.0-1 is the newest there is on WrapDB", 5)
+        assert ran == ["catch2"]
+        newest[0] = "3.16.1"
+        window.fl_build_update.value += 1
+        app.wait_until(lambda: ran == ["catch2", "catch2", "meson.reconfigure", "meson.build"], 5)
+        _run(window, "ninja -C b", "build", "error", "../src/a.cpp:1:1: error: mine")
+        app.wait_until(lambda: not window.fl_build_old.value, 5)
 
 
 def test_a_program_that_comes_with_a_package_is_installed_in_the_projects_environment(window, monkeypatch):  # noqa: F811

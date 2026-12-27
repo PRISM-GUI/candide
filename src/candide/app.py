@@ -3526,6 +3526,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         fl_build_text = prism.label("")
         fl_build_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
         fl_build_lacks = prism.field(False)  # a library, and the command that gets it is known
+        fl_build_old = prism.field(False)  # it failed in a library that can be updated
+        fl_build_update = prism.button("Update It and Build", primary=False, tooltip="Takes the newest one of WrapDB, configures and builds again")
         fl_build_get = prism.button("Type It in a Terminal", primary=False, tooltip="You read the command there, and Enter runs it")
         fl_run = prism.field(False)
         fl_run_text = prism.label("")

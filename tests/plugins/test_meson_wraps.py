@@ -1,6 +1,7 @@
 
 from candide.plugins.meson_wraps import (
     Wrap,
+    fails_in,
     lost_keys,
     parse_wrap_status,
     read_wraps,
@@ -248,3 +249,16 @@ def test_stale_copies_without_a_patch_directory(tmp_path):
     wrap = read_wraps(tmp_path)[0]
 
     assert stale_copies(tmp_path, wrap) == []
+
+
+def test_a_build_that_fails_in_one_library_of_wrapdb_only(tmp_path):
+    (tmp_path / "subprojects").mkdir()
+    for name, version in (("catch2", "wrapdb_version = 3.2.0-1\n"), ("own", "")):
+        (tmp_path / "subprojects" / f"{name}.wrap").write_text(f"[wrap-file]\ndirectory = {name}-1\n{version}")
+    wraps = read_wraps(tmp_path)
+    inside, outside = "../subprojects/catch2-1/a.hpp:4:1: error: no", "../src/a.cpp:4:1: fatal error: no"
+    named = lambda *lines: getattr(fails_in(lines, wraps), "name", None)  # noqa: E731
+    assert named("FAILED: x", inside, inside) == "catch2"
+    assert named(r"C:\p\subprojects\catch2-1\a.hpp(4): error C2039: no") == "catch2"
+    assert named(inside, outside) is None and named() is None and named("../subprojects/catch2-1/a.hpp:4:1: warning: error-prone") is None
+    assert named("../subprojects/own-1/a.hpp:4:1: error: no") is None

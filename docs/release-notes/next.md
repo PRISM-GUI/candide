@@ -116,6 +116,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - The colours of the languages, fetched when Candide starts the first time, come in a few seconds, and go on at the next start when the window was closed meanwhile:
   some languages could stay without any.
 - In a Meson or CMake project whose build folder is not made yet, Candide offers to make it, and says that the errors shown until then may not be real.
+- **A build that fails in an old library of the project** (one Meson downloads in `subprojects/`) says so, and "Update It and Build" takes the newest one,
+  configures and builds again. A library changed in the Wraps tab is no longer forgotten by the next build: one line offers to configure again.
+- A build folder that another version of Meson made is configured again by itself, with its options, then the build goes on.
 - When Meson or CMake does not find a library, the Build panel names it and gives the command that installs it, with a button that types it in a terminal (Fedora,
   Debian and Ubuntu, Arch, Homebrew).
 - The Trends tab opens on the first chart that has something to show, not on an empty page.

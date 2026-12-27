@@ -499,6 +499,11 @@ def test_the_build_files_changed_since_the_folder_was_made_are_told(project):
     file = project / "meson.build"
     file.write_text(file.read_text() + "nonsense(\n")
     assert core.commands.run("meson.outdated") == ["meson.build"]
+    wrap = project / "subprojects" / "fmt.wrap"
+    wrap.parent.mkdir()
+    wrap.write_text("[wrap-file]\ndirectory = fmt\n")
+    assert core.commands.run("meson.outdated") == ["meson.build", "subprojects/fmt.wrap"]
+    wrap.unlink()
     assert core.commands.run("meson.reconfigure").exit_code != 0
     assert core.commands.run("meson.outdated") == ["meson.build"]  # it was not taken in
     file.write_text(file.read_text().replace("nonsense(\n", "\n"))
