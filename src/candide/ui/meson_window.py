@@ -488,6 +488,10 @@ class MesonSide:
             return False
         if self.system not in SET_UP or self.model() is not None:
             return True
+        if self.w.core.firmware is not None and self.w.core.firmware.chooses_board():
+            self.w._board.choose_board(then)
+            self.w.status.value = "Nothing is built yet: first choose the board"
+            return False
         self.show_setup(then)
         self.w.status.value = "Nothing is built yet: first choose how"
         return False

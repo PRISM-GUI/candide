@@ -26,13 +26,13 @@ from candide.core.programs import find
 from candide.core.setup import Check, Page, Typed, install, package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
-from candide.plugins import esp_idf, pico_sdk
+from candide.plugins import esp_idf, pico_sdk, zephyr
 from candide.plugins.cmake import program as cmake_program
 from candide.plugins.firmware import FirmwareError, Memory, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage
 from candide.plugins.fpga_boards import BoardError, usb_rights
 from candide.plugins.mcu_boards import (
-    ESP32, FILE, LOADERS, RP2, Board, Project, dfu_flash, esp_chip, idf_target, is_idf, load_argv, names, other_chip, read_board, read_project,
-    write_argv,
+    ESP32, FILE, LOADERS, RP2, ZEPHYR, Board, Project, dfu_flash, esp_chip, idf_target, is_idf, load_argv, names, other_chip, read_board,
+    read_project, write_argv,
 )
 from candide.plugins.mcu_debug import adapter, arm_gdb, esp_gdb, launch, serve_argv
 from candide.plugins.meson_jobs import Jobs, RunResult
@@ -43,12 +43,15 @@ from candide.plugins.stm32_chips import ST_LINKS, chip_board, chip_of_scripts, c
 
 _ARM_COMPILER = "arm-none-eabi-gcc"
 _FIRST_FOLDER = "build"
+_ZEPHYR_FINAL = "zephyr_final"  # Zephyr's own target for the program, whatever the project is called
 _SECONDS = 30
 _SAID_BY = {FILE, "CMakeLists.txt", "sdkconfig", "sdkconfig.defaults"}  # the files a board is read from
 _BUILT_BY = {"meson.build": "meson.build", "CMakeLists.txt": "cmake.build", "Makefile": "make.build"}
 _CUBE_CHIP = re.compile(r"^Mcu\.\w+=STM32", re.MULTILINE)
 _NO_IDF = "ESP-IDF is not installed: File > Set Up Tools says how to get it"
 _NO_SDK = "the Pico SDK is not installed: File > Set Up Tools says how to get it"
+# Zephyr's name of a board that Candide has a file for.
+_ZEPHYR_NAMES = {"rpi_pico": "pico", "rpi_pico2": "pico2", "blackpill_f411ce": "blackpill_f411"}
 
 
 def activate(core):
@@ -82,7 +85,10 @@ class McuPlugin:
             return False
         if self._sources != (TOP,):
             return any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.workspace.files())
-        return (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or bool(self._own_boards()) or bool(_CUBE_CHIP.search(self._cube_text()) or self._chip_of_scripts())
+        return (
+            (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or self._is_zephyr() or bool(self._own_boards())
+            or bool(_CUBE_CHIP.search(self._cube_text()) or self._chip_of_scripts())
+        )
 
     def start(self) -> Callable[[], None]:
         core = self._core
@@ -90,6 +96,8 @@ class McuPlugin:
         for name, function in (("load", self.load), ("debug", self.debug), ("fetch_registers", self.fetch_registers)):
             core.commands.command(f"mcu.{name}", always_asks=True)(function)
         core.commands.command("mcu.registers_to_fetch")(self.registers_to_fetch)
+        core.commands.command("mcu.boards")(self.boards)
+        core.commands.command("mcu.build_for", mutating=True)(self.build_for)
         core.tool_checks.append(self._tool_checks)
         unwatch = (core.workspace.observe(self._files_changed), core.workspace.observe_build(lambda _folder: self._look()))
         self._look()
@@ -163,12 +171,15 @@ class McuPlugin:
             titles = [board.title] if board is not None else [read_board(name).title for name in self._own_boards()]
         except BoardError:
             titles = []  # said when it is loaded
-        return " or ".join(titles) or "Microcontroller"
+        return " or ".join(titles) or ("Zephyr" if self._is_zephyr() else "Microcontroller")
 
     def _board(self) -> Board | None:
-        """The one board.toml names; else what ESP-IDF, the build folder's options, the project's folders, STM32CubeMX or the linker script say."""
+        """The one board.toml names; else what the build folder of a Zephyr project, ESP-IDF, the build folder's options, the
+        project's folders, STM32CubeMX or the linker script say."""
         if (project := self._project()) is not None:
             return read_board(project.board) if project.board else self._board_of(project.chip, project.probe)
+        if self._is_zephyr():
+            return self._zephyr_board()
         if self._is_idf():
             return esp_chip(self._idf_target())
         if self._is_pico():
@@ -227,6 +238,72 @@ class McuPlugin:
     def _is_pico(self) -> bool:
         return pico_sdk.is_pico(self._cmake_lists())
 
+    def _is_zephyr(self) -> bool:
+        return self._builder == "cmake.build" and zephyr.is_zephyr(self._cmake_lists())
+
+    # Zephyr
+
+    def chooses_board(self) -> bool:
+        """Whether the user chooses a board before anything is built: in a Zephyr project the configuration needs one."""
+        return self._is_zephyr()
+
+    def boards(self) -> list[dict[str, str]]:
+        """The boards Zephyr and the project have; [] for another kind of project. Not on the window's thread: it is a thousand files."""
+        return [] if not self._is_zephyr() else [{"name": known.name, "title": known.title} for known in self._zephyr_boards()]
+
+    def build_for(self, board: str) -> RunResult:
+        """Set a build folder up for `board` and build it: the one that is there for it, else `build`, else `build-<board>`."""
+        if board not in {known.name for known in self._zephyr_boards()}:
+            raise BoardError(f"no board named {board}: Build > Build for a Board\u2026 lists those there are")
+        self._check_trusted()
+        folders = self._build_folders()
+        there = next((name for name, said in folders.items() if said == board), "")
+        if there:
+            self._core.commands.run(build_command(self._core, "select"), name=there)
+        else:
+            made = self._core.commands.run(build_command(self._core, "setup"), name=self._folder_for(board, folders), buildtype="plain", options=[f"BOARD={board}"])
+            if made.cancelled or made.exit_code != 0:
+                return made
+        self._core.wait_until_posted()  # it is made active there
+        return self._core.commands.run(build_command(self._core, "build"))
+
+    def _build_folders(self) -> dict[str, str]:
+        """Each build folder of the project with the board its cache says; nothing when CMake knows none."""
+        folders = self._core.commands.run(build_command(self._core, "folders")) or []
+        return {name: zephyr.target_of(self._read(self._root / name / "CMakeCache.txt") or "") for name in folders}
+
+    def _folder_for(self, board: str, folders: dict[str, str]) -> str:
+        """`build` when nothing is there, else one of its own for the board."""
+        return _FIRST_FOLDER if _FIRST_FOLDER not in folders else f"{_FIRST_FOLDER}-{board.replace('/', '-')}"
+
+    def _zephyr_boards(self) -> list[zephyr.Known]:
+        """What Zephyr has, and the project itself. Not on the window's thread: two thousand files, a fifth of a second."""
+        return zephyr.boards(self._zephyr_folders())
+
+    def _zephyr_folders(self) -> list[pathlib.Path]:
+        """Those with a folder for each board, by maker."""
+        install, own = self._zephyr_install(), self._top / "boards"
+        return [own] if install is None else [install.base / "boards", own]
+
+    def _zephyr_install(self) -> zephyr.Install | None:
+        try:
+            return zephyr.find(self._top)
+        except OSError:  # a folder that went away while it was read
+            return None
+
+    def _zephyr_board(self) -> Board | None:
+        """The board the build folder of a Zephyr project was set up for."""
+        if not (name := zephyr.board_of(self._cmake_cache())):
+            return None
+        known = _ZEPHYR_NAMES.get(name, name)
+        if known in names() and read_board(known).family != ESP32:
+            return read_board(known)  # loaded and debugged as any other board
+        return Board("", self._zephyr_title(name), ZEPHYR, "")
+
+    def _zephyr_title(self, name: str) -> str:
+        """What Zephyr calls the board of a build folder. On the window's thread too: the board's own file only."""
+        return zephyr.title_of(self._zephyr_folders(), name)
+
     def _cmake_lists(self) -> str:
         return self._read(self._top / "CMakeLists.txt") or ""
 
@@ -263,6 +340,8 @@ class McuPlugin:
 
     def first_setup(self) -> dict | None:
         """How the first build folder is set up; None: the user chooses."""
+        if self._is_zephyr():
+            raise BoardError("a Zephyr project is built for a board: mcu.boards lists them, mcu.build_for sets it up and builds it")
         cross = self._cross_file()
         if not cross and not self._is_idf() and not self._is_pico():
             return None
@@ -278,6 +357,8 @@ class McuPlugin:
         """What the build's commands need. Not on the window's thread."""
         if self._is_pico():
             return self._pico_environment()
+        if self._is_zephyr():
+            return self._zephyr_environment()
         if not self._is_idf():
             return {}
         with self._idf_lock:
@@ -301,6 +382,12 @@ class McuPlugin:
         folder = pathlib.Path(found).resolve().parent if found else None
         return {"picotool_DIR": str(folder)} if folder and (folder / "picotoolConfig.cmake").is_file() else {}
 
+    def _zephyr_environment(self) -> dict[str, str]:
+        """Zephyr's, with the Python environment's programs first on the PATH; {} when it is not to be found, since CMake may
+        know it by its own registry."""
+        install = self._zephyr_install()
+        return {} if install is None else zephyr.environment(install, os.environ.get("PATH", os.defpath))
+
     def compilers(self, folder: pathlib.Path) -> list[str]:
         """Those a build folder uses, for the language server to run: only what building has run already, in a trusted folder."""
         if not Trust().trusts(self._root):
@@ -322,8 +409,8 @@ class McuPlugin:
     def _how_full(self, folder: pathlib.Path) -> str:
         try:
             board = self._board()
-            if board is None:
-                return ""
+            if board is None or board.family == ZEPHYR:
+                return ""  # a board of Zephyr's own names no size of its flash
             return self._esp_note(folder) if board.family == ESP32 else usage(self._program(board)[1], board.flash, board.ram)
         except (BoardError, FirmwareError):
             return ""
@@ -508,6 +595,8 @@ class McuPlugin:
     def _load_argv(self, board: Board, folder: pathlib.Path) -> list[str]:
         if board.family == ESP32:
             return [cmake_program("cmake"), "--build", str(folder), "--target", "flash"]
+        if board.family == ZEPHYR:
+            return self._west_flash(folder)
         path, found = self._program(board)
         check_goes_in(found, board.flash)
         if not LOADERS[board.loader].reads_elf:
@@ -518,8 +607,17 @@ class McuPlugin:
             self._check_flash(board, folder.name, loader)
         return load_argv(board, loader, path.relative_to(self._root).as_posix())
 
+    def _west_flash(self, folder: pathlib.Path) -> list[str]:
+        """West flashes any board of Zephyr's, with what its maker wants: OpenOCD, J-Link, ST's tools, esptool..."""
+        return [zephyr.west(self.environment().get("PATH", "")), "flash", "-d", folder.relative_to(self._root).as_posix()]
+
     def _program(self, board: Board) -> tuple[pathlib.Path, list[Segment]]:
         """The one to load, of those the active build folder has for the chip."""
+        if self._is_zephyr():
+            found = self._programs(board)
+            if _ZEPHYR_FINAL not in found:
+                raise BoardError(f"the active build folder has no program for the {board.title}: has it been built?")
+            return found[_ZEPHYR_FINAL]  # Zephyr's own, whatever the project is called
         project, found = self._project(), self._programs(board)
         if not found:
             raise BoardError(f"the active build folder has no program for the {board.title}: is it set up with its cross file?")
@@ -561,12 +659,26 @@ class McuPlugin:
             return self._idf_checks(board)
         if self._is_pico():
             return [*self._sdk_checks(), *self._board_checks(board)]
+        if self._is_zephyr():
+            return [*self._zephyr_checks(board), *self._board_checks(board)]
         return [*self._arm_compiler(), *self._board_checks(board)]
+
+    def _zephyr_checks(self, board: Board | None) -> list[Check]:
+        """Zephyr itself, what builds its programs, and west when it is west that loads the board."""
+        why, install, path = f"Builds for the {self._title()}", self._zephyr_install(), self.environment().get("PATH", os.defpath)
+        checks = [Check("Zephyr", why, "" if install is None else str(install.base), needed=True, fix=Page(zephyr.PAGE))]
+        if zephyr.has_sdk() is None and shutil.which(_ARM_COMPILER, path=path) is None:
+            checks.append(Check("Zephyr SDK", why, needed=True, fix=Page(zephyr.PAGE)))
+        if board is not None and board.family == ZEPHYR:
+            checks.append(Check("west", f"Loads the {board.title}", shutil.which("west", path=path) or "", needed=True, fix=Page(zephyr.PAGE)))
+        return checks
 
     def _board_checks(self, board: Board | None) -> list[Check]:
         """What loads it, and what debugs it."""
         if board is None:
             return []
+        if board.family == ZEPHYR:
+            return []  # west does, with what the board's maker wants: said in _zephyr_checks
         if not board.debug:
             return [self._loader_check(board)]
         why, manager = f"Debugs on the {board.title}", package_manager()
@@ -630,6 +742,8 @@ def _other(board: Board, there: str) -> str:
 
 def _help(board: Board, said: Sequence[str], system: str = sys.platform) -> list[str]:
     """For the user to read and do: Candide never does."""
+    if board.family == ZEPHYR:
+        return []  # what it needs to be loaded is west's, and the board's maker's, to say
     if board.family == ESP32:
         return serial_rights() if system == "linux" and any("ermission denied" in line for line in said) else []
     if any('invalid command name "read_memory"' in line for line in said):

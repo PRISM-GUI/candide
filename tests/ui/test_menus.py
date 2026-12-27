@@ -58,7 +58,7 @@ def test_the_words_of_a_cmake_command_are_the_menus():
         "run.file", "run.target", "run.again", "debug.file", "debug.target", "debug.test", "debug.install_adapter", "debug.continue",
         "tests.run", "tests.run_failed", "tests.find", "tests.stop", "language.install_server", "language.choose_server",
         "language.update_servers", "meson.setup", "meson.configure", "meson.select", "cmake.build_preset", "meson.build_target",
-        "python.create_environment", "project.update", "window.stop",
+        "python.create_environment", "project.update", "window.stop", "mcu.build_for",
     ],
 )
 def test_what_the_window_runs_has_words(command):
@@ -86,7 +86,7 @@ def test_no_separator_is_left_alone():
 
 
 def test_every_need_is_known():
-    known = menus.GREYED | {"", "builds", "build_folders", "build_terminal", "targets", "programs", "checks", "of_c", "find_errors", "wipes", "profiles", "modules", "boards", "sketch", "board_debug", "perf", "prism", "simulates", "proofs", "board", "flash", "runs", "no_build", "presets", "cpp", "latex", "python", "review", "git", "pull", "diff", "file_diff", "github", "template", "file_changes", "notebook", "script", "cells", "pieces", "kept", "memory", "instructions"}
+    known = menus.GREYED | {"", "builds", "build_folders", "build_terminal", "targets", "programs", "checks", "of_c", "find_errors", "wipes", "profiles", "modules", "boards", "zephyr", "sketch", "board_debug", "perf", "prism", "simulates", "proofs", "board", "flash", "runs", "no_build", "presets", "cpp", "latex", "python", "review", "git", "pull", "diff", "file_diff", "github", "template", "file_changes", "notebook", "script", "cells", "pieces", "kept", "memory", "instructions"}
     needs = {item.needs for menu in menus.BAR.values() for item in menus.flat(menu)}
     assert {need for need in needs - known if not need.startswith("panel.")} == set()
 

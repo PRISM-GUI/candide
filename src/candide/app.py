@@ -1604,6 +1604,8 @@ class _Window(prism.Model):
             )
         elif label == "Board\u2026":
             self._arduino.choose_board()
+        elif label == "Build for a Board\u2026":
+            self._board.choose_board()
         elif label == "Arduino Library\u2026":
             self._arduino.choose_library()
         elif label == "Arduino Examples\u2026":

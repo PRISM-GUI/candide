@@ -110,6 +110,7 @@ class MenuBar:
             "checks": w._meson.system in CHECKED,
             "wipes": w._meson.system in WIPED,
             "boards": w._meson.system in ("arduino", "platformio", "fpga"),
+            "zephyr": w.core.firmware is not None and w.core.firmware.chooses_board(),
             "sketch": w._meson.system == "arduino",
             "profiles": w._meson.system == "cargo",
             "modules": w._meson.system == "go" and len(w._meson.call("folders") or []) > 1,

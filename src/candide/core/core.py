@@ -168,6 +168,12 @@ class Core:
         else:
             poster(call)
 
+    def wait_until_posted(self, seconds: float = 10.0) -> None:
+        """A worker thread: until what was posted so far has run, as the choice of a build folder."""
+        landed = threading.Event()
+        self.post(landed.set)
+        landed.wait(seconds)
+
     def add_teardown(self, teardown: Callable[[], None]) -> None:
         self._teardowns.append(teardown)
 

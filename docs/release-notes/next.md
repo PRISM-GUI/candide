@@ -157,6 +157,10 @@ Not released yet. It needs prism-gui 0.1.18.
 - What a thread waits for is named in programs made with LLVM's C++ library too, a Mac's: which lock and, on Linux, which thread has it.
 - **Change Value…**: a right click on a variable or on a watch of the paused program gives it another value, written as the language of the program
   writes it, and the panel, the code and the tables show it at once. An agent has `debug.set_value` for it.
+- **Zephyr projects** are recognised by their `CMakeLists.txt`. "Build > Build for a Board…" lists the boards Zephyr has, from the one
+  it installs and the project's own, sets a build folder up for the one you pick and builds it; a second board gets a folder of its
+  own. "Build > Load into the Board" writes the program with `west flash`, as the board's maker wants. Zephyr, the Zephyr SDK and
+  `west` are looked for without a shell to prepare, and Set Up Tools says what is missing.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

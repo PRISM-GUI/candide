@@ -196,6 +196,13 @@ Board panel. They are those of the program as last built: load it again after a 
   where the Visual Studio Code extension puts it, with CMake, `arm-none-eabi-gcc` and `picotool`. `picotool` loads the board: hold BOOTSEL while
   you plug it in the first time; the program made here lets the next ones in without the button. The build also leaves a `.uf2` file, to copy
   to the drive the board shows with BOOTSEL held.
+- **Zephyr**: an application, a `CMakeLists.txt` that asks for Zephyr with `find_package(Zephyr ...)`, built once Zephyr is found: by
+  `ZEPHYR_BASE`, in the west workspace the project is in, or in `~/zephyrproject` as the documentation makes it. "Build > Build for a
+  Board…" lists the boards Zephyr has, and the project's own in its `boards/` folder, and sets a build folder up for the one you pick:
+  `build`, or `build-<board>` when `build` is there for another board. The Python environment beside `.west` gives the build its
+  programs. The Zephyr SDK builds the programs, else an `arm-none-eabi-gcc` with `ZEPHYR_TOOLCHAIN_VARIANT=gnuarmemb` and
+  `GNUARMEMB_TOOLCHAIN_PATH`. "Build > Load into the Board" writes the program with `west flash`, which asks the board's maker how,
+  and a board Candide has a file for, as a Nucleo or a Pico, is loaded and debugged as the others are.
 - **Arduino**: any folder with a sketch, `blink/blink.ino`, built and loaded by
   [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/). The first build asks for the board, those plugged in first;
   `sketch.yaml` keeps it, and "Build > Board…" changes it. When the board's compiler or a library (`DHT.h`) is missing, one line offers to install it and

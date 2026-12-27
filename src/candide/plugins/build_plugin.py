@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import pathlib
-import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 
@@ -36,7 +35,6 @@ CHECK_SOURCE = "build.check"  # what a linter says: a build does not take it bac
 FAILURES_SOURCE = "build.failures"  # the lines where tests failed, as problems
 TEST_SOURCE = "meson.test"  # of CMake's too, as BUILD_SOURCE: what Trends reads
 _MAX_SAVED_BYTES = 100_000
-_LANDING_SECONDS = 10.0
 _TOP = Range(Position(0, 0), Position(0, 0))
 
 
@@ -200,14 +198,8 @@ class BuildPlugin:
         if asked is None:
             return None
         made = self.setup(**asked)
-        self._wait_until_active()
+        self._core.wait_until_posted()  # it is made active there
         return made
-
-    def _wait_until_active(self) -> None:
-        """The folder that was just chosen."""
-        landed = threading.Event()
-        self._core.post(landed.set)  # after the one that makes the folder active
-        landed.wait(_LANDING_SECONDS)
 
     def _note(self, folder: pathlib.Path, finished: Finished) -> str:
         return self._core.firmware.note(folder) if self._core.firmware is not None and finished.exit_code == 0 else ""

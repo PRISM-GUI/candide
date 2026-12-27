@@ -320,6 +320,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Board panel: the serial port of Windows was never tried there, only its reader on Linux; whether the board is plugged in is known on Linux, and on Windows once it shows a serial port, by the USB numbers
   of its own socket: two kinds of boards with the same chip (a Tang Nano 20K shows as any FT2232) look the same. The monitor was tried on a
   pseudo-terminal, never on a real port, nor on a Mac.
+- Zephyr: tried with 4.5 on Linux (set up and built for two Nucleos; `west flash` up to the maker's program, which was not there), never on a real board. A
+  board Candide has no file for is loaded, not debugged. Its build with `--sysbuild` (several programs in one) is not known, nor a project whose application is in a folder below.
 - Microcontroller boards: no program was loaded into a real board yet, by OpenOCD, dfu-util, esptool, picotool or arduino-cli; the LEDs were seen to blink in
   emulators only; the ESP32 ones and the Pico 2's only compiled. The chip is asked before an STM32 is written, tried with the real
   OpenOCD but no chip; by its USB, a Black Pill says only its flash: an STM32F401CE passes for an STM32F411CE. An STM32H745 or H747 has the number of

@@ -47,6 +47,8 @@ class ProjectSummary:
             return Line(title, "build it, then Build > Load into the Board", panel_icons.MESON, lambda: w._build_chosen("Build"))
         if folder is None and firmware is not None and firmware.sets_itself_up():
             return Line(title, "build it, then Build > Load into the Board", panel_icons.MESON, lambda: w._build_chosen("Build"))
+        if folder is None and firmware is not None and firmware.chooses_board():
+            return Line(title, "choose a board to build it", panel_icons.MESON, lambda: w._build_chosen("Build for a Board\u2026"))
         if folder is None:
             return Line(title, "no build folder: set one up", panel_icons.MESON, lambda: w._build_chosen("New Build Folder\u2026"))
         return Line(title, _BUILDS.get(system, "builds in {}").format(folder.name), panel_icons.MESON, lambda: w._reveal_panel(system))

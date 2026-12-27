@@ -3,7 +3,9 @@ serial port. It is there only in a project that has a board."""
 
 from __future__ import annotations
 
+import functools
 import threading
+from collections.abc import Callable
 
 from candide.core.ansi import strip_ansi
 from candide.core.board import Board
@@ -112,6 +114,31 @@ class BoardSide:
 
     def load(self) -> None:
         self._run("load")
+
+    def choose_board(self, then: Callable[[], object] | None = None) -> None:
+        """Which board to build for: Zephyr's own, read on a worker since there are a thousand of them. `then` goes on with what was asked, once
+        it is built."""
+        self.w.status.value = "Reading the boards Zephyr has\u2026"
+        asked = self.w._runner.submit(self.w.core.commands.run, "mcu.boards")
+        asked.add_done_callback(lambda done: self.w._post(lambda: self._boards_read(done, then)))
+
+    def _boards_read(self, done, then: Callable[[], object] | None) -> None:
+        if self.w._closed or done.cancelled():
+            return
+        self.w.status.value = ""
+        if (error := done.exception()) is not None:
+            self.w.status.value = str(error)
+            return
+        rows = [(f"{each['title']}  {each['name']}", functools.partial(self._build_for, each["name"], then)) for each in done.result()]
+        if rows:
+            self.w._quick.choose(rows, "Build for which board?")
+        else:
+            self.w.status.value = "Zephyr has no board here: File > Set Up Tools says how to get it"
+
+    def _build_for(self, board: str, then: Callable[[], object] | None) -> None:
+        built = self.w._run_command("mcu.build_for", worker=self.w.core.builder, board=board)
+        if then is not None:
+            built.add_done_callback(lambda done: self.w._post(then) if done.exception() is None and done.result().exit_code == 0 else None)
 
     def write_flash(self) -> None:
         if self._board is not None:

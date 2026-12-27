@@ -157,7 +157,7 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
             self.select(name)
         elif (made := self.setup(name, "debug", options=self._checking_options(kind), source=source)).exit_code != 0:
             return made
-        self._wait_until_active()
+        self._core.wait_until_posted()
         return self._test([])
 
     def delete_folder(self, name: str) -> str:

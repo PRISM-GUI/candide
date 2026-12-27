@@ -17,6 +17,7 @@ from candide.plugins.fpga_boards import BoardError
 
 FILE = "board.toml"
 STM32, ESP32, RP2 = "stm32", "esp32", "rp2"  # the last: Raspberry Pi's RP2040 and RP2350
+ZEPHYR = "zephyr"  # a board of Zephyr's own: west loads it, whatever its chip is
 _BUNDLED = pathlib.Path(__file__).parent.parent / "boards" / "mcu"
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 _USB = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
