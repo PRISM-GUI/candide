@@ -159,6 +159,27 @@ def test_a_build_that_fails_in_an_old_library_updates_it_then_builds(meson_windo
         app.wait_until(lambda: not window.fl_build_old.value, 5)
 
 
+def test_old_c_that_a_new_compiler_refuses_is_built_as_it_was_written(meson_window, monkeypatch):  # noqa: F811
+    window, ran = meson_window, []
+
+    def run(command, /, worker=None, **given):
+        ran.append((command, given))
+        done = Future()
+        done.set_result(RunResult(command, 0, False, 0.1))
+        return done
+
+    monkeypatch.setattr(window, "_run_command", run)
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "ninja -C b", "build", "error", "../a.c:4:7: \x1b[31merror: \x1b[mtoo many arguments to function \u2018f\u2019; expected 0, have 2")
+        app.wait_until(lambda: window.fl_build.value and window.fl_build_c.value, 5)
+        assert window.fl_build_text.value.startswith("This C is older than C23") and window.fl_build_allow.text == "Build as C17"
+        window.fl_build_allow.value += 1
+        app.wait_until(lambda: len(ran) == 2, 5)
+        assert ran == [("meson.configure_all", {"values": {"c_std": "gnu17"}}), ("meson.build", {})]
+        _run(window, "ninja -C b", "build", "error", "../a.c:4:7: error: mine")
+        app.wait_until(lambda: not window.fl_build_c.value, 5)
+
+
 def test_a_program_that_comes_with_a_package_is_installed_in_the_projects_environment(window, monkeypatch):  # noqa: F811
     if window._python is None:
         pytest.skip("no Python plugin here")

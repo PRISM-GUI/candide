@@ -7,14 +7,17 @@ import functools
 import logging
 import pathlib
 import re
+import shlex
 from concurrent.futures import Future
 
 import prism
 
 from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
+from candide.core.build_system import SET_UP
 from candide.core.files import read_regular
 from candide.core.missing_library import command_for, missing_library, named_in, placed_in
+from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
 from candide.core.workspace import is_network_path, is_vendored
@@ -30,6 +33,10 @@ _LAST = 200  # lines of a failed build in which the missing library is named
 _MACHINE_FILE = 1_000_000  # bytes
 _TEST = "test"  # where one test alone passed, whatever ran it
 _PANELS = {"build": "build", RUN_CHANNEL: "run", TESTS_CHANNEL: "run"}  # where a channel shows
+_BUTTONS = {  # of each panel's line: what it is shown for, and the button
+    "run": (("fl_run_program", "fl_run_debug"),),
+    "build": (("fl_build_lacks", "fl_build_get"), ("fl_build_old", "fl_build_update"), ("fl_build_named", "fl_build_file"), ("fl_build_c", "fl_build_allow")),
+}
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|ctest(\.exe)?)\b")
 _BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|arduino-cli(\.exe)? compile|(npm|pnpm|yarn|bun) run)(\.exe)?\b")
 _SETS_UP = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? (setup|configure)|cmake(\.exe)?['\"]? (-S|--preset|--fresh|-[DU]))\b")
@@ -43,6 +50,10 @@ def what_failed(channel: str, command: str) -> str:
     if _SETS_UP.search(command):
         return "The build could not be set up"
     return "The build failed" if _BUILDS.search(command) else "The command failed"
+
+
+def _worked(done: Future) -> bool:
+    return not done.cancelled() and done.exception() is None and done.result().exit_code == 0
 
 
 def _missing_tool(lines: list[str]) -> str:
@@ -65,6 +76,8 @@ class FailureSide:
         window.fl_build_get.observe(lambda _clicks: window._setup.do(Typed(self._gets)))
         self._old: Wrap | None = None  # the library of the project in which the last build failed
         window.fl_build_update.observe(lambda _clicks: self._old and window._wraps.update_and_build(self._old))
+        self._c: OldC | None = None  # what a newer compiler refuses in the last build
+        window.fl_build_allow.observe(lambda _clicks: self._c and self._build_old_c(self._c))
         self._names_it = ""  # the file that names the compiler the last set-up did not find
         window.fl_build_file.observe(lambda _clicks: self._names_it and window._open(self._names_it))
         self._unsubscribe = window.core.output.observe(self._arrived, past=self._seen_late)
@@ -75,7 +88,16 @@ class FailureSide:
     def line(self, vb, panel: str) -> None:
         w = self.w
         text, ask = getattr(w, f"fl_{panel}_text"), getattr(w, f"fl_{panel}_ask")
-        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), panel == "run" and vb.visible_if(w.fl_run_program, lambda: vb.widget(w.fl_run_debug)), panel == "build" and vb.visible_if(w.fl_build_lacks, lambda: vb.widget(w.fl_build_get)), panel == "build" and vb.visible_if(w.fl_build_old, lambda: vb.widget(w.fl_build_update)), panel == "build" and vb.visible_if(w.fl_build_named, lambda: vb.widget(w.fl_build_file)), self.can_ask and vb.widget(ask))))
+
+        def content() -> None:
+            vb.widget(text)
+            vb.spacer()
+            for there, button in _BUTTONS.get(panel, ()):
+                vb.visible_if(getattr(w, there), functools.partial(vb.widget, getattr(w, button)))
+            if self.can_ask:
+                vb.widget(ask)
+
+        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(content))
 
     def _arrived(self, event: OutputEvent) -> None:
         if event.kind == "start" and event.channel in _PANELS:
@@ -141,6 +163,13 @@ class FailureSide:
         of_meson = library is None and self.w._meson.system == "meson"
         self._old = fails_in(map(strip_ansi, lines), self.w._wraps.there()) if of_meson else None
         self.w.fl_build_old.value = self._old is not None
+        system = self.w._meson.system
+        self._c = old_c(map(strip_ansi, lines)) if library is None and self._old is None else None
+        self.w.fl_build_c.value = self._c is not None and system in SET_UP
+        if self._c is not None:
+            self.w.fl_build_named.value = False
+            self.w.fl_build_allow.text = self._c.words
+            return self._c.text if system in SET_UP else f"{self._c.text}: add {self._c.flags} to CFLAGS"
         no_compiler = library is not None and library.kind == "compiler"
         self._names_it = self._naming(command, library.name) if no_compiler else ""
         self.w.fl_build_named.value = bool(self._names_it)
@@ -154,6 +183,16 @@ class FailureSide:
         if library:
             return f"{library.name} is not found: {self._gets or ('install it' if library.kind == 'program' else 'install its development files')}"
         return f"The build failed in {self._old.name} {self._old.version}, a library in subprojects/: a newer one may compile" if self._old else ""
+
+    def _build_old_c(self, found: OldC) -> None:
+        window = self.w
+        model, system = window._meson.model(), window._meson.system
+        if model is None or system not in SET_UP:
+            return
+        words = next((option.value for option in model.options if option.name in ("c_args", "CMAKE_C_FLAGS")), ())
+        now = shlex.split(words) if isinstance(words, str) else list(words)
+        configured = window._run_command(window._meson.command("configure_all"), worker=window.core.builder, values=options(found, system, now))
+        configured.add_done_callback(lambda done: window._post(lambda: _worked(done) and window._run_command(window._meson.command("build"), worker=window.core.builder)))
 
     def _naming(self, command: str, compiler: str) -> str:
         """The file that says which compiler this is: the one given to the command, else one of the project's own."""

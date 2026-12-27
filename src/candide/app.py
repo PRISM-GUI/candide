@@ -3562,6 +3562,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         fl_build_lacks = prism.field(False)  # a library, and the command that gets it is known
         fl_build_named = prism.field(False)  # a file names the compiler that is not there
         fl_build_file = prism.button("", primary=False, tooltip="Where the compiler is said to be")
+        fl_build_c = prism.field(False)  # its C is older than what the compiler takes by default
+        fl_build_allow = prism.button("", primary=False, tooltip="Sets the options of this build folder, and builds again")
         fl_build_old = prism.field(False)  # it failed in a library that can be updated
         fl_build_update = prism.button("Update It and Build", primary=False, tooltip="Takes the newest one of WrapDB, configures and builds again")
         fl_build_get = prism.button("Type It in a Terminal", primary=False, tooltip="You read the command there, and Enter runs it")

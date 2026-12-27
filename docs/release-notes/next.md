@@ -168,6 +168,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A package too old for the project's Python is named with the Python it was last made for, which one click takes.
 - A mistake in a C++ template is one problem, with how many times it was said and where each came from below it, not a hundred alike.
 - A cross compiler that a CMake project names after its `project()` line is known to the code help: its headers are no longer "not found".
+- Old C code that GCC 15 refuses (it reads C as C23 when a project names no standard) is known as such: "Build as C17", beside the failed build, sets
+  the folder's options and builds again. The same for the errors that were only warnings before GCC 14, when there are many.
 - A Zephyr program for an emulated board (`qemu_…`) is started in the emulator with Run.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
