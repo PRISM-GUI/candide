@@ -96,11 +96,24 @@ class CommitBox:
 
     def _commit(self, message: str) -> None:
         if self._amended is not None:
-            self._side._act_named("amend", message, self._amended, then=self._leave, of=GitCommits, undo=("a commit amended", SOFT))
+            self._side._act_named("amend", message, self._amended, then=self._amended_it, of=GitCommits, undo=("a commit amended", SOFT), refused=self._side.commit_refused)
         elif self._takes_all:
-            self._side._act_named("commit_all", message, then=lambda: self._show_message(""), of=GitCommits)
+            self._side._act_named("commit_all", message, then=self._committed, of=GitCommits, refused=self._side.commit_refused)
         else:
-            self._side._act_named("commit", message, then=lambda: self._show_message(""))
+            self._side._act_named("commit", message, then=self._committed, refused=self._side.commit_refused)
+
+    def _amended_it(self) -> None:
+        self._leave()
+        self._no_problems()
+
+    def _committed(self) -> None:
+        self._show_message("")
+        self._no_problems()
+
+    def _no_problems(self) -> None:
+        checks = self.w.core.commit_checks
+        if checks is not None:
+            checks.cleared()
 
     def _ask_amend(self) -> None:
         self._with_last("amended", "Amend", self._begin)

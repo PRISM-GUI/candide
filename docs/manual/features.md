@@ -340,6 +340,13 @@ The Git panel stages, commits, pulls, pushes, switches and makes branches, with 
 change bars in the editor. With nothing staged, its button commits every change. The GitHub panel lists, checks out and opens pull requests, through `gh`.
 A right click > "Copy GitHub Link" copies the address of the selected lines, at the last commit GitHub has: it goes on showing the same lines when the file changes.
 
+A commit that the project's own hooks refuse is not lost in the status bar: all they said is in the Run panel, and what they found is in
+the Problems, on their lines; your message stays in its box, and
+nothing is staged that was not before. A project that has a `.pre-commit-config.yaml` but no hook in this copy is
+offered to have each commit checked, and [pre-commit](https://pre-commit.com) is written into its `.git/hooks/pre-commit`. Git > Check
+the Changes as a Commit runs the same checks without committing: on the files changed since the last commit, or on every file of the
+project.
+
 The workflows in `.github/workflows` are read as one types them: [actionlint](https://github.com/rhysd/actionlint) underlines what is
 wrong in them, and lists it in the Problems panel, before the workflow is pushed. Candide offers to install it for itself the first time
 such a file is opened. A key that does not exist, an input an action does not have, a `needs:` of no job, a runner's name it does not

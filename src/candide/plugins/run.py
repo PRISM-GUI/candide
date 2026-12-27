@@ -419,6 +419,10 @@ class RunPlugin:
         self._tell_broken_memory(finished, program.cwd)
         return finished
 
+    def beside(self, program: Program, key: str) -> Finished:
+        """A tool of the project, in the Run console too, while the user's program goes on; one at a time for each `key`. Stop ends it."""
+        return self._jobs.run(key, program.argv, program.cwd, cancellable=True, env=program.env)
+
     def _tell_broken_memory(self, finished: Finished, cwd: pathlib.Path) -> None:
         """What a sanitizer or valgrind said of the program is in Problems, until the next run."""
         build = self._core.workspace.active_build

@@ -252,6 +252,10 @@ _POSTED = {
         lambda w: w._of_git(lambda git: git.blame.open_commit()),
         "Opens the commit that last changed the caret's line, in the Git panel's History tab.",
     ),
+    "window.commit_checks": (
+        lambda w: w._commit_checks.choose(),
+        "Checks the files changed since the last commit, or every file of the project, with pre-commit, as a commit would, and shows what it finds in the Problems: picks which.",
+    ),
     "window.stage_lines": (
         lambda w: w._git.part_of_diff("Stage", "Unstage"),
         "In the shown diff of a changed file, stages the selected lines or the change at the caret; unstages them in a staged one.",

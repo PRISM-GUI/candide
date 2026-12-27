@@ -10,9 +10,11 @@ import pathlib
 import re
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 
 Run = Callable[..., subprocess.CompletedProcess]
+_ONE = threading.Lock()  # two pip runs would race on the environment, whoever asks for them
 
 
 class InstallError(Exception):
@@ -46,6 +48,11 @@ def has(name: str) -> bool:
 
 
 def install(requirement: str, run: Run = subprocess.run) -> None:
+    with _ONE:
+        _install(requirement, run)
+
+
+def _install(requirement: str, run: Run) -> None:
     lost = _made_sure(run)
     _pip(run, "install", requirement)
     for name in lost:

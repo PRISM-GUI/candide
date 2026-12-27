@@ -41,6 +41,7 @@ from candide.ui import breakpoint_marks, cell_exports, describe_side, hints, men
 from candide.ui.at_caret import AtCaret
 from candide.ui.bookmarks_window import BookmarksSide
 from candide.ui.clipboard import copy_text
+from candide.ui.commit_checks_offer import CommitChecksOffer
 from candide.ui.code_font import CodeFont
 from candide.ui.console_window import ConsoleSide
 from candide.agents.issue_prompt import selection_task
@@ -540,6 +541,7 @@ class _Window(prism.Model):
         self._failures = FailureSide(self, self._agents.start_for if core.agents is not None else None)
         self._offers = Offers(self)
         self._workflow_offer = WorkflowsOffer(self)
+        self._commit_checks = CommitChecksOffer(self)
         self._setup = SetupSide(self)
         self.gh_setup.observe(lambda _clicks: self._setup.show())
         self._python = PythonSide(self, core.python_envs) if core.python_envs is not None else None

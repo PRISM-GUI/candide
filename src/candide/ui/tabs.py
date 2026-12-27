@@ -15,6 +15,7 @@ _READERS = frozenset(
         "debug.file", "debug.target", "debug.test", "debug.build_test", "debug.restart",
         "run.profile_file", "run.profile_target", "run.profile_test", "run.profile_build_test", "run.profile_compiling", "run.sizes",
         "run.window_picture", "run.time",
+        "commit_checks.run",
     }
 )
 _NOT_READING = ("cancel", "select", "use_board", "lacking", "libraries", "install_library", "install_compiler", "examples", "setup_choices", "clean", "delete_folder")

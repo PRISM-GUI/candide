@@ -8,6 +8,7 @@ import functools
 from collections.abc import Mapping
 
 from candide.core.build_system import CHECKED, COMPILED, OF_C, SET_UP, WIPED, WITH_TARGETS
+from candide.core.commit_checks import CONFIG
 from candide.core.new_project import ANSWERS
 from candide.ui import menus
 from candide.ui.window_commands import window_action
@@ -58,6 +59,7 @@ class MenuBar:
         suffixes = {path.rpartition(".")[2] for path in core.workspace.files()}
         languages = (core.languages.for_path(f"a.{suffix}") for suffix in suffixes)
         self._has_presets = bool({"CMakePresets.json", "CMakeUserPresets.json"} & set(core.workspace.files()))
+        self._has_commit_checks = CONFIG in set(core.workspace.files())
         self._has_cpp = any(language is not None and language.name == "cpp" for language in languages)
         self._has_python = bool({"py", "ipynb"} & set(suffixes))
         self.w._window_tab.files_changed()
@@ -129,6 +131,7 @@ class MenuBar:
             "python": w._python is not None and (w._python.there or self._has_python),
             "review": w.rv_active.value,
             "git": w._pulls is not None,
+            "commit_checks": w.core.commit_checks is not None and self._has_commit_checks,
             "github": w._github is not None and w.current_path is not None,
             "template": (w.core.workspace.root / ANSWERS).is_file(),
             "kept": w._kept.there,

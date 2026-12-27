@@ -28,6 +28,7 @@ from candide.plugins.git_submodules import Submodules
 from candide.plugins.git_undo import KEEP, GitUndo
 from candide.plugins.github import GitHub
 from candide.plugins.github_model import PrTarget, goes_nowhere
+from candide.plugins.run import RUN_CHANNEL
 from candide.ui import panel_icons
 from candide.ui.asides_side import SET_ASIDE, AsidesSide
 from candide.ui.authors_margin import AuthorsMargin
@@ -85,6 +86,9 @@ def bars(head: str | None, text: str, letter: str | None) -> list[tuple[int, int
     if head is None and letter not in ("?", "A"):
         return []  # not in git at all (ignored)
     return [(c.first, c.count, c.kind) for c in line_changes(head or "", text)]
+
+
+_NOTHING_TO_COMMIT = ("nothing to commit", "nothing added to commit", "no changes added to commit")
 
 
 def last_line(output: str) -> str:
@@ -472,6 +476,8 @@ class GitSide:
         w.git_branches.text = f"{w.git_branch.value} \u25be"
         self._letters = tree_letters(status)
         self.changed = [change.path for change in status.files]
+        if self.changed:
+            w._commit_checks.look()
         w.tree_source.set_letters(self._letters)
         w.files.refresh()
         self.conflicts.now(seen.ongoing, status)
@@ -534,6 +540,19 @@ class GitSide:
         if not ok and refused is not None:
             refused(output)
         self.refresh()
+
+    def commit_refused(self, output: str) -> None:
+        """A commit that the project's hooks refused: all they said goes to the Run panel, and what they found to the Problems.
+        What is one line, or says that there is nothing to commit, stays in the status bar."""
+        checks = self.w.core.commit_checks
+        said = [line for line in output.split("\n") if line.strip()]
+        if checks is None or len(said) < 2 or last_line(output).startswith(_NOTHING_TO_COMMIT):
+            return
+        run = self.w.core.output.start("git commit", RUN_CHANNEL, self.root)
+        self.w.core.output.write(run, said)
+        self.w.core.output.finish(run, "Not committed")  # not a program that failed: the panel with what was found opens
+        self.w.status.value = f"Not committed: {checks.told(output)}"
+        self.w._post(self.w._commit_checks.show_problems)  # after the Run panel, which what is written there opens
 
     def _selected_row(self) -> Row | None:
         index = self.w.git_rows.selected

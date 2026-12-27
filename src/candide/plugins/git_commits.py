@@ -41,9 +41,13 @@ class GitCommits:
         return code == 0 and bool(out.strip())
 
     def commit_all(self, message: str) -> tuple[bool, str]:
-        """Every change of the project's folder, new files too."""
+        """Every change of the project's folder, new files too. Once a hook refused it nothing is staged, as before: the next commit
+        would take the files as they were, not as they were put right since."""
         staged, said = self._git._action(["git", "add", "-A", "--", "."])
-        return self._git.commit(message) if staged else (staged, said)
+        done, said = self._git.commit(message) if staged else (staged, said)
+        if staged and not done:
+            self._git._action(["git", "reset", "-q", "--", "."])
+        return done, said
 
     def amend(self, message: str, last: LastCommit) -> tuple[bool, str]:
         if not self._is_last(last):
