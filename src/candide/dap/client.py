@@ -77,10 +77,10 @@ class DapClient(Connection):
         _end(self._started, grace)
 
     def note_started(self) -> None:
-        """What the adapter itself started, to be asked while it is there: gdb gives the server of a board a session of its
-        own, out of the group."""
+        """What the adapter started, and what that started, to be asked while they are there: gdb gives the server of a board a
+        session of its own, out of the group, and a shell may be what starts that one."""
         with contextlib.suppress(psutil.Error):
-            self._started = psutil.Process(self.process.pid).children() or self._started
+            self._started = psutil.Process(self.process.pid).children(recursive=True) or self._started
 
     def _streams(self):
         """Where the adapter answers, and where it is asked."""

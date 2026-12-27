@@ -137,7 +137,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - Markdown preview: a link as the web site has it (`/guides/First-steps`, `setup.html`) opens the page it is made of.
 - **A tree of the widgets of a PRISM program's window** stands at the left of its picture, under the widget that holds each: a widget hidden
   under others, or too small to click, has a row with its name and size. A click outlines it in the picture, a double click goes to its code.
-- When a debug session ends, the program that serves the board to gdb ends with it. An emulator (QEMU) went on for ever, with a whole processor.
+- When a debug session ends, the program that serves the board to gdb ends with it. An emulator (QEMU) went on for ever, with a whole processor. So does what that program started itself.
 - **Files compiled at once** can be fewer for one heavy project: see "The same, in this project" in the Settings window. When a build runs out of memory, the button that
   builds again with fewer sets it for that project only.
 - **The debugger stops where a Rust program panics**, a failing test too, on the project's own line. "Rust panics" in the Debug panel turns it off.
@@ -172,7 +172,7 @@ Not released yet. It needs prism-gui 0.1.18.
   the folder's options and builds again. The same for the errors that were only warnings before GCC 14, when there are many.
 - Dockerfiles and Containerfiles are a language: colours, completion, help and mistakes (`docker-langserver`, installed when you agree), formatting on request.
 - "Run File" on a Dockerfile makes its image with podman or docker, from the folder that has the files it copies; when a step fails, the reason is on its line.
-- A Zephyr program for an emulated board (`qemu_…`) is started in the emulator with Run.
+- A Zephyr program for an emulated board (`qemu_…`) is started in the emulator with Run, and debugged there with Debug: breakpoints, variables, and what it writes.
 - **Web requests** kept in an `.http` or `.rest` file are sent from the editor, as JetBrains' HTTP Client and VS Code's REST Client write
   them: a Send above each request, its answer beside the code as JSON, Headers or What was sent, environments from `http-client.env.json`,
   and what proves who asked hidden from an agent. Nothing is sent by itself.

@@ -30,7 +30,7 @@ from candide.dap.only_reads import WHY_NOT
 from candide.dap.registers import WithBoard
 from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
-from candide.plugins.build_model import SCRIPT, Target, targets_of
+from candide.plugins.build_model import EMULATED, SCRIPT, Target, targets_of
 from candide.plugins.run import (
     RUN_CHANNEL, builds_its_tests, executable_path, folder_of, kind_of, language_of_build, node_of, python_env, script_of, target_made_of,
     test_of,
@@ -181,6 +181,8 @@ class DebugPlugin:
         model = self._core.commands.run(build_command(self._core, "model"))
         if (script := script_of(self._core, model, target)) is not None and script.type == SCRIPT:
             return self._node_command(script, of_target(target), target)
+        if script is not None and script.type == EMULATED and self._core.firmware is not None:
+            return self._built("build") or self._core.firmware.debug_emulated()
         if model is None:
             return NO_BUILD_FOLDER
         executable = executable_path(model, target)
@@ -286,9 +288,10 @@ class DebugPlugin:
     def attach(
         self, adapter: Debugger, launch: dict, title: str, again: str, env: dict[str, str] | None = None, chip: Chip | str | None = None
     ) -> Callable[[], None]:
-        """Debug a program that is on a board. `again`: the command that starts over. `chip`: its registers, or why they are not known.
+        """Debug a program that is on a board. `again`: the command that starts over ("": what did it last time). `chip`: its registers, or why they are not known.
         Returns what ends this session, and no other."""
-        self._again = functools.partial(self._ask_again, again)
+        if again:
+            self._again = functools.partial(self._ask_again, again)
         self._begin(adapter, launch, self._core.workspace.root, title, env=env, on_board=True, chip=chip)
         return self._session.stop
 

@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from prism import icons
 
-from candide.plugins.build_model import EMULATED, GOAL, PROGRAMS_AND_LIBRARIES, BuildModel, Target, shown_path
+from candide.plugins.build_model import GOAL, PROGRAMS_AND_LIBRARIES, BuildModel, Target, shown_path
 from candide.ui import panel_icons
 
 BUILD, RUN, DEBUG, SHOW, LINKS, COPY = "Build", "Run", "Debug", "Go to Its Build File", "What It Uses and What Uses It\u2026", "Copy Its Name"
@@ -69,7 +69,7 @@ class TargetsTree:
         target = self.target(node)
         if target is None:
             return None
-        return [BUILD, *([RUN] if target.runs else []), *([DEBUG] if target.runs and target.type not in ("benchmark", EMULATED) else []), *([SHOW, LINKS] if target.declared else []), COPY]
+        return [BUILD, *([RUN] if target.runs else []), *([DEBUG] if target.runs and target.type != "benchmark" else []), *([SHOW, LINKS] if target.declared else []), COPY]
 
     def activate(self, node: int) -> None:
         """A script runs, a program or a library is built, a source file opens."""

@@ -103,6 +103,17 @@ def test_the_server_that_a_debugger_started_in_a_session_of_its_own_ends_with_it
     assert not started.is_running() or started.status() == psutil.STATUS_ZOMBIE
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="there, what it starts is in its job")
+def test_what_that_server_started_ends_too(tmp_path):
+    """A shell between gdb and the emulator ends at the first signal, and leaves the emulator to itself."""
+    adapter = "import subprocess, time; subprocess.Popen(['sh', '-c', 'sleep 60 | cat'], start_new_session=True); time.sleep(60)"
+    client = DapClient([sys.executable, "-c", adapter], tmp_path, None, lambda *_: None, lambda: None)
+    below = lambda: psutil.Process(client.process.pid).children(recursive=True)
+    wait_for(lambda: len(below()) == 3)
+    started = below()
+    client.close(0.5)
+    assert not [each for each in started if each.is_running() and each.status() != psutil.STATUS_ZOMBIE]
+
 
 def test_the_client_closing_ends_the_adapter(tmp_path):
     client = DapClient(FAKE, tmp_path, None, lambda *_: None, lambda: None)

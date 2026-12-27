@@ -519,6 +519,7 @@ add_executable(zephyr_final ${CMAKE_BINARY_DIR}/main.c)
 set_target_properties(zephyr_final PROPERTIES OUTPUT_NAME zephyr SUFFIX .elf RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/zephyr)
 if(BOARD MATCHES "^qemu_")
   add_custom_target(run_qemu COMMAND ${CMAKE_COMMAND} -E echo "Hello from the emulator" DEPENDS zephyr_final USES_TERMINAL)
+  add_custom_target(debugserver_qemu COMMAND qemu-system-arm -nographic -S -gdb tcp::1234 -kernel ${CMAKE_BINARY_DIR}/zephyr/zephyr.elf DEPENDS zephyr_final USES_TERMINAL)
 endif()
 """
 
@@ -659,7 +660,7 @@ def test_a_zephyr_program_for_this_computer_is_run_as_any_other(tmp_path, zephyr
 
 
 @pytest.mark.skipif(not shutil.which("cmake"), reason="no CMake")
-def test_a_zephyr_program_for_an_emulated_board_runs_in_the_emulator(tmp_path, zephyr_base):
+def test_a_zephyr_program_for_an_emulated_board_runs_in_the_emulator(tmp_path, zephyr_base, monkeypatch):
     core = opened(make_application(tmp_path / "blink"), cmake)
     core.add_teardown(run.activate(core) or (lambda: None))
     core.commands.run("mcu.build_for", board="qemu_cortex_m3")
@@ -667,6 +668,15 @@ def test_a_zephyr_program_for_an_emulated_board_runs_in_the_emulator(tmp_path, z
     assert target.runs and target.type == "emulated program"
     core.commands.run("run.target", target="run_qemu")
     assert "Hello from the emulator" in "\n".join(core.output.last("run")[1])
+    core.add_teardown(debug.activate(core) or (lambda: None))
+    started = []
+    monkeypatch.setattr(core, "attach_debugger", lambda *said: started.append(said) or (lambda: None))
+    monkeypatch.setattr(mcu.zephyr_emulator, "gdb", lambda _cache, program, _outside: str(program))
+    assert core.commands.run("debug.target", target="run_qemu") is None
+    ((adapter, launch, title, again, _environment),) = started
+    program = core.workspace.root / "build/zephyr/zephyr.elf"
+    assert program.is_file() and adapter.command[0] == str(program) and launch["program"] == str(program)
+    assert "-gdb stdio" in launch["target"] and title.startswith("Debugging in the emulator of ") and again == ""
     with (core.workspace.root / "CMakeLists.txt").open("a") as written:
         written.write('message(FATAL_ERROR "no such thing")\n')
     assert core.commands.run("run.target", target="run_qemu").startswith("Not started")

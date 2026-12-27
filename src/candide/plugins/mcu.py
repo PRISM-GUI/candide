@@ -26,7 +26,7 @@ from candide.core.programs import find
 from candide.core.setup import Check, Page, Typed, install, package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
-from candide.plugins import esp_idf, pico_sdk, zephyr
+from candide.plugins import esp_idf, pico_sdk, zephyr, zephyr_emulator
 from candide.plugins.cmake import program as cmake_program
 from candide.plugins.firmware import FirmwareError, Memory, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage
 from candide.plugins.fpga_boards import BoardError, usb_rights
@@ -43,6 +43,7 @@ from candide.plugins.stm32_chips import ST_LINKS, chip_board, chip_of_scripts, c
 
 _ARM_COMPILER = "arm-none-eabi-gcc"
 _FIRST_FOLDER = "build"
+_ZEPHYR_PROGRAM = "zephyr/zephyr.elf"  # in the build folder
 _ZEPHYR_FINAL = "zephyr_final"  # Zephyr's own target for the program, whatever the project is called
 _SECONDS = 30
 _SAID_BY = {FILE, "CMakeLists.txt", "sdkconfig", "sdkconfig.defaults"}  # the files a board is read from
@@ -507,6 +508,18 @@ class McuPlugin:
             adapter(gdb), launch(program, serve_argv(openocd, board)), title, "mcu.debug", environment or None, self._registers(board)
         )
         return None
+
+    def debug_emulated(self) -> None:
+        """Zephyr's program, built already, in the emulator of its board: as `debug` on a real one."""
+        self._check_trusted()
+        folder = self._folder()
+        program = folder / _ZEPHYR_PROGRAM
+        if os.name == "nt" or (serve := zephyr_emulator.argv(self._read(folder / "build.ninja") or "")) is None:
+            raise BoardError("this build starts its emulator in a way Candide cannot debug: it can only be run")
+        if (gdb := zephyr_emulator.gdb(self._cmake_cache(), program, [self._root])) is None:
+            raise BoardError("a gdb for this processor, with Python, is not installed: File > Set Up Tools says how to get one for ARM")
+        title = f"Debugging in the emulator of {self._zephyr_title(zephyr.board_of(self._cmake_cache()))}"
+        self._leave_board = self._core.attach_debugger(adapter(gdb), launch(program, serve), title, "", self.environment() or None)
 
     def _registers(self, board: Board) -> Chip | str | None:
         """Those of its chip, by the SVD file the project has for it, else the one Candide fetched for it; or what is wrong with
