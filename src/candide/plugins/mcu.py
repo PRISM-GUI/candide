@@ -66,7 +66,11 @@ def _built_from(core) -> tuple[str, tuple[str, ...]]:
     """The command that builds the project, "" for none, and the folders it can be set up from."""
     root, files = core.workspace.root, core.workspace.files()
     for file, command in _BUILT_BY.items():
-        if sources := ((TOP,) if (root / file).is_file() else sources_of(root, files, file) if command != "make.build" else ()):
+        if command == "make.build":
+            sources = (TOP,) if (root / file).is_file() else ()
+        else:
+            sources = sources_of(root, files, file)
+        if sources:
             return command, sources
     return "", ()
 
@@ -85,7 +89,7 @@ class McuPlugin:
         if not self._builder:
             return False
         if self._sources != (TOP,):
-            return any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.workspace.files())
+            return self._is_zephyr() or any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.workspace.files())
         return (
             (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or self._is_zephyr() or bool(self._own_boards())
             or bool(_CUBE_CHIP.search(self._cube_text()) or self._chip_of_scripts())
@@ -132,14 +136,14 @@ class McuPlugin:
     def _is_for_this_computer(self) -> bool:
         """What is built now, in a project where only some of the folders are for a board."""
         try:
-            return self._sources != (TOP,) and (self._source() is None or self._board() is None)
+            return self._sources != (TOP,) and not self._is_zephyr() and (self._source() is None or self._board() is None)
         except BoardError:
             return False  # said when it is loaded
 
     def _source(self) -> str | None:
         """Of the folders that can be set up, the one the active build folder is made from; None when it is not known."""
-        if self._sources == (TOP,):
-            return TOP
+        if len(self._sources) == 1:
+            return self._sources[0]
         return source_of(self._core.workspace, self._core.workspace.active_build)
 
     @property
@@ -402,12 +406,8 @@ class McuPlugin:
 
     def _zephyr_environment(self) -> dict[str, str]:
         """Zephyr's, with the Python environment's programs first on the PATH; {} when it is not to be found, since CMake may
-        know it by its own registry. Every build asks for it: none runs what a workspace of another user says."""
-        self._check_workspace()
-        return self._found_environment(self._zephyr_install())
-
-    @staticmethod
-    def _found_environment(install: zephyr.Install | None) -> dict[str, str]:
+        know it by its own registry."""
+        install = self._zephyr_install()
         return {} if install is None else zephyr.environment(install, os.environ.get("PATH", os.defpath))
 
     def compilers(self, folder: pathlib.Path) -> list[str]:
@@ -604,11 +604,7 @@ class McuPlugin:
     def _check_trusted(self) -> None:
         if not Trust().trusts(self._root):
             raise BoardError("trust this folder first: building it runs its files")
-        if self._is_zephyr():
-            self._check_workspace()
-
-    def _check_workspace(self) -> None:
-        if why := zephyr.refusal(self._top):
+        if self._is_zephyr() and (why := zephyr.refusal(self._top, self._root)):
             raise BoardError(why)
 
     def _check_loader(self, board: Board | None) -> None:
@@ -694,7 +690,7 @@ class McuPlugin:
     def _zephyr_checks(self, board: Board | None) -> list[Check]:
         """Zephyr itself, what builds its programs, and west, which lists its boards and loads most of them."""
         why, install = f"Builds for the {self._title()}", self._zephyr_install()
-        path = self._found_environment(install).get("PATH", os.defpath)
+        path = self._zephyr_environment().get("PATH", os.defpath)
         checks = [Check("Zephyr", why, "" if install is None else str(install.base), needed=True, fix=Page(zephyr.PAGE))]
         if zephyr.has_sdk() is None and shutil.which(_ARM_COMPILER, path=path) is None:
             checks.append(Check("Zephyr SDK", why, needed=True, fix=Page(zephyr.PAGE)))

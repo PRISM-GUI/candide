@@ -196,7 +196,9 @@ Board panel. They are those of the program as last built: load it again after a 
   where the Visual Studio Code extension puts it, with CMake, `arm-none-eabi-gcc` and `picotool`. `picotool` loads the board: hold BOOTSEL while
   you plug it in the first time; the program made here lets the next ones in without the button. The build also leaves a `.uf2` file, to copy
   to the drive the board shows with BOOTSEL held.
-- **Zephyr**: an application, a `CMakeLists.txt` that asks for Zephyr with `find_package(Zephyr ...)`, built once Zephyr is found: by
+- **Zephyr**: an application, a `CMakeLists.txt` that asks for Zephyr with `find_package(Zephyr ...)`, or a repository made from Zephyr's
+  example-application, whose program is in `app/`. A mistake in `prj.conf` or in an overlay of the devicetree is shown at its line, and so is an
+  option that Zephyr leaves out because something it needs is not on. It is built once Zephyr is found: by
   `ZEPHYR_BASE`, in the west workspace the project is in, or in `~/zephyrproject` as the documentation makes it. "Build > Build for a
   Board…" lists the boards that `west boards` knows, with their processors and revisions and the project's own in its `boards/` folder, and sets a build folder up for the one you pick:
   `build`, or `build-<board>` when `build` is there for another board. For `native_sim`, Zephyr's board that is this computer, "Run" and "Debug"

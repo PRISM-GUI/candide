@@ -159,7 +159,8 @@ Not released yet. It needs prism-gui 0.1.18.
   writes it, and the panel, the code and the tables show it at once. An agent has `debug.set_value` for it.
 - **Zephyr projects** are recognised by their `CMakeLists.txt`. "Build > Build for a Board…" lists the boards Zephyr has, from the one
   it installs and the project's own, sets a build folder up for the one you pick and builds it; a second board gets a folder of its
-  own. Built for `native_sim`, the program is run and debugged as any other. "Build > Load into the Board" writes the program with `west flash`, as the board's maker wants. Zephyr, the Zephyr SDK and
+  own. Built for `native_sim`, the program is run and debugged as any other. A mistake in `prj.conf` or in an overlay is
+  shown at its line, and so is an option that Zephyr silently leaves out. The program may be in `app/`, as in Zephyr's example-application. "Build > Load into the Board" writes the program with `west flash`, as the board's maker wants. Zephyr, the Zephyr SDK and
   `west` are looked for without a shell to prepare, and Set Up Tools says what is missing.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.

@@ -1,4 +1,4 @@
-"""What Meson and CMake say when a build folder cannot be set up: errors at the line of the project's own build files."""
+"""What Meson, CMake and Zephyr say when a build folder cannot be set up: errors at the line of the project's own build files."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from collections.abc import Iterable, Iterator, Sequence
 
 from candide.core.ansi import strip_ansi
 from candide.core.facts import Fact, Location, Position, Range
+from candide.core.files import project_text
 from candide.core.workspace import is_network_path, is_vendored
+from candide.plugins import zephyr_messages
 from candide.plugins.compiler_output import resolve, shown
 
 SOURCE = "configure"
@@ -24,13 +26,13 @@ _HINTS = "Possible reasons include:"
 
 
 def says_where(lines: Iterable[str]) -> bool:
-    return any(_MESON.match(line) or _CMAKE.match(line) for line in map(strip_ansi, lines))
+    return any(_MESON.match(line) or _CMAKE.match(line) or zephyr_messages.is_said(line) for line in map(strip_ansi, lines))
 
 
 def configure_errors(lines: Sequence[str], root: pathlib.Path, folder: pathlib.Path, source: pathlib.Path) -> list[Fact]:
     """`folder`: the build folder, in which ninja asks Meson again. `source`: what it is made from, from where CMake names every file."""
     plain = [strip_ansi(line) for line in lines]
-    found = [*_of_meson(plain, root, folder), *_of_cmake(plain, root, source)]
+    found = [*_of_meson(plain, root, folder), *(_of_zephyr(plain, root, source) or _of_cmake(plain, root, source))]
     return list({(fact.location.path, fact.location.range.start.line, fact.message): fact for fact in found}.values())
 
 
@@ -39,6 +41,17 @@ def _of_meson(lines: list[str], root: pathlib.Path, folder: pathlib.Path) -> Ite
         ran_in = folder if match["file"].startswith("..") else root
         if (path := _own(match["file"], ran_in, root)) is not None:
             yield _error(path, int(match["line"]), int(match["column"]), match["said"])
+
+
+def configure_warnings(lines: Sequence[str], root: pathlib.Path, source: pathlib.Path) -> list[Fact]:
+    """What the project asked for and does not get, in a build folder that is set up all the same."""
+    return _of_zephyr([strip_ansi(line) for line in lines], root, source, zephyr_messages.options_not_taken, "warning")
+
+
+def _of_zephyr(lines: list[str], root: pathlib.Path, source: pathlib.Path, said_by=zephyr_messages.mistakes, severity: str = "error") -> list[Fact]:
+    text_of = lambda file: (project_text(root, {}, path) or "") if (path := _own(file, source, root)) is not None else ""
+    found = ((_own(each.file, source, root), each) for each in said_by(lines, text_of))
+    return [_fact(path, each.line, max(each.column - 1, 0), each.said, severity) for path, each in found if path is not None]
 
 
 def _of_cmake(lines: list[str], root: pathlib.Path, source: pathlib.Path) -> Iterator[Fact]:
@@ -85,5 +98,9 @@ def _own(file: str, base: pathlib.Path, root: pathlib.Path) -> str | None:
 
 
 def _error(path: str, line: int, column: int, said: str) -> Fact:
+    return _fact(path, line, column, said, "error")
+
+
+def _fact(path: str, line: int, column: int, said: str, severity: str) -> Fact:
     at = Position(max(line - 1, 0), column)
-    return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, said or "the build cannot be set up", data={"severity": "error"})
+    return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, said or "the build cannot be set up", data={"severity": severity})

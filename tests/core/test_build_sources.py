@@ -44,6 +44,19 @@ def test_none_when_the_project_is_something_else(tmp_path, other):
     assert _sources(tmp_path, {**BELOW, other: ""}) == ()
 
 
+def test_the_application_of_a_zephyr_module(tmp_path):
+    files = {"zephyr/module.yml": "build:\n  cmake: .\n", "CMakeLists.txt": "add_subdirectory(drivers)\n", "drivers/CMakeLists.txt": "zephyr_library()\n"}
+    for name, text in (files | {"app/CMakeLists.txt": "project(app)\n", "tests/one/CMakeLists.txt": "project(trial)\n"}).items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    listed = ["CMakeLists.txt", "app/CMakeLists.txt", "drivers/CMakeLists.txt", "tests/one/CMakeLists.txt"]
+    assert sources_of(tmp_path, listed, "CMakeLists.txt") == ("app",)
+    assert sources_of(tmp_path, [name for name in listed if name != "app/CMakeLists.txt"], "CMakeLists.txt") == ("tests/one",)
+    assert sources_of(tmp_path, listed[:1], "CMakeLists.txt") == (".",)
+    (tmp_path / "CMakeLists.txt").write_text("project(all)\n")
+    assert sources_of(tmp_path, listed, "CMakeLists.txt") == (".",)
+
+
 def test_what_a_build_folder_is_made_from(tmp_path):
     (tmp_path / "it/pc").mkdir(parents=True)
     assert made_from(tmp_path / "it", (".",), str(tmp_path / "it/pc/..")) == "."

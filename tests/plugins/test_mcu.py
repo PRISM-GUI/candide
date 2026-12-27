@@ -488,6 +488,12 @@ if(NOT BOARD)
   message(FATAL_ERROR "BOARD is not set")
 endif()
 set(CACHED_BOARD ${BOARD} CACHE STRING "the board Zephyr builds for")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/prj.conf)
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/prj.conf unmet REGEX BT_PERIPHERAL)
+if(unmet)
+  message("\nwarning: BT_PERIPHERAL (defined at subsys/bluetooth/Kconfig:68) was assigned the value 'y' but got\nthe value 'n'. See http://x\n")
+endif()
+message("Merged configuration '${CMAKE_CURRENT_SOURCE_DIR}/prj.conf'\nKconfig header saved to 'autoconf.h'")
 if(BOARD MATCHES "^native_sim")
   return()
 endif()
@@ -611,6 +617,27 @@ def test_the_board_that_was_chosen_is_built_when_the_window_is_slow_to_take_its_
     core.close()
 
 
+@pytest.mark.skipif(not shutil.which("cmake"), reason="no CMake")
+def test_a_zephyr_module_is_built_from_its_application(tmp_path, zephyr_base, tools):
+    """As in Zephyr's own example-application: what is at the top is for Zephyr's build to read, and the program is in `app/`."""
+    root = tmp_path / "module"
+    make_application(root / "app")
+    make_application(root / "tests" / "one")
+    Trust().trust(root)
+    (root / "zephyr").mkdir()
+    (root / "zephyr" / "module.yml").write_text("build:\n  cmake: .\n")
+    (root / "CMakeLists.txt").write_text("add_subdirectory(drivers)\n")
+    core = opened(root, cmake)
+    assert core.board.now.title == "Zephyr" and core.firmware.chooses_board()
+    made = core.commands.run("mcu.build_for", board="nrf5340dk")
+    assert made.exit_code == 0, made
+    assert "module/app\n" in _cache(core)
+    assert core.board.now.load == "mcu.load"
+    core.commands.run("mcu.load")
+    assert _asked(core) == ["west flash -d build"]
+    core.close()
+
+
 @pytest.mark.skipif(not shutil.which("cmake") or not shutil.which("cc"), reason="no CMake, or no compiler")
 def test_a_zephyr_program_for_this_computer_is_run_as_any_other(tmp_path, zephyr_base):
     core = opened(make_application(tmp_path / "blink"), cmake)
@@ -625,6 +652,23 @@ def test_a_zephyr_program_for_this_computer_is_run_as_any_other(tmp_path, zephyr
     for command, given in (("cmake.build", {}), ("cmake.setup", {"name": "other", "options": ["BOARD=native_sim"]})):
         with pytest.raises(ValueError, match="of another user"):
             core.commands.run(command, **given)
+    core.close()
+
+
+@pytest.mark.skipif(not shutil.which("cmake"), reason="no CMake")
+def test_an_option_that_zephyr_went_on_without_stays_a_warning_until_it_is_mended(tmp_path, zephyr_base):
+    core = opened(make_application(tmp_path / "blink"), cmake)
+    options, said = core.workspace.root / "prj.conf", "BT_PERIPHERAL was assigned the value 'y' but got the value 'n'."
+    options.write_text("CONFIG_GPIO=y\nCONFIG_BT_PERIPHERAL=y\n")
+    shown = lambda: [(fact.location.path, fact.location.range.start.line, fact.message) for fact in core.facts.all("diagnostic")]
+    core.commands.run("mcu.build_for", board="nrf5340dk")
+    assert shown() == [("prj.conf", 1, said)]
+    core.commands.run("cmake.build")  # nothing is read again
+    assert shown() == [("prj.conf", 1, said)]
+    options.write_text("CONFIG_GPIO=y\n")
+    os.utime(options, (time.time() + 5,) * 2)
+    core.commands.run("cmake.build")
+    assert shown() == []
     core.close()
 
 

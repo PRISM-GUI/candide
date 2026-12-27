@@ -29,7 +29,7 @@ _SCRIPTS = "Scripts" if os.name == "nt" else "bin"
 _CMAKE = "share/zephyr-package/cmake/ZephyrConfig.cmake"
 _SDK_CMAKE = "cmake/Zephyr-sdkConfig.cmake"
 _USUAL_SDK = ("/usr", "/usr/local", "/opt", "", ".local", ".local/opt", "bin")  # where CMake finds a Zephyr SDK alone
-_FIND = re.compile(r"^[^#\n]*find_package\s*\(\s*Zephyr\b", re.MULTILINE)
+_FIND = re.compile(r"^[^#\n]*find_package\s*\(\s*Zephyr\b", re.MULTILINE | re.IGNORECASE)
 _CACHED_BOARD = re.compile(r"^CACHED_BOARD:\w+=(\S+)$", re.MULTILINE)
 _BOARD = re.compile(r"\w[\w.-]*(?:@[\w.-]+)?(?:/[\w.-]+)*")
 _LISTED = "\t".join(("{name}", "{full_name}", "{qualifiers}", "{revisions}", "{revision_default}"))
@@ -73,12 +73,11 @@ def workspace_of(root: str | pathlib.Path) -> pathlib.Path | None:
     return found if found is not None and _is_the_users(found) and _is_the_users(found / _WORKSPACE) else None
 
 
-def refusal(root: str | pathlib.Path) -> str:
-    """Why nothing of the application in `root` is run: `west` would use a workspace that is another user's. "" when it may be."""
-    found = _nearest_workspace(pathlib.Path(root))
-    if found is None or workspace_of(root) is not None:
-        return ""
-    return f"{found} holds a west workspace of another user, or that anybody can write in: what it says would be run"
+def refusal(*folders: pathlib.Path) -> str:
+    """Why nothing is run for the application in these folders: `west`, started in one, would use a workspace that is another user's."""
+    others = (_nearest_workspace(folder) for folder in folders if workspace_of(folder) is None)
+    found = next(filter(None, others), None)
+    return "" if found is None else f"{found} holds a west workspace of another user, or that anybody can write in: what it says would be run"
 
 
 def _nearest_workspace(folder: pathlib.Path) -> pathlib.Path | None:

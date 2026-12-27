@@ -13,11 +13,12 @@ from candide.core.memory_checks import folder_of, sanitizer
 from candide.plugins.build_model import BuildModel, option_text
 from candide.plugins.build_plugin import BuildPlugin
 from candide.plugins.clang_tidy_check import ClangTidyCheck
-from candide.plugins.configure_messages import SOURCE as CONFIGURE_SOURCE, configure_errors
+from candide.plugins.configure_messages import SOURCE as CONFIGURE_SOURCE, configure_errors, configure_warnings
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.setup_choices import SetupChoices, asks_for
 from candide.plugins.stack_depth import StackDepth
 from candide.plugins.target_links import Links, links_of
+from candide.plugins.zephyr_messages import has_read_options
 
 _MADE = re.compile(r"^(?:Created |CPack: - package: )(.+?)(?: generated\.)?$")
 
@@ -53,6 +54,9 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
         """What is wrong in the build files, until a command that needs them works."""
         root = self._core.workspace.root
         found = configure_errors(finished.lines, root, folder, root / source) if finished.exit_code else []
+        found = found or configure_warnings(finished.lines, root, root / source)
+        if not found and not has_read_options(finished.lines):
+            found = [fact for fact in self._core.facts.all("diagnostic") if fact.source == CONFIGURE_SOURCE and fact.data["severity"] == "warning"]
         if found or finished.exit_code == 0:
             self._replace_facts(CONFIGURE_SOURCE, found)
 

@@ -1,6 +1,6 @@
 """Errors of a build that cannot be set up, as Meson 1.11 and CMake 4.3 really say them."""
 
-from candide.plugins.configure_messages import configure_errors, says_where
+from candide.plugins.configure_messages import configure_errors, configure_warnings, says_where
 
 MODULE = """\
 CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:290 (message):
@@ -114,3 +114,80 @@ def test_what_a_function_of_the_project_was_given_is_told_where_it_is_called(tmp
     assert (path, line) == ("cmake/deps.cmake", 7) and said.endswith('Reason given by package: Failed to find required Qt component "Core5Compat".')
     own_mistake = LINKS.replace("(target_link_libraries)", "(set_target_properties)")
     assert _said(tmp_path, own_mistake)[0][:2] == ("cmake/Api.cmake", 322)
+
+
+ZEPHYR_GAVE_UP = """\
+error: Aborting due to Kconfig warnings
+
+Parsing /home/me/zephyr/Kconfig
+Loaded configuration '/home/me/zephyr/boards/st/nucleo_f446re/nucleo_f446re_defconfig'
+Merged configuration '{root}/prj.conf'
+CMake Error at /home/me/zephyr/cmake/modules/kconfig.cmake:496 (message):
+  command failed with return code: 1
+Call Stack (most recent call first):
+  /home/me/zephyr/share/zephyr-package/cmake/ZephyrConfig.cmake:83 (include_boilerplate)
+  CMakeLists.txt:4 (find_package)
+"""
+ZEPHYR_TREE = """\
+-- Found devicetree overlay: {root}/boards/nucleo_f446re.overlay
+devicetree error: {said}
+CMake Error at /home/me/zephyr/cmake/modules/dts.cmake:333 (execute_process):
+  execute_process failed command indexes:
+
+    1: "Child return code: 1"
+
+Call Stack (most recent call first):
+  CMakeLists.txt:4 (find_package)
+"""
+
+
+def _application(root):
+    (root / "boards").mkdir()
+    (root / "CMakeLists.txt").write_text("\n" * 5)
+    (root / "prj.conf").write_text("CONFIG_GPIO=y\nCONFIG_GPIOO=y\nCONFIG_MAIN_STACK_SIZE=1024\nCONFIG_MAIN_STACK_SIZE=abc\n")
+    (root / "boards" / "nucleo_f446re.overlay").write_text("/ {\n\taliases {\n\t\tled9 = &no_such;\n\t};\n};\n&usart2 { my-speed = <3>; };\n")
+    return root
+
+
+def test_an_option_of_zephyr_that_does_not_exist_is_said_at_its_line(tmp_path):
+    root = _application(tmp_path)
+    said = f"{root}/prj.conf:2: warning: attempt to assign the value 'y' to the undefined symbol GPIOO\n\n" + ZEPHYR_GAVE_UP.format(root=root)
+    assert _said(root, said) == [("prj.conf", 2, 0, "attempt to assign the value 'y' to the undefined symbol GPIOO")]
+
+
+def test_an_option_of_zephyr_that_was_not_taken_is_said_at_the_line_that_counts(tmp_path):
+    root = _application(tmp_path)
+    invalid = "warning: the value 'abc' is invalid for MAIN_STACK_SIZE (defined at soc/a/Kconfig:10, kernel/Kconfig:150), which has type int -- assignment ignored"
+    unmet = "warning: GPIO (defined at drivers/gpio/Kconfig:9) was assigned the value 'y' but got the value 'n'. Check these unsatisfied dependencies: X (=n)."
+    assert _said(root, f"{invalid}\n\n{unmet}\n\n" + ZEPHYR_GAVE_UP.format(root=root)) == [
+        ("prj.conf", 4, 0, "the value 'abc' is invalid for MAIN_STACK_SIZE, which has type int -- assignment ignored"),
+        ("prj.conf", 1, 0, "GPIO was assigned the value 'y' but got the value 'n'. Check these unsatisfied dependencies: X (=n)."),
+    ]
+
+
+def test_an_option_that_zephyr_went_on_without_is_a_warning_at_its_line(tmp_path):
+    root = _application(tmp_path)
+    (root / "prj.conf").write_text("CONFIG_GPIO=y\nCONFIG_BT_PERIPHERAL=y\n")
+    lines = f"""\
+warning: BT_PERIPHERAL (defined at subsys/bluetooth/Kconfig:68) was assigned the value 'y' but got
+the value 'n'. Check these unsatisfied dependencies: BT_HCI (=n), BT (=n). See
+http://docs.zephyrproject.org/latest/kconfig.html#CONFIG_BT_PERIPHERAL and/or look up BT_PERIPHERAL
+in the menuconfig/guiconfig interface.
+
+Merged configuration '{root}/prj.conf'""".splitlines()
+    (fact,) = configure_warnings(lines, root, root)
+    assert (fact.location.path, fact.location.range.start.line, fact.data["severity"]) == ("prj.conf", 1, "warning")
+    assert fact.message == "BT_PERIPHERAL was assigned the value 'y' but got the value 'n'. Check these unsatisfied dependencies: BT_HCI (=n), BT (=n)."
+    assert configure_errors(lines, root, root / "b", root) == []
+
+
+def test_a_mistake_in_the_overlay_of_the_devicetree_is_said_at_its_line(tmp_path):
+    root = _application(tmp_path)
+    tree = lambda said: _said(root, ZEPHYR_TREE.format(root=root, said=said))
+    overlay = "boards/nucleo_f446re.overlay"
+    assert tree(f"{root}/{overlay}:4 (column 2): parse error: expected ';' or ','") == [(overlay, 4, 1, "parse error: expected ';' or ','")]
+    assert tree("/aliases: undefined node label 'no_such'") == [(overlay, 3, 0, "/aliases: undefined node label 'no_such'")]
+    undeclared = "'my-speed' appears in /soc/serial@40004400 in /b/zephyr/zephyr.dts.pre, but is not declared in 'properties:' in /home/me/zephyr/dts/st,stm32-usart.yaml"
+    assert tree(undeclared) == [(overlay, 6, 0, undeclared)]
+    assert [each[:2] for each in tree("a thing of the board that no line names")] == [("CMakeLists.txt", 4)]  # what CMake says
+    assert says_where(["devicetree error: x"])

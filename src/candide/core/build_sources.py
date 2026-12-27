@@ -21,15 +21,28 @@ TOP = "."
 _HARDWARE = (".v", ".sv", ".vhd", ".vhdl")  # a design; what is below simulates it
 _IS_A_PROJECT = re.compile(r"^[ \t]*project[ \t]*\(", re.MULTILINE | re.IGNORECASE)
 _DEEPEST = 2
+_TRIALS = ("tests/", "samples/")  # of a Zephyr module: programs of their own, built only when it has no other
 _MOST = 40
 
 
 def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[str, ...]:
     """By their paths in the project; `file` is "meson.build" or "CMakeLists.txt". Not another repository's checkout."""
+    if _is_a_module_of_zephyr(root, file):
+        below = _projects_below(root, files, file)
+        return tuple(folder for folder in below if not folder.startswith(_TRIALS)) or below or (TOP,)
     if (root / file).is_file():
         return (TOP,)
     if any((root / other).is_file() for other in PROJECT_FILES) or any(path.endswith((*_HARDWARE, ".ino")) for path in files):
         return ()
+    return _projects_below(root, files, file)
+
+
+def _is_a_module_of_zephyr(root: pathlib.Path, file: str) -> bool:
+    """The usual repository of a Zephyr application: Zephyr's own build reads the file at the top, and what is built is in `app/`."""
+    return file == "CMakeLists.txt" and (root / "zephyr" / "module.yml").is_file() and (root / file).is_file() and not _is_a_project(root, TOP, file)
+
+
+def _projects_below(root: pathlib.Path, files: Collection[str], file: str) -> tuple[str, ...]:
     found: list[str] = []
     apart = Trust().needs_its_own(root)
     for folder in filterfalse(apart, _folders_with(files, file)):

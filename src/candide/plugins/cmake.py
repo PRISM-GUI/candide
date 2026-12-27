@@ -228,9 +228,12 @@ class CMakePlugin(SetUpPlugin):
             self.select(made)
         return result_of(finished, command=" ".join(argv))
 
-    def _check_workspace(self, source: pathlib.Path) -> None:
-        if zephyr.is_zephyr(self._core.runner.read_text(source / "CMakeLists.txt") or "") and (why := zephyr.refusal(source)):
+    def _environment(self) -> dict[str, str]:
+        """Every command asks for it: none runs what a west workspace of another user says."""
+        applications = [folder for source in self.sources() if zephyr.is_zephyr(self._core.runner.read_text((folder := self._root / source) / _FILE) or "")]
+        if applications and (why := zephyr.refusal(self._root, *applications)):
             raise ValueError(why)
+        return super()._environment()
 
     def setup(
         self,
@@ -249,7 +252,6 @@ class CMakePlugin(SetUpPlugin):
         folder = (self._root / name).resolve()
         if folder == self._root.resolve() or not folder.is_relative_to(self._root.resolve()):
             raise ValueError("a build folder goes in a folder of its own in the project")
-        self._check_workspace(self._root / source)
         kind = _BUILD_TYPES.get(buildtype, buildtype)
         argv = [program("cmake"), "-S", source, "-B", name, *_ninja(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
         argv += [f"-DCMAKE_BUILD_TYPE={kind}"] if kind else []
