@@ -52,6 +52,21 @@ __import__("debugpy.server.api", fromlist=["pydevd"]).pydevd.stoptrace()
 """
 _BUILT = os.environ.get("CANDIDE_BUILT", "")
 _IMPORTS_BUILT = _OURS + "(lambda path, built: path.__setitem__(slice(None), [*built, *(each for each in path if each not in built)]))(__import__('sys').path, %r)"
+# Qt's pictures show as such, not as <PySide6.QtGui.QPixmap object at 0x...>. Told by name: nothing of Qt is imported.
+_QT_PICTURES = _OURS + """\
+def _candide(formatter):
+    def draw(picture):
+        core = __import__(type(picture).__module__.rsplit(".", 1)[0] + ".QtCore", fromlist=["QBuffer"])
+        data = core.QByteArray()
+        buffer = core.QBuffer(data)
+        buffer.open(getattr(core.QIODevice, "OpenModeFlag", core.QIODevice).WriteOnly)
+        return data.data() if picture.save(buffer, "PNG") else None
+    for binding in ("PySide6", "PyQt6", "PySide2", "PyQt5"):
+        for name in ("QImage", "QPixmap"):
+            formatter.for_type_by_name(binding + ".QtGui", name, draw)
+_candide(get_ipython().display_formatter.formatters["image/png"])
+del _candide
+"""
 _NOTED = '__import__("sys").modules["candide_sampler"].end_here()'
 _OUTPUTS = {
     "stream": ("name", "text"),
@@ -159,6 +174,8 @@ class _Conversation:
 
     def go_on(self):
         try:
+            if self._can_note:
+                self._aside(_QT_PICTURES)
             if _BUILT and self._can_note:
                 self._aside(_IMPORTS_BUILT % [folder for folder in _BUILT.split(os.pathsep) if folder])
             while self._manager.is_alive():

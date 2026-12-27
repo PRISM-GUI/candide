@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import pathlib
@@ -236,7 +237,10 @@ class Client:
     def wait_for_ready(self, timeout=None): print("noise on the output")
     def get_stdin_msg(self, timeout): return self.stdin.get_nowait()
     def input(self, text): self.io.put({"msg_type": "stream", "parent_header": {"msg_id": "1"}, "content": {"name": "stdout", "text": text}}); self.shell.put({"parent_header": {"msg_id": "1"}})
-    def execute(self, code, allow_stdin=None):
+    def execute(self, code, allow_stdin=None, silent=False, **_):
+        if silent:  # what is no cell
+            self.shell.put({"parent_header": {"msg_id": "aside"}, "content": {"status": "ok"}})
+            return "aside"
         assert allow_stdin
         self.n += 1
         me = {"msg_id": str(self.n)}
@@ -375,6 +379,21 @@ def test_a_real_kernel(real):
     window.session.interrupt()
     window.until(lambda: not window.session.busy)
     assert slow["outputs"][0]["ename"] == "KeyboardInterrupt"
+
+
+def test_a_real_kernel_shows_the_pictures_of_qt(real):
+    window = real
+    has_qt, image, empty, names = _cells(
+        "try:\n    from PySide6.QtGui import QImage\nexcept ImportError:\n    print('none')",
+        "picture = QImage(3, 2, QImage.Format.Format_RGB32)\npicture.fill(255)\npicture", "QImage()", "'_candide' in globals()",
+    )
+    window.run(has_qt)
+    if has_qt["outputs"]:
+        pytest.skip("the kernel has no PySide6")
+    window.run(image, empty, names)
+    assert base64.b64decode("".join(image["outputs"][0]["data"]["image/png"]))[:8] == b"\x89PNG\r\n\x1a\n"
+    assert list(empty["outputs"][0]["data"]) == ["text/plain"]  # nothing to draw
+    assert names["outputs"][0]["data"]["text/plain"] == ["False"]
 
 
 def test_a_real_kernel_imports_the_package_that_was_built_before_its_sources(tmp_path, monkeypatch):
