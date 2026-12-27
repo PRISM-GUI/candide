@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import pathlib
+import re
 import socket
 import subprocess
+import tempfile
 from typing import NamedTuple
 
 from candide.core import images, programs, setup
@@ -22,8 +24,7 @@ SOURCE = "image"
 _LANGUAGE = "dockerfile"
 _NONE = "Neither podman nor docker is installed: File > Set Up Tools says how to get one"
 _WHY = "Makes container images from the project's Dockerfiles"
-_MARK = "candide:"
-_ASKED = _MARK + " {{.Id}} {{json .Config.ExposedPorts}}"
+_ID = re.compile(r"(?:sha256:)?[0-9a-f]{12,64}")
 _ANSWER_SECONDS = 20.0
 
 
@@ -56,14 +57,20 @@ class ImagesPlugin:
         if (text := self._core.runner.read_text(file)) is None:
             return f"{path} cannot be read"
         name, context = images.name_of(path, self._root.resolve().name), images.context_of(self._root, path, text)
-        argv = [program, "build", "-f", str(file), "-t", name, str(context)]
-        finished = self._core.programs.run(Program(argv, self._root, {}))
+        with tempfile.TemporaryDirectory(prefix="candide-image-") as folder:
+            said = pathlib.Path(folder) / "id"
+            argv = [program, "build", "-f", str(file), "-t", name, "--iidfile", str(said), str(context)]
+            finished = self._core.programs.run(Program(argv, self._root, {}))
+            id = (self._core.runner.read_text(said) or "").strip()
         ok = finished.exit_code == 0 and not finished.cancelled
         wrong = None if ok or finished.cancelled else images.wrong([strip_ansi(line) for line in finished.lines], text)
         self._core.facts.replace(SOURCE, path, [] if wrong is None else [_fact(path, wrong)])
-        if ok:
-            self._made[path, CALLER.get() is not None] = self._now_made(program, name)
-        if ok and CALLER.get() is None:  # an agent's image is not the user's to run
+        by_agent, known = CALLER.get() is not None, ok and _ID.fullmatch(id) is not None
+        if known:
+            self._made[path, by_agent] = _Made(program, name, id, self._ports_of(program, id))
+        elif ok:
+            self._made.pop((path, by_agent), None)  # it says not which one it made: another must not be run for it
+        if known and not by_agent:  # an agent's image is not the user's to run
             for told in tuple(self._core.made_images):
                 told(path)
         return f"The image {name} is made" if ok else f"{path}: {exit_line(finished)}"
@@ -86,11 +93,10 @@ class ImagesPlugin:
             self._remove(program, container)
         return exit_line(finished)
 
-    def _now_made(self, program: str, name: str) -> _Made:
-        """Its ports are asked of it: the base it was made from has some too. What the program warns of beside its answer is passed over."""
-        said = self._answered([program, "image", "inspect", "--format", _ASKED, name])
-        told = next((line.split(maxsplit=2)[1:] for line in said if line.startswith(_MARK)), [name, ""])
-        return _Made(program, name, told[0], images.ports_of(told[1]))
+    def _ports_of(self, program: str, id: str) -> list[images.Port]:
+        """Asked of the image: the base it was made from has some too. What the program warns of beside its answer is passed over."""
+        said = self._answered([program, "image", "inspect", "--format", "{{json .Config.ExposedPorts}}", id])
+        return images.ports_of(next((line for line in said if line.startswith("{")), ""))
 
     def _remove(self, program: str, container: str) -> None:
         """Stop ended podman's client by a signal, which a program that is process 1 in the container may ignore: the container is taken

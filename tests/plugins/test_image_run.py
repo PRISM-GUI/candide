@@ -24,6 +24,9 @@ if sys.argv[1] == "build":
         print("STEP 2/2: COPY nothere /")
         print('Error: building at STEP "COPY nothere /": no such file or directory')
         sys.exit(125)
+    if not here("silent").exists():
+        said = here("id").read_text() if here("id").exists() else "sha256:" + "1a2b" * 16
+        pathlib.Path(sys.argv[sys.argv.index("--iidfile") + 1]).write_text(said)
 elif sys.argv[1] == "image":
     made = here("exposed").exists()
     print(here("exposed").read_text() if made else "Error: mango: image not known")
@@ -33,12 +36,15 @@ elif sys.argv[1] == "run" and here("hold").exists():
 """
 
 
+ID = "sha256:" + "1a2b" * 16
+
+
 @pytest.fixture
 def bin(tmp_path, monkeypatch):
     folder = tmp_path / "bin"
     folder.mkdir()
     write_program(folder, "podman", PODMAN)
-    (folder / "exposed").write_text('candide: 1a2b {"80/tcp":{}}')
+    (folder / "exposed").write_text('{"80/tcp":{}}')
     monkeypatch.setenv("PATH", str(folder))
     return folder
 
@@ -82,7 +88,7 @@ def test_the_image_is_run_with_the_ports_it_exposes(tmp_path, bin, monkeypatch):
         ran = asked(bin)[2]
         assert re.fullmatch(r"candide-mango-[0-9a-f]{8}", ran[3]) is not None
         assert ran[:4] == ["run", "--rm", "--name", ran[3]]
-        assert ran[4:] == ["-p", "127.0.0.1:8080:80", "--pull=never", "1a2b"]
+        assert ran[4:] == ["-p", "127.0.0.1:8080:80", "--pull=never", ID]
         assert "Port 80 of the image answers at http://127.0.0.1:8080" in core.output.last(run.RUN_CHANNEL)[1]
         assert core.programs.cancel_running()
         assert running.result(30) == "stopped"
@@ -109,11 +115,11 @@ def test_stop_takes_the_container_away(tmp_path, bin, monkeypatch):
 def test_a_run_that_ends_by_itself_takes_nothing_away(tmp_path, bin, monkeypatch):
     monkeypatch.setattr(images, "_free", lambda _port: True)
     core = opened(tmp_path)
-    (bin / "exposed").write_text('candide: 1a2b {"8080-8081/tcp":{}}')
+    (bin / "exposed").write_text('{"8080-8081/tcp":{}}')
     try:
         core.commands.run("image.build", path="docker/Dockerfile")
         assert core.commands.run("image.run", path="docker/Dockerfile") == "exited with code 0"
-        assert asked(bin)[2][4:] == ["-p", "127.0.0.1:8080:8080", "-p", "127.0.0.1:8081:8081", "--pull=never", "1a2b"]
+        assert asked(bin)[2][4:] == ["-p", "127.0.0.1:8080:8080", "-p", "127.0.0.1:8081:8081", "--pull=never", ID]
         assert len(asked(bin)) == 3  # nothing else ran
         lines = core.output.last(run.RUN_CHANNEL)[1]
         assert [line for line in lines if line.startswith("Port ")] == [
@@ -138,17 +144,29 @@ def test_the_user_never_runs_the_image_an_agent_made_since(tmp_path, bin, monkey
     core = opened(tmp_path)
     try:
         core.commands.run("image.build", path="docker/Dockerfile")
-        (bin / "exposed").write_text("candide: 3c4d null")
+        (bin / "id").write_text("sha256:" + "3c4d" * 16)
         as_agent(core, "image.build", path="docker/Dockerfile")
         core.commands.run("image.run", path="docker/Dockerfile")
-        assert asked(bin)[-1][0] == "run" and asked(bin)[-1][-1] == "1a2b"
+        assert asked(bin)[-1][0] == "run" and asked(bin)[-1][-1] == ID
+    finally:
+        core.close()
+
+
+def test_an_image_whose_id_is_not_said_is_not_run(tmp_path, bin):
+    """Its name may be that of another one by then."""
+    core = opened(tmp_path)
+    try:
+        core.commands.run("image.build", path="docker/Dockerfile")
+        (bin / "silent").write_text("")
+        assert core.commands.run("image.build", path="docker/Dockerfile") == "The image mango is made"
+        assert core.commands.run("image.run", path="docker/Dockerfile") == "No image was made of docker/Dockerfile yet: Run File makes it"
     finally:
         core.close()
 
 
 def test_what_podman_warns_of_does_not_hide_the_ports(tmp_path, bin, monkeypatch):
     monkeypatch.setattr(images, "_free", lambda _port: True)
-    (bin / "exposed").write_text('time="2026" level=warning msg="something"\ncandide: 1a2b {"80/tcp":{}}')
+    (bin / "exposed").write_text('time="2026" level=warning msg="something"\n{"80/tcp":{}}')
     core = opened(tmp_path)
     try:
         core.commands.run("image.build", path="docker/Dockerfile")

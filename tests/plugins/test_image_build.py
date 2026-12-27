@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake progra
 PODMAN = """import json, pathlib, sys
 if sys.argv[1] != "build":
     sys.exit(0)
-pathlib.Path(__file__).with_name("asked").write_text(json.dumps(sys.argv[1:]))
+pathlib.Path(__file__).with_name("asked").write_text(json.dumps([word for word in sys.argv[1:] if not word.endswith("/id")]))
 if "nothere" in pathlib.Path(sys.argv[3]).read_text():
     print("STEP 2/2: COPY nothere /")
     print('Error: building at STEP "COPY nothere /": no such file or directory')
@@ -55,7 +55,7 @@ def test_run_file_makes_the_image_and_a_step_that_fails_is_on_its_line(tmp_path,
     root = core.workspace.root
     try:
         assert core.commands.run("run.file", path="docker/Dockerfile") == "The image mango is made"
-        assert json.loads((bin / "asked").read_text()) == ["build", "-f", str(root / "docker/Dockerfile"), "-t", "mango", str(root)]
+        assert json.loads((bin / "asked").read_text()) == ["build", "-f", str(root / "docker/Dockerfile"), "-t", "mango", "--iidfile", str(root)]
         (root / "docker/Dockerfile").write_text("FROM scratch\nCOPY nothere /\n")
         assert core.commands.run("run.again").startswith("docker/Dockerfile: ")
         assert _problems(core) == [("docker/Dockerfile", 1, "no such file or directory")]
