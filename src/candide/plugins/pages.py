@@ -15,6 +15,7 @@ from candide.plugins.run import Program, exit_line
 
 _LANGUAGE = "html"
 _KEY = "page"  # the program that serves a page, which goes on beside the user's own
+_SERVER = "candide.core.page_server"
 _NO_BROWSER = "--no-browser"
 
 
@@ -35,9 +36,14 @@ class PagesPlugin:
         return f"{path} is no longer served" if finished.cancelled else exit_line(finished)
 
 
+def opens_the_browser(title: str) -> bool:
+    """Whether a run of this title serves a page that is open in the browser already."""
+    return f" -m {_SERVER} " in title and not title.endswith(_NO_BROWSER)
+
+
 def argv_of(root: pathlib.Path, path: str) -> list[str]:
     """What serves the page: Candide's own Python, which opens no browser when an agent asked for it."""
-    return [sys.executable, "-P", "-m", "candide.core.page_server", str(root), path, *([_NO_BROWSER] if CALLER.get() is not None else [])]
+    return [sys.executable, "-P", "-m", _SERVER, str(root), path, *([_NO_BROWSER] if CALLER.get() is not None else [])]
 
 
 def activate(core: Core) -> None:

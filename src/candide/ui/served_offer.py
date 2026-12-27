@@ -11,6 +11,7 @@ import webbrowser
 from urllib.parse import urlsplit
 
 from candide.core.served_pages import address_in, shown
+from candide.plugins.pages import opens_the_browser
 from candide.plugins.run import RUN_CHANNEL
 from candide.ui.offers import Offer
 
@@ -31,7 +32,7 @@ class ServedOffer:
         """On the thread that prints: only what matters goes on to the window's."""
         if event.channel != RUN_CHANNEL:
             return
-        if event.kind == "start":
+        if event.kind == "start" and not opens_the_browser(event.title):
             self.w._post(lambda: self._running.setdefault(event.run, set()))
         elif event.kind == "finish":
             self.w._post(lambda: self._ended(event.run))

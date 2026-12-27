@@ -48,7 +48,7 @@ then in those above it: `docker/Dockerfile` that copies `src` is built from the 
 When a step fails, the reason is on its line.
 
 "Run File" on an HTML page serves it on this computer and opens it in the browser, in a folder you trust. The page's modules and its `fetch` work there, as on
-a web site: it reads the files of the project around it, and no other site may; other users of the same computer could. When you save the page or a file it uses, it shows itself again. Stop ends it.
+a web site: it reads the files of the project around it, and no other site may, nor another user of the computer: the address the Run panel shows has the key. When you save the page or a file it uses, it shows itself again. Stop ends it.
 
 "Run File" (Ctrl+Shift+F10) on a `.tex` or `.bib` file makes the PDF of its paper, in a folder you trust, and shows it beside the text. "Run Again" makes
 it again; the pages stay where you were. What is wrong is in Problems, on its line.

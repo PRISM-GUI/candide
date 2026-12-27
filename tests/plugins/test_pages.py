@@ -57,8 +57,11 @@ def _address(core, path):
     raise AssertionError(f"{path} was never served: {core.output.last('run')}")
 
 
+_browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+
+
 def _read(address):
-    with urllib.request.urlopen(address, timeout=SECONDS) as answer:
+    with _browser.open(address, timeout=SECONDS) as answer:
         return answer.status, answer.read()
 
 
@@ -83,6 +86,12 @@ def test_stop_ends_the_page_and_its_address_answers_no_more(core, as_agent):
     assert not thread.is_alive()
     with pytest.raises(OSError):
         _read(address)
+
+
+def test_the_window_offers_to_open_only_what_is_not_open_yet():
+    ran = "/usr/bin/python -P -m candide.core.page_server /home/a/site index.html"
+    assert pages.opens_the_browser(ran) and not pages.opens_the_browser(f"{ran} --no-browser")
+    assert not pages.opens_the_browser("python -m http.server")
 
 
 def test_a_second_page_takes_the_place_of_the_first(core, as_agent):

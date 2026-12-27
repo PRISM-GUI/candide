@@ -82,11 +82,16 @@ def _ask(server, address, method="GET", headers=None):
     """What the server answers an address, as a browser of this computer would be told it."""
     connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=20)
     try:
-        connection.request(method, address, headers=headers or {})
+        connection.request(method, address, headers={**_kept(server), **(headers or {})})
         answer = connection.getresponse()
         return answer.status, dict(answer.getheaders()), answer.read()
     finally:
         connection.close()
+
+
+def _kept(server):
+    """The cookie a browser that was let in sends."""
+    return {"Cookie": f"other=1; candide-{server.port}={server.keys.lasting}"}
 
 
 def _since(body):
@@ -261,7 +266,7 @@ def test_a_browser_that_leaves_before_the_answer_says_nothing(served, project, c
     (project / "large.bin").write_bytes(bytes(20_000_000))
     with socket.create_connection(("127.0.0.1", served.port)) as leaving:
         leaving.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-        leaving.sendall(f"GET /large.bin HTTP/1.1\r\nHost: 127.0.0.1:{served.port}\r\n\r\n".encode())
+        leaving.sendall(f"GET /large.bin HTTP/1.1\r\nHost: 127.0.0.1:{served.port}\r\nCookie: {_kept(served)['Cookie']}\r\n\r\n".encode())
         leaving.recv(10)
     time.sleep(0.5)
     assert _ask(served, "/site/page.html")[0] == 200
@@ -307,15 +312,43 @@ def test_the_log_says_what_was_not_found_and_nothing_else(served, capsys):
 
 def test_a_control_character_of_an_address_is_shown_escaped(served, capsys):
     with socket.create_connection(("127.0.0.1", served.port)) as raw:  # no client of ours sends one
-        raw.sendall(f"GET /site/a\x01b.css HTTP/1.1\r\nHost: 127.0.0.1:{served.port}\r\n\r\n".encode())
+        raw.sendall(f"GET /site/a\x01b.css HTTP/1.1\r\nHost: 127.0.0.1:{served.port}\r\nCookie: {_kept(served)['Cookie']}\r\n\r\n".encode())
         assert b" 404 " in raw.recv(100)
     assert "not found: '/site/a\\x01b.css'" in capsys.readouterr().out
 
 
 def test_the_address_of_a_page_is_one_of_this_computer(served):
     port = served.server_address[1]
-    assert address_of("site/page.html", port) == f"http://127.0.0.1:{port}/site/page.html"
-    assert address_of("my site/index.html", port).endswith("/my%20site/index.html")
+    assert address_of("site/page.html", port, "KEY") == f"http://127.0.0.1:{port}/site/page.html?candide=KEY"
+    assert address_of("my site/index.html", port, "KEY").endswith("/my%20site/index.html?candide=KEY")
+
+
+def test_another_user_of_the_computer_reads_nothing(served):
+    for cookie in ("", "candide=x", f"candide-{served.port}=", f"candide-{served.port}=x", f"candide-1={served.keys.lasting}", "candide-é=é"):
+        for address in ("/site/page.html", "/site/css/site.css", "/.candide/changed?since=0", "/site", "/nothing", "/site/page.html?candide=x"):
+            status, headers, body = _ask(served, address, headers={"Cookie": cookie.encode()})
+            assert status == 403 and b"hello" not in body and served.keys.lasting not in str(headers)
+
+
+@pytest.mark.parametrize(
+    "address, there",
+    [
+        ("/site/page.html?candide=KEY", "/site/page.html"),
+        ("/my%20site/a.html?v=1&candide=KEY&w=", "/my%20site/a.html?v=1&w="),
+        ("//theirs.example/a?candide=KEY", "/theirs.example/a"),
+    ],
+)
+def test_an_address_with_the_key_lets_the_browser_in(served, address, there):
+    status, headers, _body = _ask(served, address.replace("KEY", served.keys.lasting), headers={"Cookie": ""})
+    assert (status, headers["Location"]) == (303, there)
+    assert headers["Set-Cookie"] == f"candide-{served.port}={served.keys.lasting}; Path=/; HttpOnly; SameSite=Lax"
+
+
+def test_the_key_a_browser_is_started_with_is_good_once(served):
+    """Every user of the computer can read the arguments of a program."""
+    key = served.keys.once()
+    assert [_ask(served, f"/site/page.html?candide={key}", headers={"Cookie": ""})[0] for _ in range(2)] == [303, 403]
+    assert key != served.keys.lasting
 
 
 def test_files_that_are_still_being_written_are_told_once_they_are_not(served, project):
@@ -367,7 +400,7 @@ def test_a_number_that_is_none_is_no_mistake_of_the_server(served, since, capfd)
 @pytest.mark.parametrize("address", ["/nothing", "/.env"])
 def test_a_head_never_has_a_body(served, address):
     with socket.create_connection(("127.0.0.1", served.port)) as raw:
-        raw.sendall(f"HEAD {address} HTTP/1.0\r\nHost: 127.0.0.1:{served.port}\r\n\r\n".encode())
+        raw.sendall(f"HEAD {address} HTTP/1.0\r\nHost: 127.0.0.1:{served.port}\r\nCookie: {_kept(served)['Cookie']}\r\n\r\n".encode())
         assert b"".join(iter(lambda: raw.recv(1000), b"")).endswith(b"\r\n\r\n")
 
 

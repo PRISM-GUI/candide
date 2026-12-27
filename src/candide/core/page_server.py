@@ -3,11 +3,13 @@ it was served with changes: it shows itself again then."""
 
 from __future__ import annotations
 
+import hmac
 import http.server
 import mimetypes
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import sys
 import threading
@@ -23,12 +25,14 @@ from candide.core.files import is_own_file
 _INDEX = "index.html"
 _CHANGED = "/.candide/changed"
 _NO_BROWSER = "--no-browser"
+_KEY = "candide"  # what an address gives to be let in, once: the browser keeps it as a cookie
 _WAIT = 20.0  # seconds a page's question waits for a change: few answers, and no loop that keeps the browser busy
 _LOOK = 0.2  # seconds between two looks at the files
 _NUMBER = re.compile(r"[0-9]{1,9}")
 _GONE = (-1, -1)  # what a file that is not there is
 _UNSAFE = ("\\", ":", "\0")  # in what a page asks for: a separator of Windows, a drive, the end of a name
 _NOT_HERE = "Only this computer may read the project."
+_NO_KEY = "Open the address that the Run panel of Candide shows."
 _MISSING = "There is no such file in the project."
 
 _TYPES = mimetypes.MimeTypes(filenames=())  # never the system's table: on Windows the registry may say anything
@@ -64,9 +68,9 @@ def type_of(path: pathlib.Path) -> str:
     return f"{kind}; charset=utf-8" if kind.startswith("text/") or kind in _TEXT else kind
 
 
-def address_of(page: str, port: int) -> str:
-    """Where the page answers, as the browser is given it."""
-    return f"http://127.0.0.1:{port}/{urllib.parse.quote(page)}"
+def address_of(page: str, port: int, key: str) -> str:
+    """Where the page answers, as the browser is given it, with what lets it in."""
+    return f"http://127.0.0.1:{port}/{urllib.parse.quote(page)}?{_KEY}={key}"
 
 
 def roots_of(root: pathlib.Path, page: str) -> list[pathlib.Path]:
@@ -159,13 +163,36 @@ def watched(page: bytes, since: int) -> bytes:
     return page + script if at < 0 else page[:at] + script + page[at:]
 
 
+class Keys:
+    """Who may read: this computer may have other users, who can all ask at the same address."""
+
+    def __init__(self) -> None:
+        self.lasting = secrets.token_urlsafe()
+        self._once: set[str] = set()
+
+    def once(self) -> str:
+        """One for the address a browser is started with: every user of the computer can read the arguments of a program."""
+        self._once.add(key := secrets.token_urlsafe())
+        return key
+
+    def opens(self, key: str) -> bool:
+        """Whether an address with this key is let in; one that lets in once is spent."""
+        if key in self._once:
+            self._once.discard(key)
+            return True
+        return self.is_lasting(key)
+
+    def is_lasting(self, key: str) -> bool:
+        return hmac.compare_digest(key.encode(), self.lasting.encode())
+
+
 class Serving(http.server.ThreadingHTTPServer):
-    """The files of the project, for a browser of this computer only."""
+    """The files of the project, for a browser of this computer and this user only."""
 
     daemon_threads = True
 
     def __init__(self, roots: Sequence[pathlib.Path], served: Served, wait: float = _WAIT) -> None:
-        self.roots, self.served, self.wait = list(roots), served, wait
+        self.roots, self.served, self.wait, self.keys = list(roots), served, wait, Keys()
         super().__init__(("127.0.0.1", 0), _Answer)
 
     def handle_error(self, request, client_address) -> None:
@@ -195,6 +222,10 @@ class _Answer(http.server.BaseHTTPRequestHandler):
     def _answer(self, body: bool) -> None:
         if not self._from_here():
             self._said(403, _NOT_HERE, body)
+        elif self._let_in():
+            return
+        elif not self.server.keys.is_lasting(self._kept()):
+            self._said(403, _NO_KEY, body)
         elif self.path.startswith(_CHANGED):
             self._changed(body)
         elif self._sent_to_a_folder():
@@ -208,6 +239,26 @@ class _Answer(http.server.BaseHTTPRequestHandler):
         """Only this computer: a web site may not read the project through a name of its own."""
         host = (self.headers.get("Host") or "").lower()
         return host in {f"127.0.0.1:{self.server.port}", f"localhost:{self.server.port}"}
+
+    def _let_in(self) -> bool:
+        """An address with a good key: the browser keeps it, and goes to the same address without it."""
+        address, _mark, query = self.path.partition("?")
+        asked = urllib.parse.parse_qsl(query, keep_blank_values=True)
+        if not any(name == _KEY and self.server.keys.opens(value) for name, value in asked):
+            return False
+        rest = urllib.parse.urlencode([(name, value) for name, value in asked if name != _KEY])
+        there = "/" + urllib.parse.quote(urllib.parse.unquote(address).lstrip("/")) + (f"?{rest}" if rest else "")
+        cookie = f"{self._cookie()}={self.server.keys.lasting}; Path=/; HttpOnly; SameSite=Lax"
+        self._say(303, size=0, more={"Location": there, "Set-Cookie": cookie})
+        return True
+
+    def _cookie(self) -> str:
+        return f"{_KEY}-{self.server.port}"  # a browser gives the cookies of 127.0.0.1 to all of its ports
+
+    def _kept(self) -> str:
+        """The key the browser kept, "" when it has none."""
+        said = (part.strip().partition("=") for part in (self.headers.get("Cookie") or "").split(";"))
+        return next((value for name, _is, value in said if name == self._cookie()), "")
 
     def _changed(self, body: bool) -> None:
         """Whether a file changed since the number the page was served with: 200 when one did, 204 when none did in time."""
@@ -285,10 +336,9 @@ def main(arguments: list[str] | None = None) -> int:
     root, page = pathlib.Path(words[0]), words[1]
     threading.Thread(target=_end_with, args=(psutil.Process(os.getppid()),), daemon=True).start()
     server = Serving(roots_of(root, page), Served())
-    address = address_of(page, server.port)
-    print(f"Serving {page} at {address}", flush=True)
+    print(f"Serving {page} at {address_of(page, server.port, server.keys.lasting)}", flush=True)
     if _NO_BROWSER not in asked:
-        threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
+        threading.Thread(target=webbrowser.open, args=(address_of(page, server.port, server.keys.once()),), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
