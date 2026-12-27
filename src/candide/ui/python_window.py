@@ -12,8 +12,9 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 import prism
 
+from candide.core.gone_modules import Gone, gone_module
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
-from candide.core.packages_named import builders_with, packages_for
+from candide.core.packages_named import builders_with, modules_not_found, packages_for
 from candide.core.python_env import PythonProject, installation, uv_program, version_of
 from candide.core.python_packages import lacking_builders, name_in
 from candide.core.trust import Trust
@@ -22,6 +23,7 @@ from candide.ui.offers import Offer
 from candide.ui.packages_window import PANEL, PackagesSide
 
 _OFFER = "python.environment"
+_OLDER = "python.older"
 _NAMED = 4  # packages in one line
 _CREATE = "python.create_environment"
 _OUTDATED = "python.dependencies"
@@ -168,7 +170,9 @@ class PythonSide:
         module does not tell which package to install, unless the project says it."""
         now, project = self._envs.current, self._envs.project() or PythonProject()
         named = ", ".join(modules[:_NAMED])
-        if now.python is None:
+        if gone := gone_module(module for module in modules if not _holds(self._envs.folder, module)):
+            self._offer_older(who_needs, gone, afresh or again)
+        elif now.python is None:
             text = f"{who_needs} {named}, and the project has no Python environment: Candide can make one and install what it needs."
             self.w._offers.make(Offer(_OFFER, text, "Create it\u2026", lambda: self.show(afresh or again), first=True))
         elif (used := self._python_of_build()) and not self._build_switched:
@@ -184,6 +188,10 @@ class PythonSide:
         elif packages := packages_for(self._envs.root, self._envs.folder, project, modules):
             text = f"{who_needs} {', '.join(packages)}, not in the project's Python environment: {self._command(*packages.values())}"
             self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*packages.values(), then=again), first=True))
+
+    def _offer_older(self, who_needs: str, gone: Gone, then: Callable[[], object] | None) -> None:
+        text = f"{who_needs} {gone.module}, which Python no longer has since {gone.since}: Candide can make the environment with {gone.last}."
+        self.w._offers.make(Offer(_OLDER, text, f"Use {gone.last}\u2026", lambda: self.show(then, gone.last), first=True))
 
     def bringing(self, program: str) -> str:
         """The command that installs what builds the project, when the environment lacks it and `program` comes with it; else ""."""
@@ -243,8 +251,8 @@ class PythonSide:
             )
         )
 
-    def show(self, then: Callable[[], None] | None = None) -> None:
-        """`then`: what waits for the environment."""
+    def show(self, then: Callable[[], object] | None = None, version: str = "") -> None:
+        """`then`: what waits for the environment. `version`: the Python proposed."""
         w, now = self.w, self._envs.current
         declared = self._envs.project()
         self._project = project = declared or PythonProject()
@@ -256,7 +264,7 @@ class PythonSide:
             f"Python {now.version} in {now.folder}. Making it again replaces .venv, once the new one is ready." if now.python
             else "Makes .venv in the project's folder. Tests, runs, terminals and the language server use it at once."
         )
-        w.py_version.value = ""
+        w.py_version.value = version
         w.py_no_uv.value = uv_program() is None
         w.py_with.value = ", ".join(project.suggested)
         no_choice = "The project has no extras" if declared else "It begins empty: no file of the project says what it needs"
@@ -316,15 +324,20 @@ class PythonSide:
     def _create(self) -> None:
         self.w.py_popup.open = False
         self.w._offers.withdraw(_OFFER)
+        self.w._offers.withdraw(_OLDER)
         if not Trust().trusts(self._envs.root):
             Trust().trust(self._envs.root)
             self.w.offer_reopen()
         self.w._reveal_panel("build")
         future = self.w._run_command(_CREATE, worker=self._worker, **self._asked())
-        future.add_done_callback(lambda _future: self.w._post(self._made))
+        future.add_done_callback(lambda done: self.w._post(lambda: self._made(done)))
 
-    def _made(self) -> None:
+    def _made(self, done: Future) -> None:
         self.refresh()
         then, self._after = self._after, None
+        said = "" if done.cancelled() or done.exception() else str(done.result())
+        if gone := gone_module(modules_not_found([said])):
+            self._offer_older("The project needs", gone, then)
+            return
         if then is not None and self._envs.current.python is not None and not self._envs.current.incomplete:
             then()

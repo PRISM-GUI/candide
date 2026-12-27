@@ -135,10 +135,10 @@ class HdlDesign:
 
     def design(self, run_code: bool = False) -> Design:
         """RunsCode without `run_code`, for a design in Python that changed or was not read yet."""
+        changes = self._changes  # before the project is read: what changes meanwhile is read again
         project = self._project()
         with self._reading:
             if (design := self._design) is None:
-                changes = self._changes
                 design = self._read(project, run_code)
                 self._design = design if changes == self._changes else None
             return design

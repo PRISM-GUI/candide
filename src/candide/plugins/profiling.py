@@ -25,6 +25,7 @@ from candide.core.profile_processes import FOLDER, with_processes
 from candide.core.profiles import Profile
 from candide.core.programs import find
 from candide.core.python_env import names_its_needs
+from candide.core.run_as_module import as_module
 from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.trust import Trust
@@ -216,9 +217,10 @@ class Profiler:
 
     def _sample(self, command: list[str], python: pathlib.Path, path: str) -> str:
         out = self._new_file()
-        sampled = [str(SAMPLER), str(out), path]
+        module, env = as_module(self._root, path), python_env(self._core)
+        sampled = [str(SAMPLER), str(out), *([path] if module is None else ["-m", module.name])]
         argv = [each for part in command for each in (sampled if part == "{path}" else [part.format(python=python)])]
-        return self._run_sampled(out, path, self._run.as_wanted(path, Program(argv, self._root, python_env(self._core))), name=path)
+        return self._run_sampled(out, path, self._run.as_wanted(path, Program(argv, self._root, env if module is None else module.importable(env))), name=path)
 
     def _sample_test(self, python: pathlib.Path, id: str) -> str:
         out = self._new_file()

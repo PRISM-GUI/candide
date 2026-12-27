@@ -6,7 +6,7 @@ import shutil
 import pytest
 
 from candide.core.trust import Trust
-from candide.plugins import fpga
+from candide.plugins import fpga, hdl_found
 from candide.plugins.fpga_boards import known_boards, read_board
 from candide.plugins.fpga_pins import read_pins, wire, with_said
 from candide.plugins.hdl_new_bench import header_of
@@ -133,6 +133,24 @@ def test_a_folder_with_two_tops_asks_which(core):
         core.commands.run("fpga.use_board", board="tangnano20k")
     (core.workspace.root / "fpga.toml").write_text('top = "other"\n')
     core.workspace._tell([(str(core.workspace.root / "fpga.toml"), "added")])
+    assert "pins of other" in core.commands.run("fpga.use_board", board="tangnano20k")
+
+
+def test_what_was_found_before_a_change_is_not_kept_after_it(core, monkeypatch):
+    """A check at the side may read the project while its files change."""
+    root, find, changed = core.workspace.root, hdl_found.found_in, []
+
+    def slow(*asked):
+        found = find(*asked)
+        if not changed:
+            changed.append((root / "fpga.toml").write_text('top = "other"\n'))
+            core.workspace._tell([(str(root / "fpga.toml"), "added")])
+        return found
+
+    monkeypatch.setattr(hdl_found, "found_in", slow)
+    (root / "other.v").write_text("module other(input clk);\nendmodule\n")
+    core.workspace._tell([(str(root / "other.v"), "added")])
+    assert changed
     assert "pins of other" in core.commands.run("fpga.use_board", board="tangnano20k")
 
 

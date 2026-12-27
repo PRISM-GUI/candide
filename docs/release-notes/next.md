@@ -88,6 +88,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - When tests fail because Python packages are missing, one click installs them, if the project names them somewhere: in an extra, a group, a requirements file or the
   `pip install` lines of its CI. This works for the Python tests of Meson and CMake projects too, for a file you run, and for a cell of a notebook, a script or
   the Console. When it is the project itself that is not installed, it says so and installs it.
+- **A Python file inside a package** (`from . import main`) can be run, debugged and profiled: Candide starts it as a part of its package.
+- An old Python project that needs a module Python no longer has (`imp`, `distutils`, `cgi`…) is offered an environment with the last Python that has it.
 - The Python part of a library in another language is found: when the opened folder is no Python project and one folder below it is (`python/`, `crates/demo-py`), its
   environment, packages and pytest settings are the project's.
 - Running one CMake test builds only the program it runs, not the whole project; also when `mpirun`, `valgrind` or a script starts it.
@@ -176,7 +178,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **XML and SVG files** have an outline of their elements, and xmllint formats them.
 - A right click on a diagram acts on what is under the pointer, not on what was chosen before.
 - **A missing library is named with the command that installs it** when the compiler lacks its header or the linker the library itself, as when Meson or
-  CMake looks for it.
+  CMake looks for it. This goes for the static libraries that Meson asks for too.
 - **Arduino, from the first minute.** The first build asks for the board. A missing library or compiler is named, and one click installs it and
   builds again. "Build > Arduino Library…" and "Arduino Examples…" list what there is. Completion stopped after the first change of a file: it does not any more.
 - **PlatformIO projects.** A folder with a `platformio.ini` is built and loaded with `pio`: Ctrl+B builds, "Build > Board…" picks the environment, errors

@@ -20,6 +20,7 @@ from candide.core.fortran_modules import compiled_with
 from candide.core.languages import Language
 from candide.core.location import Location, Position, Range
 from candide.core.python_env import names_its_needs, uv_program
+from candide.core.run_as_module import as_module
 from candide.core.run_options import RunOptions, of_target
 from candide.core.runner import RunHandle
 from candide.core.trust import Trust
@@ -270,8 +271,11 @@ class RunPlugin:
             if (uv := uv_program()) is None:
                 return f"{path} names the packages it needs, and uv is what installs them: see File > Set Up Tools"
             return self.as_wanted(path, Program([uv, "run", "--script", path], root, {}), arguments)
-        argv = [part.format(python=project_python(root), node=node_of(root), path=path) for part in language.run]
+        module = as_module(root, path) if language.name == "python" else None
+        named = [path] if module is None else ["-m", module.name]
+        argv = [word for part in language.run for word in (named if part == "{path}" else [part.format(python=project_python(root), node=node_of(root), path=path)])]
         env = GoPlugin.env if language.name == "go" else python_env(self._core)
+        env = env if module is None else module.importable(env)
         return self.as_wanted(path, Program(argv, root, env), arguments)
 
     def compiled(self, path: str, language: Language) -> pathlib.Path | str:

@@ -65,6 +65,16 @@ def test_run_file_runs_the_python_file_in_the_project_root(tmp_path):
     ]
 
 
+def test_a_file_that_imports_from_its_own_package_runs_as_a_part_of_it(tmp_path):
+    (tmp_path / "src/pkg").mkdir(parents=True)
+    _script(tmp_path, "src/pkg/__init__.py", "said = 'hello'\n")
+    _script(tmp_path, "src/pkg/app.py", "import sys\nfrom . import said\nprint(said, sys.argv[1:])\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+    core.commands.run("run.file", path="src/pkg/app.py", arguments="a b")
+    assert _shown(events) == [f"$ {sys.executable} -u -m pkg.app a b", "hello ['a', 'b']", "exited with code 0"]
+
+
 def test_a_non_zero_exit_shows_its_code_and_stderr_too(tmp_path):
     _script(tmp_path, "bad.py", "import sys\nprint('out', flush=True)\nprint('bad', file=sys.stderr)\nsys.exit(3)\n")
     core = _core(tmp_path)

@@ -22,6 +22,8 @@ _SAID = (
     ("compiler", re.compile(r"The CMAKE_\w+_COMPILER: (\S[^:]*?) is not a full path (?:to an existing compiler tool|and was not found)")),
     ("program", re.compile(r"ERROR: Program '([^']+)' not found")),
     ("program", re.compile(r"Could not find \S+ using the following names: ([^\s,]+)")),
+    ("static", re.compile(r"ERROR: \S+ static library '([^']+)' not found")),
+    ("library", re.compile(r"ERROR: \S+ (?:shared (?:or static )?)?library '([^']+)' not found")),
     ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|\bld: library ')([\w.+-]+)")),
     ("header", re.compile(r"fatal error: '?([\w./+-]+)'?(?:: No such file or directory| file not found)")),
 )
@@ -89,6 +91,7 @@ _HEADERS = {
 }
 # The programs whose package has their name everywhere.
 _PROGRAMS = frozenset(("doxygen", "bison", "flex", "nasm", "yasm", "gperf", "swig", "patchelf", "valgrind", "graphviz", "gettext", "cmake"))
+_OF_GCC = frozenset(("quadmath", "gfortran", "stdc++", "asan", "tsan", "ubsan"))  # in a folder that has its version
 _PARTS = re.compile(r"dependency (\S+) \(modules: ([^)]+)\) found: NO")
 # Qt's parts that come in packages of their own; Homebrew has all in one, and Fedora's say which part they bring.
 _QT_PARTS = {
@@ -102,7 +105,7 @@ _GIVEN = re.compile(r"(?:--(?:cross|native)-file=|-DCMAKE_TOOLCHAIN_FILE=)(.+)")
 
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "header", "program" or "compiler" when it is the one not found
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program" or "compiler" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so
 
 
@@ -130,7 +133,10 @@ def command_for(library: Missing, manager: str | None) -> str | None:
     if library.kind == "program":
         package = library.name if name in _PROGRAMS else f"/usr/bin/{library.name}" if manager == "dnf" else None
         return INSTALLS[manager].format(package) if package else None
-    if library.kind == "library":
+    if library.kind == "static" and manager == "dnf":  # apart from the others, for Fedora only
+        package = f"lib{library.name}-static" if library.name in _OF_GCC else f"/usr/lib64/lib{library.name}.a"
+        return INSTALLS[manager].format(package)
+    if library.kind in ("library", "static"):
         name = "boost" if name.startswith("boost_") else _LINKED.get(name, name)
     package = _PACKAGES.get(_ALSO.get(name, name), (None,) * len(_MANAGERS))[_MANAGERS.index(manager)]
     if package is None and manager == "dnf":  # Fedora's packages say which of these files they bring

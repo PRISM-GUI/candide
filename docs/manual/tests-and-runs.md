@@ -77,6 +77,9 @@ that is not there and a firmware too large for its chip are said in the same way
 
 ## Running with arguments
 
+A Python file that imports from its own package (`from . import main`) runs, is debugged and is profiled as a part of it, as `python -m package.file` does: Python refuses
+such imports in a file run by its path.
+
 "Run > Run Options…" says how the shown file, or a target of the build, runs: its arguments (as in a shell; under the form, each one as
 the program gets it), its variables (`LOG=debug`), its folder, and whether it runs, is debugged and profiled in the Terminal panel, for a program that asks for
 something to be typed. `{file}` stands for the shown file, `{project}` for the project's folder, and what a program ran with before is in a list.

@@ -17,6 +17,7 @@ WITH_TESTS = (*WITH_TARGETS, "fpga", "platformio")
 CHECKED = ("cargo", "go", *OF_C)  # with a linter: `<name>.check`
 WIPED = (*SET_UP, "cargo", "make")  # what was built can be deleted, and built again
 NO_BUILD = "Candide builds Meson, CMake, Cargo, Go, Node, Arduino, PlatformIO and FPGA projects, and those with a Makefile for C or C++, and this is none of them"
+NOTHING_TO_BUILD = "There is nothing to build in this project"  # the same, for the status bar
 NO_BUILD_FOLDER = "No build folder: set one up first"
 NO_TARGETS = "The project has no program to run"
 

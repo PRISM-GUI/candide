@@ -17,7 +17,7 @@ import prism
 from prism import icons
 
 from candide.core import markdown_tables, navigation, pasted_pictures, server_choice, setup, text_edits, tools
-from candide.core.build_system import NO_BUILD, NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS, build_system
+from candide.core.build_system import NO_TARGETS, NOTHING_TO_BUILD, TITLES, WITH_TARGETS, WITH_TESTS, build_system
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -1538,7 +1538,7 @@ class _Window(prism.Model):
     def _build_chosen(self, label: str) -> None:
         asked = {**_BUILD_COMMANDS, "New Build Folder\u2026": "setup"}.get(label)
         if asked and self._meson.command(asked) not in {info.name for info in self.core.commands.list()}:
-            self.status.value = NO_BUILD
+            self.status.value = NOTHING_TO_BUILD
             return
         if label in _NEED_FOLDER and not self._meson.has_folder(lambda: self._build_chosen(label)):
             return

@@ -66,6 +66,15 @@ def test_a_python_file_is_run_and_its_hottest_functions_are_said(core):
     assert not (core.workspace.root / "out.folded").exists() and len(_kept(core)) == 1
 
 
+def test_a_file_that_imports_from_its_own_package_is_profiled(core):
+    (core.workspace.root / "src/pkg").mkdir(parents=True)
+    _write(core, "src/pkg/__init__.py", BUSY)
+    _write(core, "src/pkg/app.py", "import multiprocessing\nfrom . import busy\n\nif __name__ == '__main__':\n    busy(0.3)\n"
+           "    child = multiprocessing.get_context('spawn').Process(target=busy, args=(0.1,))\n    child.start()\n    child.join()\n    raise SystemExit(child.exitcode)\n")
+    assert core.commands.run("run.profile_file", path="src/pkg/app.py").startswith("exited with code 0. Profiled: ")
+    assert ": busy, src/pkg/__init__.py:2" in core.commands.run("run.hottest", limit=1)
+
+
 def test_the_processes_a_file_starts_count_too(core):
     code = "import subprocess, sys\n" + BUSY + "if sys.argv[1:]:\n    busy(0.4)\nelse:\n    subprocess.run([sys.executable, __file__, 'child'])\n"
     _write(core, "a.py", code)

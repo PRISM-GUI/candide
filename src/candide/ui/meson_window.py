@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Callable
 
 from candide.core import build_limit
-from candide.core.build_system import NO_BUILD, SET_UP, TITLES, TOOLCHAINS, build_command, build_system
+from candide.core.build_system import NOTHING_TO_BUILD, SET_UP, TITLES, TOOLCHAINS, build_command, build_system
 from candide.core.trust import Trust
 from candide.plugins.meson import meson_program
 from candide.plugins.build_model import Library, Option, option_text, shown_path
@@ -454,7 +454,7 @@ class MesonSide:
     def call(self, action: str):
         """What the build system answers, or None when the project has none."""
         if self.system is None:
-            self.w.status.value = NO_BUILD
+            self.w.status.value = NOTHING_TO_BUILD
             return None
         return self.w.core.commands.run(self.command(action))
 

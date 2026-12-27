@@ -7,7 +7,7 @@ import prism
 import pytest
 
 from candide.app import build_window
-from candide.core.build_system import NO_BUILD
+from candide.core.build_system import NOTHING_TO_BUILD
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from test_app_agents import _on_logic_thread
@@ -239,6 +239,6 @@ def test_a_folder_with_nothing_to_build_says_so(tmp_path):
         with prism.headless(window, timeout=20) as app:
             for asked in ("Build", "New Build Folder\u2026"):
                 _on_logic_thread(window, app, lambda: (setattr(window.status, "value", ""), window._build_chosen(asked)))
-                assert window.status.value == NO_BUILD and not window.setup_popup.open
+                assert window.status.value == NOTHING_TO_BUILD and not window.setup_popup.open
     finally:
         window.close()

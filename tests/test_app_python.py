@@ -2,6 +2,7 @@
 
 import pathlib
 import sys
+from concurrent.futures import Future
 
 import prism
 import pytest
@@ -169,6 +170,30 @@ def _run(window, app, path):
     window._post(lambda: window._open(path))
     app.wait_until(lambda: window.current_path == path, 10)
     window._post(window._runs.file)
+
+
+def test_an_older_python_is_proposed_for_a_module_python_no_longer_has(window, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.ui.python_window.uv_program", lambda: "uv")
+    (tmp_path / "app.py").write_text("import imp\n")
+    said = "The environment is not ready: ModuleNotFoundError: No module named 'imp'"
+    with prism.headless(window, timeout=30) as app:
+        app.wait_until(lambda: window.of_there.value)
+        _run(window, app, "app.py")
+        app.wait_until(lambda: "The program needs imp, which Python no longer has since 3.12" in window.of_text.value, 20)
+        assert window.of_yes.text == "Use 3.11\u2026"
+        window.of_yes.value += 1
+        app.wait_until(lambda: window.py_popup.open)
+        assert window.py_version.value == "3.11"
+        monkeypatch.setattr(window, "_run_command", lambda *_a, **_k: _done(said))
+        window.py_version.value = ""
+        window.py_go.value += 1
+        app.wait_until(lambda: window.of_text.value.startswith("The project needs imp") and not window.py_popup.open, 10)
+
+
+def _done(result):
+    done = Future()
+    done.set_result(result)
+    return done
 
 
 def test_a_program_without_a_package_it_imports_offers_it(window, tmp_path, monkeypatch):

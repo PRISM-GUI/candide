@@ -44,6 +44,24 @@ def test_debugpy_stops_at_a_breakpoint_shows_a_variable_and_runs_to_the_end(tmp_
         core.close()
 
 
+def test_a_file_that_imports_from_its_own_package_is_debugged(tmp_path):
+    (tmp_path / "src/pkg").mkdir(parents=True)
+    (tmp_path / "src/pkg/__init__.py").write_text("said = 'hello'\n", encoding="utf-8")
+    (tmp_path / "src/pkg/app.py").write_text("from . import said\nprint(said)\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    core.breakpoints.toggle("src/pkg/app.py", 1)
+    try:
+        assert core.commands.run("debug.file", path="src/pkg/app.py") is None
+        _wait(lambda: core.debugger.state.status == "paused")
+        assert core.debugger.state.text == "Paused at src/pkg/app.py:2 (breakpoint)"
+        assert core.commands.run("debug.continue") is None
+        _wait(lambda: core.debugger.state.status == "ended")
+        assert core.debugger.state.text == "Debug ended (code 0)"
+    finally:
+        core.commands.run("debug.stop")
+        core.close()
+
+
 def test_debugpy_evaluates_an_expression_in_the_stopped_frame(tmp_path):
     (tmp_path / "two.py").write_text("answer = 42\nprint(answer)\n", encoding="utf-8")
     core = open_workspace(tmp_path)

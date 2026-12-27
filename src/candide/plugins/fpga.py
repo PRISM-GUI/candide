@@ -205,7 +205,7 @@ class FpgaPlugin(BuildPlugin):
         self._simulated: dict[str, Simulated] = {}
         self._earlier: dict[str, Simulated] = {}
         self._runs = 0
-        self._found: Project | None = None  # what a project without the file has
+        self._found: list[Project] = []  # what a project without the file has, once looked for; another list after a change, so that who looked before it fills the old one
         super().__init__(core, FpgaBuild())
         for name, function in (("load", self.load), ("write_flash", self.write_flash)):
             core.commands.command(f"fpga.{name}", always_asks=True)(function)
@@ -272,13 +272,14 @@ class FpgaPlugin(BuildPlugin):
         return [self._core.runner.read_text(self._root / path) or "" for path in files]
 
     def _read_project(self) -> Project:
+        kept = self._found
         said = read_project(self._root) if (self._root / FILE).is_file() else None
         if said is not None and said.sources:
             return said
-        found = self._found
-        if found is None:
+        if not kept:
             find = hdl_python.found_in if library_of(self._root, read_python_project(self._root)) else hdl_found.found_in
-            found = self._found = find(self._root, _own_files(self._core), lambda path: _own_source(self._root, path.relative_to(self._root).as_posix()), said.top if said else "")
+            kept.append(find(self._root, _own_files(self._core), lambda path: _own_source(self._root, path.relative_to(self._root).as_posix()), said.top if said else ""))
+        found = kept[0]
         if said is None:
             return found
         found = replace(found, stop=said.stop, board=said.board, chip=said.chip, pins=said.pins, platform=said.platform)
@@ -305,7 +306,7 @@ class FpgaPlugin(BuildPlugin):
 
     def _files_changed(self, paths: set[str]) -> None:
         if any(path == FILE or is_source(path) for path in paths):
-            self._found = None
+            self._found = []
             self._say_board()
             self._design.changed()
             self._chip.changed()

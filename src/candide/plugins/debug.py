@@ -21,6 +21,7 @@ from candide.core.thread_waits import circle, names_of, said_of, said_of_circle
 from candide.core.hex_dump import hex_dump
 from candide.core.languages import Debugger, Language
 from candide.core.python_env import names_its_needs
+from candide.core.run_as_module import as_module
 from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.trust import Trust, user_state
@@ -142,7 +143,11 @@ class DebugPlugin:
             if isinstance(program := self._core.programs.compiled(path, language), str):
                 return program
             launch = debug_adapters.fill(adapter.launch, {"exe": str(program), "build": str(root), "root": str(root)})
-        launch, cwd = self._as_wanted(path, launch, root, {} if of_its_own else python_env(self._core))
+        env = {} if of_its_own else python_env(self._core)
+        if language.name == "python" and not of_its_own and (module := as_module(root, path)) is not None:
+            del launch["program"]
+            launch["module"], env = module.name, module.importable(env)
+        launch, cwd = self._as_wanted(path, launch, root, env)
         title = f"Debugging {path}" + (f" with {launch['python']}" if "python" in launch else "")
         return self._begin(adapter, launch, cwd, title, self._terminal_for(path, adapter, pathlib.PurePath(path).name))
 
