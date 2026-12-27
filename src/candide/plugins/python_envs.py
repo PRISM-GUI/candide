@@ -16,7 +16,7 @@ from typing import NamedTuple
 from candide.core import build_limit
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
-from candide.core.packages_named import asks_another_index
+from candide.core.packages_named import of_pypi
 from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
     FOLDER, PythonProject, Replacing, creation, installation, installing_itself, installed_at, is_incomplete, is_making, mark_incomplete, python_of, read_project,
@@ -71,7 +71,7 @@ def environment_of(root: pathlib.Path) -> Environment:
 def _lacking(opened: pathlib.Path, root: pathlib.Path, folder: pathlib.Path, _changed_at: float) -> tuple[str, ...]:
     """Read again when the packages or the project's files changed: the folder is looked at every two seconds."""
     project = read_project(root)
-    return lacking(root, project, folder) if project and not asks_another_index(opened, root, project) else ()
+    return of_pypi(opened, root, project, lacking(root, project, folder)) if project else ()
 
 
 def _end(finished: Finished) -> str:
@@ -159,6 +159,9 @@ class PythonEnvs:
         if not Trust().trusts(self.root):
             raise ValueError("installing a project runs its code: trust the folder first")
         if lacks := environment_of(self.root).lacking:
+            project = self.project()
+            if project is None or of_pypi(self.root, self.folder, project, lacks) != lacks:  # its files changed since it was asked
+                raise ValueError("the project takes its packages from another index than PyPI: install them as it says")
             self.change(lambda python: [installation(python, *lacks, uv=uv_program())], "The dependencies are not installed")
             return _INSTALLED
         note, project = read_note(self.folder / FOLDER), self.project()

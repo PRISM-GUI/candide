@@ -5,7 +5,7 @@ import queue
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
@@ -125,12 +125,34 @@ def is_network_path(path: str) -> bool:
 # In a folder nobody looks into: a Meson build folder, a CMake one, an Arduino one, a virtualenv, whatever their names, and
 # a cache as pytest, ruff and cargo mark theirs.
 _MARKS = ("meson-info", "CMakeCache.txt", "build.options.json", "pyvenv.cfg", "CACHEDIR.TAG")
+# What Vivado and Quartus write beside their project's file: "{}" is its name.
+_BESIDE = {
+    ".xpr": ("{}.runs", "{}.cache", "{}.hw", "{}.sim", "{}.ip_user_files", "{}.gen"),
+    ".qpf": ("db", "incremental_db", "output_files"),
+}
 _CMAKE_SOURCES = "CMakeLists.txt"  # beside its cache: sources built in place, which stay in the project
 
 
 def _nobody_looks_into(folder: str) -> bool:
     """Asked by the watcher for each folder, and again when something comes in one: it may become a build folder."""
-    return os.path.basename(folder) in _SKIPPED or _is_skipped(lambda name: os.path.exists(os.path.join(folder, name)))
+    above, name = os.path.split(folder)
+    return name in _SKIPPED or _is_skipped(lambda mark: os.path.exists(os.path.join(folder, mark))) or name in _written_beside(_names_in(above, name))
+
+
+def _names_in(folder: str, wanted: str) -> list[str]:
+    """Nothing when no maker's program writes a folder called `wanted`."""
+    if not any(wanted == each or each.startswith("{}") and wanted.endswith(each[2:]) for folders in _BESIDE.values() for each in folders):
+        return []
+    try:
+        return os.listdir(folder)
+    except OSError:
+        return []
+
+
+def _written_beside(names: Iterable[str]) -> set[str]:
+    """The folders that the makers' programs write, among those beside files with these `names`."""
+    projects = (os.path.splitext(name) for name in names if name.endswith(tuple(_BESIDE)))
+    return {folder.format(name) for name, end in projects for folder in _BESIDE[end]}
 
 
 def _is_skipped(has: Callable[[str], bool]) -> bool:
@@ -162,7 +184,8 @@ def _walk(root: pathlib.Path) -> _Listing:
         if above:
             kept.append(above.removesuffix("/"))
         files.extend(above + name for name in names)
-        left.extend(f"{above}{name}/" for name in folders if name not in _SKIPPED)
+        passed = _SKIPPED | _written_beside(names)
+        left.extend(f"{above}{name}/" for name in folders if name not in passed)
     return _Listing(sorted(files), sorted(kept))
 
 

@@ -28,7 +28,7 @@ _ADVICE = {
 }
 _LINES = [
     # GHDL: file.vhd:12:16:error: no declaration for "x"
-    re.compile(rf"^{_FILE}:(?P<line>\d+):(?P<col>\d+):(?P<said>error|warning): ?(?P<message>.*)$"),
+    re.compile(rf"^{_FILE}:(?P<line>\d+):(?P<col>\d+):(?P<said>error|warning): ?(?P<message>.*?)(?: \[-W[\w-]+\])?$"),
     # GHDL, as it runs: file.vhd:24:5:@70ns:(assertion error): expected 6, got 5
     re.compile(rf"^{_FILE}:(?P<line>\d+):(?P<col>\d+):@(?P<time>[^:]*):\((?:assertion|report) (?P<said>\w+)\): ?(?P<message>.*)$"),
     # slang: file.v:12:31: error: expected ';'
@@ -54,6 +54,10 @@ _WRONG_PIN = re.compile(r"constrained to pin '(\w+)'|Pin (\w+) not found")
 _GHDL_TIME = re.compile(r"(\d+)(fs|ps|ns|us|ms|sec|s|min|hr)")
 _ICARUS_TIME = re.compile(r"^ +Time: (\d+) ")
 _FOUND = re.compile(r"\(found: .*\)")
+_WHERE = re.compile(r"\(in default configuration of .*\)")  # GHDL's, after a component that is not bound
+_OF_INSTANCE = re.compile(r'for default port binding of (component instance ".*"):')  # GHDL's, before each port that is wrong
+_NOT_BOUND = re.compile(r'instance ".*" of component ".*" is not bound')
+_NO_ENTITY = "the project has no entity of that name. A block of the chip is known when the design is built, and does nothing in a simulation"
 _TAB = 8
 _EXPONENTS = {"fs": -15, "ps": -12, "ns": -9, "us": -6, "ms": -3, "sec": 0, "s": 0}
 
@@ -83,7 +87,7 @@ class Said:
 def read_messages(lines: Iterable[str], root: pathlib.Path, pins: str = "") -> Said:
     """`pins`: the file that gives the board's pins, when it was read."""
     lines = list(lines)
-    facts, failed_at, placeless = [], None, []
+    facts, failed_at, placeless, instance = [], None, [], None
     for number, line in enumerate(lines):
         match = next(filter(None, (pattern.match(line) for pattern in _LINES)), None) or (pins and _OF_PINS.match(line))
         if not match:
@@ -96,6 +100,14 @@ def read_messages(lines: Iterable[str], root: pathlib.Path, pins: str = "") -> S
         if facts and _FOUND.fullmatch(fact.message) and facts[-1].location.path == fact.location.path:  # GHDL's "';' expected" goes on so
             facts[-1] = replace(facts[-1], message=f"{facts[-1].message} {fact.message}")
             continue
+        if _WHERE.fullmatch(fact.message):
+            continue
+        if said := _OF_INSTANCE.fullmatch(fact.message):
+            instance = (fact, said[1])
+        elif instance and instance[0].location == fact.location:
+            fact = replace(fact, message=f"{fact.message}, for {instance[1]}")
+            if facts[-1] is instance[0]:
+                facts.pop()
         facts.append(fact)
         if severity == "error" and failed_at is None:
             failed_at = _moment(match, lines[number + 1 : number + 2])
@@ -109,7 +121,8 @@ def _fact(match: re.Match, severity: str, root: pathlib.Path, pins: str) -> Fact
     letter = said.get("letter")
     column = _editor_column(root / path, row, max(int(letter or said.get("col") or 1) - 1, 0), tab=1 if letter else _TAB)
     at = Position(row, column)
-    message = ": ".join(filter(None, [match["message"] or match["said"], _ADVICE.get(said.get("kind", ""), "")]))
+    text = match["message"] or match["said"]
+    message = ": ".join(filter(None, [text, _NO_ENTITY if _NOT_BOUND.fullmatch(text) else _ADVICE.get(said.get("kind", ""), "")]))
     ran = said.get("time") is not None or said.get("ran") is not None
     return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, message, data={"severity": severity, "notes": [], "column": column, "ran": ran})
 

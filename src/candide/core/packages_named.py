@@ -10,6 +10,7 @@ import os
 import pathlib
 import re
 import shlex
+import tomllib
 from collections.abc import Container, Iterable, Iterator
 
 from candide.core.files import read_regular
@@ -25,7 +26,6 @@ _A_FOLDER = ("-f", "--find-links")
 _HARMLESS = ("--no-index", "--upgrade", "-U", "--force-reinstall", "--no-deps", "--pre", "--quiet", "-q", "--verbose", "-v", "--user")
 _ANOTHER_INDEX = re.compile(r"index[-_]?url|--(?:default-|no-)?index\b|find[-_]links|\b(?:PIP|UV)_\w*INDEX|\bpip3?[ \t]+config\b|\bpip\.(?:conf|ini)\b", re.IGNORECASE)
 _LINKS = re.compile(r"dependency[-_]links|easy_install|find[-_]links|index[-_]url", re.IGNORECASE)  # of a setup.py or a setup.cfg
-_ADDRESS = re.compile(r"^[ \t]*[\"']?url[\"']?[ \t]*=[ \t]*[\"']?([^\"'\n]*)", re.MULTILINE)  # of a Pipfile's server
 _PYPI = ("https://pypi.org/simple", "https://pypi.python.org/simple")
 _SHORT_FOR_IT = re.compile(r"(?<!\S)[\"']?-[A-Za-z]*[if]")  # of "pip install"
 _CI = (".github/workflows/*.yml", ".github/workflows/*.yaml", ".gitlab-ci.yml")
@@ -102,9 +102,12 @@ def _places(root: pathlib.Path, folder: pathlib.Path) -> list[pathlib.Path]:
     return [folder, *(each for each in folder.parents if each.is_relative_to(root))]  # uv reads its settings in those above too
 
 
-def asks_another_index(root: pathlib.Path, folder: pathlib.Path, project: PythonProject) -> bool:
-    """Or may: what is not read counts as such."""
-    return _ci_of_pypi(root, folder, project) is None
+def of_pypi(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, needs: Iterable[str]) -> tuple[str, ...]:
+    """Those of `needs` that are PyPI's, or name their address: none when the project asks another index, or may."""
+    if _ci_of_pypi(root, folder, project) is None:
+        return ()
+    elsewhere = set[str]().union(*map(_sources, _places(root, folder)))
+    return tuple(need for need in needs if name_in(need) not in elsewhere)
 
 
 def _ci_of_pypi(root: pathlib.Path, folder: pathlib.Path, project: PythonProject) -> list[str] | None:
@@ -149,10 +152,16 @@ def _has_its_own_index(folder: pathlib.Path) -> bool:
 
 def _old_files_do(folder: pathlib.Path) -> bool:
     said, pipfile = _texts(folder, ("setup.py", "setup.cfg")), _texts(folder, ("Pipfile",))
-    if said is None or pipfile is None:
-        return True
-    addresses = [address for text in pipfile for address in _ADDRESS.findall(text)]
-    return any(map(_LINKS.search, said)) or any(address.rstrip("/") not in _PYPI for address in addresses)
+    return said is None or pipfile is None or any(map(_LINKS.search, said)) or not all(map(_pipfile_asks_pypi, pipfile))
+
+
+def _pipfile_asks_pypi(text: str) -> bool:
+    """Not when it is not understood."""
+    try:
+        servers = tomllib.loads(text).get("source", [])
+        return all(str(server["url"]).rstrip("/") in _PYPI for server in servers)
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return False
 
 
 def _sources(folder: pathlib.Path) -> set[str]:

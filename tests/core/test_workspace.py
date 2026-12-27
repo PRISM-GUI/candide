@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from candide.core.workspace import BuildFolder, Workspace, _Listing, is_library, project_python
+from candide.core.workspace import BuildFolder, Workspace, _Listing, _nobody_looks_into, is_library, project_python
 
 
 def test_files_skip_vcs_caches_and_build_folders(tmp_path: pathlib.Path):
@@ -502,3 +502,11 @@ def test_an_arduino_build_folder_is_skipped(tmp_path):
 def test_a_file_of_another_computer_is_a_librarys_without_asking_that_computer(tmp_path, monkeypatch, path):
     monkeypatch.setattr(pathlib.Path, "resolve", lambda *_a, **_k: pytest.fail("the disk was asked"))
     assert is_library(tmp_path, path)
+
+
+def test_what_vivado_writes_beside_its_project_is_skipped(tmp_path):
+    for path in ("a/adc.xpr", "a/adc.srcs/top.vhd", "a/adc.runs/impl_1/rundef.js", "a/adc.cache/x", "a/other.runs/kept", "db/kept"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).touch()
+    assert Workspace(tmp_path).files() == ["a/adc.srcs/top.vhd", "a/adc.xpr", "a/other.runs/kept", "db/kept"]
+    assert _nobody_looks_into(str(tmp_path / "a" / "adc.runs")) and not _nobody_looks_into(str(tmp_path / "a" / "other.runs"))

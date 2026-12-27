@@ -104,6 +104,23 @@ def test_an_error_that_goes_on_in_the_next_line_is_one(tmp_path):
     assert [fact[-1] for fact in facts] == ["';' expected at end of signal assignment (found: ':')", "other"]
 
 
+def test_what_ghdl_says_in_two_messages_is_one_problem(tmp_path):
+    _whole, facts = _said(
+        tmp_path, 'rcc.vhd:31:5:warning: instance "u_osc" of component "SB_HFOSC" is not bound [-Wbinding]', "    u_osc: SB_HFOSC", "    ^",
+        "rcc.vhd:16:14:warning: (in default configuration of rcc(interieur))",
+        'rx.vhd:152:1:error: for default port binding of component instance "CTRL0":', "CTRL0 : ADC_CTRL", "^",
+        'rx.vhd:152:1:error: signal interface "clk" has no association in entity "ADC_CTRL"', 'rx.vhd:152:1:error: signal interface "rst" has no association in entity "ADC_CTRL"',
+        'rx.vhd:160:1:error: for default port binding of component instance "CTRL1":',
+    )
+    assert [(row, message) for _path, row, _column, _severity, message in facts] == [
+        (30, 'instance "u_osc" of component "SB_HFOSC" is not bound: the project has no entity of that name. A block of the chip is known when the design is built, '
+             "and does nothing in a simulation"),
+        (151, 'signal interface "clk" has no association in entity "ADC_CTRL", for component instance "CTRL0"'),
+        (151, 'signal interface "rst" has no association in entity "ADC_CTRL", for component instance "CTRL0"'),
+        (159, 'for default port binding of component instance "CTRL1":'),
+    ]
+
+
 def test_ghdl_errors_have_their_place(tmp_path):
     said, facts = _said(
         tmp_path, 'src/x.vhd:12:16:error: no declaration for "x"', "  led <= x;", "         ^",
