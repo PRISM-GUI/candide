@@ -1,0 +1,26 @@
+name = "html"
+display = "HTML"
+patterns = ["*.html", "*.htm"]
+aside = true
+
+[[servers]]
+name = "vscode-html-language-server"
+command = ["vscode-html-language-server", "--stdio"]
+npm = ["vscode-langservers-extracted"]
+
+[servers.settings]
+provideFormatter = true
+embeddedLanguages = { css = true, javascript = true }
+css = { validate = true }  # its check fails unless each of these is there
+html = { validate = { styles = true, scripts = false } }  # it is published without the types of JavaScript's own library: all of it would be unknown
+javascript = {}
+"js/ts" = { implicitProjectConfig = {} }
+
+[[formatters]]
+name = "language server"
+
+[[formatters]]
+name = "prettier"
+command = ["prettier", "--stdin-filepath", "{path}"]
+npm = ["prettier"]
+trusted_only = true  # its settings may be a program

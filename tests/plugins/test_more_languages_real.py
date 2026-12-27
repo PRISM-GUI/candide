@@ -195,6 +195,22 @@ def test_nothing_of_a_project_runs_before_it_is_trusted(tmp_path):
         core.close()
 
 
+def test_a_web_page_is_completed_and_the_mistakes_of_its_style_are_said(opened):
+    page = "<!DOCTYPE html>\n<html>\n<head><style>body { color: ; }</style></head>\n<body>\n<script>const x = Math.max(1, 2);</script>\n<\n</body>\n</html>\n"
+    core = opened("site/index.html", page)
+    offered = _until(lambda: core.code_model.completions_async(_at("site/index.html", 5, 1)).result(20))
+    assert "section" in [each.label for each in offered]
+    assert _until(lambda: _problems(core, "site/index.html"), 20) == ["property value expected"]
+
+
+def test_a_style_sheet_is_completed_and_checked(opened):
+    core = opened("a.css", "body { colr: red; }\np { width 3px }\n")
+    offered = _until(lambda: core.code_model.completions_async(_at("a.css", 0, 7)).result(20))
+    assert "align-items" in [each.label for each in offered]
+    said = _until(lambda: _problems(core, "a.css"), 20)
+    assert "colon expected" in said and any("colr" in each for each in said)
+
+
 @pytest.mark.parametrize("trusted", [True, False])
 def test_a_json_file_chooses_an_address_to_ask_only_in_a_trusted_folder(tmp_path, trusted):
     asked = []

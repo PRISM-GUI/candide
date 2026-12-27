@@ -1,0 +1,25 @@
+name = "css"
+display = "CSS, SCSS and Less"
+patterns = ["*.css", "*.scss", "*.less"]
+ids = { "*.scss" = "scss", "*.less" = "less" }
+aside = true
+
+[[servers]]
+name = "vscode-css-language-server"
+command = ["vscode-css-language-server", "--stdio"]
+npm = ["vscode-langservers-extracted"]
+
+[servers.settings]
+provideFormatter = true
+css = { validate = true }  # its check fails unless the section of the language is there
+scss = { validate = true }
+less = { validate = true }
+
+[[formatters]]
+name = "language server"
+
+[[formatters]]
+name = "prettier"
+command = ["prettier", "--stdin-filepath", "{path}"]
+npm = ["prettier"]
+trusted_only = true  # its settings may be a program

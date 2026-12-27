@@ -13,6 +13,8 @@
 | YAML, JSON | yaml-language-server, vscode-json-language-server | the server, prettier | |
 | TOML | tombi | tombi | |
 | Dockerfiles, Containerfiles | docker-langserver | the server | "Run File" makes the image, with podman or docker |
+| HTML | vscode-html-language-server | the server, prettier | |
+| CSS, SCSS, Less | vscode-css-language-server | the server, prettier | |
 | QML | qmlls, from PySide6 or from Qt | the server | "Run File" shows the page in its window |
 | CMake's files | neocmakelsp | gersemi | |
 | Verilog, SystemVerilog | slang-server | verible | [simulation, boards](boards.md#fpga-modules) |
@@ -30,7 +32,7 @@ Python project" gives all of them everywhere.
 their maker's releases on GitHub, once you agree, in its own data folder; for the others (rust-analyzer, gopls, Arduino's) it gives the command to type or the page to go to. The
 settings, build and data files of the last rows are formatted on save only when you chose a formatter for them. rust-analyzer, gopls, texlab, the
 TypeScript server, slang-server, prettier and gersemi run what the project brings, fortls, neocmakelsp and vhdl_ls obey settings of the project, and the YAML and TOML
-servers fetch the schema a file names, the Dockerfiles' asks Docker Hub for the versions of an image: they start only in a folder you trust. The JSON server starts everywhere, but in a folder you do not trust it reads no schema. A language is a small file in
+servers fetch the schema a file names, the Dockerfiles' asks Docker Hub for the versions of an image: they start only in a folder you trust. The HTML and CSS servers start everywhere: they only read. The JSON server does too, but in a folder you do not trust it reads no schema. A language is a small file in
 [src/candide/languages](../../src/candide/languages).
 
 ## LaTeX

@@ -14,6 +14,8 @@ HARMLESS = {
     ("cpp", "clangd"): ".clangd and .clang-tidy give flags and checks; a remote index is refused from a project, and it asks a compiler only with --query-driver, given in a trusted folder",
     ("cpp", "clang-format"): ".clang-format gives a layout",
     ("fortran", "fprettify"): ".fprettify.rc gives a layout: its options name no program and no other file",
+    ("css", "vscode-css-language-server"): "it reads the text it is given, and the names beside it to complete them",
+    ("html", "vscode-html-language-server"): "as css; it asks for the types a page's scripts import, which are data, and runs none",
     ("json", "vscode-json-language-server"): "`untrusted` in its toml: it reads no schema a file names",
     ("meson", "meson format"): "meson.format and .editorconfig give a layout",
     ("python", "basedpyright"): "it runs the Python it is told, which is the project's own only when that is trusted (python_lang)",
@@ -46,7 +48,7 @@ def test_every_server_and_formatter_needs_trust_or_says_why_not():
 @pytest.mark.parametrize("key", [
     ("rust", "rust-analyzer"), ("fortran", "fortls"), ("go", "gopls"), ("latex", "texlab"), ("cmake", "neocmakelsp"), ("cmake", "gersemi"),
     ("javascript", "typescript-language-server"), ("javascript", "prettier"), ("yaml", "yaml-language-server"), ("yaml", "prettier"),
-    ("json", "prettier"), ("toml", "tombi"), ("arduino", "arduino-language-server"), ("verilog", "slang-server"), ("vhdl", "vhdl_ls"),
+    ("json", "prettier"), ("html", "prettier"), ("css", "prettier"), ("toml", "tombi"), ("arduino", "arduino-language-server"), ("verilog", "slang-server"), ("vhdl", "vhdl_ls"),
     ("dockerfile", "docker-langserver"), ("qml", "pyside6-qmlls"), ("qml", "qmlls"),
 ])
 def test_what_obeys_the_project_needs_trust(key):
