@@ -26,6 +26,23 @@ from candide.plugins.build_model import (
 )
 
 
+_PYTHON = re.compile(r"^Program python\S*(?: \([^)]*\))? found: YES \((?P<path>[^)]+)\)", re.MULTILINE)
+_NAMELESS = re.compile(r"\bfind_installation\(\s*(?:\)|\w+\s*:)")
+_NAMED = re.compile(r"\b(?:find_installation|find_program)\(\s*['\"]python")
+
+
+def python_of(folder: pathlib.Path, read_text: ReadText) -> str:
+    """The Python that the project looked for by its name, "" when it did not. One it asks for without a name is the one that runs Meson,
+    whatever the environment."""
+    found = _PYTHON.search(read_text(folder / "meson-logs" / "meson-log.txt") or "")
+    if found is None:
+        return ""
+    files = map(pathlib.Path, map(str, json_list(read_text, folder / "meson-info" / "intro-buildsystem_files.json")))
+    texts = [read_text(file) or "" for file in files if file.name == "meson.build" and "subprojects" not in file.parts]
+    is_by_name = any(map(_NAMED.search, texts)) and not any(map(_NAMELESS.search, texts))
+    return found["path"] if is_by_name else ""
+
+
 def read_model(folder: pathlib.Path, read_text: ReadText) -> BuildModel:
     """What can be read of `folder`; a file Meson has not (fully) written yet counts as empty."""
     info = folder / "meson-info"

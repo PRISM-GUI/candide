@@ -30,6 +30,7 @@ _OUTDATED = "python.dependencies"
 _ITSELF = "python.itself"
 _RUST = "python.rust_module"
 _LACKING = "python.lacks"
+_TO_THE_ENVIRONMENT = {"cmake": "cmake.use_environment", "meson": "meson.reconfigure"}  # the command that takes the project's Python
 _OF_BUILD = "python.of_build"
 _ANOTHER = "Another folder\u2026"
 _AUTOMATIC = "The one in the project's folder"
@@ -117,8 +118,10 @@ class PythonSide:
         self.check_build()
 
     def check_build(self) -> None:
-        """CMake keeps the Python it found when the build was set up, before there was an environment say."""
-        used = self._python_of_build()
+        """A build keeps the Python it found when it was set up, before there was an environment say. Meson's may only run scripts with it:
+        said when it makes a module for it."""
+        now = self.w.core.workspace.active_build
+        used = self._python_of_build() if self.w._meson.system == "cmake" or (now is not None and now.python_paths) else ""
         if not used:
             self.w._offers.withdraw(_OF_BUILD)
         elif not self._build_switched:
@@ -127,9 +130,9 @@ class PythonSide:
     def _python_of_build(self) -> str:
         """The Python of the build, when it is not the project's; else ""."""
         now, root = self._envs.current.python, self._envs.root
-        if now is None or self._envs.making or self.w._meson.system != "cmake" or not Trust().trusts(root):
+        if now is None or self._envs.making or self.w._meson.system not in _TO_THE_ENVIRONMENT or not Trust().trusts(root):
             return ""
-        used = self.w.core.commands.run("cmake.python")
+        used = self.w.core.commands.run(self.w._meson.command("python"))
         return used if used and pathlib.PurePath(used).parent != now.parent else ""  # by name: an environment's Python is a link
 
     def _other_python(self, used: str) -> str:
@@ -142,7 +145,7 @@ class PythonSide:
             if not done.exception() and done.result().exit_code == 0:
                 self.w._post(then)
 
-        self.w._run_command("cmake.use_environment", worker=self.w.core.builder).add_done_callback(switched)
+        self.w._run_command(_TO_THE_ENVIRONMENT[self.w._meson.system], worker=self.w.core.builder).add_done_callback(switched)
 
     def submit(self, work: Callable[..., object], *args: object) -> Future:
         """One change of the environment at a time."""

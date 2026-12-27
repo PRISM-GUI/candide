@@ -566,3 +566,25 @@ def test_a_folder_that_another_version_of_meson_made_is_configured_again_then_bu
     assert any(f"generated with Meson version {other}" in line for line in lines)
     assert result.exit_code == 0 and " compile " in result.command
     assert next(each.value for each in core.commands.run("meson.model").options if each.name == "b_ndebug") == "true"
+
+
+@needs_meson
+@pytest.mark.timeout(180)
+def test_the_python_of_a_folder_is_the_environment_s_once_reconfigured(project):
+    Trust().trust(project)
+    file = project / "meson.build"
+    plain = file.read_text()
+    core = _core(project)
+    run = core.commands.run
+    run("meson.setup", name="build")
+    assert run("meson.python") == ""
+    file.write_text(plain + "\npy = import('python').find_installation('python3')\n")
+    run("meson.reconfigure")
+    first = run("meson.python")
+    assert first and str(project) not in first
+    venv.create(project / ".venv", with_pip=False, symlinks=True)
+    run("meson.reconfigure")
+    assert pathlib.Path(run("meson.python")).parent == project / ".venv/bin"
+    file.write_text(plain + "\npy = import('python').find_installation(pure: false)\n")
+    run("meson.reconfigure")
+    assert run("meson.python") == ""  # the one of Meson, whatever the environment

@@ -17,7 +17,7 @@ from candide.plugins.build_plugin import result_of
 from candide.plugins.build_model import BuildModel, ReadText, json_list, json_of, python_paths
 from candide.plugins.set_up_plugin import SetUpPlugin
 from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, machine_files, meson_options, options_given
-from candide.plugins.meson_model import files_of_tests, read_model
+from candide.plugins.meson_model import files_of_tests, python_of, read_model
 from candide.plugins.meson_wraps import (
     Wrap,
     lost_keys,
@@ -106,6 +106,7 @@ class MesonPlugin(SetUpPlugin):
         super().__init__(core, MesonBuild(core.workspace.root, core.runner.read_text, self.sources))
         self._register({
             "machine_template": (self.machine_template, True),
+            "python": (self.python, False),
             "wraps": (self.wraps, False),
             "wrap_status": (self.wrap_status, False),
             "wrap_update": (self.wrap_update, True),
@@ -118,6 +119,11 @@ class MesonPlugin(SetUpPlugin):
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
         return with_reports(read_model(folder, self._core.runner.read_text), self._core.workspace.root)
+
+    def python(self) -> str:
+        """The Python the active folder was set up with, "" when the project looks for none by its name."""
+        folder = self._core.workspace.active_build
+        return "" if folder is None else python_of(folder.path, self._core.runner.read_text)
 
     def _uses(self, model: BuildModel) -> dict[str, set[str]]:
         text = self._core.runner.read_text(model.folder / "build.ninja")

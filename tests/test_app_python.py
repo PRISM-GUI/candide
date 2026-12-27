@@ -417,9 +417,10 @@ def test_the_module_written_in_rust_is_built_when_the_tests_need_it(tmp_path, mo
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
-def test_a_cmake_build_with_another_python_is_offered_the_environment(tmp_path, monkeypatch):
+@pytest.mark.parametrize("system, file, switch", [("cmake", "CMakeLists.txt", "cmake.use_environment"), ("meson", "meson.build", "meson.reconfigure")])
+def test_a_build_with_another_python_is_offered_the_environment(tmp_path, monkeypatch, system, file, switch):
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\ndependencies = ["numpy"]\n')
-    (tmp_path / "CMakeLists.txt").write_text("project(demo NONE)\n")
+    (tmp_path / file).write_text("project(demo NONE)\n" if system == "cmake" else "project('demo')\n")
     _fake_environment(tmp_path, _NO_PYTEST)
     Trust().trust(tmp_path)
     window = build_window(open_workspace(tmp_path))
@@ -427,24 +428,24 @@ def test_a_cmake_build_with_another_python_is_offered_the_environment(tmp_path, 
     run = window.core.commands.run
 
     def stand_in(name, /, **given):
-        if name == "cmake.python":
+        if name == f"{system}.python":
             return used[0]
-        if name == "cmake.build":
+        if name == f"{system}.build":
             ran.append(name)
-            return RunResult("cmake", 1, False, 1.0, not_found=("numpy",)) if len(ran) == 1 else RunResult("cmake", 0, False, 1.0)
-        if name == "cmake.use_environment":
+            return RunResult(system, 1, False, 1.0, not_found=("numpy",)) if len(ran) == 1 else RunResult(system, 0, False, 1.0)
+        if name == switch:
             ran.append(name)
             used[0] = str(tmp_path / ".venv/bin/python3")
-            return RunResult("cmake", 0, False, 1.0)
+            return RunResult(system, 0, False, 1.0)
         return run(name, **given)
 
     monkeypatch.setattr(window.core.commands, "run", stand_in)
     try:
         with prism.headless(window, timeout=30) as app:
-            window._post(lambda: window._run_command("cmake.build", worker=window.core.builder))
+            window._post(lambda: window._run_command(f"{system}.build", worker=window.core.builder))
             app.wait_until(lambda: window.of_there.value and window.of_text.value.startswith("The build needs numpy. The build uses /usr/bin/python3.15, not"), 10)
             window.of_yes.value += 1
-            app.wait_until(lambda: ran == ["cmake.build", "cmake.use_environment", "cmake.build"], 10)
+            app.wait_until(lambda: ran == [f"{system}.build", switch, f"{system}.build"], 10)
             window._post(window._python.check_build)
             app.wait_until(lambda: "/usr/bin/python3.15" not in window.of_text.value or not window.of_there.value, 10)
     finally:
