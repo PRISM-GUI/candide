@@ -10,6 +10,7 @@ import shlex
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 
+from candide.core.ansi import strip_ansi
 from candide.core.workspace import names_a_project_file
 from candide.plugins import go_races
 from candide.plugins.build_model import MAX_OUTPUT_CHARS, TestResult
@@ -26,6 +27,12 @@ _PLACE = re.compile(r"^\s*(?P<file>[^\s:]+\.go):(?P<line>\d+): (?P<message>.*)$"
 _FRAME = re.compile(r"^\s+(?P<file>(?:[A-Za-z]:)?[^:]+\.go):(?P<line>\d+)(?: \+0x[0-9a-f]+)?$")  # of a panic
 _SPECIAL = re.compile(r"[\\.+*?()|\[\]{}^$]")
 _WORDS = {"pass": "OK", "fail": "FAIL", "skip": "SKIP", "": "ERROR"}
+_ANSWER_OF = {"PASS": True, "FAIL": False, "SKIP": None}  # what a run of one test said of it
+_RESULT = re.compile(r"^\s*--- (?P<result>PASS|FAIL|SKIP): (?P<name>.+?) \(\d")  # a subtest's line is indented
+_TIMED_OUT = "panic: test timed out after"  # go's own limit, ten minutes
+_RUNNING_ONE = re.compile(r"^\s*=== RUN\s+(?P<name>.+?)\s*$")
+_FAILED_PACKAGE = "FAIL\t"  # the line of a package that failed; the run of a test that panicked has none of its own
+_NOTHING_RAN = ("[build failed]", "[setup failed]")  # go says nothing of a test then
 
 
 @dataclass(frozen=True)
@@ -66,6 +73,27 @@ def id_of(path: str, name: str) -> str:
 def pattern_of(names: Iterable[str]) -> str:
     """What chooses these tests, for -run: each level of a name has its own expression."""
     return "|".join("/".join(f"^{_SPECIAL.sub(r'\\\g<0>', part)}$" for part in name.split("/")) for name in dict.fromkeys(names))
+
+
+def go_name_of(id: str) -> str:
+    """go's own name of a test, from the name it has here: `TestArea/one_case`."""
+    return "/".join(id.split("::")[1:])
+
+
+def answer_of(id: str, lines: Iterable[str]) -> bool | None:
+    """What a run of `go test` for the test `id` alone said: True when it passed, False when it failed, None when it tells
+    nothing. Not by the exit code alone: a package that does not build, or a test that is not there, fails or passes
+    without saying anything of that test."""
+    said = [strip_ansi(line) for line in lines]
+    name = go_name_of(id)
+    own = re.compile(rf"--- (PASS|FAIL|SKIP): {re.escape(name)} \(\d")  # after what the test printed without ending its line
+    if (last := next(filter(None, map(own.search, reversed(said))), None)) is not None:  # one before may be the test's own words
+        return _ANSWER_OF[last[1]]
+    if any(word in line for line in said for word in (*_NOTHING_RAN, _TIMED_OUT)):
+        return None
+    if not any((found := _RUNNING_ONE.match(line)) is not None and found["name"] == name for line in said):
+        return None
+    return False if any(line.startswith(_FAILED_PACKAGE) for line in said) else None  # a panic ends it without its line
 
 
 def command_of(id: str) -> str:

@@ -119,6 +119,7 @@ class CargoPlugin(ToolchainPlugin):
             "find_errors": (self.find_errors, True),
             "wipe_rebuild": (self.wipe_rebuild, True),
             "configure": (self.configure, True),
+            "test_command": (self.test_command, False),
         }
 
     # The project, as cargo tells it
@@ -336,6 +337,18 @@ class CargoPlugin(ToolchainPlugin):
             raise ToolError(f"no test named {name!r}")
         return self._built(lambda folder: [self._cargo(), "test", "--no-run", *self._asked(folder, crate), FORMAT], False)
 
+    def test_command(self, name: str) -> Target:
+        """What runs one test alone, from the project's folder: the command, that folder and what is set for it."""
+        self._check_trusted()
+        if doc_place(name):
+            raise ToolError("an example of the documentation is named by its line, which is another one in an older commit")
+        crate = self._crate_of(name)
+        if crate is None:
+            raise ToolError(f"no test named {name!r}")
+        build_folder = self._core.workspace.active_build or self._build.folders()[0]  # it says which profile the tests run with
+        runs = self._these([name], told=False) if crate.harness else self._of_own_harness(crate, told=False)
+        return Target(name, "test", name, (), folder=str(self._root), command=tuple(runs(build_folder)))
+
     def find_errors(self) -> RunResult:
         """Run all the tests in Miri, Rust's interpreter: it stops at undefined behaviour and at a data race between threads, and says what was
         never freed. What it cannot run, as a function of a C library, is skipped."""
@@ -421,20 +434,22 @@ class CargoPlugin(ToolchainPlugin):
             self._ask_counter(counter, "report", "--lcov", f"--output-path={report}", *profile_flags(self._core.workspace.active_build.name))
             return self._count(from_lcov(self._core.runner.read_text(report) or ""), started)
 
-    def _of_own_harness(self, crate: Crate):
-        return lambda folder: [self._cargo(), "test", *self._asked(folder, crate), FORMAT]
+    def _of_own_harness(self, crate: Crate, told: bool = True):
+        return lambda folder: [self._cargo(), "test", *self._asked(folder, crate), *([FORMAT] if told else [])]
 
     def _every_test(self):
         return lambda folder: [self._cargo(), "test", "--no-fail-fast", *self._asked(folder), FORMAT]
 
-    def _these(self, names: list[str]):
+    def _these(self, names: list[str], told: bool = True):
+        """`told`: cargo also says what each test did as JSON, which a search of the commit that broke it does not read."""
         by_crate: dict[Crate, list[str]] = {}
         for name in names:
             crate = self._crate_of(name)
             by_crate.setdefault(crate, []).append(name.removeprefix(self._id(crate) + "::"))
         said = list(dict.fromkeys(name for of_crate in by_crate.values() for name in of_crate))
         return lambda folder: [
-            self._cargo(), "test", "--no-fail-fast", *self._asked(folder, *by_crate), FORMAT, "--", "--exact", "--include-ignored", *said
+            self._cargo(), "test", "--no-fail-fast", *self._asked(folder, *by_crate), *([FORMAT] if told else []),
+            "--", "--exact", "--include-ignored", *said,
         ]
 
     def _docs(self, names: list[str]):

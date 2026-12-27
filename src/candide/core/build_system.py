@@ -12,6 +12,7 @@ COMPILED = (*SET_UP, "cargo", "go", "make")  # they have programs to build, run,
 # what the project brings, so in a trusted folder only.
 TOOLCHAINS = ("cargo", "go", "node", "make")
 COUNT_LINES = ("cargo", "go", "node")  # their tests can say which lines they ran, when they are asked to
+TRIED = (*SET_UP, "cargo", "go")  # a test of theirs is run on the commits before, in a copy of the repository
 WITH_TARGETS = (*COMPILED, "node")  # they have something to run
 WITH_TESTS = (*WITH_TARGETS, "fpga", "platformio")
 CHECKED = ("cargo", "go", *OF_C)  # with a linter: `<name>.check`

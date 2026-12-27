@@ -81,7 +81,7 @@ class GoPlugin(ToolchainPlugin):
     def _commands(self):
         return {
             **super()._commands(), "select": (self.select, True), "build_test": (self.build_test, True), "check": (self.check, True),
-            "find_races": (self.find_races, True),
+            "find_races": (self.find_races, True), "test_command": (self.test_command, False),
         }
 
     # The project
@@ -204,6 +204,14 @@ class GoPlugin(ToolchainPlugin):
         flags = [_FOR_DEBUGGER] if for_debugger else []
         return self._go_run(["test", "-c", *flags, f"-o={_tests_in(self._programs, package)}", package])
 
+    def test_command(self, name: str) -> Target:
+        """What runs one test alone, from the module's folder: the command, that folder and what is set for it."""
+        self._check_trusted()
+        return Target(
+            name, "test", name, (), folder=str(self._home), command=(self._go(), "test", *_one(self._source_of(name))),
+            environment=tuple(self.env.items()),
+        )
+
     def check(self) -> RunResult:
         """Read the project with `go vet`; what it says shows in Problems, beside what the build says."""
         return self._go_run(["vet", *self._everything], GoMessages(self._root, "warning", self._home), source=CHECK_SOURCE)
@@ -228,8 +236,7 @@ class GoPlugin(ToolchainPlugin):
         """`report`: where go says which lines ran, when it is wanted. `races`: with go's race detector."""
         chosen = [self._source_of(name) for name in self._known(names)]
         races = races or any(test.id in self._raced for test in chosen)  # without the detector they pass, and nothing is repaired
-        packages = list(dict.fromkeys(test.package for test in chosen))
-        asked = [f"-run={go_tests.pattern_of(test.name for test in chosen)}", *packages] if names else self._everything
+        asked = _chosen(chosen) if names else self._everything
         counting = [f"{_LINES}{report}", f"-coverpkg={','.join(self._everything)}"] if report else []  # a test counts for every package
         messages, started = GoMessages(self._root, folder=self._home), time.time()
         result = self._go_run(["test", "-json", *([_RACES] if races else []), *counting, *asked], messages, env=OWN_COLOURS)
@@ -259,6 +266,16 @@ class GoPlugin(ToolchainPlugin):
         if (found := self._sources.get(name)) is None:
             raise ToolError(f"no test named {name!r}")
         return found
+
+
+def _chosen(tests: list[Written]) -> list[str]:
+    """What chooses those tests, and where they are: one expression of go's, and the packages they are in."""
+    return [f"-run={go_tests.pattern_of(test.name for test in tests)}", *dict.fromkeys(test.package for test in tests)]
+
+
+def _one(test: Written) -> list[str]:
+    """What runs that test alone: go says each result on a line of its own, and no result of a run before is kept."""
+    return ["-v", "-count=1", *_chosen([test])]
 
 
 def modules_of(root: pathlib.Path) -> list[str]:

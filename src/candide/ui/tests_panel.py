@@ -10,7 +10,7 @@ import shlex
 from collections.abc import Callable
 
 from candide.core.ansi import strip_ansi
-from candide.core.build_system import COMPILED, COUNT_LINES, SET_UP, TOOLCHAINS
+from candide.core.build_system import COMPILED, COUNT_LINES, SET_UP, TOOLCHAINS, TRIED
 from candide.core.imports_read import imported, text_of
 from candide.core.trust import Trust
 from candide.core.wrapping import wraps
@@ -218,11 +218,11 @@ class TestsSide:
         return test if test is not None and source.key_of(node) == test.id else None
 
     def _can_find_broke(self, test: Test | None) -> bool:
-        """One test that failed, in a repository the user trusts: its older commits may be tried in a copy. A test of Meson's or
-        CMake's too, and then the one of each commit."""
-        if test is None or not test.bad or self.w._git.git is None:
+        """One test that failed, in a repository the user trusts: its older commits may be tried in a copy. A test of Meson's,
+        CMake's, Cargo's or Go's too, and then the one of each commit."""
+        if test is None or not test.bad or self.w._git.git is None or doc_place(test.id):
             return False
-        return not self._by_build(test.id) or self._system in SET_UP
+        return not self._by_build(test.id) or self._system in TRIED
 
     def _ask_about(self, test: Test) -> None:
         output = test.message

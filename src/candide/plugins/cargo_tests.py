@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from candide.core.ansi import strip_ansi
 from candide.core.memory_reports import shortened
 from candide.plugins.build_model import MAX_OUTPUT_CHARS, TestResult
 from candide.plugins.cargo_project import Crate
@@ -20,10 +21,11 @@ _MOST_FILES = 5000  # of one crate
 _NOT_CODE = re.compile(
     r"""//[^\n]*|/\*.*?\*/|\bb?r(?P<hashes>#*)".*?"(?P=hashes)|b?"(?:\\.|[^"\\])*"|b?'(?:\\[^\n']+|[^'\\\n])'""", re.DOTALL
 )  # simplify: a comment in a comment ends with the first */
-_WORDS = re.compile(r"#\s*\[|\bmod\s+(?:r#)?(?P<mod>\w+)\s*(?P<opens>[;{])|\bfn\s+(?:r#)?(?P<fn>\w+)|[{};]")
+_WORDS = re.compile(r"#\s*\[|\bmod\s+(?:r#)?(?P<mod>\w+)\s*(?P<opens>[;{])|\bfn\s+(?P<fn>(?:r#)?\w+)|[{};]")
 _TEST = re.compile(r"^(?:\w+\s*::\s*)*(?:test|rstest|test_case|wasm_bindgen_test|quickcheck)\b")  # also tokio::test
 _PATH = re.compile(r'^path\s*=\s*"([^"]+)"')
 _RESULT = re.compile(r"^test (?P<name>.+?)(?: - should panic| - compile fail| - compile)? \.\.\. (?P<result>ok|FAILED|ignored)\b")
+_TOTAL = re.compile(r"^test result: \w+\. (?P<passed>\d+) passed; (?P<failed>\d+) failed;")
 _RUNNING = re.compile(r"^\s*Running (?:unittests )?.*? ?\((?P<program>[^()]+)\)$")
 _DOC_TESTS = re.compile(r"^\s*Doc-tests ")
 _SAID = re.compile(r"^---- (?P<name>.+) stdout ----$")
@@ -134,6 +136,20 @@ def results_of(
 
 def _said(lines: list[str]) -> str:
     return shortened("\n".join(lines).strip(), MAX_OUTPUT_CHARS)
+
+
+def answer_of(name: str, exit_code: int, lines: Iterable[str]) -> bool | None:
+    """What a run of `cargo test` for the test `name` alone said: True when it passed, False when it failed, None when it
+    tells nothing. Not by the exit code alone: 101 is also a crate that does not compile, and a test that is not there
+    leaves cargo running nothing at all. Its last line says it, not the one of the test: what a program that the test runs
+    prints lands in the middle of that one."""
+    said = [strip_ansi(line) for line in lines]
+    if name.endswith(f"::{OWN_HARNESS}"):
+        ran = exit_code >= 0 and any(map(_RUNNING.match, said))  # below 0, it was ended before it said anything
+        return exit_code == 0 if ran else None
+    total = next(filter(None, map(_TOTAL.match, reversed(said))), None)
+    counts = None if total is None else (int(total["passed"]), int(total["failed"]))
+    return {(1, 0): True, (0, 1): False}.get(counts)
 
 
 def _named(crate: str, name: str, shown: Callable[[str], str]) -> str:

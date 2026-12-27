@@ -77,7 +77,7 @@ def _with_two_tests(root):
     )
 
 
-def test_the_label_is_there_for_a_failed_test_of_a_meson_project_and_no_other(tmp_path):
+def test_the_label_is_there_for_a_failed_test_of_meson_cargo_and_go_and_not_for_make(tmp_path):
     root = git_help.made(tmp_path, meson_build="project('demo', 'c')\n")
     core = _opened(root)
     window = build_window(core)
@@ -90,7 +90,12 @@ def test_the_label_is_there_for_a_failed_test_of_a_meson_project_and_no_other(tm
             app.wait_until(lambda: BROKE in window._tests._menu(), 10)
             window._post(lambda: setattr(window.tests_rows, "selected", _any_row(window, "good")))
             app.wait_until(lambda: BROKE not in window._tests._menu(), 10)
-            window._post(lambda: (setattr(window._tests, "_system", "cargo"), window._tests.refresh()))
+            for system in ("cargo", "go"):
+                window._post(lambda system=system: (setattr(window._tests, "_system", system), window._tests.refresh()))
+                app.wait_until(lambda: window.tests_source.root_count() == 2, 10)
+                window._post(lambda: setattr(window.tests_rows, "selected", _any_row(window, "bad")))
+                app.wait_until(lambda: BROKE in window._tests._menu(), 10)
+            window._post(lambda: (setattr(window._tests, "_system", "make"), window._tests.refresh()))
             app.wait_until(lambda: window.tests_source.root_count() == 2, 10)
             window._post(lambda: setattr(window.tests_rows, "selected", _any_row(window, "bad")))
             app.wait_until(lambda: BROKE not in window._tests._menu(), 10)

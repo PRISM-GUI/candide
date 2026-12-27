@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from candide.core.breaking_commit import Commit, Found, search
-from candide.core.build_system import NO_BUILD_FOLDER, SET_UP, build_system
+from candide.core.build_system import NO_BUILD_FOLDER, SET_UP, TRIED, build_system
 from candide.core.core import Core
 from candide.core.files import is_own_file
 from candide.core.runner import RunHandle
@@ -21,6 +21,7 @@ from candide.core.syntax_download import default_folder
 from candide.core.trust import Trust
 from candide.plugins.breaking_build import CMakeTrier, MesonTrier
 from candide.plugins.breaking_pytest import PytestTrier
+from candide.plugins.breaking_toolchain import CargoTrier, GoTrier
 from candide.plugins.git import Git
 from candide.plugins.git_model import log_records
 from candide.plugins.pytest_tests import CHANNEL, refuse_option
@@ -32,6 +33,7 @@ _NO_TRUST = "Trying older commits runs their code: trust the folder first"
 _STOPPED = "Stopped"
 _BUSY = "It looks for the commit that broke another test: stop that first"
 _ANSWERS = {True: "passes", False: "fails", None: "does not tell"}
+_TOOLCHAIN_TRIERS = {"cargo": CargoTrier, "go": GoTrier}  # one tool runs their tests itself, as the project's plugin has it
 _LONG = 600.0  # seconds a copy or a checkout may take
 _FOLDER = "candide-commits-"
 _LEFT_AFTER = 2 * 24 * 3600.0  # seconds: a folder of a search that old is of a Candide that was killed
@@ -75,9 +77,9 @@ class BreakingCommitPlugin:
         return self._found
 
     def find(self, name: str) -> str:
-        """Which commit broke the test `name`: one of Meson's or CMake's, of the active build folder, else pytest's (`file.py::test`,
-        or a file). It is run on the commits before, in a copy of the repository, so that neither the user's files nor `.git` are
-        touched."""
+        """Which commit broke the test `name`: one of Meson's or CMake's, of the active build folder, one of Cargo's or Go's, else
+        pytest's (`file.py::test`, or a file). It is run on the commits before, in a copy of the repository, so that neither the
+        user's files nor `.git` are touched."""
         if not Trust().trusts(self._root):
             return _NO_TRUST
         refuse_option(name)
@@ -104,7 +106,7 @@ class BreakingCommitPlugin:
     def _trier(self, name: str) -> Trier | str:
         """What tries a commit for `name`; a sentence when it is no test of the project."""
         system = build_system(self._core)
-        model = self._core.commands.run(f"{system}.model") if system in SET_UP else None
+        model = self._core.commands.run(f"{system}.model") if system in TRIED else None
         if model is not None and any(test.name == name for test in model.tests):
             try:
                 return self._build_trier(system, model, name)
@@ -116,7 +118,9 @@ class BreakingCommitPlugin:
         return NO_BUILD_FOLDER if system in SET_UP and model is None else f"{name} is no test of the project"
 
     def _build_trier(self, system: str, model, name: str) -> Trier:
-        """The test of `name` as the active build folder declares it: a build names its tests in its own files, commit by commit."""
+        """The test of `name` as its build or its tool declares it: a build names its tests in its own files, commit by commit."""
+        if toolchain := _TOOLCHAIN_TRIERS.get(system):
+            return toolchain(self._core, system, name, self._run)
         return (MesonTrier if system == "meson" else CMakeTrier)(self._core, system, name, model, self._run)
 
     def _found_in(self, name: str, trier: Trier) -> str:

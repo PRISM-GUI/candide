@@ -114,7 +114,7 @@ def test_nothing_runs_in_a_folder_that_is_not_trusted(opened, tmp_path, monkeypa
 
 def test_everything_that_builds_asks(opened, tmp_path):
     commands = {info.name: info.mutating for info in opened(make_project(tmp_path, trusted=False)).commands.list() if info.name.startswith("cargo.")}
-    assert {name.removeprefix("cargo.") for name, asks in commands.items() if not asks} == {"folders", "model", "tests", "cancel"}
+    assert {name.removeprefix("cargo.") for name, asks in commands.items() if not asks} == {"folders", "model", "tests", "cancel", "test_command"}
     assert "cargo.setup" not in commands and "cargo.reconfigure" not in commands
 
 
