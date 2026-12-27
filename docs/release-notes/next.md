@@ -154,6 +154,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **A stop where a C++ exception is thrown or caught says which one**: "std::runtime_error: a mistake" instead of "breakpoint" or "C++ Throw".
 - **Debugging Rust with lldb, as on a Mac**: a `String`, a `Vec` or an enum shows as Rust has it (`"text"`, `{1, 2, 3}`, `Some(4)`), not the parts it is made of.
 - With lldb, a watch with a cast to a const type (`*(const double*)p`) no longer makes the whole session answer no more.
+- What a thread waits for is named in programs made with LLVM's C++ library too, a Mac's: which lock and, on Linux, which thread has it.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

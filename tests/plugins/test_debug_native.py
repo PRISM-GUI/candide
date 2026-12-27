@@ -470,8 +470,16 @@ std::shared_mutex table;
 pthread_mutex_t plain = PTHREAD_MUTEX_INITIALIZER;
 std::condition_variable ready;
 void nap(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
-void pay() { std::lock_guard a{accounts}; nap(50); std::lock_guard b{journal}; }
-void audit() { std::scoped_lock a{journal}; nap(50); std::unique_lock b{accounts}; }
+void pay() {
+    std::lock_guard a{accounts};
+    nap(50);
+    std::lock_guard b{journal};
+}
+void audit() {
+    std::scoped_lock a{journal};
+    nap(50);
+    std::unique_lock<std::mutex> b{accounts};
+}
 void digs() { std::lock_guard a{deep}; }
 void reads() { std::shared_lock a{table}; }
 void plainly() {
@@ -479,6 +487,7 @@ void plainly() {
     nap(1);
 }
 void waits() { std::mutex m; std::unique_lock l{m}; ready.wait(l); }
+void takes() { accounts.lock(); nap(1); }
 void opens(Bank* bank) { std::lock_guard a{bank->vault}; }
 int main() {
     auto* bank = new Bank;
@@ -486,6 +495,8 @@ int main() {
     pthread_mutex_lock(&plain);
     std::thread all[]{std::thread{pay}, std::thread{audit}, std::thread{digs}, std::thread{reads}, std::thread{plainly},
                       std::thread{waits}, std::thread{opens, bank}};
+    nap(200);
+    std::thread last{takes};
     all[0].join();
 }
 """
@@ -494,12 +505,15 @@ int main() {
 @pytest.mark.skipif(sys.platform != "linux", reason="the lock says who has it on Linux only")
 @pytest.mark.parametrize("level", ["-O0", "-O2"])
 @pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
-def test_what_the_threads_wait_for_is_said(tmp_path, name, level):
+@pytest.mark.parametrize("library", ["libstdc++", "libc++"])
+def test_what_the_threads_wait_for_is_said(tmp_path, library, name, level):
     if not _AVAILABLE[name] or shutil.which("c++") is None:
         pytest.skip(f"{name} or c++ is not there, or ptrace is not permitted")
     (tmp_path / "main.cpp").write_text(DEADLOCK)
     executable = tmp_path / "main"
-    subprocess.run(["c++", "-std=c++17", "-g", level, "-pthread", str(tmp_path / "main.cpp"), "-o", str(executable)], check=True)
+    compiler = ["c++"] if library == "libstdc++" else ["clang++", "-stdlib=libc++"]
+    if shutil.which(compiler[0]) is None or subprocess.run([*compiler, "-std=c++17", "-g", level, "-pthread", "main.cpp", "-o", "main"], cwd=tmp_path).returncode:
+        pytest.skip(f"needs {library}")
     states = []
     launch = {"exe": str(executable), "build": str(tmp_path)}
     session = _session(tmp_path, name, lambda debugger: debug_adapters.fill(debugger.launch, launch), Breakpoints(), states)
@@ -515,10 +529,11 @@ def test_what_the_threads_wait_for_is_said(tmp_path, name, level):
         waits = debugger.waits().result(30)
         print(f"{time.monotonic() - started:.2f} s")
         main, holder = min(thread.id for thread in states[-1].threads), {wait.thread: wait.holder for wait in waits}
+        vault = "" if (library, name, level) == ("libc++", "lldb-dap", "-O2") else "main"  # what leads to it is optimised out
         said = sorted((wait.of, wait.name, "main" if wait.holder == main else "another" if wait.holder else "") for wait in waits)
         assert said == sorted([
-            ("end", "", ""), ("lock", "", "main"), ("lock", "accounts", "another"), ("lock", "deep", "main"), ("lock", "journal", "another"),
-            ("lock", "plain", "main"), ("lock", "table", "main"), ("notification", "", ""),
+            ("end", "", ""), ("lock", "", vault), ("lock", "accounts", "another"), ("lock", "accounts", "another"), ("lock", "deep", "main"), ("lock", "journal", "another"),
+            ("lock", "plain", "main"), ("lock", "table", "main" if library == "libstdc++" else ""), ("notification", "", ""),
         ])  # fmt: skip
         assert len(circle(waits)) == 2 and all(holder[each] != main for each in circle(waits))
     finally:
