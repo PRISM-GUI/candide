@@ -18,6 +18,7 @@ _NOTE = "candide-needs.json"
 _MOST_BYTES = 1_000_000
 _MOST_LOCKED = 20_000_000  # a uv.lock is long
 _MOST_FILES = 100  # requirements files a project's own include
+INSTALLED = re.compile(r"(?:-r|--requirement)(?:\s+|\s*=\s*|(?<=-r))(?P<file>[^\s#]+)")  # what it names is installed too
 _INCLUDES = re.compile(r"(?:-r|-c|--requirement|--constraint)(?:\s+|\s*=\s*|(?<=-[rc]))(?P<file>[^\s#]+)")
 _SAID = ("requires-python", "dependencies", "optional-dependencies", "dynamic")
 
@@ -75,26 +76,26 @@ def changed_at(root: pathlib.Path, environment: pathlib.Path, project: PythonPro
 
 def _files(root: pathlib.Path, project: PythonProject) -> list[pathlib.Path]:
     asked = [root / name for name in ("pyproject.toml", "setup.py", *(["uv.lock"] if project.by_uv else []))]
-    return [*asked, *_with_included(root, [root / name for name in project.files])]
+    return [*asked, *with_included(root, [root / name for name in project.files])]
 
 
-def _with_included(root: pathlib.Path, files: list[pathlib.Path]) -> list[pathlib.Path]:
+def with_included(root: pathlib.Path, files: list[pathlib.Path], includes: re.Pattern = _INCLUDES) -> list[pathlib.Path]:
     """These requirements files, and those of the project's folder they include."""
     found = files[:_MOST_FILES]
     known = set(found)
     for file in found:  # it grows
         if len(found) >= _MOST_FILES:
             break
-        there = {pathlib.Path(os.path.normpath(file.parent / name)) for name in _included(file)} - known
+        there = {pathlib.Path(os.path.normpath(file.parent / name)) for name in _included(file, includes)} - known
         new = sorted(each for each in there if each.is_relative_to(root))[: _MOST_FILES - len(found)]
         found += new
         known.update(new)
     return found
 
 
-def _included(file: pathlib.Path) -> list[str]:
+def _included(file: pathlib.Path, includes: re.Pattern) -> list[str]:
     lines = map(str.strip, _read(file).decode("utf-8", errors="replace").splitlines())
-    return [said["file"] for line in lines if (said := _INCLUDES.match(line))]
+    return [said["file"] for line in lines if (said := includes.match(line))]
 
 
 def _written_at(path: pathlib.Path) -> float:

@@ -36,6 +36,19 @@ def test_a_project_is_one_that_says_what_it_needs(tmp_path):
     assert found.suggested == ("requirements-test.txt", "requirements.txt") and not found.package
 
 
+def test_the_files_of_a_requirements_folder_can_be_chosen(tmp_path):
+    """As in many a Django project."""
+    (tmp_path / "requirements.txt").write_text("-r requirements/production.txt\n")
+    assert read_project(tmp_path).choices == ("requirements.txt",)
+    (tmp_path / "requirements").mkdir()
+    for name in ("base.txt", "local.txt", "production.txt", "-x.txt", "notes.md"):
+        (tmp_path / "requirements" / name).touch()
+    found = read_project(tmp_path)
+    assert found.choices == ("requirements.txt", "requirements/base.txt", "requirements/local.txt", "requirements/production.txt")
+    assert found.suggested == ("requirements.txt", "requirements/local.txt")
+    assert creation(tmp_path, found, uv="uv", with_=("requirements/local.txt",))[-1][-2:] == ["-r", "requirements/local.txt"]
+
+
 def test_extras_and_groups_are_read_and_no_name_can_be_an_option(tmp_path):
     found = _project(tmp_path, PACKAGE)
     assert found.choices == ("dev", "docs", "test") and found.suggested == ("dev", "test")

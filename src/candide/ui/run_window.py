@@ -11,7 +11,7 @@ import prism
 
 from candide.core.build_system import NO_TARGETS, WITH_TARGETS
 from candide.core.imports_read import imported, text_of
-from candide.core.packages_named import NO_MODULE, modules_not_found
+from candide.core.packages_named import NO_MODULE, modules_not_found, not_run_by_python
 from candide.core.python_env import names_its_needs
 from candide.core.run_options import OptionsError, RunOptions, of_target
 from candide.plugins.run import RUN_CHANNEL, Program
@@ -116,7 +116,7 @@ class RunSide:
         if said is None or not path.endswith(".py") or names_its_needs(w.core.workspace.root / path):
             return
         end = next((line for line in reversed(said[1]) if line.strip()), "")
-        if NO_MODULE in end and (modules := modules_not_found([end])):
+        if modules := modules_not_found([end]) if NO_MODULE in end else not_run_by_python(end):
             root = w.core.workspace.root
             imports = lambda: imported([text_of(root / path)], [(root / path).parent, root, root / "src"])  # noqa: E731
             w._python.lacks("The program needs", modules, lambda: self._run(path), imports=imports)

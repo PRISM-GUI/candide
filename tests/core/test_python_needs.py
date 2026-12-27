@@ -93,12 +93,12 @@ def test_only_so_many_requirements_files_are_read(tmp_path, monkeypatch, first, 
     names = [f"requirements-{n}.txt" for n in range(first)]
     for name in names:
         (tmp_path / name).write_text("".join(f"-r {name}-{n}.txt\n" for n in range(included)))
-    files = python_needs._with_included(tmp_path, [tmp_path / name for name in names])
+    files = python_needs.with_included(tmp_path, [tmp_path / name for name in names])
     assert len(files) == len(set(files)) == 5
 
 
 def test_a_requirements_file_is_no_place_for_megabytes(tmp_path):
     (tmp_path / "requirements.txt").write_text("-r more.txt\n" + "#" * 2_000_000)
-    assert [path.name for path in python_needs._with_included(tmp_path, [tmp_path / "requirements.txt"])] == ["requirements.txt"]
+    assert [path.name for path in python_needs.with_included(tmp_path, [tmp_path / "requirements.txt"])] == ["requirements.txt"]
     (tmp_path / "uv.lock").write_text("#" * 2_000_000)
     assert len(python_needs._read(tmp_path / "uv.lock")) == 2_000_000

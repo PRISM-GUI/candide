@@ -29,8 +29,11 @@ def as_module(root: pathlib.Path, path: str) -> Module | None:
     if file.suffix != ".py" or file.is_absolute() or file.stem == "__init__":
         return None
     above = _levels(project_text(root, {}, path) or "")
-    if not above:
-        return None
+    return name_and_folder(root, file, above) if above else None
+
+
+def name_and_folder(root: pathlib.Path, file: pathlib.PurePosixPath, above: int = 0) -> Module | None:
+    """None when its name is none for `import`. `above`: how many folders up are packages at least, whether they say so or not."""
     folders = file.parent.parts
     packages = max(above, _packages(root, folders))
     names = (*folders[len(folders) - packages :], file.stem)

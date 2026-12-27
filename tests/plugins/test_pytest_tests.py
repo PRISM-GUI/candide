@@ -215,14 +215,16 @@ def test_an_option_is_not_a_test(make):
         make().commands.run("tests.run", ids=["--pdb"])
 
 
-def test_without_pytest_the_answer_says_so(make, monkeypatch, tmp_path):
-    core = make()
+@pytest.mark.parametrize("files, missing", [(None, "pytest"), ({"manage.py": "x('DJANGO_SETTINGS_MODULE', 'a.b')\n", "test_a.py": "import django\n"}, "pytest-django")], ids=["pytest", "Django"])
+def test_without_pytest_the_answer_says_so(make, monkeypatch, tmp_path, files, missing):
+    """pytest-django brings pytest: asked once."""
+    core = make(files)
     from conftest import write_program
 
     python = write_program(tmp_path, "python-without", "print('/x/python: No module named pytest')\nraise SystemExit(1)\n")
     monkeypatch.setattr(pytest_tests, "project_python", lambda _root: python)
     answer = core.commands.run("tests.run")
-    assert str(answer).startswith("pytest is not installed for ") and answer.missing == "pytest"
+    assert "is not installed for " in str(answer) and answer.missing == missing
 
 
 @pytest.mark.parametrize("error", ['TypeError: required field "lineno" missing from alias', "AttributeError: module 'ast' has no attribute 'Str'"], ids=["3.10", "3.12"])

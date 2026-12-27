@@ -153,6 +153,15 @@ def test_a_requirements_file_says_what_is_lacking(tmp_path):
     assert lacking(tmp_path, read_project(tmp_path), tmp_path / "env") == ("numpy>=2",)
 
 
+def test_what_an_included_requirements_file_asks_is_lacking_too(tmp_path):
+    (tmp_path / "requirements").mkdir()
+    (tmp_path / "requirements.txt").write_text("-r requirements/base.txt\n-c limits.txt\n")
+    (tmp_path / "requirements" / "base.txt").write_text("numpy>=2\n-r ../../outside.txt\n")
+    (tmp_path / "limits.txt").write_text("idna<4\n")
+    _install(tmp_path / "env", "scipy", "1")
+    assert lacking(tmp_path, read_project(tmp_path), tmp_path / "env") == ("numpy>=2",)
+
+
 def test_a_requirements_file_beside_a_project_table_is_not_a_group():
     project = PythonProject(declared=True, files=("requirements_dev.txt",))
     assert adding(project, PY, "a", "requirements_dev.txt", uv="uv") == [["uv", "pip", "install", "--python", str(PY), "a"]]

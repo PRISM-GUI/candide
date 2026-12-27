@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
+from candide.core.packages_named import builders_with, modules_not_found, not_run_by_python, of_pypi, packages_for, with_its_extra
 from candide.core.python_env import PythonProject, read_project
 
 PROJECT = """
@@ -150,6 +150,21 @@ def test_a_requirements_file_with_its_own_index(tmp_path, line):
     (tmp_path / "requirements").mkdir()
     (tmp_path / "requirements" / "dev.txt").write_text(f"{line}\nddt\n")
     assert packages_for(tmp_path, tmp_path, read_project(tmp_path), ("cdflib",)) == {}
+
+
+def test_what_python_was_to_run_and_does_not_have():
+    assert not_run_by_python("/home/me/a project/.venv/bin/python3: No module named uvicorn") == ("uvicorn",)
+    assert not_run_by_python("python: No module named app.__main__; 'app' is a package") == not_run_by_python("done") == ()
+
+
+def test_a_file_the_requirements_include_may_name_another_index_too(tmp_path):
+    (tmp_path / "requirements.txt").write_text("-r deps/all.txt\nddt\n")
+    (tmp_path / "deps").mkdir()
+    (tmp_path / "deps" / "all.txt").write_text("numpy\n")
+    asked = lambda: of_pypi(tmp_path, tmp_path, read_project(tmp_path), ["ddt"])  # noqa: E731
+    assert asked() == ("ddt",)
+    (tmp_path / "deps" / "all.txt").write_text("--index-url https://own.example/\nnumpy\n")
+    assert asked() == ()
 
 
 @pytest.mark.parametrize("more", ['[[tool.uv.index]]\nurl = "x"\n', '[tool.uv.sources]\nddt = {index = "x"}\n'])

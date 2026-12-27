@@ -78,6 +78,20 @@ def test_a_file_that_imports_from_its_own_package_runs_as_a_part_of_it(tmp_path)
     assert _shown(events) == [f"$ {sys.executable} -u -m pkg.app a b", "hello ['a', 'b']", "exited with code 0"]
 
 
+def test_a_web_application_is_served(tmp_path):
+    """Run by its path, it would end at once."""
+    (tmp_path / "flask.py").write_text("import sys\nprint(sys.argv[1:])\n")
+    (tmp_path / "web").mkdir()
+    _script(tmp_path, "web/hello.py", "from flask import Flask\napp = Flask(__name__)\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+    core.commands.run("run.file", path="web/hello.py")
+    assert _shown(events) == [f"$ {sys.executable} -u -m flask --app web/hello.py:app run --debug", "['--app', 'web/hello.py:app', 'run', '--debug']", "exited with code 0"]
+    core.commands.run("run.set_options", program="web/hello.py", folder="web")
+    assert core.programs.program_of_file("web/hello.py").argv[-3] == f"{tmp_path / 'web/hello.py'}:app"
+    assert core.programs.program_of_file("web/hello.py", "--help").argv[-2:] == [str(tmp_path / "web/hello.py"), "--help"]  # one's own words: as it is
+
+
 def test_a_non_zero_exit_shows_its_code_and_stderr_too(tmp_path):
     _script(tmp_path, "bad.py", "import sys\nprint('out', flush=True)\nprint('bad', file=sys.stderr)\nsys.exit(3)\n")
     core = _core(tmp_path)

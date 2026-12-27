@@ -15,10 +15,12 @@ from collections.abc import Collection, Container, Iterable, Iterator
 
 from candide.core.files import read_regular
 from candide.core.python_env import PythonProject, pyproject_of
+from candide.core.python_needs import with_included
 from candide.core.python_packages import canonical, name_in, needs_named, requirement
 
 NO_MODULE = "ModuleNotFoundError"
 _NOT_FOUND = re.compile(r"No module named '([^'\n]{1,200})'")
+_NOT_RUN = re.compile(r"^\S[^\n]*: No module named ([A-Za-z_]\w{0,99})$")
 _MESON_LACKS = re.compile(r"ERROR: \S+ is missing modules: ([\w., ]{1,500})")
 _INSTALLS = re.compile(r"\bpip3?[ \t]+install[ \t]+(?P<words>[^\n]{1,2000})")
 _ENDS = re.compile(r"\s(?:&&|\|\|?|;|#)\s|;\s")  # what follows is another command
@@ -56,6 +58,11 @@ _WELL_KNOWN = frozenset(
     tifffile toml torch tornado tqdm transformers trimesh typer typing-extensions uncertainties urllib3 uvicorn vispy vtk watchdog websockets werkzeug
     xarray xgboost xlrd xlsxwriter xmltodict zarr zstandard""".split()
 )
+
+
+def not_run_by_python(line: str) -> tuple[str, ...]:
+    """What `python -m` did not find, which it says in other words than an import."""
+    return tuple(_NOT_RUN.findall(line))
 
 
 def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tuple[str, ...]:
@@ -159,7 +166,7 @@ def of_pypi(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, ne
 def _ci_of_pypi(root: pathlib.Path, folder: pathlib.Path, project: PythonProject) -> list[str] | None:
     """The files of the project's CI; None when its packages may come from another index than PyPI."""
     places = _places(root, folder)
-    ci, others = _texts(root, _CI), [_texts(place, _REQUIREMENTS) for place in places]
+    ci, others = _texts(root, _CI), [_texts(place, _REQUIREMENTS) for place in places] + [_included_texts(folder, project)]
     if ci is None or None in others or any(map(_has_its_own_index, places)) or sum(len(_INSTALLS.findall(text)) for text in ci) > _MOST_COMMANDS:
         return None
     texts = [*(_without_own_wheel(text, project.name) for text in ci), *itertools.chain.from_iterable(others)]
@@ -219,9 +226,18 @@ def _table(said: dict, name: str) -> dict:
     return found if isinstance(found, dict) else {}
 
 
+def _included_texts(folder: pathlib.Path, project: PythonProject) -> list[str] | None:
+    """Of the files its requirements files include, whatever their names."""
+    said = [folder / name for name in project.files]
+    return _read_all([file for file in with_included(folder, said) if file not in said])
+
+
 def _texts(root: pathlib.Path, patterns: tuple[str, ...]) -> list[str] | None:
+    return _read_all([file for pattern in patterns for file in sorted(root.glob(pattern)) if not file.is_dir()])
+
+
+def _read_all(files: list[pathlib.Path]) -> list[str] | None:
     """None when one of them is not read: what it says of another index is not known."""
-    files = [file for pattern in patterns for file in sorted(root.glob(pattern)) if not file.is_dir()]
     if len(files) > _MOST_FILES:
         return None
     try:

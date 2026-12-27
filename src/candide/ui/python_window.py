@@ -172,7 +172,7 @@ class PythonSide:
     def _updated(self, done: Future) -> None:
         self.w.status.value = str(done.exception() or done.result())
         if done.exception() is not None:
-            self._offer_library()
+            self._offer_way_out(None)
 
     def offer_package(self, package: str, then: Callable[[], None]) -> None:
         """What the user asked for needs a package. `then` does it again, once the package is there."""
@@ -247,6 +247,16 @@ class PythonSide:
         future = self._worker.submit(self._envs.build_module)
         future.add_done_callback(lambda done: self.w._post(lambda: self._installed("The Rust module", done, then)))
 
+    def _offer_way_out(self, then: Callable[[], object] | None) -> None:
+        self._offer_python_it_was_made_for(then) or self._offer_library()
+
+    def _offer_python_it_was_made_for(self, then: Callable[[], object] | None) -> bool:
+        if (old := self._envs.too_old) is None:
+            return False
+        text = f"{old.package}, which the project asks for, was last made for Python {old.python}: Candide can make the environment with it."
+        self._offer_python(text, old.python, then)
+        return True
+
     def _offer_library(self) -> bool:
         """Of this computer: a package is compiled with it, and did not find it."""
         if (lacks := self._envs.lacks) is None:
@@ -269,7 +279,7 @@ class PythonSide:
     def _installed(self, package: str, done: Future, then: Callable[[], None], many: bool = False) -> None:
         if (error := done.exception()) is not None:
             self.w.status.value = str(error)
-            self._offer_library()
+            self._offer_way_out(then)
             return
         self.w.status.value = f"{package} {'are' if many else 'is'} installed"
         then()
@@ -389,9 +399,7 @@ class PythonSide:
         self.refresh()
         then, self._after = self._after, None
         said = "" if done.cancelled() or done.exception() else str(done.result())
-        if old := self._envs.too_old:
-            text = f"{old.package}, which the project asks for, was last made for Python {old.python}: Candide can make the environment with it."
-            self._offer_python(text, old.python, then)
+        if self._offer_python_it_was_made_for(then):
             return
         if gone := gone_module(modules_not_found([said])) or gone_name(said):
             self._offer_older("The project needs", gone, then)

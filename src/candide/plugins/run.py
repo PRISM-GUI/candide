@@ -22,6 +22,7 @@ from candide.core.location import Location, Position, Range
 from candide.core.python_env import names_its_needs, uv_program
 from candide.core.run_as_module import as_module
 from candide.core.run_options import RunOptions, of_target
+from candide.core.web_app import web_app
 from candide.core.runner import RunHandle
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python, project_python
@@ -275,11 +276,15 @@ class RunPlugin:
                 return f"{path} names the packages it needs, and uv is what installs them: see File > Set Up Tools"
             return self.as_wanted(path, Program([uv, "run", "--script", path], root, {}), arguments)
         module = as_module(root, path) if language.name == "python" else None
-        named = [path] if module is None else ["-m", module.name]
+        served = web_app(root, path) if language.name == "python" and not self._words_for(path, arguments) else None
+        named = served.after_python(path) if served is not None else [path] if module is None else ["-m", module.name]
         argv = [word for part in language.run for word in (named if part == "{path}" else [part.format(python=project_python(root), node=node_of(root), path=path)])]
         env = GoPlugin.env if language.name == "go" else python_env(self._core)
         env = env if module is None else module.importable(env)
         return self.as_wanted(path, Program(argv, root, env), arguments)
+
+    def _words_for(self, path: str, arguments: str | None) -> str:
+        return (self._core.run_options.of(path).arguments if arguments is None else arguments).strip()
 
     def compiled(self, path: str, language: Language) -> pathlib.Path | str:
         """The program a compiler makes of one file alone; or why there is none."""
@@ -336,7 +341,7 @@ class RunPlugin:
             options = replace(options, arguments=arguments)
         root = self._core.workspace.root
         wanted = options.wanted(root, program.cwd, self._core.shown_file())
-        argv = [str(root / name) if word == name and wanted.folder != root else word for word in program.argv]
+        argv = [str(root / word) if wanted.folder != root and (word == name or word.startswith(f"{name}:")) else word for word in program.argv]
         return Program([*argv, *wanted.words], wanted.folder, {**program.env, **wanted.environment})
 
     def built(self, target: str) -> Built | str:

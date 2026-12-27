@@ -28,7 +28,8 @@ PIP = ("-I", "-m", "pip")  # isolated: a pip.py in the project's folder is not t
 _MOST_BYTES = 1_000_000
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")  # of an extra or a group: never an option of the command
 _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
-_FOR_WORK = ("dev", "test", "tests", "testing")
+_FOR_WORK = ("dev", "development", "local", "test", "tests", "testing")
+_REQUIREMENTS = "requirements"  # the folder many a web site has them in
 # Building one of these compiles the project's C, C++ or Rust: not done without being asked.
 _COMPILES = ("mesonpy", "scikit_build_core", "maturin", "setuptools_rust", "sipbuild", "pybind11")
 _REBUILDS = "mesonpy"
@@ -69,7 +70,7 @@ class PythonProject:
     @property
     def suggested(self) -> tuple[str, ...]:
         def for_work(name: str) -> bool:
-            stem = name.removesuffix(".txt").removeprefix("requirements").strip("-_.")
+            stem = name.removesuffix(".txt").removeprefix(_REQUIREMENTS).strip("-_./")
             return stem.lower() in _FOR_WORK or name == "requirements.txt"
 
         named = set(filter(for_work, self.choices))
@@ -81,7 +82,7 @@ class PythonProject:
 
 def read_project(root: pathlib.Path) -> PythonProject | None:
     """None for a folder that is not a Python project: a pyproject.toml that only configures tools makes none."""
-    return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"), *(_written_at(root / name) for name in ("setup.py", "setup.cfg")))
+    return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"), *(_written_at(root / name) for name in ("setup.py", "setup.cfg", _REQUIREMENTS)))
 
 
 def _written_at(path: pathlib.Path) -> tuple[int, int, int] | None:
@@ -97,7 +98,7 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
     """Kept until a file comes, goes or changes: several parts of the window ask, each time any file of the project changes."""
     said = pyproject_of(root)
     table, setup = said.get("project"), (root / "setup.py").is_file()
-    files = tuple(sorted(path.name for path in root.glob("requirements*.txt") if path.is_file() and _NAME.fullmatch(path.name)))
+    files = _requirements_files(root)
     workspace = python_workspace.is_workspace(said)
     if not isinstance(table, dict) and not setup and not files and not workspace:
         return None
@@ -123,6 +124,11 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
         files=() if by_uv else tuple(name for name in files if name != "requirements.txt") if declared else files,
         workspace=workspace,
     )
+
+
+def _requirements_files(root: pathlib.Path) -> tuple[str, ...]:
+    beside = [*root.glob("requirements*.txt"), *([] if (root / _REQUIREMENTS).is_symlink() else (root / _REQUIREMENTS).glob("*.txt"))]
+    return tuple(sorted(path.relative_to(root).as_posix() for path in beside if path.is_file() and _NAME.fullmatch(path.name)))
 
 
 def _backends_below(root: pathlib.Path, said: dict) -> list[str]:

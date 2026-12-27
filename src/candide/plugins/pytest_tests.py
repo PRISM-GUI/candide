@@ -264,6 +264,8 @@ class PytestPlugin:
         self, finished: Finished, told: list[dict], chosen: tuple[str, ...], python: str, lines: list[Fact], ran: bool
     ) -> TestRun:
         missing = _missing(finished, told)
+        if missing == "pytest" and django_env(self._core.workspace.root, self._core.workspace.files()):
+            missing = "pytest-django"  # which brings pytest
         problem = _NEEDS[missing].format(python) if missing else _problem(finished, told, self._core.workspace.root)
         if problem:
             lacking = () if missing else self._modules_not_found(finished.lines)  # of a conftest.py

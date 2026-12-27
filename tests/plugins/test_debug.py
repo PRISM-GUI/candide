@@ -344,6 +344,14 @@ def test_javascript_is_refused_where_others_could_reach_its_debugger(tmp_path, m
     assert not any("debugger" in title for title in titles) and core.debugger.state.status == "idle"
 
 
+def test_a_web_application_is_debugged_while_it_serves(tmp_path, log):
+    (tmp_path / "hello.py").write_text("from flask import Flask\napp = Flask(__name__)\n")
+    core = _core(tmp_path)
+    assert core.commands.run("debug.file", path="hello.py") is None
+    asked = _launched(core, log)
+    assert asked["module"] == "flask" and asked["args"] == ["--app", "hello.py:app", "run", "--no-reload"] and "program" not in asked
+
+
 def test_a_script_is_debugged_as_the_user_runs_it(tmp_path, log):
     core = _js(tmp_path)
     core.commands.run("run.set_options", program="target:start", arguments="--fast", variables="A=1")

@@ -23,6 +23,7 @@ from candide.core.languages import Debugger, Language
 from candide.core.python_env import names_its_needs
 from candide.core.run_as_module import as_module
 from candide.core.run_options import of_target
+from candide.core.web_app import web_app
 from candide.core.script_env import script_python
 from candide.core.trust import Trust, user_state
 from candide.core.workspace import is_network_path, project_python
@@ -146,7 +147,13 @@ class DebugPlugin:
                 return program
             launch = debug_adapters.fill(adapter.launch, {"exe": str(program), "build": str(root), "root": str(root)})
         env = {} if of_its_own else python_env(self._core)
-        if language.name == "python" and not of_its_own and (module := as_module(root, path)) is not None:
+        served = web_app(root, path) if language.name == "python" and not of_its_own and not self._core.run_options.of(path).arguments.strip() else None
+        if served is not None:
+            launch["args"] = [*served.words, *served.alone]
+            if served.module:
+                del launch["program"]
+                launch["module"] = served.module
+        elif language.name == "python" and not of_its_own and (module := as_module(root, path)) is not None:
             del launch["program"]
             launch["module"], env = module.name, module.importable(env)
         launch, cwd = self._as_wanted(path, launch, root, env)

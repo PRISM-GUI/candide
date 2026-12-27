@@ -209,6 +209,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - **The tests of a Django project, and of one whose tests are in `tests.py`**, are found and run: the Tests panel no longer says the project has none. A Django project's tests use pytest-django, which Candide offers to install, and the settings module its `manage.py` names.
 - **mocha**: its tests are in the Tests panel one by one, with their result; one, a file or all are run, and one is debugged. A script that starts mocha behind `nyc` or `c8` is read too.
 - A **component of ESP-IDF** opened by itself no longer fails to configure: its examples are the projects that can be set up.
+- Python projects whose requirements are in a **`requirements/` folder** (many Django ones): `local.txt`, `dev.txt` or `test.txt` can be chosen, and what an included file asks for is no longer forgotten when Candide says what is missing.
+- When a package has no ready-made version for the project's Python, the Python it was made for is offered also when only the missing packages were being installed.
+- **Run File serves a web application**: Django's `manage.py`, or a file with a Flask or FastAPI application, is served as its framework does for a developer, starts again when a file changes, and is offered in the browser. Before, it ended at once or only printed its help. Debug File stops at breakpoints in it.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

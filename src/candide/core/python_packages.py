@@ -15,7 +15,7 @@ from packaging.requirements import Requirement  # copier brings it
 from candide.core.files import read_regular, save_text
 from candide.core.python_env import PIP, PythonProject, installation, pyproject_of, version_of
 from candide.core.python_choice import python_in
-from candide.core.python_needs import Installed
+from candide.core.python_needs import INSTALLED, Installed, with_included
 from candide.core.python_setup import needs_in_setup
 
 PROJECT = "project"  # asked by its own dependencies, not by an extra or a group
@@ -97,9 +97,10 @@ def lacking(root: pathlib.Path, project: PythonProject, environment: pathlib.Pat
     places = packages_of(environment)
     if not places or _sees_another(environment):
         return ()
-    own = (PROJECT,) if project.declared else (PROJECT, "requirements.txt")
-    asked = [re.split(r"\s#", need)[0].strip() for place, need in needs_named(root, project) if place in own]
-    return _not_in(environment, asked)
+    said = [need for place, need in needs_named(root, project) if place == PROJECT]
+    if not project.declared and "requirements.txt" in project.files:
+        said += [line for file in with_included(root, [root / "requirements.txt"], INSTALLED) for line in _read(file).splitlines() if name_in(line)]
+    return _not_in(environment, [re.split(r"\s#", need)[0].strip() for need in said])
 
 
 def lacking_builders(project: PythonProject, environment: pathlib.Path) -> tuple[str, ...]:

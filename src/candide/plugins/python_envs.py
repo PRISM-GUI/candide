@@ -172,7 +172,6 @@ class PythonEnvs:
         project = self.project()
         wanted = list(project.suggested) if include is None and project else include or []
         commands = self.commands(wanted, version, install_project)
-        self.too_old = None
         with self._alone():
             finished, kept = self._replace(commands) if "--clear" in commands[0] else (self._run(commands), False)
             if done := finished.exit_code == 0:
@@ -186,8 +185,10 @@ class PythonEnvs:
             return f"Python {made.version} in {made.folder}"
         self.too_old = None if finished.cancelled else self._too_old(finished, project or PythonProject())
         end = "Stopped" if finished.cancelled else f"The environment is not ready: {_reason(finished)}"
-        why = f" ({self.too_old.package} was last made for Python {self.too_old.python})" if self.too_old else ""
-        return f"{end}{why}. The one from before is still there" if kept else f"{end}{why}"
+        return f"{end}{self._why()}. The one from before is still there" if kept else f"{end}{self._why()}"
+
+    def _why(self) -> str:
+        return f" ({self.too_old.package} was last made for Python {self.too_old.python})" if self.too_old else ""
 
     def _too_old(self, finished: Finished, project: PythonProject) -> TooOld | None:
         """The package that could not be built, when PyPI has it ready to install for another Python only."""
@@ -221,7 +222,8 @@ class PythonEnvs:
         if finished.cancelled:
             raise ValueError("Stopped")
         if finished.exit_code != 0:
-            raise ValueError(f"The dependencies are not installed: {_reason(finished)}")
+            self.too_old = self._too_old(finished, project)
+            raise ValueError(f"The dependencies are not installed: {_reason(finished)}{self._why()}")
         return _INSTALLED
 
     def note_of(self, folder: pathlib.Path) -> Installed | None:
@@ -287,7 +289,8 @@ class PythonEnvs:
         if finished.cancelled:
             raise ValueError("Stopped")
         if finished.exit_code != 0:
-            raise ValueError(f"{failed}: {_reason(finished)}")
+            self.too_old = self._too_old(finished, self.project() or PythonProject())
+            raise ValueError(f"{failed}: {_reason(finished)}{self._why()}")
 
     def cancel(self) -> None:
         """Stops making the environment, or adding to it."""
@@ -311,7 +314,7 @@ class PythonEnvs:
         # One that is active around Candide, or named by the user's shell, is not this project's.
         env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **build_limit.environment(self._most_at_once), **(more or {})}
         env["PATH"] = os.pathsep.join([str(programs or python_of(self.folder / FOLDER).parent), os.environ.get("PATH", "")])
-        self.lacks = None
+        self.lacks = self.too_old = None
         for argv in commands:
             if self._cancelled or self._stopped:
                 return Finished(-1, True, 0.0, ())
