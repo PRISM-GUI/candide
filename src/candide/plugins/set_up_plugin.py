@@ -6,12 +6,13 @@ import pathlib
 import re
 import tempfile
 
-from candide.core.build_sources import TOP, named_in, sources_of
+from candide.core.build_sources import TOP, named_in, source_of, sources_of
 from candide.core.files import project_text
 from candide.core.memory_checks import sanitizer
 from candide.plugins.build_model import BuildModel, option_text
 from candide.plugins.build_plugin import BuildPlugin
 from candide.plugins.clang_tidy_check import ClangTidyCheck
+from candide.plugins.configure_messages import SOURCE as CONFIGURE_SOURCE, configure_errors
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.setup_choices import SetupChoices, asks_for
 from candide.plugins.stack_depth import StackDepth
@@ -42,6 +43,16 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
     def sources(self) -> tuple[str, ...]:
         """The folders of the project that can be set up: its top, or several below."""
         return sources_of(self._core.workspace.root, self._core.workspace.files(), self.file)
+
+    def _configured_again(self, folder: pathlib.Path, finished: Finished) -> None:
+        self._say_configured(folder, finished, source_of(self._core.workspace, self._core.workspace.active_build) or TOP)
+
+    def _say_configured(self, folder: pathlib.Path, finished: Finished, source: str) -> None:
+        """What is wrong in the build files, until a command that needs them works."""
+        root = self._core.workspace.root
+        found = configure_errors(finished.lines, root, folder, root / source) if finished.exit_code else []
+        if found or finished.exit_code == 0:
+            self._replace_facts(CONFIGURE_SOURCE, found)
 
     def _clean_argv(self, folder: pathlib.Path) -> list[str]:
         raise NotImplementedError

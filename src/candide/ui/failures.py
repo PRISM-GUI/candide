@@ -18,9 +18,10 @@ from candide.core.missing_library import command_for, missing_library, named_in
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
 from candide.core.workspace import is_network_path
+from candide.plugins.configure_messages import says_where
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
 from candide.plugins.meson_jobs import NOT_INSTALLED
-from candide.plugins.meson_wraps import Wrap, fails_in, read_wraps
+from candide.plugins.meson_wraps import Wrap, fails_in
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 
@@ -125,7 +126,7 @@ class FailureSide:
         what = what_failed(channel, start.title)
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
-            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or (panel == "build" and self._lacks(start.title, lines)) or self._said(what)
+            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or (panel == "build" and self._lacks(start.title, lines)) or self._said(what, lines)
             getattr(self.w, f"fl_{panel}").value = failed
         if _PANELS[channel] == "run":
             self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug
@@ -138,7 +139,7 @@ class FailureSide:
         self._gets = ours or (library and command_for(library, package_manager())) or ""
         self.w.fl_build_lacks.value = bool(self._gets) and prism.has_terminal
         of_meson = library is None and self.w._meson.system == "meson"
-        self._old = fails_in(map(strip_ansi, lines), read_wraps(self.w.core.workspace.root)) if of_meson else None
+        self._old = fails_in(map(strip_ansi, lines), self.w._wraps.there()) if of_meson else None
         self.w.fl_build_old.value = self._old is not None
         no_compiler = library is not None and library.kind == "compiler"
         self._names_it = named_in(command, library.name, self._read) if no_compiler else ""
@@ -161,10 +162,11 @@ class FailureSide:
         except (OSError, ValueError):
             return None
 
-    def _said(self, what: str) -> str:
+    def _said(self, what: str, lines: list[str]) -> str:
         """The tool's last lines hide the error above them."""
         key = self.w._keys.get("window.next_problem", "")
-        return f"{what}. {key} goes to the first error" if key and what == "The build failed" else what
+        placed = what == "The build failed" or what == "The build could not be set up" and says_where(lines)
+        return f"{what}. {key} goes to the first error" if key and placed else what
 
     @property
     def can_ask(self) -> bool:

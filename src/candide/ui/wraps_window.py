@@ -8,6 +8,7 @@ from __future__ import annotations
 import functools
 from concurrent.futures import Future
 
+from candide.core.build_sources import TOP, source_of
 from candide.plugins.meson_wraps import Wrap, read_wraps, stale_copies
 from candide.ui.git_view import Row
 from candide.ui.wraps_view import wrap_rows
@@ -150,13 +151,18 @@ class WrapsSide:
     def _update(self, name: str | None) -> None:
         self._change(self._command("meson.wrap_update", name=name), then=self._updated)
 
+    def there(self) -> list[Wrap]:
+        """Those of what is built now."""
+        workspace = self.w.core.workspace
+        return read_wraps(workspace.root / (source_of(workspace, workspace.active_build) or TOP))
+
     def update_and_build(self, wrap: Wrap) -> None:
         """After a build that failed in `wrap`."""
         self._change(self._command("meson.wrap_update", name=wrap.name), then=functools.partial(self._build_with, wrap))
 
     def _build_with(self, before: Wrap, lost: dict) -> None:
         self._updated(lost)
-        now = next((each for each in read_wraps(self.w.core.workspace.root) if each.name == before.name), before)
+        now = next((each for each in self.there() if each.name == before.name), before)
         if now.version == before.version:
             self.w.status.value = f"{before.name} {before.version} is the newest there is on WrapDB"
         elif not lost:  # else the user looks at that first

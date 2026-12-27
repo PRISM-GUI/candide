@@ -18,7 +18,7 @@ from dataclasses import replace
 from candide.core import chip_files, download
 from candide.core.board import Board as ProjectsBoard
 from candide.core.board_addresses import BoardAddresses
-from candide.core.build_sources import TOP, sources_of
+from candide.core.build_sources import TOP, source_of, sources_of
 from candide.core.build_system import build_command
 from candide.core.chip_registers import MOST_BYTES, Chip, RegistersError, file_for, read_chip
 from candide.core.files import is_own_file, read_regular, write_bytes_atomic
@@ -128,9 +128,7 @@ class McuPlugin:
         """Of the folders that can be set up, the one the active build folder is made from; None when it is not known."""
         if self._sources == (TOP,):
             return TOP
-        active = self._core.workspace.active_build
-        made = (system.made_from(active.path) for system in self._core.workspace.build_systems if hasattr(system, "made_from")) if active else ()
-        return next(filter(None, made), None)
+        return source_of(self._core.workspace, self._core.workspace.active_build)
 
     @property
     def _top(self) -> pathlib.Path:

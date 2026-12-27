@@ -8,7 +8,7 @@ import re
 from collections.abc import Collection
 
 from candide.core.files import project_text
-from candide.core.workspace import is_network_path, is_vendored
+from candide.core.workspace import BuildFolder, Workspace, is_network_path, is_vendored
 
 # One of them at the top says how the project is built.
 PROJECT_FILES = (
@@ -65,6 +65,14 @@ def made_from(root: pathlib.Path, sources: Collection[str], said: str | None) ->
         return next((source for source in sources if pathlib.PureWindowsPath(root / source) == there), None)
     there = pathlib.Path(said).resolve()
     return next((source for source in sources if (root / source).resolve() == there), None)
+
+
+def source_of(workspace: Workspace, folder: BuildFolder | None) -> str | None:
+    """Which folder of the project a build folder is made from; None when it is not known."""
+    if folder is None:
+        return None
+    said = (system.made_from(folder.path) for system in workspace.build_systems if hasattr(system, "made_from"))
+    return next(filter(None, said), None)
 
 
 def named_in(source: str, name: str) -> str:

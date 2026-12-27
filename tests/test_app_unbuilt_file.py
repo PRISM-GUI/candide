@@ -122,5 +122,8 @@ def test_a_file_of_another_folder_that_is_built_by_itself(tmp_path):
             (tmp_path / "pc/b/meson-info/meson-info.json").unlink()
             _on_logic_thread(window, app, window._unbuilt.build_changed)
             app.wait_until(lambda: window._offers._waiting["build.unbuilt"].button == "Set up pc\u2026", 5)
+            (tmp_path / "board/b/compile_commands.json").unlink()  # one that could not be set up
+            _on_logic_thread(window, app, lambda: (window._offers.withdraw("build.unbuilt"), window._unbuilt.build_changed()))
+            app.wait_until(lambda: _said(window), 5)
     finally:
         window.close()

@@ -1,3 +1,4 @@
+import pytest
 
 from candide.plugins.meson_wraps import (
     Wrap,
@@ -249,6 +250,17 @@ def test_stale_copies_without_a_patch_directory(tmp_path):
     wrap = read_wraps(tmp_path)[0]
 
     assert stale_copies(tmp_path, wrap) == []
+
+
+@pytest.mark.parametrize("address, version", [
+    ("https://wrapdb.mesonbuild.com/v1/projects/google-benchmark/1.4.1/1/get_zip", "1.4.1-1"),
+    ("https://wrapdb.mesonbuild.com/v2/some_lib_1.2.11-5/get_patch", "1.2.11-5"),
+    ("https://example.org/v1/projects/google-benchmark/1.4.1/1/get_zip", ""),
+], ids=["v1", "v2", "elsewhere"])
+def test_an_old_wrap_says_its_version_in_the_address_of_its_patch(tmp_path, address, version):
+    _write(tmp_path, "subprojects/a.wrap", f"[wrap-file]\ndirectory = a-1\npatch_url = {address}\n")
+    (wrap,) = read_wraps(tmp_path)
+    assert (wrap.version, wrap.wrapdb) == (version, bool(version))
 
 
 def test_a_build_that_fails_in_one_library_of_wrapdb_only(tmp_path):

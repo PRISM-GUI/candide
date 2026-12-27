@@ -217,6 +217,7 @@ class CMakePlugin(SetUpPlugin):
         finished = self._jobs.run(name, argv, self._root, cancellable=False)
         if _refuses_the_project(finished):
             finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], self._root, cancellable=False)
+        self._say_configured(self._root, finished, TOP)
         folder = _said_folder(finished.lines, self._root)
         names = [each.name for each in self._build.folders()]
         made = folder if folder in names else next((each for each in names if each not in before), None)
@@ -252,6 +253,7 @@ class CMakePlugin(SetUpPlugin):
         finished = self._jobs.run(name, argv, self._root, cancellable=False)
         if _refuses_the_project(finished):
             finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], self._root, cancellable=False)
+        self._say_configured(folder, finished, source)
         if finished.exit_code == 0:
             self.select(name)
         return result_of(finished, command=" ".join(argv))

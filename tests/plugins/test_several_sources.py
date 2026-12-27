@@ -1,6 +1,7 @@
 """Projects with nothing to build at their top, and several folders that Meson or CMake set up: the real programs."""
 
 import shutil
+import time
 
 import pytest
 
@@ -116,3 +117,31 @@ def test_the_options_of_a_folder_that_is_no_source_are_not_asked(opened, cmake_p
 def test_a_design_with_a_simulator_is_no_cmake_project(opened, cmake_project):
     (cmake_project / "top.vhd").write_text("entity top is end entity;\n")
     assert not [info.name for info in opened().commands.list() if info.name.startswith("cmake.")]
+
+
+@pytest.mark.parametrize("system, file, broken", [("cmake", "CMakeLists.txt", "find_package(Nope REQUIRED)\n"), ("meson", "meson.build", "dependency('nope')\n")])
+def test_what_is_wrong_in_the_build_files_is_a_problem_at_its_line(opened, tmp_path, system, file, broken):
+    if shutil.which(system) is None:
+        pytest.skip(f"needs {system}")
+    texts = {"cmake": "cmake_minimum_required(VERSION 3.20)\nproject(it CXX)\n", "meson": MESON.format("it")}
+    build = tmp_path / "pc" / file
+    build.parent.mkdir()
+    build.write_text(texts[system] + broken)
+    (build.parent / "main.cpp").write_text(MAIN)
+    (tmp_path / "common").mkdir()
+    (tmp_path / "common/shared.hpp").write_text(SHARED)
+    core = opened()
+    wrong = [(f"pc/{file}", build.read_text().count("\n") - 1)]
+
+    def said():
+        return [(fact.location.path, fact.location.range.start.line) for fact in core.facts.all("diagnostic") if fact.source == "configure"]
+
+    assert core.commands.run(f"{system}.setup", name="pc/build", source="pc").exit_code != 0 and said() == wrong
+    build.write_text(texts[system])
+    assert core.commands.run(f"{system}.setup", name="pc/build", source="pc").exit_code == 0 and said() == []
+    time.sleep(1.1)  # ninja compares times
+    build.write_text(texts[system] + broken)
+    assert core.commands.run(f"{system}.build").exit_code != 0 and said() == wrong
+    build.write_text(texts[system])
+    assert core.commands.run(f"{system}.reconfigure").exit_code == 0 and said() == []
+    assert core.commands.run(f"{system}.wipe_rebuild").exit_code == 0 and said() == []

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 _KINDS = ("wrap-file", "wrap-git", "wrap-hg", "wrap-svn", "wrap-redirect")
 
+_PATCH_OF_WRAPDB = re.compile(r"https://wrapdb\.mesonbuild\.com/(?:v1/projects/[^/]+/([^/]+)/(\d+)/get_zip|v2/[^/]+_([^/_]+-\d+)/get_patch)$")
 _ERROR = re.compile(r"(?P<path>(?:[A-Za-z]:)?[^:(]+)(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\)) ?: (?:fatal )?error\b")
 
 
@@ -17,10 +18,10 @@ class Wrap:
     name: str  # the .wrap file's stem
     kind: str  # its section: wrap-file, wrap-git, wrap-hg, wrap-svn, wrap-redirect, else unknown
     version: (
-        str  # wrap-file: wrapdb_version if present else ""; wrap-git: revision; else ""
+        str  # wrap-file: its version on WrapDB, "" for another; wrap-git: revision; else ""
     )
     directory: str  # the "directory" key, else the name
-    wrapdb: bool  # a wrap-file with a wrapdb_version (meson wrap update can update it)
+    wrapdb: bool  # a wrap-file of WrapDB (meson wrap update can update it)
     downloaded: bool  # subprojects/<directory> exists
     path: pathlib.Path  # the .wrap file
 
@@ -130,7 +131,7 @@ def _wrap(path: pathlib.Path, subprojects: pathlib.Path) -> Wrap:
         kind,
         _version(parser, kind),
         directory,
-        kind == "wrap-file" and bool(_value(parser, kind, "wrapdb_version")),
+        kind == "wrap-file" and bool(_version(parser, kind)),
         (subprojects / directory).is_dir(),
         path,
     )
@@ -138,10 +139,15 @@ def _wrap(path: pathlib.Path, subprojects: pathlib.Path) -> Wrap:
 
 def _version(parser, kind) -> str:
     if kind == "wrap-file":
-        return _value(parser, kind, "wrapdb_version")
+        return _value(parser, kind, "wrapdb_version") or _version_in(_value(parser, kind, "patch_url"))
     if kind == "wrap-git":
         return _value(parser, kind, "revision")
     return ""
+
+
+def _version_in(patch_url: str) -> str:
+    """Before Meson 0.60 a wrap of WrapDB said its version in the address of its patch only."""
+    return "-".join(filter(None, match.groups())) if (match := _PATCH_OF_WRAPDB.match(patch_url)) else ""
 
 
 def _value(parser, section, key) -> str:

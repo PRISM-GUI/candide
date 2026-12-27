@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from candide.core import memory_checks
-from candide.core.build_sources import TOP, chosen, made_from, named_in, sources_of
+from candide.core.build_sources import TOP, chosen, made_from, named_in, source_of, sources_of
 from candide.core.files import save_text
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
@@ -146,8 +146,13 @@ class MesonPlugin(SetUpPlugin):
         """A folder that another version of Meson made is configured again, as Meson says to: it keeps its options."""
         if not any(map(_OF_ANOTHER_MESON.match, lines)):
             return False
-        argv = [*meson_program(), "setup", "--reconfigure", str(folder.path)]
+        argv = self._set_up_again("--reconfigure", folder.path)
         return self._jobs.run(folder.name, argv, self._core.workspace.root, cancellable=False).exit_code == 0
+
+    def _set_up_again(self, how: str, folder: pathlib.Path) -> list[str]:
+        """Meson looks for the project where it runs, not where the folder says it is."""
+        source = self._build.made_from(folder) or TOP
+        return [*meson_program(), "setup", how, str(folder), *([] if source == TOP else [source])]
 
     def _commands_made(self) -> int:
         folder = self._core.workspace.active_build
@@ -176,6 +181,7 @@ class MesonPlugin(SetUpPlugin):
         argv += [f"--cross-file={path}" for path in cross_files or []]
         argv += [f"-D{option}" for option in options or []]
         finished = self._jobs.run(name, argv, self._core.workspace.root, cancellable=False)
+        self._say_configured(self._core.workspace.root / name, finished, source)
         if finished.exit_code == 0:
             self.select(name)
         return RunResult(" ".join(argv), finished.exit_code, finished.cancelled, finished.seconds)
@@ -202,11 +208,11 @@ class MesonPlugin(SetUpPlugin):
 
     def reconfigure(self) -> RunResult:
         """Run Meson again on the active folder (after a meson.build change)."""
-        return self._on_active(lambda folder: [*meson_program(), "setup", "--reconfigure", str(folder)], False)
+        return self._on_active(lambda folder: self._set_up_again("--reconfigure", folder), False)
 
     def wipe_rebuild(self) -> RunResult:
         """Empty the active folder and set it up again with the same options, then build it."""
-        wiped = self._on_active(lambda folder: [*meson_program(), "setup", "--wipe", str(folder)], True)
+        wiped = self._on_active(lambda folder: self._set_up_again("--wipe", folder), True)
         if wiped.exit_code != 0 or wiped.cancelled:
             return wiped
         return self.build()
@@ -265,8 +271,7 @@ class MesonPlugin(SetUpPlugin):
 
     def _with_wraps(self) -> pathlib.Path:
         """What the active folder is made from; without one, the first that can be set up."""
-        active = self._core.workspace.active_build
-        source = None if active is None else self._build.made_from(active.path)
+        source = source_of(self._core.workspace, self._core.workspace.active_build)
         return self._core.workspace.root / (source or next(iter(self.sources()), TOP))
 
     def wrap_status(self) -> dict[str, str]:

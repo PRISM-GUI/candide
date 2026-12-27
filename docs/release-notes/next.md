@@ -19,6 +19,10 @@ Not released yet. It needs prism-gui 0.1.18.
   a chip and a probe for a board of your own.
 - **Projects with several builds and none at the top** (`pc/`, `stm32/`, `tests/`): each folder with a `meson.build` or a `CMakeLists.txt` of its own can be
   set up, built and tested, without opening it by itself. The board shows while the firmware is what is built.
+- What is wrong in a `meson.build` or a `CMakeLists.txt` when a build is set up is in Problems and on its line, and F4 goes there. When a module of CMake
+  complains, it is at the line of the project that asked for it.
+- A picture of Qt (a `QPixmap` or a `QImage`, what `widget.grab()` gives) shows as a picture in the Console, in notebooks and in script cells.
+- The offer to update a library in `subprojects/` that no longer compiles is made for wraps written before Meson 0.60 too.
 - **Projects written for CMake 3.4 or older** are set up by CMake 4 too.
 - A compiler or a program that prints hundreds of megabytes no longer holds the build, nor fills the memory; colours are read five times faster.
 - **Microcontrollers that crash**: the debugger stops on the line that did it and says why, the tasks of FreeRTOS are listed with the stack each never used, and the

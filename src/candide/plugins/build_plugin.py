@@ -224,9 +224,13 @@ class BuildPlugin:
         finished = run()
         if not finished.cancelled and finished.exit_code and self._mended(folder, finished.lines):
             finished = run()
+        self._configured_again(folder.path, finished)
         if finished.cancelled or then is None:
             return result_of(finished, command=said)
         return dataclasses.replace(then(folder.path, finished), command=said)
+
+    def _configured_again(self, folder: pathlib.Path, finished: Finished) -> None:
+        """A command that ran in a build folder may have configured it first."""
 
     def _mended(self, folder: BuildFolder, lines: Sequence[str]) -> bool:
         """Whether what made a command print `lines` and fail is mended, so that it can run again."""
