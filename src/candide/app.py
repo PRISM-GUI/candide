@@ -205,6 +205,7 @@ _EXTENSIONS = {
     ".md": "markdown",
     ".markdown": "markdown",
 }
+_WRITTEN_AS = {".overlay": ".dts", ".conf": ".ini"}  # where no definition of colours names the first
 _DIFF_ENDINGS = (".diff", ".patch")
 
 
@@ -259,9 +260,10 @@ def highlight_of(core: Core, path: str) -> str:
         return language.highlight
     if path.lower().endswith(_DIFF_ENDINGS):
         return DIFF_LANGUAGE
-    if prism.has_syntax and (name := prism.syntax_for(pathlib.PurePath(path).name)):
+    file = pathlib.PurePath(path)
+    if prism.has_syntax and (name := prism.syntax_for(file.name) or prism.syntax_for(f"x{_WRITTEN_AS.get(file.suffix, '')}")):
         return name
-    return _EXTENSIONS.get(pathlib.Path(path).suffix.lower(), "")
+    return _EXTENSIONS.get(file.suffix.lower(), "")
 
 
 # The tools that open as a tab among the files.

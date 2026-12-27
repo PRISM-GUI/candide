@@ -3633,6 +3633,18 @@ def test_kde_definitions_download_in_the_background_and_color_open_editors(tmp_p
         window.close()
 
 
+def test_files_written_as_others_have_their_colors(tmp_path, monkeypatch):
+    from candide.app import highlight_of
+
+    core = open_workspace(tmp_path)
+    monkeypatch.setattr(prism, "has_syntax", True)
+    monkeypatch.setattr(prism, "syntax_for", {"x.dts": "Devicetree", "x.ini": "INI", "httpd.conf": "Apache"}.get)
+    try:
+        assert [highlight_of(core, path) for path in ("boards/one.overlay", "prj.conf", "httpd.conf", "a.unknown")] == ["Devicetree", "INI", "Apache", ""]
+    finally:
+        core.close()
+
+
 @pytest.mark.syntax
 def test_the_offline_message_shows_when_the_network_fails_with_an_os_error(tmp_path, monkeypatch):
     from candide.core import syntax_download
