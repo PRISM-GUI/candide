@@ -407,7 +407,7 @@ More: [Microcontrollers](boards.md#microcontrollers).
 
 ## Tests
 
-The Tests panel lists the project's tests (Meson, CMake, Make, Cargo, Go, vitest, jest, node or pytest, and test benches) with their last results:
+The Tests panel lists the project's tests (Meson, CMake, Make, Cargo, Go, vitest, jest, mocha, node or pytest, and test benches) with their last results:
 run all, one, or the failed ones, go to the failing line, debug a test.
 
 More: [Tests](tests-and-runs.md#tests).

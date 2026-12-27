@@ -1,5 +1,5 @@
 """The tests of a JavaScript or TypeScript project: where they are written, read from the sources without running anything,
-and what a run of vitest, jest or `node --test` says of each. A test's name here is its file, then its groups:
+and what a run of vitest, jest, mocha or `node --test` says of each. A test's name here is its file, then its groups:
 `src/sum.test.ts::sum::adds`."""
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from fnmatch import fnmatch
 from candide.core.ansi import strip_ansi
 from candide.plugins.build_model import MAX_OUTPUT_CHARS, TestResult
 from candide.plugins.compiler_output import shown
-from candide.plugins.node_project import FILE
+from candide.plugins.node_project import FILE, alternatives
 
 
 def of_script_in(file: str) -> str:
@@ -26,6 +26,7 @@ def of_script_in(file: str) -> str:
 _NAMED_SO = re.compile(r"(?:^|/)[^/]*\.(?:test|spec)\.[cm]?[jt]sx?$")
 _IN_TESTS = re.compile(r"(?:^|/)__tests__/.*\.[cm]?[jt]sx?$")
 _NODES = re.compile(r"(?:^|/)(?:(?:[^/]*[.\-_])?test|test-[^/]*)\.[cm]?[jt]s$|(?:^|/)test/.*\.[cm]?[jt]s$")
+_UNDER_TEST = re.compile(r"(?:^|/)test/.*\.[cm]?[jt]s$")
 _MOST_LETTERS = 1_000_000  # of one file: a larger one was made by a program
 
 
@@ -35,6 +36,7 @@ class Framework:
     package: str  # in node_modules; "" for node's own
     files: tuple[re.Pattern[str], ...]
     with_value: frozenset[str]  # its options whose value is the next word
+    by_words: bool = False  # whether only the files a script names, not the pattern of their names, tell which are its tests
 
     def options_in(self, words: list[str]) -> list[str]:
         """What a script asks of it, without the files."""
@@ -50,14 +52,14 @@ class Framework:
         return [word.removeprefix("./") for word in words[1:] if word not in options]
 
     def is_test_file(self, path: str, words: list[str]) -> bool:
-        if self.package:
-            return any(kind.search(path) for kind in self.files)
-        asked = self.files_in(words)
-        return any(map(_matches, [path] * len(asked), asked)) if asked else any(kind.search(path) for kind in self.files)
+        asked = self.files_in(words) if self.by_words else []
+        return any(_matches(path, one) for one in asked) if asked else any(kind.search(path) for kind in self.files)
 
 
 def _matches(path: str, asked: str) -> bool:
-    return fnmatch(path, asked) or fnmatch(path, asked.replace("**/", ""))
+    """`asked`: a file, with its ending or not, a glob, or a folder of them."""
+    named = path.startswith(f"{asked.rstrip('/')}/") or path.rpartition(".")[0] == asked
+    return named or any(fnmatch(path, one) or fnmatch(path, one.replace("**/", "")) for one in alternatives(asked))
 
 
 VITEST = Framework("vitest", "vitest", (_NAMED_SO,), frozenset({"-c", "--config", "-r", "--root", "--dir", "--project", "--environment", "--pool", "--reporter", "--exclude", "--testTimeout", "--maxWorkers"}))
@@ -65,7 +67,13 @@ _JESTS = {"-c", "--config", "--rootDir", "--env", "--preset", "--selectProjects"
 _JESTS |= {"--testPathPattern", "--testPathPatterns", "--testPathIgnorePatterns", "--testTimeout", "--setupFilesAfterEnv", "--coverageProvider", "--cacheDirectory"}
 JEST = Framework("jest", "jest", (_NAMED_SO, _IN_TESTS), frozenset(_JESTS))
 REACT = replace(JEST, name="react-scripts", package="react-scripts")  # jest behind `react-scripts test`, which takes its options
-NODE = Framework("node", "", (_NODES,), frozenset({"--import", "-r", "--require", "--loader", "--experimental-loader", "-C", "--conditions"}))
+NODE = Framework("node", "", (_NODES,), frozenset({"--import", "-r", "--require", "--loader", "--experimental-loader", "-C", "--conditions"}), by_words=True)
+_MOCHAS = frozenset({
+    "-r", "--require", "-R", "--reporter", "-O", "--reporter-option", "--reporter-options", "-t", "--timeout", "--timeouts", "-u", "--ui",
+    "--config", "--package", "--extension", "--file", "--ignore", "--exclude", "-n", "--node-option", "-j", "--jobs", "--retries", "--slow",
+    "-s", "-g", "--grep", "-f", "--fgrep", "--global", "--globals", "--watch-files", "--watch-ignore",
+})
+MOCHA = Framework("mocha", "mocha", (_NAMED_SO, _UNDER_TEST), _MOCHAS, by_words=True)
 
 
 def as_node(words: list[str]) -> list[str]:
@@ -82,7 +90,7 @@ def framework_of(words: list[str]) -> Framework | None:
         return NODE if "--test" in words else None
     if program == "react-scripts":
         return REACT if "test" in words else None
-    return {"vitest": VITEST, "jest": JEST}.get(program)
+    return {"vitest": VITEST, "jest": JEST, "mocha": MOCHA}.get(program)
 
 
 # Written
@@ -196,7 +204,7 @@ _RESULTS = {"passed": "OK", "failed": "FAIL"}  # the others were not run
 
 
 def of_report(text: str, root: pathlib.Path) -> list[Ran]:
-    """What vitest and jest leave with their JSON reporter."""
+    """What vitest, jest and mocha leave with their JSON reporter."""
     found = []
     for file in json.loads(text)["testResults"]:
         path, tests = shown(pathlib.PurePath(file["name"]), root), file["assertionResults"]

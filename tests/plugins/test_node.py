@@ -2,18 +2,24 @@
 
 import json
 import os
+import pathlib
+import subprocess
 import threading
 import time
 
 import pytest
 from tests_helpers_toolchain import NODE, facts, fake_framework, results, until, write
 
+from candide.core import npm
 from candide.core.build_system import build_system
 from candide.core.core import open_workspace
+from candide.plugins import node as node_plugin
+from candide.plugins.node_tests import of_report
 from candide.plugins.toolchain import ToolError
 
 T = "test/sum.test.mjs::"
 posix = pytest.mark.skipif(os.name == "nt", reason="npm's entries are other files there")
+REPORTER = pathlib.Path(node_plugin.__file__).with_name("mocha_reporter.cjs")
 
 SCRIPTS_BESIDE = json.dumps({"scripts": {"where": "node -e \"console.log('in ' + process.cwd())\""}})
 
@@ -147,6 +153,126 @@ def test_vitest_and_jest(opened, tmp_path, name, script, start):
     assert list(results(core, "node")) == ["a.test.ts::sum::adds"]  # what was not chosen keeps its result
     core.commands.run("node.test", names=["a.test.ts"])
     assert "-t" not in asked()
+
+
+MOCHA_FAKE = """
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+fs.writeFileSync('args.json', JSON.stringify(args));
+const out = args.find((each) => each.startsWith('output=')).slice('output='.length);
+const grep = args.includes('-g') ? args[args.indexOf('-g') + 1] : '';
+const one = (title, status) => ({ ancestorTitles: ['sum'], title, status, duration: 5, failureMessages: status === 'failed' ? ['Error: no\\n    at ' + process.cwd() + '/a.test.ts:3:1'] : [] });
+const results = [one('adds', 'failed'), one('waits', 'passed')].filter((each) => new RegExp(grep).test('sum ' + each.title));
+fs.writeFileSync(out, JSON.stringify({ testResults: [{ name: process.cwd() + '/a.test.ts', status: 'failed', assertionResults: results }] }));
+process.exit(1);
+"""
+
+
+@posix
+def test_mocha(opened, tmp_path):
+    files = {
+        "package.json": json.dumps({"scripts": {"test": "mocha --require test/support/env"}, "devDependencies": {"mocha": "1"}}),
+        "test/support/env.js": "", "a.test.ts": "describe('sum', () => {\n  it('adds', () => {});\n  it('waits', () => {});\n});\n",
+    }
+    fake_framework(write(tmp_path, files), "mocha", MOCHA_FAKE)
+    core = opened(tmp_path)
+    _looked_at(core)
+    asked = lambda: json.loads((tmp_path / "args.json").read_text())
+
+    assert core.commands.run("node.test").failed_tests == ("a.test.ts::sum::adds",)
+    assert asked()[:5] == ["--require", "test/support/env", "--reporter", str(REPORTER), "--reporter-option"]
+    assert {name: result.result for name, result in results(core, "node").items()} == {"a.test.ts::sum::adds": "FAIL", "a.test.ts::sum::waits": "OK"}
+    failed = next(fact for fact in facts(core, "test") if fact["message"] == "FAIL")
+    assert (failed["path"], failed["start_line"]) == ("a.test.ts", 2)  # where the stack of the report says
+
+    assert core.commands.run("node.test_one", name="a.test.ts::sum::adds").exit_code == 1
+    said = asked()
+    assert said == ["a.test.ts", "--require", "test/support/env", "-g", "^(?:sum(?: >)? adds)$", "--reporter", str(REPORTER), "--reporter-option", said[8]]
+    assert said[8].startswith("output=") and list(results(core, "node")) == ["a.test.ts::sum::adds"]
+
+    core.commands.run("node.test", names=["a.test.ts"])
+    assert asked()[:5] == ["a.test.ts", "--require", "test/support/env", "-g", "^(?:sum(?: >)? adds|sum(?: >)? waits)$"]
+    assert set(results(core, "node")) == {"a.test.ts::sum::adds", "a.test.ts::sum::waits"}
+
+    debug = core.commands.run("node.test_command", name="a.test.ts::sum::adds")
+    assert list(debug.command[-5:]) == ["-g", "^(?:sum(?: >)? adds)$", "--timeout", "0", "--no-parallel"] and debug.folder == str(tmp_path)
+
+    assert "no coverage: mocha does not tell which lines ran" in core.commands.run("node.test", coverage=True).coverage
+
+
+STAND_IN_SPEC = """
+exports.reporters = {
+  Spec: class Spec {
+    constructor(runner, options) {
+      this.runner = runner;
+      this.options = options;
+    }
+  },
+};
+"""
+
+STAND_IN_PROGRAM = """
+const fs = require('node:fs');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+
+const args = process.argv.slice(2);
+const after = (name) => args[args.indexOf(name) + 1];
+const older = args.includes('--reporter-options');
+const output = after(older ? '--reporter-options' : '--reporter-option').slice('output='.length);
+const options = older ? { reporterOption: { output } } : { reporterOptions: { output } };
+const Reporter = require(path.resolve(after('--reporter')));
+const file = path.resolve(args[0]);
+const test = (names, duration) => ({ type: 'test', file, titlePath: () => names, duration });
+const error = new Error('expected 2 to be 3');
+error.stack = `Error: expected 2 to be 3
+    at Context.<anonymous> (${file}:2:9)`;
+
+const runner = new EventEmitter();
+new Reporter(runner, options);
+const before = { type: 'hook', ctx: {}, parent: { eachTest: (one) => [test(['before', 'one']), test(['before', 'two'])].forEach(one) } };
+const each = { type: 'hook', ctx: { currentTest: test(['beforeEach', 'three']) }, parent: {} };
+runner.emit('pass', test(['sum', 'deep', 'adds'], 12));
+runner.emit('fail', test(['sum', 'waits'], 3), error);
+runner.emit('pending', test(['sum', 'later']));
+runner.emit('fail', before, new Error('the before hook stopped'));
+runner.emit('fail', each, new Error('the beforeEach hook stopped'));
+const late = test(['after', 'four'], 1);
+runner.emit('pass', late);
+runner.emit('fail', { type: 'hook', ctx: { currentTest: late } }, { message: 'the afterEach hook stopped' });
+runner.emit('fail', { type: 'hook', title: '"after each" hook', file, ctx: { currentTest: { title: 'of a worker' } } }, new Error('no names'));
+runner.emit('end');
+"""
+
+
+def _stand_in_mocha(root):
+    """A `mocha` package in a few lines: its program makes the reporter it is given and emits what a run of tests emits."""
+    write(root, {
+        "node_modules/mocha/package.json": '{"name": "mocha", "version": "1", "main": "index.js"}',
+        "node_modules/mocha/index.js": STAND_IN_SPEC,
+        "node_modules/mocha/bin/mocha.js": STAND_IN_PROGRAM,
+    })
+
+
+@pytest.mark.parametrize("option", ["--reporter-option", "--reporter-options"])
+def test_the_reporter_of_mocha_leaves_what_jest_leaves(tmp_path, option):
+    _stand_in_mocha(tmp_path)
+    (tmp_path / "test").mkdir()
+    (tmp_path / "test/a.test.js").write_text("describe('sum', () => {\n  it('adds', () => {});\n});\n", encoding="utf-8")
+    report = tmp_path / "report.json"
+    argv = [npm.node(), str(tmp_path / "node_modules/mocha/bin/mocha.js"), "test/a.test.js", "--reporter", str(REPORTER), option, f"output={report}"]
+    run = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True)
+
+    assert run.returncode == 0, run.stderr
+    found = of_report(report.read_text(encoding="utf-8"), tmp_path)
+    assert [(each.names, each.result) for each in found] == [
+        (("sum", "deep", "adds"), "OK"), (("sum", "waits"), "FAIL"), (("sum", "later"), "SKIP"),
+        (("before", "one"), "FAIL"), (("before", "two"), "FAIL"), (("beforeEach", "three"), "FAIL"), (("after", "four"), "FAIL"), (('"after each" hook',), "FAIL"),
+    ]
+    assert found[0].seconds == 0.012 and found[2].seconds == 0 and found[1].path == "test/a.test.js"
+    assert found[1].said == "Error: expected 2 to be 3\n    at Context.<anonymous> (" + str(tmp_path / "test/a.test.js") + ":2:9)"
+    assert found[6].said == "the afterEach hook stopped"
+    assert [found[at].said.splitlines()[0] for at in (3, 5)] == ["Error: the before hook stopped", "Error: the beforeEach hook stopped"]
 
 
 @posix

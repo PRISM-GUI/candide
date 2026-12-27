@@ -24,7 +24,9 @@ _CALLS_SCRIPT = re.compile(r"^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?P<name>[\w:.-
 _NEXT_COMMAND = re.compile(r"&&|\|\||;|\|")
 _VARIABLE = re.compile(r"^\w+=")
 _USED = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
-_STARTERS = {"npx", "cross-env", "bunx", "dotenv", "--"}
+_STARTERS = {"npx", "cross-env", "bunx", "dotenv", "nyc", "c8", "--"}
+_TAKE_OPTIONS = {"npx", "bunx", "nyc", "c8"}  # they start what they run, after options of their own
+_WITH_VALUE = {"-r", "--reporter", "-x", "--exclude", "-n", "--include", "-e", "--extension", "-t", "--temp-dir", "-o", "--report-dir", "--reports-dir", "--cwd", "-i", "--require", "-p", "--package"}
 _MOST_CALLS = 5
 _MOST_PARTS = 8  # of a workspace's pattern
 _MOST_CHOICES = 2  # {a,b} in one
@@ -138,18 +140,18 @@ def _workspace(manifest: str | None, pnpm: str | None) -> Callable[[str], bool]:
     patterns = _object(said).get("packages", []) if isinstance(said, dict) else said
     patterns = [pattern for pattern in patterns if isinstance(pattern, str)] if isinstance(patterns, list) else []
     patterns += _pnpm_patterns(pnpm or "")
-    patterns = [one for each in patterns for one in _alternatives(each)]
+    patterns = [one for each in patterns for one in alternatives(each)]
     yes, no = ([each.removeprefix("!") for each in patterns if each.startswith("!") is excluded] for excluded in (False, True))
     return lambda folder: any(_is_named(folder, each) for each in yes) and not any(_is_named(folder, each) for each in no)
 
 
-def _alternatives(pattern: str, deeper: int = _MOST_CHOICES) -> list[str]:
+def alternatives(pattern: str, deeper: int = _MOST_CHOICES) -> list[str]:
     """"{apps,libs}/*" is "apps/*" and "libs/*"."""
     choice = _CHOICE.search(pattern)
     if choice is None:
         return [pattern]
     before, after = pattern[: choice.start()], pattern[choice.end() :]
-    return [one for word in choice[1].split(",")[:_MOST_WORDS] for one in _alternatives(f"{before}{word}{after}", deeper - 1)] if deeper else []
+    return [one for word in choice[1].split(",")[:_MOST_WORDS] for one in alternatives(f"{before}{word}{after}", deeper - 1)] if deeper else []
 
 
 def _is_named(folder: str, pattern: str) -> bool:
@@ -225,5 +227,20 @@ def _in_two(command: str) -> tuple[list[str], list[str]]:
         words = shlex.split(command)
     except ValueError:
         return [], []
-    start = next((at for at, word in enumerate(words) if word not in _STARTERS and not _VARIABLE.match(word)), len(words))
+    start = _begins_at(words)
     return words[:start], words[start:]
+
+
+def _begins_at(words: list[str]) -> int:
+    """Where the program itself begins: behind what only starts it."""
+    at, options = 0, False
+    while at < len(words):
+        word = words[at]
+        if options and word.startswith("-") and word != "--":
+            at += 2 if word in _WITH_VALUE else 1
+        elif word in _STARTERS or _VARIABLE.match(word):
+            options = options or word in _TAKE_OPTIONS
+            at += 1
+        else:
+            break
+    return min(at, len(words))

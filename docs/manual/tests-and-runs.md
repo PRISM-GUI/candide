@@ -31,7 +31,7 @@ commits before, in a copy of the repository made elsewhere, and one line above t
 Git panel. A pytest test is the one written now; a test of Meson or CMake is the one that each commit has, built in a folder of its
 own with the options you chose for your build folder, so the first commit takes as long as a whole build. A test of Cargo or Go is the
 one that each commit has too, run by `cargo test`, with the profile and the features of your build folder, or by `go test`; what they
-compiled is kept from one commit to the next. A test of Node's too, run by vitest, jest or `node --test` in the copy, with the packages
+compiled is kept from one commit to the next. A test of Node's too, run by vitest, jest, mocha or `node --test` in the copy, with the packages
 you installed today linked there; a package of the project's own workspace is the one that commit has. An example of Rust's documentation cannot be tried: it is named by its line, which moves. Your files, your branch and your `.git` are not touched. It needs a folder you trust, for older commits run their
 code. The Tests console has a line for each commit tried; what you run meanwhile goes on, and Stop ends the search. Agents have it as
 `tests.find_breaking_commit`.
@@ -47,7 +47,7 @@ the most lines no test ran.
 
 The same box counts the lines of Go, of Rust and of JavaScript. Go needs nothing more. Rust needs cargo-llvm-cov, which "File > Set Up Tools"
 offers; it builds in a folder of its own, so the first run is long. For JavaScript, vitest needs `@vitest/coverage-v8` in the project; jest
-and `node --test` need nothing. When something is missing the tests run all the same, and the status bar says what.
+and `node --test` need nothing, and mocha tells nothing of the lines its tests ran. When something is missing the tests run all the same, and the status bar says what.
 
 For C and C++, set the Meson option `b_coverage` to true (Meson panel, Options, then Apply): "Run > Run All Tests" then
 colours the lines the same way. It reads the counters with the compiler's own gcov (llvm-cov for

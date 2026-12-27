@@ -1,5 +1,5 @@
 """JavaScript and TypeScript projects: the scripts of package.json, run by the package manager the project is for, and its
-tests one by one where vitest, jest or node itself runs them. A project may have several packages, in folders below: each runs
+tests one by one where vitest, jest, mocha or node itself runs them. A project may have several packages, in folders below: each runs
 in its own. The one build folder is the project's own."""
 
 from __future__ import annotations
@@ -28,21 +28,27 @@ from candide.plugins.coverage_model import Counted, Lines, from_lcov, only_code,
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.node_project import FILE, LOCKS, PNPM, NodeProject, folders_up, lacks_packages, packages_in, variables_of, with_tests, words_run
 from candide.plugins.node_scripts import manager_of, scripts_beside, scripts_of
-from candide.plugins.node_tests import JEST, NODE, REACT, VITEST, Framework, Written, of_script_in
+from candide.plugins.node_tests import JEST, MOCHA, NODE, REACT, VITEST, Framework, Written, of_script_in
 from candide.plugins.toolchain import ToolchainPlugin, ToolError, commands_of
 
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml", "go.mod", "go.work")
 _REPORTER = pathlib.Path(__file__).with_name("node_reporter.mjs")
+_MOCHA_REPORTER = pathlib.Path(__file__).with_name("mocha_reporter.cjs")
 _GO, _CARGO = "go.mod", "Cargo.toml"
 _MOST_BYTES = 1_000_000  # of a package.json
 _REPORT = "report"  # the file a run of the tests leaves
 _COUNTS, _LCOV = "lines", "lcov.info"  # the folder where it says which lines ran, and the file there
 _COUNTERS = ("@vitest/coverage-v8", "@vitest/coverage-istanbul")  # vitest has none of its own
 _NOT_COUNTED = "no coverage: only vitest, jest and node --test tell which lines ran"
+_NOT_COUNTED_MOCHA = "no coverage: mocha does not tell which lines ran"
 # In one process, where a test may wait at a breakpoint for as long as it takes.
 _IN_BAND = ["--runInBand", f"--testTimeout={2**31 - 1}"]
-_IN_DEBUGGER = {VITEST: ["--no-file-parallelism", "--testTimeout=0", "--hookTimeout=0"], JEST: _IN_BAND, REACT: [*_IN_BAND, "--watchAll=false"]}
-_CHOSEN_BY = {VITEST: ["run"], JEST: ["--runTestsByPath"], REACT: ["test", "--runTestsByPath"]}  # before the files to run
+_IN_DEBUGGER = {
+    VITEST: ["--no-file-parallelism", "--testTimeout=0", "--hookTimeout=0"], JEST: _IN_BAND, REACT: [*_IN_BAND, "--watchAll=false"],
+    MOCHA: ["--timeout", "0", "--no-parallel"],
+}
+_LONGEST_PATTERN = 20_000  # letters: Windows refuses a command of 32 767
+_CHOSEN_BY = {VITEST: ["run"], JEST: ["--runTestsByPath"], REACT: ["test", "--runTestsByPath"], MOCHA: []}  # before the files to run
 
 
 @dataclasses.dataclass(frozen=True)
@@ -254,6 +260,8 @@ class NodePlugin(ToolchainPlugin):
 
     def _counter_missing(self, package: NodeProject, framework: Framework) -> str:
         """Why the lines cannot be counted, "" when they can."""
+        if framework is MOCHA:
+            return _NOT_COUNTED_MOCHA
         if framework is not VITEST or any(self._installed(package, name) for name in _COUNTERS):
             return ""
         return f"no coverage: vitest needs {_COUNTERS[0]} ({package.manager} install -D {_COUNTERS[0]})"
@@ -290,14 +298,22 @@ class NodePlugin(ToolchainPlugin):
         tests = [self._sources[name] for name in chosen if name in self._sources]
         files = list(dict.fromkeys([*(test.path for test in tests), *(name for name in chosen if "::" not in name)]))
         whole = {name for name, path in there.items() if path in files} <= set(chosen)
-        pattern = "" if whole or not tests else node_tests.pattern_of(tests, own_names=framework is NODE)
+        pattern = self._chosen_pattern(framework, tests, whole)
         inside = map(package.path_inside, files)
         node, options = programs.find("node", outside=[self._root]) or npm.node(), framework.options_in(words)
         if framework is NODE:
             by_name = [f"--test-name-pattern=/{pattern}/"] if pattern else []
             return [node, *options, *by_name, *inside]
-        by_name = ["-t", pattern] if pattern else []
+        flag = "-g" if framework is MOCHA else "-t"
+        by_name = [flag, pattern] if pattern else []
         return [node, str(self._program(package, framework)), *_CHOSEN_BY[framework], *inside, *options, *by_name]
+
+    def _chosen_pattern(self, framework: Framework, tests: list[Written], whole: bool) -> str:
+        """The regular expression that keeps the tests a run was asked for; "" when it runs them all."""
+        if framework is MOCHA:  # what its `.mocharc` adds to the files it is given runs too, unless told which tests
+            pattern = node_tests.pattern_of(tests) if tests else ""
+            return "" if whole and len(pattern) > _LONGEST_PATTERN else pattern
+        return "" if whole or not tests else node_tests.pattern_of(tests, own_names=framework is NODE)
 
     def test_command(self, name: str) -> Target:
         """What runs one test for the debugger: the command, its folder and its variables."""
@@ -371,10 +387,12 @@ def _in_turn(runs: Iterable[RunResult]) -> RunResult:
 def _reporting(framework: Framework, report: pathlib.Path) -> list[str]:
     """The flags that have it leave its results in `report`, and print as usual."""
     of_jest = ["--json", f"--outputFile={report}", "--testLocationInResults", "--watchAll=false"]
+    of_mocha = ["--reporter", str(_MOCHA_REPORTER), "--reporter-option", f"output={report}"]
     return {
         VITEST: ["--reporter=default", "--reporter=json", f"--outputFile.json={report}", "--includeTaskLocation"],
         JEST: of_jest,
         REACT: of_jest,
+        MOCHA: of_mocha,
     }.get(framework, [])
 
 
@@ -386,6 +404,7 @@ def _counting(framework: Framework, folder: pathlib.Path) -> list[str]:
         JEST: of_jest,
         REACT: of_jest,
         NODE: ["--experimental-test-coverage", "--test-reporter=lcov", f"--test-reporter-destination={folder / _LCOV}"],
+        MOCHA: [],
     }[framework]
 
 

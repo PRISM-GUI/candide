@@ -1,12 +1,13 @@
-"""Reading a package.json, the tests of its sources and what vitest, jest and node say of them."""
+"""Reading a package.json, the tests of its sources and what vitest, jest, mocha and node say of them."""
 
 import json
 
 import pytest
 
+from candide.plugins.failing_place import failing_place
 from candide.plugins.node_project import lacks_packages, packages_in, project_of, runs_the_tests_of_others, variables_of, words_run
 from candide.plugins.node_tests import (
-    JEST, NODE, REACT, VITEST, as_node, command_of, framework_of, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
+    JEST, MOCHA, NODE, REACT, VITEST, as_node, command_of, framework_of, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
 )
 
 SOURCE = r'''
@@ -42,13 +43,65 @@ def test_a_choice_of_tests():
     assert command_of("a b.test.ts::sum") == "npm test -- 'a b.test.ts'" and command_of("package.json::test") == "npm test"
 
 
+MOCHA_SOURCE = """
+const { describe, it, context, specify, suite, test } = require('mocha');
+describe('sum', () => {
+  context('deep', () => {
+    specify('adds', () => {});
+    it.skip('later', () => {});
+  });
+  it.only('runs alone', () => {});
+});
+suite('tdd', () => {
+  test('one', () => {});
+  describe.skip('none', () => { it('two', () => {}); });
+});
+"""
+
+
+def test_the_tests_of_a_mocha_file_are_read():
+    found = {test.id: test.line for test in read_tests("a.mocha.js", MOCHA_SOURCE)}
+    assert found == {
+        "a.mocha.js::sum::deep::adds": 4, "a.mocha.js::sum::deep::later": 5, "a.mocha.js::sum::runs alone": 7,
+        "a.mocha.js::tdd::one": 10, "a.mocha.js::tdd::none::two": 11,
+    }
+
+
+def test_the_pattern_of_a_mocha_test():
+    tests = {test.names[-1]: test for test in read_tests("a.mocha.js", MOCHA_SOURCE)}
+    assert pattern_of([tests["adds"]]) == "^(?:sum(?: >)? deep(?: >)? adds)$"
+    assert pattern_of([tests["adds"], tests["one"]]) == "^(?:sum(?: >)? deep(?: >)? adds|tdd(?: >)? one)$"
+
+
+def test_the_files_of_mochas_tests():
+    words = words_run(_project("mocha --require test/support/env --check-leaks test/ test/acceptance/"), "test")
+    assert MOCHA.options_in(words) == ["--require", "test/support/env", "--check-leaks"]
+    assert MOCHA.files_in(words) == ["test/", "test/acceptance/"]
+    assert [path for path in ("test/a.js", "test/acceptance/b.spec.js", "src/c.test.js", "tests/d.js") if MOCHA.is_test_file(path, words)] == [
+        "test/a.js", "test/acceptance/b.spec.js"]
+    glob = words_run(_project("mocha 'test/**/*.spec.js'"), "test")
+    assert MOCHA.files_in(glob) == ["test/**/*.spec.js"] and MOCHA.is_test_file("test/deep/a.spec.js", glob) and not MOCHA.is_test_file("test/deep/a.js", glob)
+    folder = words_run(_project("mocha ./test"), "test")
+    assert MOCHA.files_in(folder) == ["test"] and MOCHA.is_test_file("test/a.js", folder)
+    choice = words_run(_project("mocha 'test/**/*.{js,ts}' checks/all"), "test")
+    assert [path for path in ("test/a.js", "test/deep/a.ts", "test/a.mjs", "checks/all.js", "checks/one.js") if MOCHA.is_test_file(path, choice)] == [
+        "test/a.js", "test/deep/a.ts", "checks/all.js"]
+
+
+def test_the_files_of_mochas_tests_when_its_script_names_none():
+    assert [path for path in ("test/a.js", "src/a.test.js", "src/a.spec.ts", "src/a.ts", "test/helper.mjs") if MOCHA.is_test_file(path, ["mocha"])] == [
+        "test/a.js", "src/a.test.js", "src/a.spec.ts", "test/helper.mjs"]
+
+
 def _project(test, **more):
     return project_of(json.dumps({"scripts": {"test": test, **more}}, indent=2), ())
 
 
 @pytest.mark.parametrize("script, framework", [
     ("vitest run", VITEST), ("tsc && npx vitest --config x.ts", VITEST), ("NODE_ENV=test jest --ci", JEST), ("cross-env A=1 jest", JEST), ("react-scripts test", REACT), ("react-scripts build", None),
-    ("node --import tsx --test", NODE), ("node test.js", None), ("mocha", None), ("npm run unit", VITEST), ("npm run nothing", None), ("npm test", None), ("'", None),
+    ("node --import tsx --test", NODE), ("node test.js", None), ("mocha", MOCHA), ("nyc mocha test/", MOCHA), ("c8 mocha --require test/support/env test/", MOCHA),
+    ("nyc --reporter=html mocha test/ test/acceptance/", MOCHA), ("cross-env A=1 nyc mocha", MOCHA), ("nyc node check.mjs", None), ("nyc -r lcov mocha", MOCHA), ("npx --yes jest", JEST), ("npx -p mocha mocha", MOCHA),
+    ("npm run unit", VITEST), ("npm run nothing", None), ("npm test", None), ("'", None),
 ])
 def test_which_framework_the_script_starts(script, framework):
     assert framework_of(words_run(_project(script, unit="vitest"), "test")) is framework
@@ -102,6 +155,21 @@ def test_what_vitest_and_jest_leave(tmp_path):
     }
     assert found[case].message == "AssertionError: expected 1 to be 2" and found[case].duration == 0.012
     assert found["broken.test.ts"].message == "Cannot find module 'x'" and found["a.test.ts::made here"].written_at == ("a.test.ts", 98)
+
+
+def test_what_mocha_leaves(tmp_path):
+    (tmp_path / "a.mocha.js").write_text(MOCHA_SOURCE)
+    failure = f"AssertionError: expected 2 to be 3\n    at Context.<anonymous> ({tmp_path}/a.mocha.js:2:9)"
+    report = {"testResults": [{"name": str(tmp_path / "a.mocha.js"), "status": "failed", "assertionResults": [
+        _entry("adds", "passed", "sum", "deep"), _entry("runs alone", "failed", "sum", failures=[failure]), _entry("later", "pending", "sum", "deep"),
+    ]}]}
+    found = {result.name: result for result, _test in results_of(of_report(json.dumps(report), tmp_path), read_tests("a.mocha.js", MOCHA_SOURCE))}
+    assert {name: result.result for name, result in found.items()} == {
+        "a.mocha.js::sum::deep::adds": "OK", "a.mocha.js::sum::runs alone": "FAIL", "a.mocha.js::sum::deep::later": "SKIP"}
+    assert found["a.mocha.js::sum::runs alone"].message == "AssertionError: expected 2 to be 3"
+    assert found["a.mocha.js::sum::runs alone"].written_at == ("a.mocha.js", 7)  # its line in the source, not the stack's
+    assert failing_place(found["a.mocha.js::sum::runs alone"].output, tmp_path, tmp_path) == ("a.mocha.js", 1)
+    assert found["a.mocha.js::sum::deep::adds"].duration == 0.012
 
 
 def _event(name, nesting=0, **more):
