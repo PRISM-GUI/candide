@@ -21,7 +21,7 @@ HOW = (
     "Each box is a function, as wide as the time it took with what it calls, which is under it; or as its bytes, in a program or on the stack. "
     "A click on one goes in and names it above the list: \"Open its code\" there, or a double click on a row, goes to it"
 )
-BY_FUNCTION, BY_LINE = "By function", "By line"
+BY_FUNCTION, BY_LINE, BY_THREAD = "By function", "By line", "By thread"
 COUNTED = (
     "What the processor counted. Instructions a cycle: a recent one does 4 or more at best, and less than 1 most often means that it waits for the memory. "
     "A branch guessed wrong costs about 15 cycles, a cache miss up to some hundreds"
@@ -29,7 +29,8 @@ COUNTED = (
 _EMPTY = "Run > Profile > Profile File runs the shown Python file and shows here where its time went"
 _COLUMNS = ("Function", "Own", "Total", "Share", "Where")
 _OF_LINES = ("Line", "Time", "", "Share", "Where")
-_WIDTHS = (0, 100, 100, 70, 320)
+_OF_THREADS = ("Thread", "Ran", "Waited", "No processor", "Waited mostly for")
+_WIDTHS = (0, 100, 100, 100, 320)
 _FOR_AGENTS = 20
 _WAIT_SECONDS = 20.0
 _CODE = ("function", "method", "constructor")
@@ -59,6 +60,21 @@ class FunctionRows:
             for line, function in zip(profile.lines, self.functions)
         ]
 
+    def show_threads(self, profile: Profile) -> None:
+        self._columns = _OF_THREADS
+        self.functions = []  # a thread is no line to open
+        longest = max((thread.ran + thread.waited for thread in profile.threads), default=0.0)
+        self._cells = [
+            (
+                f"{thread.name} ({thread.count})" if thread.count > 1 else thread.name,
+                _seconds(thread.ran, longest),
+                _seconds(thread.waited, longest),
+                _seconds(thread.queued, longest),
+                thread.mostly,
+            )
+            for thread in profile.threads
+        ]
+
     def column_count(self) -> int:
         return len(_COLUMNS)
 
@@ -78,11 +94,20 @@ class FunctionRows:
         return self._cells[row][col] if row < len(self._cells) else ""
 
 
+def _seconds(value: float, longest: float) -> str:
+    return f"{value:.2f} s" if longest >= 10 else f"{value * 1000:.1f} ms"
+
+
 def one_unit(value: float, profile: Profile) -> str:
     """The same for a whole column, so that it sorts and compares."""
     if profile.unit != "s":
         return f"{value:.0f}"
-    return f"{value:.2f} s" if profile.total >= 10 else f"{value * 1000:.1f} ms"
+    return _seconds(value, profile.total)
+
+
+def _offerable(profile: Profile) -> list[str]:
+    """What the choice above the table can list: the lines of the project, or the threads of a compiled program."""
+    return [BY_FUNCTION, *([BY_LINE] if profile.lines else []), *([BY_THREAD] if profile.threads else [])]
 
 
 def title(profile: Profile) -> str:
@@ -245,8 +270,11 @@ class ProfileSide:
         w.pf_can_ask.value = w.core.agents is not None
         self._plot(by_time=False)
         w.pf_counts.value, w.pf_has_counts.value = profile.counts, bool(profile.counts)
-        w.pf_has_lines.value = bool(profile.lines)
-        if not profile.lines:
+        choices = _offerable(profile)
+        if choices != w.pf_by.options:  # a choice says its value again when it gets other options
+            w.pf_by.options = choices
+        w.pf_has_lines.value = len(choices) > 1
+        if w.pf_by.value not in choices:
             w.pf_by.value = BY_FUNCTION
         self._list()
         if asked:
@@ -257,8 +285,13 @@ class ProfileSide:
     def _list(self) -> None:
         if self._profile is None:
             return
-        source = self.w.pf_rows_source
-        (source.show_lines if self.w.pf_by.value == BY_LINE else source.show)(self._profile, self.w.core.workspace.root)
+        source, by = self.w.pf_rows_source, self.w.pf_by.value
+        if by == BY_LINE:
+            source.show_lines(self._profile, self.w.core.workspace.root)
+        elif by == BY_THREAD:
+            source.show_threads(self._profile)
+        else:
+            source.show(self._profile, self.w.core.workspace.root)
         self.w.pf_rows.sort = None
         self.w.pf_rows.refresh()
 
@@ -293,7 +326,7 @@ class ProfileSide:
         self._chosen = label
         where = profiles.place(row.function, self.w.core.workspace.root)
         self.w.pf_chosen.value = f"{label}  {where}".strip()
-        if self.w.pf_by.value != BY_LINE:
+        if self.w.pf_by.value == BY_FUNCTION:  # the row of that function, not of a line nor of a thread
             self.w.pf_rows.selection = [self._profile.rows.index(row)]
 
     def open_label(self, label: str) -> None:

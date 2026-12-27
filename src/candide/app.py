@@ -125,7 +125,7 @@ from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
 from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
 from candide.ui.chip_tab import CHIP_KEY, HOW as CHIP_HOW, ChipSide, part_rows, step_rows, use_rows
 from candide.ui.papers_side import PapersSide
-from candide.ui.profile_tab import BY_FUNCTION, BY_LINE, COUNTED as PROFILE_COUNTED, HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
+from candide.ui.profile_tab import BY_FUNCTION, COUNTED as PROFILE_COUNTED, HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
 from candide.ui.own_commands_window import OwnCommandsSide
 from candide.ui.rst_pages import RstPages, is_rst
 from candide.ui.run_window import RunSide
@@ -3476,7 +3476,11 @@ def build_window(core: Core, initial=None) -> prism.Model:
         pf_has_when, pf_by_time = prism.field(False), prism.field(False)
         pf_when = prism.link("When each step ran")
         pf_how_long = prism.link("Where the time went")
-        pf_by = prism.choice([BY_FUNCTION, BY_LINE], default=BY_FUNCTION, tooltip="Each function, or each line of the project with what it calls elsewhere")
+        pf_by = prism.choice(
+            [BY_FUNCTION],
+            default=BY_FUNCTION,
+            tooltip="Each function, each line of the project with what it calls elsewhere, or each thread with how long it waited",
+        )
         pf_has_lines = prism.field(False)
         pf_counts = prism.label("", wrap=True, tooltip=PROFILE_COUNTED)
         pf_has_counts = prism.field(False)

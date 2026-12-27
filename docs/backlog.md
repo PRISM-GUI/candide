@@ -25,7 +25,7 @@ that make sense to that person) and for what the UI and UX can do better. Make C
 - [x] A hard-core software optimizer: the time of each line beside the code, what the processor counted (instructions a cycle, branches, caches), the change since the profile before.
       The cycles of each loop in the Assembly tab.
       A program and its benchmarks timed, and compared between two commits.
-      Threads that wait for each other: said when the program is paused. Left: how long the threads wait while it runs
+      Threads that wait for each other: said when the program is paused. How long the threads wait while it runs (2026-12-27).
 - [x] Hide what has nothing to do with the project: no plot of compiled or embedded programs in Trends for a project in pure Python
 - [x] Review every widget and panel. The Console is the project's own Python (the one that scripts Candide is apart, and hidden until asked for); Output and
       Debug Console wait until they have something to say; the panels of a side share their height; each empty one says what it is for. Kept

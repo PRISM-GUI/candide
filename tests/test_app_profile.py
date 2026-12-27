@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import json
+from dataclasses import replace
 
 import prism
 import pytest
@@ -10,9 +11,11 @@ from candide.app import build_window
 from candide.core.code_model import Symbol
 from candide.core.core import open_workspace
 from candide.core.location import Location, Position, Range
+from candide.core.profiles import read
 from candide.core.stack_use import Frame, stack_profile
+from candide.core.thread_times import Thread
 from candide.core.trust import Trust
-from candide.ui.profile_tab import BY_LINE, PROFILE_KEY
+from candide.ui.profile_tab import BY_FUNCTION, BY_LINE, BY_THREAD, PROFILE_KEY
 
 SLOW = """\
 import time
@@ -189,3 +192,23 @@ def test_lines_of_a_file_written_since_are_not_shown_in_it(window):
     _on_ui(window, lambda: window._open("b.cpp"))
     window.app.wait_until(lambda: "b.cpp" in window._documents, 20)
     assert not window._documents["b.cpp"].margin_texts and not window._profile.lines.has("b.cpp")
+
+
+def test_the_choice_lists_the_threads_of_a_compiled_program(window):
+    threaded = replace(
+        read("main;app::step (b.cpp:2) 3\n", "x", unit="s", per_unit=1e6),
+        threads=(Thread("app", 1, 1.70, 0.10, 0.30, ""), Thread("waiter", 8, 0.07, 0.08, 1.85, "a lock or another thread")),
+    )
+    _on_ui(window, lambda: window._profile._draw(threaded))
+    window.app.wait_until(lambda: BY_THREAD in window.pf_by.options and window.pf_has_lines.value, 20)
+    _on_ui(window, lambda: setattr(window.pf_by, "value", BY_THREAD))
+    window.app.wait_until(lambda: _labels(window) == ["app", "waiter (8)"], 20)
+    source = window.pf_rows_source
+    headers = [source.header(col) for col in range(source.column_count())]
+    assert headers == ["Thread", "Ran", "Waited", "No processor", "Waited mostly for"]
+    waiter = [source.cell_text(1, col) for col in range(source.column_count())]
+    assert waiter == ["waiter (8)", "70.0 ms", "1850.0 ms", "80.0 ms", "a lock or another thread"]
+    assert source.functions == []  # a thread is no line to open
+    _on_ui(window, lambda: window._profile.open_file("x.folded"))
+    window.app.wait_until(lambda: window.pf_by.value == BY_FUNCTION and BY_THREAD not in window.pf_by.options, 20)
+    assert not window.pf_has_lines.value and _labels(window)[0] == "app::step"

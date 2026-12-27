@@ -15,7 +15,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 
-from candide.core import hot_lines, perf, processes, profiles, program_map, setup, trace_events
+from candide.core import hot_lines, perf, processes, profiles, program_map, setup, thread_times, trace_events
 from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import COMPILED, build_system
 from candide.core.commands import CALLER
@@ -251,20 +251,20 @@ class Profiler:
         outside = not processes.is_started_here(pid)
         out = _aside() if outside else self._new_file()  # an agent reads what is in the project
         try:
-            about, counted, refused = (self._sample_running if program.is_python else self._record_running)(program, out)
-            return self._joined(out, program, about, counted, refused, outside)
+            about, counted, refused, threads = (self._sample_running if program.is_python else self._record_running)(program, out)
+            return self._joined(out, program, about, counted, refused, outside, threads)
         finally:
             if outside and not out.with_name(out.name + ".py").exists():  # one that did not answer may still run it: nobody else is to write one there
                 shutil.rmtree(out.parent, ignore_errors=True)
 
-    def _sample_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str, str]:
-        """Only the Python it runs in can bring something into it. What the times are, what was counted, and why there may be nothing."""
+    def _sample_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str, str, tuple[thread_times.Thread, ...]]:
+        """Only the Python it runs in can bring something into it. What the times are, what was counted, why there may be nothing, and the threads."""
         if (python := processes.executable(program.pid)) is None:
-            return "", "", "Its Python was not found"
+            return "", "", "Its Python was not found", ()
         said: list[str] = []
         argv = [python, "-I", str(SAMPLER), str(out), "--join", str(program.pid), str(_JOINED_SECONDS)]
         self._run.aside(argv, self._root, said.append)
-        return _CLOCK, "", " ".join(said)
+        return _CLOCK, "", " ".join(said), ()
 
     # C and C++
 
@@ -280,8 +280,13 @@ class Profiler:
         program = self._perf() or "perf"
         out = self._new_file()
         data, counts = out.with_suffix(".perf"), out.with_suffix(".counts")
+        watch = thread_times.Watch(lambda: thread_times.children_of(data))
+        watch.start()
         try:
-            finished = self._run.answered(name, replace(started, argv=perf.record_command(program, data, counts, started.argv)))
+            try:
+                finished = self._run.answered(name, replace(started, argv=perf.record_command(program, data, counts, started.argv)))
+            finally:
+                threads = watch.stop()  # before `perf script`, whose command line holds `data` too
             counted = _counted(counts)
             reader = self._read_perf(program, data)
             out.write_text(self._lines_of(reader) + reader.folded(), encoding="utf-8")
@@ -289,20 +294,25 @@ class Profiler:
             data.unlink(missing_ok=True)  # it can be as large as gigabytes
             counts.unlink(missing_ok=True)
         about = "; ".join(filter(None, [_WORK, reader.note]))
-        return self._read(out, _text_of(out), title, finished, about, perf.refused(list(finished.lines)), counted)
+        return self._read(out, _text_of(out), title, finished, about, perf.refused(list(finished.lines)), counted, threads)
 
-    def _record_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str, str]:
+    def _record_running(self, program: processes.Running, out: pathlib.Path) -> tuple[str, str, str, tuple[thread_times.Thread, ...]]:
         perf_program, said = self._perf() or "perf", []
         data, counts = out.with_suffix(".perf"), out.with_suffix(".counts")
+        watch = thread_times.Watch(lambda: [program.pid])
+        watch.start()
         try:
-            self._run.aside(perf.join_command(perf_program, data, counts, program.pid, _JOINED_SECONDS), self._root, said.append)
+            try:
+                self._run.aside(perf.join_command(perf_program, data, counts, program.pid, _JOINED_SECONDS), self._root, said.append)
+            finally:
+                threads = watch.stop()
             counted = _counted(counts)
             reader = self._read_perf(perf_program, data)
             out.write_text(self._lines_of(reader) + reader.folded(), encoding="utf-8")
         finally:
             data.unlink(missing_ok=True)
             counts.unlink(missing_ok=True)
-        return "; ".join(filter(None, [_WORK, reader.note])), counted, perf.refused(said)
+        return "; ".join(filter(None, [_WORK, reader.note])), counted, perf.refused(said), threads
 
     def _read_perf(self, program: str, data: pathlib.Path) -> perf.Reader:
         reader = perf.Reader(self._is_built_here)
@@ -350,22 +360,41 @@ class Profiler:
 
     # What they leave
 
-    def _read(self, out: pathlib.Path, text: str, title: str, finished: Finished, about: str, refused: str = "", counted: str = "") -> str:
+    def _read(
+        self,
+        out: pathlib.Path,
+        text: str,
+        title: str,
+        finished: Finished,
+        about: str,
+        refused: str = "",
+        counted: str = "",
+        threads: tuple[thread_times.Thread, ...] = (),
+    ) -> str:
         """The run's outcome, once its profile is shown."""
         profile = profiles.read(text, title, unit="s", per_unit=1e6, threads=True, note=about)
         ended = exit_line(finished)
         if not profile.stacks:
             out.unlink(missing_ok=True)
             return f"{ended}. {refused or 'It was too short to profile'}"
-        self._show(replace(profile, counts=counted), asked=False)
+        self._show(_with_threads(replace(profile, counts=counted), threads), asked=False)
         return f"{ended}. Profiled: {profiles.amount(profile.total, 's')}, {len(profile.rows)} functions"
 
-    def _joined(self, out: pathlib.Path, program: processes.Running, about: str, counted: str, refused: str, outside: bool) -> str:
+    def _joined(
+        self,
+        out: pathlib.Path,
+        program: processes.Running,
+        about: str,
+        counted: str,
+        refused: str,
+        outside: bool,
+        threads: tuple[thread_times.Thread, ...],
+    ) -> str:
         profile = profiles.read(_text_of(out), f"{program.name[:_MOST_TITLE]} ({program.pid})", unit="s", per_unit=1e6, threads=True, note=about)
         if not profile.stacks:
             out.unlink(missing_ok=True)
             return refused or "It did nothing: it waits. Debug > Debug a Running Program shows where"
-        self._show(replace(profile, outside=outside, counts=counted), asked=False)
+        self._show(_with_threads(replace(profile, outside=outside, counts=counted), threads), asked=False)
         return f"Profiled for {_JOINED_SECONDS} seconds: {len(profile.rows)} functions. The program goes on"
 
     def _show(self, profile: Profile, asked: bool) -> None:
@@ -430,6 +459,11 @@ def _by_binary(places: list[tuple[str, int]]) -> dict[str, list[tuple[str, int]]
 
 def _text_of(out: pathlib.Path) -> str:
     return read_regular(out, profiles.MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
+
+
+def _with_threads(profile: Profile, threads: tuple[thread_times.Thread, ...]) -> Profile:
+    """As it is when nothing was seen of its threads."""
+    return replace(profile, threads=threads) if threads else profile
 
 
 def _recorded(recording: trace_events.Recording, title: str, note: str) -> Profile:

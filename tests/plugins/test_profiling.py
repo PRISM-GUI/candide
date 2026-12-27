@@ -244,6 +244,16 @@ def test_a_test_of_the_build_is_profiled_as_the_build_tool_runs_it(core, target)
     assert recorded[-2:] == [str(build / "prog"), "--fast"]
 
 
+def test_the_threads_of_a_program_are_watched_while_perf_runs_it(core, target):
+    build = core.workspace.root / "build"
+    sleeping = "import threading, time\nthreading.Thread(target=time.sleep, args=(0.6,)).start()\ntime.sleep(0.6)\nraise SystemExit(0)\n"
+    write_program(build, "prog", sleeping)
+    assert core.commands.run("run.profile_target", target="prog") == "exited with code 0. Profiled: 2.0 ms, 2 functions"
+    threads = core.profiler.latest.threads
+    assert threads and sum(each.waited for each in threads) > 0.2
+    assert "waited " in core.commands.run("run.hottest")
+
+
 def test_the_lines_of_the_project_are_told_with_what_they_call_elsewhere(core):
     _write(core, "a.py", BUSY + "import subprocess, sys\ndef waits():\n    subprocess.run([sys.executable, '-c', 'import time; time.sleep(0.4)'])\nbusy(0.2)\nwaits()\n")
     core.commands.run("run.profile_file", path="a.py")

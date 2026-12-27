@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from candide.core import hot_lines
 from candide.core.hot_lines import Line
+from candide.core.thread_times import Thread
 
 SUFFIXES = (".folded", ".collapsed")
 MOST_BYTES = 32 * 1024 * 1024
@@ -22,6 +23,7 @@ _DEEPEST = 1000
 _LONGEST_NAME = 160
 _MANY_BYTES = 10 * 1024  # from there on, as KB
 _SAME = 0.02  # a time that changes by less says nothing
+_MOST_THREADS = 8  # told to an agent, the longest first
 _CELL = re.compile(r"In\[(\d{1,9})\]")
 _COMPILERS_OWN = re.compile(r" ?\[clone |\.(?:isra|part|constprop|cold|lto_priv|llvm)\b")
 
@@ -68,6 +70,7 @@ class Profile:
     counts: str = ""  # what the processor counted, in words
     before: float = 0.0  # the total of the profile of the same thing before this one
     outside: bool = False  # of a program that was not started from here: not for an agent to read
+    threads: tuple[Thread, ...] = ()  # of a compiled program, the longest first; empty when they were not watched
 
 
 def with_steps(profile: Profile, steps: Iterable[Step]) -> Profile:
@@ -297,7 +300,7 @@ def elsewhere(function: Function, root: pathlib.Path) -> bool:
 
 
 def hottest(profile: Profile, root: pathlib.Path, limit: int) -> str:
-    """The functions with the most time of their own, a line each."""
+    """The functions with the most time of their own, a line each, then the threads of a compiled program."""
     said = ", ".join(filter(None, [f"{profile.title}: {amount(profile.total, profile.unit)} in all", change(profile)])) + (f" ({profile.note})" if profile.note else "")
     lines = [
         f"{amount(row.own, profile.unit)} own ({row.own / profile.total:.0%}), {'at least ' if row.is_least else ''}{amount(row.total, profile.unit)} "
@@ -307,7 +310,15 @@ def hottest(profile: Profile, root: pathlib.Path, limit: int) -> str:
     by_line = [f"{amount(each.own, profile.unit)} ({each.own / profile.total:.0%}): {place(Function('', each.path, each.line), root)}  {each.text}".rstrip() for each in profile.lines[: max(limit, 1)]]
     if by_line:
         by_line.insert(0, "By line of the project, with what each calls elsewhere:")
-    return "\n".join(filter(None, [said, profile.counts, *lines, *by_line]))
+    threads = [_one_thread(each) for each in profile.threads[:_MOST_THREADS]]
+    return "\n".join(filter(None, [said, profile.counts, *lines, *by_line, *threads]))
+
+
+def _one_thread(thread: Thread) -> str:
+    """What it did while the program ran: how long it ran, was ready to run, and waited, and for what."""
+    name = f"Threads {thread.name} ({thread.count} of them)" if thread.count > 1 else f"Thread {thread.name}"
+    did = f"ran {thread.ran:.2f} s, had no processor for {thread.queued:.2f} s, waited {thread.waited:.2f} s"
+    return f"{name}: {did}" + (f" ({thread.mostly})" if thread.mostly else "")
 
 
 def _at(where: str) -> str:

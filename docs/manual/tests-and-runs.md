@@ -124,9 +124,12 @@ program in Python 3.14 or later.
 the processor's: waiting does not count. A build with debug symbols (`buildtype=debugoptimized`, `RelWithDebInfo`) gives the best names.
 Some systems do not let programs be measured; Candide then says the command an administrator can run, and never runs it.
 
+"By thread", above the table, lists the threads of a program measured with `perf` instead: how long each ran, how long it waited, and what it waited for most; a lock and a
+condition look alike there. "No processor" is the time it was ready to run while every processor was taken.
+
 In the Profile tab each box is a function, as wide as the time it took, above those it called; a click on one goes in and names it under the graph;
 "Open its code" there goes to it. The table under it has the same functions, with a filter; a double-click opens the code. For C and C++ the language server says where a function
-is, so one of the project's C++ files must have been opened. "Ask an agent…" hands over the hottest functions and lines.
+is, so one of the project's C++ files must have been opened. "Ask an agent…" hands over the hottest functions and lines, and the threads.
 
 "By line", above the table, lists the lines of the project instead, the slowest first. While the Profile tab is there, the files shown have the share of each line left of
 its number (in the place of who wrote it); a click on one goes to the list. A line counts with what it calls outside the project: `std::sort`, NumPy, a sleep. This also tells the

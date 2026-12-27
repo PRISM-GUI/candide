@@ -145,6 +145,9 @@ Not released yet. It needs prism-gui 0.1.18.
   for ever, one with a text in it could make the whole session answer no more, and one that crashed (a null pointer) left the program inside the crash.
 - With gdb, a name typed in the debug console shows the variable: before, `s` stepped the program and `total` was an "undefined command". gdb's commands still work
   there; with a backquote before it (`` `s ``), a word is a command whatever the variables are called.
+- **How long each thread of a compiled program waited, and for what**: "By thread", over the table of the Profile tab, lists the
+  threads with the time each ran, the time it was ready to run while every processor was taken, and the time it waited, and what for: a
+  lock, a pause, data, the disk...
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).
