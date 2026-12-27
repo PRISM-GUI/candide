@@ -1,5 +1,6 @@
 """The programs here do what PRISM does with PRISM_SCREENSHOT."""
 
+import json
 import pathlib
 import threading
 
@@ -50,6 +51,39 @@ def test_its_size_and_its_theme_are_asked_of_prism(core, tmp_path):
             core.commands.run(COMMAND, program="app.py", **wrong)
 
 
+LISTS = """\
+import os, struct
+with open(os.environ["PRISM_SCREENSHOT"], "wb") as file:
+    file.write(bytes(16) + struct.pack(">II", 800, 600))
+with open(os.environ["PRISM_SCREENSHOT_WIDGETS"], "w") as file:
+    file.write(LIST)
+"""
+
+
+def _listing(tmp_path, text):
+    (tmp_path / "app.py").write_text(f"LIST = {text!r}\n{LISTS}")
+
+
+def test_where_each_widget_is_is_given_in_pixels(core, tmp_path):
+    widget = {"code": "Lab.rate", "x": 10.2, "y": 20, "width": 100, "height": 30.0}
+    _listing(tmp_path, json.dumps({"width": 400, "height": 300, "widgets": [widget]}))
+    assert _drawn(core)["widgets"] == [{"code": "Lab.rate", "x": 20, "y": 40, "width": 200, "height": 60}]
+    (tmp_path / "app.py").write_text(DRAWS)  # an older PRISM lists nothing
+    assert _drawn(core)["widgets"] == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "[]", '{"width": 0, "widgets": []}', '{"width": 400, "widgets": [{"code": "a", "x": 1e300, "y": 0, "width": 1, "height": 1}]}',
+     '{"width": 400, "widgets": [{"code": 3}]}', '{"width": 400, "widgets": [' + ", ".join(['{"code": "a", "x": 1, "y": 1, "width": 1, "height": 1}'] * 5001) + "]}"],
+    ids=["nothing", "a list", "no width", "far away", "no name", "too many"],
+)  # fmt: skip
+def test_a_list_that_is_wrong_is_left_out(core, tmp_path, text):
+    _listing(tmp_path, text)
+    made = _drawn(core)
+    assert made["picture"] and made["widgets"] == []
+
+
 def test_what_went_wrong_is_said_and_no_old_picture_is_given(core, tmp_path):
     (tmp_path / "app.py").write_text(DRAWS)
     assert _drawn(core)["picture"]
@@ -60,7 +94,7 @@ def test_what_went_wrong_is_said_and_no_old_picture_is_given(core, tmp_path):
 
 def test_a_program_that_is_not_of_prism_draws_nothing(core, tmp_path):
     (tmp_path / "app.py").write_text("")
-    assert _drawn(core) == {"picture": "", "said": NO_PICTURE}
+    assert _drawn(core) == {"picture": "", "widgets": [], "said": NO_PICTURE}
 
 
 def test_a_file_nothing_runs_says_so(core, tmp_path):

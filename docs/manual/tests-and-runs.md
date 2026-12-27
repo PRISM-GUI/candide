@@ -160,7 +160,10 @@ It is drawn again each time you save a file of the project, as long as the tab i
 tab says why over the last picture there was. Two lists beside the title draw it at another size, as a narrow window, and with PRISM's light or dark theme (prism-gui
 0.1.18 or later); the program itself is not changed. The item is in the menu when the project or the shown file uses PRISM.
 
-An agent can look at the interface it writes: `run.window_picture` gives it the picture, once you agree. What an agent writes is not run by itself: the
+Rest the pointer on a widget of the picture: it is outlined, with its name in the code (`Lab::rate`, `Lab.rate`). Click it: the line that makes it. In a C++ program
+the names come from reflection (GCC 16 with `-freflection`, which PRISM's build turns on by itself).
+
+An agent can look at the interface it writes: `run.window_picture` gives it the picture and the place of each widget in it, once you agree. What an agent writes is not run by itself: the
 window is drawn again when *you* save.
 
 ## Trends

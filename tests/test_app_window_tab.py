@@ -1,5 +1,6 @@
 """The Window tab: what a program made with PRISM shows, beside its code."""
 
+import json
 import struct
 import zlib
 
@@ -115,6 +116,33 @@ def test_a_program_of_the_build_is_chosen(window, monkeypatch):
     window.app.wait_until(lambda: window.quick_open.open, 20)
     window._post(lambda: window._quick.open_row(0))
     window.app.wait_until(lambda: asked == ["target:app"], 20)
+
+
+LAB = """\
+import prism
+
+
+class Lab(prism.Model):
+    name = prism.field("PRISM")
+    rate = prism.field(0.5)
+"""
+
+
+def test_a_click_on_a_widget_goes_to_its_code(window):
+    root = window.core.workspace.root
+    (root / "lab.py").write_text(LAB)
+    window._workspace_changed(["lab.py"])
+    widgets = [{"code": name, "x": 0, "y": top, "width": 4, "height": 1} for top, name in enumerate(["Lab", "Lab.rate", "Gone.away"])]
+    lists = f'\nwith open(os.environ["PRISM_SCREENSHOT_WIDGETS"], "w") as file:\n    file.write({json.dumps({"width": 4, "widgets": widgets})!r})\n'
+    (root / "app.py").write_text(APP + lists)
+    window._workspace_changed(["app.py"])
+    _show(window)
+    window.app.wait_until(lambda: len(window._window_tab._widgets) == 3, 20)
+    window._post(lambda: window._window_tab._clicked(1))
+    window.app.wait_until(lambda: window.current_path == "lab.py" and window._documents["lab.py"].caret[0] == 5, 20)
+    window._post(lambda: window._window_tab._clicked(2))
+    window.app.wait_until(lambda: window.status.value == "Gone.away is not in the files of this project", 20)
+    window._post(lambda: window._window_tab._clicked(9))  # of a picture that is gone
 
 
 def test_what_an_agent_writes_is_not_run(window):

@@ -1,5 +1,5 @@
 """The window of a program made with PRISM, as a tab beside its code, drawn again after each save. The program runs
-elsewhere (plugins/window_pictures.py); this shows the picture it wrote."""
+elsewhere (plugins/window_pictures.py); this shows the picture it wrote, and goes from a widget in it to its code."""
 
 from __future__ import annotations
 
@@ -7,10 +7,13 @@ import pathlib
 from concurrent.futures import Future
 
 from candide.core import page_pictures
-from candide.core.files import read_regular
+from candide.core.code_names import SOURCES, Place, place_of
+from candide.core.files import project_text, read_regular
+from candide.core.location import Location, Position, Range
 from candide.core.run_options import name_of_target, of_target
 from candide.core.trust import Trust
 from candide.core.uses_prism import imports_prism, uses_prism
+from candide.core.workspace import is_vendored
 
 WINDOW_KEY = "window:"  # its tab among the files; no file in the workspace is named so
 COMMAND = "run.window_picture"
@@ -29,6 +32,8 @@ class WindowSide:
         self._drawing = False
         self._again = False  # something was saved since the drawing one waits for began
         self._project_uses = False
+        self._widgets: list[dict] = []  # of the picture shown: what the code calls each, and where it is
+        window.wn_picture.observe_spot_click(self._clicked)
         window.wn_again.observe(lambda _clicks: self._draw())
         for chosen in (window.wn_size, window.wn_theme):
             chosen.observe(lambda _value: self._draw() if self._program else None)
@@ -100,27 +105,51 @@ class WindowSide:
         done.add_done_callback(lambda done: self._arrived(program, done))
 
     def _arrived(self, program: str, done: Future) -> None:  # the thread the program was run from
+        widgets = []
         try:
             made = done.result()
             image = _read(made["picture"]) if made["picture"] else None
-            said = made["said"]
+            said, widgets = made["said"], made["widgets"]
         except Exception as error:
             image, said = None, str(error)
-        self.w._post(lambda: self._show(program, image, said))
+        self.w._post(lambda: self._show(program, image, widgets, said))
 
-    def _show(self, program: str, image: page_pictures.PageImage | None, said: str) -> None:
+    def _show(self, program: str, image: page_pictures.PageImage | None, widgets: list[dict], said: str) -> None:
         w, self._drawing = self.w, False
         if program == self._program:
             name = name_of_target(program) or program
             w.wn_said.value, w.wn_has_said.value = said, bool(said)
             if image is not None:
                 w.wn_picture.set_image(image.data)
+                self._widgets = widgets
+                w.wn_picture.set_spots([(each["x"], each["y"], each["width"], each["height"], each["code"]) for each in widgets])
                 w.wn_there.value = True
             old = ", as it was before" if image is None and w.wn_there.value else ""
             w.wn_title.value = name + old
             w.status.value = f"The window of {name}" if image is not None else f"No picture of the window of {name}"
         if self._again and self._is_open():
             self._draw()
+
+
+    def _clicked(self, index: int) -> None:
+        if index >= len(self._widgets):
+            return
+        name = self._widgets[index]["code"]
+        self.w._runner.submit(self._look_for, name)
+
+    def _look_for(self, name: str) -> None:  # another thread: it reads the project's files
+        core, program = self.w.core, self._program
+        sources = [path for path in core.workspace.files() if path.endswith(SOURCES) and not is_vendored(path)]
+        texts = core.documents.texts()
+        place = place_of(name, sorted(sources, key=lambda path: path != program), lambda path: project_text(core.workspace.root, texts, path))
+        self.w._post(lambda: self._go_to(name, place))
+
+    def _go_to(self, name: str, place: Place | None) -> None:
+        if place is None:
+            self.w.status.value = f"{name} is not in the files of this project"
+            return
+        at = Position(place.line, place.column)
+        self.w._jump_to(self.w._here(), Location(place.path, Range(at, at)), "")
 
 
 def _read(picture: str) -> page_pictures.PageImage:
