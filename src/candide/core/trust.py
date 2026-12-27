@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import sys
+from collections.abc import Callable
 
 from candide.core.files import write_atomic
 
@@ -48,6 +49,16 @@ class Trust:
             return False
         trusted = _nearest(resolved, self._trusted())
         return trusted > 0 and trusted >= asked
+
+    def needs_its_own(self, root: pathlib.Path) -> Callable[[str], bool]:
+        """Whether a folder, by its path from `root`, is to be asked about though `root` is trusted: a clone put there. All are when that cannot be read."""
+        top = pathlib.Path(root).resolve()
+        try:
+            asked = [path for path in _read(self._asked_file) if path != top and path.is_relative_to(top)]
+        except ValueError:
+            return lambda folder: folder != ""
+        trusted = self._trusted() if asked else []
+        return lambda folder: _nearest(top / folder, asked) > _nearest(top / folder, trusted)
 
     def trust(self, folder: pathlib.Path) -> None:
         _write(self.file, [*self._trusted(), pathlib.Path(folder).resolve()])

@@ -11,6 +11,7 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 
+from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
 from candide.plugins.below import may_have_one
 
@@ -104,7 +105,8 @@ def packages_in(root: pathlib.Path, files: Iterable[str], read: Callable[[pathli
     named = _workspace(read(root / FILE), read(root / PNPM))
     folders = sorted(path[: -len(FILE)].rstrip("/") for path in there if pathlib.PurePosixPath(path).name == FILE)
     first = _package(root, "", False, there, read) if "" in folders else None
-    below = [folder for folder in folders if folder and (named(folder) or may_have_one(folder)) and not is_vendored(f"{folder}/")]
+    apart = Trust().needs_its_own(root)
+    below = [folder for folder in folders if folder and not apart(folder) and (named(folder) or may_have_one(folder)) and not is_vendored(f"{folder}/")]
     return [*([first] if first else []), *filter(None, (_package_below(root, folder, named(folder), there, read, first) for folder in below))]
 
 

@@ -62,3 +62,18 @@ def test_an_unreadable_list_of_folders_to_ask_about_trusts_nothing(tmp_path):
     with pytest.raises(ValueError):
         trust.ask_about(tmp_path / "other")
     assert (tmp_path / "settings" / "ask.json").read_text() == "[broken"
+
+
+def test_the_folders_below_that_need_an_answer_of_their_own(tmp_path):
+    trust = Trust(tmp_path / "settings" / "trusted.json")
+    root = tmp_path / "work"
+    trust.ask_about(root)
+    trust.trust(root)
+    assert not trust.needs_its_own(root)("clone")
+    trust.ask_about(root / "clone")
+    apart = trust.needs_its_own(root)
+    assert apart("clone") and apart("clone/sub") and not apart("mine") and not apart("")
+    trust.trust(root / "clone")
+    assert not trust.needs_its_own(root)("clone/sub")
+    (tmp_path / "settings" / "ask.json").write_text("[broken")
+    assert trust.needs_its_own(root)("mine")

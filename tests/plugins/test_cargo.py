@@ -287,6 +287,15 @@ def test_what_else_builds_the_project_wins_over_a_crate_below(opened, tmp_path, 
     assert build_system(opened(_moved_to(tmp_path, "rust", others))) == system
 
 
+@pytest.mark.parametrize(("file", "text"), [("Cargo.toml", '[package]\nname = "x"\n'), ("go.mod", "module x\n"), ("package.json", '{"scripts": {"build": "vite"}}')])
+def test_a_clone_put_in_a_trusted_folder_is_not_its_project(opened, tmp_path, file, text):
+    (tmp_path / "clone").mkdir()
+    (tmp_path / "clone" / file).write_text(text)
+    Trust().trust(tmp_path)
+    Trust().ask_about(tmp_path / "clone")
+    assert build_system(opened(tmp_path)) is None
+
+
 def _moved_to(root, folder, others):
     make_project(root)
     (root / folder).mkdir(parents=True)

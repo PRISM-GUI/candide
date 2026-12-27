@@ -7,6 +7,7 @@ import pathlib
 import shlex
 from collections.abc import Callable, Iterator
 
+from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
 
 _DEEPEST = 2  # simplify: a package further down counts only when a file of the project names it, as a workspace does
@@ -20,8 +21,9 @@ def may_have_one(folder: str) -> bool:
 
 
 def folders_with(file: str, root: pathlib.Path) -> list[str]:
-    """Those below `root`, links not followed."""
-    return sorted(folder for folder in _folders(root, "") if (root / folder / file).is_file() and not (root / folder / file).is_symlink())
+    """Those below `root`, links not followed; none that the trust in `root` does not cover."""
+    apart = Trust().needs_its_own(root)
+    return sorted(folder for folder in _folders(root, "") if not apart(folder) and (root / folder / file).is_file() and not (root / folder / file).is_symlink())
 
 
 def typed_in(folder: str, command_of: Callable[[str], str], id: str) -> str:

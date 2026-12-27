@@ -6,8 +6,10 @@ from __future__ import annotations
 import pathlib
 import re
 from collections.abc import Collection
+from itertools import filterfalse
 
 from candide.core.files import project_text
+from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, Workspace, is_network_path, is_vendored
 
 # One of them at the top says how the project is built.
@@ -29,7 +31,8 @@ def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[s
     if any((root / other).is_file() for other in PROJECT_FILES) or any(path.endswith((*_HARDWARE, ".ino")) for path in files):
         return ()
     found: list[str] = []
-    for folder in _folders_with(files, file):
+    apart = Trust().needs_its_own(root)
+    for folder in filterfalse(apart, _folders_with(files, file)):
         if len(found) == _MOST:
             break
         if not any(folder.startswith(f"{above}/") for above in found) and _is_a_project(root, folder, file):
