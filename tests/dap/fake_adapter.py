@@ -23,6 +23,7 @@ description), FAKE_DAP_EXIT_CODE (what the program exits with), FAKE_DAP_RUN_TO_
 stops at the next breakpoint line instead of ending the program). A `restart` stops again at the
 breakpoint. FAKE_DAP_NO_EXITED (a continue sends `terminated` without `exited`),
 FAKE_DAP_BAD_EXCEPTION_INFO (`exceptionInfo` answers with an id and a description that are no text),
+FAKE_DAP_RUNS (the seconds after which the program ends, without a stop),
 FAKE_DAP_HIT (the breakpoint each stop is said to be at; those on functions are 900, 901...).
 
 A start that fails late: FAKE_DAP_LATE_REFUSAL (the launch is refused with this text, once configured),
@@ -224,6 +225,11 @@ class Adapter:
         event("output", {"category": "stdout", "output": "hello\n"})
         if os.environ.get("FAKE_DAP_CONSOLE"):
             event("output", {"category": "console", "output": os.environ["FAKE_DAP_CONSOLE"] + "\n"})
+        if runs := os.environ.get("FAKE_DAP_RUNS"):
+            time.sleep(float(runs))
+            event("exited", {"exitCode": 0})
+            event("terminated")
+            return
         self.stop("exception" if os.environ.get("FAKE_DAP_EXCEPTION") else "breakpoint")
 
     def on_setExceptionBreakpoints(self, request):

@@ -230,6 +230,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - The boards of a PlatformIO project that keeps them in other files, named by `extra_configs`, are listed: 311 for Marlin.
 - When `make` stops with a reason of its own, "arm-none-eabi-gcc not found" say, the Build panel shows it.
 - A `requirements.txt` with what one works on the project with (it installs the project itself, or pytest) is offered beside its `pyproject.toml`, as in httpx.
+- On a Mac, C, C++, Rust and Fortran programs are debugged with Apple's own debugger, which comes with Xcode and its command line tools: Candide looked for it on
+  the PATH only, and took a gdb installed by Homebrew, which stops nowhere on an Apple processor.
+- When none of the breakpoints is in the program that is debugged, the Run panel says so: it is mostly built without debug information.
 - When the first set-up of a CMake project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.
 - **Projects of STM32CubeIDE** (a `.cproject`, with no Makefile nor CMake): one click writes the CMake files that build them, with the project's own sources, flags, definitions and linker script. They are built, loaded and debugged as any other project for a board. ST's own examples for the STM32F4 build this way.
 - **An Arduino library's examples** are built and loaded against the library's own files: "Build > Sketch…" picks the one, and its board is kept outside the library.

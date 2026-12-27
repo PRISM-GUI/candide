@@ -260,7 +260,7 @@ If Candide ended while it opened the files of last time, it asks before it opens
 ## Debugging
 
 Breakpoints, stepping, variables and an expression console, through debugpy for
-Python, gdb or lldb-dap for C, C++, Rust and Fortran, and js-debug for JavaScript and TypeScript.
+Python, gdb or lldb-dap for C, C++, Rust and Fortran (on a Mac, the one of Xcode or its command line tools), and js-debug for JavaScript and TypeScript.
 What you type in the console is a value of the program first, and a command of gdb or lldb (`info locals`) when it is none; a backquote before it makes it a command.
 "Debug a Running Program…" (or a right click on its row in the Monitor) joins one that hangs, say: it shows where it is, and goes on when you leave it.
 

@@ -32,17 +32,21 @@ class Environment:
 def files_and_text(read: Callable[[str], str | None], there: Callable[[], Iterable[str]]) -> tuple[list[str], str]:
     """The files that make the project, and them as one: platformio.ini, then those its `extra_configs` name, each with its own. What a later one says
     counts, as it does for pio. `there`: the files of the project, for the names that are patterns."""
-    waiting, files, texts = [FILE], [], []
-    while waiting and len(files) < _MOST_FILES:
+    waiting, tried, files, texts = [FILE], set(), [], []
+    while waiting and len(tried) < _MOST_FILES:
         path = waiting.pop(0)
-        text = read(path) if path not in files and names_a_project_file(path) else None
+        if path in tried:
+            continue
+        tried.add(path)
+        text = read(path) if names_a_project_file(path) else None
         said = _read(text) if text else None
         if said is None:
             continue
         files.append(path)
         texts.append(text)
         named = _words(said, "platformio", "extra_configs")
-        waiting = [each for name in named[:_MOST_FILES] for each in (_matching(name, there()) if _PATTERN.search(name) else [name])] + waiting
+        meant = dict.fromkeys(each for name in named[:_MOST_FILES] for each in (_matching(name, there()) if _PATTERN.search(name) else [name]))
+        waiting = [*(each for each in meant if each not in tried), *waiting][:_MOST_FILES]
     return files, "\n".join(texts)
 
 

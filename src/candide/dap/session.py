@@ -51,6 +51,10 @@ _SIGNALS = {
     "SIGILL": "the processor does not know this instruction",
 }
 _MOVES = {"continue": "Continue", "next": "Step over", "stepIn": "Step into", "stepOut": "Step out"}
+_SETTLED = 1.5  # seconds after which the breakpoints of a program that starts are known to be in it or not
+_NOWHERE = "no breakpoint is in the program so far: is it built with debug information (the build type debug), and from these files?"
+# gdb is told the breakpoints before it reads the program, and says so of each, though it finds them a moment later.
+_WAITS_FOR_THE_PROGRAM = re.compile(r"\W*(?:No source file named .*\.|Function \".*\" not defined\.|Breakpoint \d+ \(.*\) pending\.)\n")
 # What a breakpoint may hold, the capability that lets the adapter take it, and how to say it
 _EXTRAS = (
     ("condition", "condition", "supportsConditionalBreakpoints", "conditional breakpoints"),
@@ -112,6 +116,8 @@ class DebugSession:
         self._exit_code: int | None = None
         self._state = DebugState()
         self._stops = 0
+        self._starts_a_program = helper in ("gdb", "lldb") and self._request == "launch"
+        self._nowhere_said = False
         self._program_seen = threading.Event()  # the adapter said which program it has
         self._program_started = False  # in a terminal, for an adapter that asked
         self._program_ended = False  # the adapter said the program is over: its exit is no crash
@@ -402,6 +408,10 @@ class DebugSession:
             self._note(text)
         self._held_notes.clear()
         launched.add_done_callback(lambda _future: self._submit(self._launch_answered, launched))
+        if self._starts_a_program:
+            later = threading.Timer(_SETTLED, self._submit, (self._say_if_nowhere,))
+            later.daemon = True
+            later.start()
 
     def _launch_answered(self, launched: Future) -> None:
         error = launched.exception()
@@ -533,6 +543,13 @@ class DebugSession:
                 self._asked[answer["id"]] = (path, line)
         self._breakpoints.apply_results(path, [(line, *_result(line, answer)) for line, answer in zip(asked, answers)])
 
+    def _say_if_nowhere(self) -> None:
+        """The program will not stop, and nothing else tells why: gdb and lldb say of a line they do not find only that it waits."""
+        own = [each for path in self._breakpoints.paths() for _line, each in self._breakpoints.items(path) if each.enabled]
+        if own and not self._stops and not self._nowhere_said and not any(each.verified for each in own):
+            self._nowhere_said = True
+            self._announce(_NOWHERE)
+
     def _breakpoint_event(self, body: dict) -> None:
         answer = body.get("breakpoint") or {}
         where = self._asked.get(answer.get("id"))
@@ -634,7 +651,9 @@ class DebugSession:
         elif name == "breakpoint":
             self._submit(self._job, "Breakpoint", self._breakpoint_event, body)
         elif name == "output" and body.get("category") in ("stdout", "stderr", "console"):
-            self._output_chunk(body.get("output", ""))
+            said = body.get("output", "")
+            if self._program_seen.is_set() or not _WAITS_FOR_THE_PROGRAM.fullmatch(said):
+                self._output_chunk(said)
         elif name == "exited":
             self._program_ended = True
             self._exit_code = body.get("exitCode")
@@ -805,6 +824,8 @@ class DebugSession:
         if self._ended.is_set():
             return
         self._flush_output()  # before the end: the owner drops what comes after it
+        if self._starts_a_program:
+            self._say_if_nowhere()
         if not self._begin_end():
             return
         if self._client is not None:

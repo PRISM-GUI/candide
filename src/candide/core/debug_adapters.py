@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import socket
@@ -9,10 +10,12 @@ import subprocess
 import sys
 from collections.abc import Callable
 
-from candide.core import download, npm, rustup, tools
+from candide.core import apple_tools, download, npm, rustup, tools
 from candide.core.languages import Debugger, Language
 
 _PYTHON, _NODE, _DOWNLOADED = "{python}", "{node}", "{downloaded}"
+_LLDB = "lldb-dap"
+_HOMEBREWS_LLVM = ("/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin")  # it keeps it off the PATH
 SERVER = "{server}"  # where an adapter that is a server is to listen
 _NO_SOCKET = "not debugged on Windows yet: other users of this computer could reach the debugger and run programs as you"
 
@@ -39,10 +42,17 @@ def resolve(debugger: Debugger) -> list[str] | None:
     if program == _PYTHON:
         python = _python_with_module(debugger.install or "")
         return None if python is None else [python, *arguments]
-    found = shutil.which(program)
+    found = _program(program)
     if found is None or (debugger.needs and shutil.which(debugger.needs) is None):
         return None
     return [rustup.real(found) if rustup.is_proxy(found) else found, *arguments]
+
+
+def _program(name: str) -> str | None:
+    """On a Mac, Apple's own first: one of another maker on the PATH may not be signed, and is then refused the programs it debugs."""
+    if sys.platform != "darwin" or name != _LLDB:
+        return shutil.which(name)
+    return apple_tools.find(name) or shutil.which(name) or shutil.which(name, path=os.pathsep.join(_HOMEBREWS_LLVM))
 
 
 def is_server(command: list[str]) -> bool:

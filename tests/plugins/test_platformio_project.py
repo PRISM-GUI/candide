@@ -65,6 +65,13 @@ def test_files_that_name_each_other_are_read_once_and_none_outside_the_project_i
     assert _whole(files)[0] == ["platformio.ini", "a.ini"]
 
 
+def test_no_more_than_some_files_are_tried():
+    tried = []
+    named = "".join(f"  no{n}.ini\n" for n in range(5000))
+    files_and_text(lambda path: tried.append(path) or (f"[platformio]\nextra_configs =\n{named}" if path == "platformio.ini" else None), list)
+    assert len(tried) == 200
+
+
 def test_a_broken_file_leaves_the_others():
     files = {"platformio.ini": "[platformio]\nextra_configs = a.ini\n  b.ini\n", "a.ini": "[env:a\n", "b.ini": "[env:b]\nboard = uno\n"}
     assert environments(_whole(files)[1]) == [Environment("b", board="uno")]

@@ -14,6 +14,7 @@ from candide.core.ansi import COLOUR_ENV
 from candide.core.breakpoints import Breakpoints
 from candide.core.exception_filters import ExceptionFilters
 from candide.core.debugger import EvalResult, Frame, Instruction, Scope, ThreadInfo, Variable
+from candide.dap import session as dap_session
 from candide.dap.client import DapClient
 from candide.dap.connection import DapError
 from candide.dap.instructions import NoInstructions
@@ -856,6 +857,37 @@ def test_a_breakpoint_the_adapter_cannot_set_is_unverified_with_its_message(rig)
 
     wait_for(lambda: r.breakpoints.marks("a.py") == [(1, "breakpoint-disabled"), (2, "breakpoint")])
     assert "no code on this line" in r.breakpoints.get("a.py", 1).describe()
+
+
+@pytest.mark.parametrize("helper", ["gdb", "lldb"])
+def test_a_program_without_any_of_the_breakpoints_says_so_once(rig, helper, monkeypatch):
+    monkeypatch.setattr(dap_session, "_SETTLED", 0.1)
+    r = rig(env={"FAKE_DAP_UNVERIFIED": "2", "FAKE_DAP_RUNS": "0.8"}, helper=helper)
+    r.breakpoints.toggle("a.py", 1)
+    r.session.start()
+    r.wait_status("ended")
+    assert [line for line in r.output if "no breakpoint is in the program" in line] == [f"debug adapter: {dap_session._NOWHERE}"]
+
+
+@pytest.mark.parametrize(("env", "line", "helper"), [({}, 1, "gdb"), ({"FAKE_DAP_LATE_VERIFY": "1"}, 1, "gdb"), ({}, None, "gdb"), ({"FAKE_DAP_UNVERIFIED": "2"}, 1, "python")])
+def test_a_program_that_may_stop_is_not_said_to_lack_the_breakpoints(rig, env, line, helper, monkeypatch):
+    monkeypatch.setattr(dap_session, "_SETTLED", 0.1)
+    r = rig(env={**env, "FAKE_DAP_RUNS": "0.5"}, helper=helper)
+    if line is not None:
+        r.breakpoints.toggle("a.py", line)
+    r.session.start()
+    r.wait_status("ended")
+    assert not any("no breakpoint" in each for each in r.output)
+
+
+def test_what_gdb_says_before_it_read_the_program_is_left_out(rig):
+    waits = "\u274c\ufe0f No source file named /a/b.cpp.\n", "Breakpoint 1 (-source /a/b.cpp -line 8) pending.\n", 'Function "rust_panic" not defined.\n'
+    r = rig()
+    for said in (*waits, "No symbol table is loaded.\n"):
+        r.session._event("output", {"category": "stdout", "output": said})
+    r.session._program_seen.set()
+    r.session._event("output", {"category": "stdout", "output": waits[1]})
+    assert r.output == ["No symbol table is loaded.", waits[1].strip()]
 
 
 def test_a_breakpoint_event_verifies_a_pending_breakpoint(rig):

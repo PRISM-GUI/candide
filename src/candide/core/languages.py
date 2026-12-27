@@ -1,5 +1,6 @@
 import fnmatch
 import pathlib
+import sys
 import tomllib
 from dataclasses import dataclass, field
 
@@ -105,10 +106,16 @@ class Language:
         return next((id for pattern, id in self.ids.items() if fnmatch.fnmatch(name, pattern)), self.name)
 
 
+def _is_gdb_on_a_mac(debugger: Debugger) -> bool:
+    """gdb starts no program of a Mac with an Apple processor: it reads the program, and stops nowhere. For a board it is another one (plugins.mcu_debug).
+    https://sourceware.org/pipermail/gdb/2023-November/050996.html"""
+    return sys.platform == "darwin" and debugger.helper == "gdb"
+
+
 def _load(path: pathlib.Path) -> Language:
     data = tomllib.loads(path.read_text())
     servers = [Server(**entry) for entry in data.pop("servers", [])]
-    debuggers = [Debugger(**entry) for entry in data.pop("debuggers", [])]
+    debuggers = [each for each in (Debugger(**entry) for entry in data.pop("debuggers", [])) if not _is_gdb_on_a_mac(each)]
     formatters = [Formatter(**entry) for entry in data.pop("formatters", [])]
     return Language(**data, servers=servers, formatters=formatters, debuggers=debuggers)
 

@@ -1,10 +1,12 @@
 import pathlib
+import subprocess
 import sys
 
 import pytest
 
-from candide.core import debug_adapters, tools
+from candide.core import apple_tools, debug_adapters, tools
 from candide.core.languages import Debugger, Languages
+from conftest import write_program
 
 
 @pytest.fixture
@@ -144,3 +146,39 @@ def test_a_download_that_fails_says_why(languages, monkeypatch):
     monkeypatch.setattr("candide.core.download.install", install)
     with pytest.raises(tools.InstallError, match="no network"):
         debug_adapters.install(languages.for_path("a.js").debuggers[0])
+
+
+@pytest.fixture
+def a_mac(monkeypatch, tmp_path):
+    """Its folder of Apple's tools, which `xcrun` knows."""
+    monkeypatch.setattr(sys, "platform", "darwin")
+    asked = []
+
+    def xcrun(argv, **_given):
+        asked.append(argv)
+        found = tmp_path / argv[-1]
+        return subprocess.CompletedProcess(argv, 0 if found.exists() else 72, f"{found}\n" if found.exists() else "", "")
+
+    monkeypatch.setattr(apple_tools.subprocess, "run", xcrun)
+    monkeypatch.setattr(apple_tools, "_DEVELOPER", (str(tmp_path),))
+    apple_tools._asked_of_xcrun.cache_clear()
+    yield tmp_path, asked
+    apple_tools._asked_of_xcrun.cache_clear()
+
+
+def test_a_mac_debugs_with_apples_lldb_and_never_with_gdb(a_mac, monkeypatch):
+    folder, asked = a_mac
+    monkeypatch.setattr(debug_adapters.shutil, "which", lambda name, path=None: f"/opt/homebrew/bin/{name}")
+    write_program(folder, "lldb-dap", "")
+    for name in ("cpp", "rust", "fortran"):
+        language = Languages.load_builtin().get(name)
+        assert [each.helper for each in language.debuggers] == ["lldb"]
+        assert debug_adapters.resolve(debug_adapters.first_available(language)) == [str(folder / "lldb-dap")]
+    assert len(asked) == 1
+
+
+def test_a_mac_without_apples_tools_is_not_asked_to_install_them(a_mac, monkeypatch):
+    folder, asked = a_mac
+    monkeypatch.setattr(apple_tools, "_DEVELOPER", (str(folder / "none"),))
+    monkeypatch.setattr(debug_adapters.shutil, "which", lambda name, path=None: f"{path.split(':')[0]}/{name}" if path else None)
+    assert debug_adapters.resolve(Languages.load_builtin().get("cpp").debuggers[0]) == ["/opt/homebrew/opt/llvm/bin/lldb-dap"] and asked == []
