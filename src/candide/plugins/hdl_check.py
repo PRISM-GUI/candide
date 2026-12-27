@@ -3,6 +3,7 @@ adds what is allowed but seldom meant, GHDL reads VHDL. None of them runs the co
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tempfile
 import threading
@@ -12,13 +13,15 @@ from dataclasses import dataclass, replace
 
 from candide.core import fpga_tools
 from candide.core.facts import Fact
-from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
+from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE, resolve, shown
+from candide.plugins.hdl_libraries import Libraries, without_consequences
 from candide.plugins.hdl_messages import read_messages
-from candide.plugins.hdl_project import VERILOG, VHDL, in_language
+from candide.plugins.hdl_project import VERILOG, VHDL, VHDL_RULES, in_language
 
 SOURCE = "hdl"
 _FOLDER = "candide-hdl-"  # where GHDL keeps what it read: none in the project for a file that is only saved
 _MOST_SECONDS = 20
+_TWICE = re.compile(r" was also defined in file ")
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,7 @@ class Group:
     files: tuple[str, ...]
     designs: tuple[str, ...]  # those of them that are no test bench
     units: tuple[str, ...]  # what is made of them, when they are in VHDL
+    libraries: Libraries = Libraries()
 
 
 def slang(program: str, files: Iterable[str]) -> list[str]:
@@ -79,7 +83,7 @@ class HdlCheck:
             if not changed.isdisjoint(group.files) and (lines := self._said_of(group)) is not None:
                 found |= {path: [] for path in group.files}
                 said |= dict.fromkeys(lines)
-        for fact in read_messages(said, self._root).facts:
+        for fact in without_consequences(read_messages(said, self._root).facts):
             found.setdefault(fact.location.path, []).append(replace(fact, source=SOURCE))
         self._core.facts.replace_files(SOURCE, found)
         self._forget_the_builds(found)
@@ -99,7 +103,7 @@ class HdlCheck:
         verilog, vhdl = in_language(group.files, VERILOG), in_language(group.files, VHDL)
         if verilog and vhdl:  # neither knows the modules of the other
             return self.verilog(verilog, in_language(group.designs, VERILOG))
-        return self.vhdl(vhdl, group.units) if vhdl else self.verilog(verilog, group.designs)
+        return self.vhdl(vhdl, group.units, group.libraries) if vhdl else self.verilog(verilog, group.designs)
 
     def verilog(self, files: Iterable[str], designs: Iterable[str]) -> list[str] | None:
         """Errors and warnings, a line each; None when nothing is there to find them. Warnings of Verilator are of the designs only: a
@@ -112,15 +116,29 @@ class HdlCheck:
             lines += [line for line in self._lines(verilator(linter, designs)) if line.startswith("%Warning")]
         return lines
 
-    def vhdl(self, files: list[str], units: Iterable[str]) -> list[str] | None:
+    def vhdl(self, files: list[str], units: Iterable[str], libraries: Libraries = Libraries()) -> list[str] | None:
         if (ghdl := fpga_tools.program("ghdl", self._root)) is None:
             return None
         with tempfile.TemporaryDirectory(prefix=_FOLDER, ignore_cleanup_errors=True) as folder:
-            how = ["--std=08", f"--workdir={folder}"]
-            lines = self._lines([ghdl, "-i", *how, *files])
+            how = (*VHDL_RULES, f"--workdir={folder}")
+            lines = self._imported(ghdl, how, files, libraries)
             for unit in units:
-                lines += self._lines([ghdl, "-m", *how, "-o", f"{folder}/{unit}", unit])
+                lines += self._lines([ghdl, "-m", *how, *libraries.where(folder, unit), "-o", f"{folder}/{unit}", unit])
+        if not units:  # several designs, which may each have a module of a same name
+            lines = [line for line in lines if not _TWICE.search(line)]
         return list(dict.fromkeys(lines))
+
+    def _imported(self, ghdl: str, how: tuple[str, ...], files: list[str], libraries: Libraries) -> list[str]:
+        """GHDL learns nothing of the files it is given with one it cannot read: again without those."""
+        lines: list[str] = []
+        while files:
+            said = [line for step in libraries.imports(ghdl, how, files) for line in self._lines(list(step))]
+            lines += said
+            wrong = {fact.location.path for fact in read_messages(said, self._root).facts if fact.data["severity"] == "error"}
+            if not (left := [path for path in files if shown(resolve(path, self._root), self._root) not in wrong]) or len(left) == len(files):
+                break
+            files = left
+        return lines
 
     def _lines(self, argv: list[str]) -> list[str]:
         lines: list[str] = []

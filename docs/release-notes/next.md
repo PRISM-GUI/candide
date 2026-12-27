@@ -164,6 +164,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - **FPGA, from the first minute.** A folder of Verilog or VHDL files is a project, without a `fpga.toml`. A mistake shows as the file is saved, once and
   in plain words: a missing `;` gave twelve errors at the first simulation. "Run > New Test Bench" writes a first one, and "Build > Board…" asks for the
   board and writes which pin is which port.
+- **Libraries of VHDL.** `library maths; use maths.filters.all;` works without a word: the files of a folder `maths`, or those the code names so, are that library, for
+  simulation, proofs, diagrams, bitstreams and the language server; `[libraries]` in `fpga.toml` says the rest. `std_logic_unsigned` and shared variables are
+  accepted, a library that is not in the project no longer fills Problems with what follows from it, and up to 2,000 files need no `fpga.toml` (300 before).
 - **Verilog, SystemVerilog and VHDL as real languages.** Go to definition, uses, renaming across files, completion, errors as you type and what
   drives a wire, with slang-server and vhdl_ls. Files are formatted by verible or GHDL. Nothing to configure.
 - **Test benches in Python with cocotb** run with F5 like the others, for Verilog and VHDL, without a Makefile: the failed line is marked, and the waves open at

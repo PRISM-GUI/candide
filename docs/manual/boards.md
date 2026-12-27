@@ -17,6 +17,17 @@ Makefile to write. The module it drives is the one the file is named after (`tes
 the top one. A failed `assert` is marked on its line, and the cursor of the waves is at its time. The FPGA tools bring cocotb; when the project's own
 Python environment has it, that one runs. pytest leaves these files alone, and its tests show beside them.
 
+A large design in VHDL has libraries: `library maths; use maths.filters.all;`. Files in a folder called `maths` are in that library, and so are those whose
+modules or packages the code names with it, as `maths.fir`. When that is not enough, `fpga.toml` says it, with patterns as in `sources`:
+
+```toml
+[libraries]
+maths = ["third_party/filters/*.vhd"]
+```
+
+Simulation, proofs, the diagram, the bitstream and the language server all follow it. A library that is not in the project, as the chip maker's `unisim`, is said once
+in each file that asks for it, without all that follows from it. Synopsys's `std_logic_unsigned` and shared variables are taken, as other tools do.
+
 A module whose code has `assert` or `cover` can be proved: "Run > Prove Assertions" asks SymbiYosys whether any way of driving the inputs, one
 no test bench thought of included, makes an assertion false. When one does, Problems says at which step, and the Waves tab shows the shortest way there. A
 `cover` that is reached shows how; one that never is, is an error. The proofs are in the Tests panel too, as "prove fifo".

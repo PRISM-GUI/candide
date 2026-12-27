@@ -26,15 +26,34 @@ def _fact(path, line, message, source):
 
 
 def test_the_files_of_a_project_are_one_library(tmp_path):
-    said = tomllib.loads(hdl_lang.configuration(tmp_path, {"src/a.vhd": COUNTER, 'b "q".vhd': TOP}))
+    said = tomllib.loads(hdl_lang.configuration(tmp_path, {"src/a.vhd": COUNTER, 'b "q".vhd': TOP}, {}))
     assert said["libraries"] == {"project": {"files": [str(tmp_path / "src/a.vhd"), str(tmp_path / 'b "q".vhd')]}}
 
 
 def test_lessons_that_use_the_same_names_are_apart(tmp_path):
-    said = tomllib.loads(hdl_lang.configuration(tmp_path, {"1 one/top.vhd": TOP, "2-two/top.vhd": TOP, "2-two/counter.vhd": COUNTER, "top.vhd": "-- entity top is\n"}))
+    said = tomllib.loads(hdl_lang.configuration(tmp_path, {"1 one/top.vhd": TOP, "2-two/top.vhd": TOP, "2-two/counter.vhd": COUNTER, "top.vhd": "-- entity top is\n"}, {}))
     assert [[pathlib.Path(each).relative_to(tmp_path).as_posix() for each in library["files"]] for library in said["libraries"].values()] == [
         ["1 one/top.vhd"], ["2-two/top.vhd", "2-two/counter.vhd"], ["top.vhd"],
     ]
+
+
+def test_the_projects_own_libraries_keep_their_names(tmp_path):
+    texts = {"maths/a.vhd": COUNTER, "maths/b/a.vhd": COUNTER, "top.vhd": TOP}
+    said = tomllib.loads(hdl_lang.configuration(tmp_path, texts, {"maths/a.vhd": "maths", "maths/b/a.vhd": "maths"}))["libraries"]
+    assert {name: len(library["files"]) for name, library in said.items()} == {"maths": 2, "project": 1}
+
+
+def test_the_libraries_of_a_project_are_told_to_the_server(tmp_path):
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / "counter.vhd").write_text(COUNTER)
+    (tmp_path / "top.vhd").write_text(TOP)
+    core = new_core(tmp_path)
+    told = lambda: tomllib.loads(pathlib.Path(hdl_lang._environment(core)["VHDL_LS_CONFIG"]).read_text())["libraries"]
+    assert set(told()) == {"project"}
+    (tmp_path / "top.vhd").write_text("library shared;\n" + TOP)
+    assert set(told()) == {"shared", "project"}
+    (tmp_path / "fpga.toml").write_text('[libraries]\nbasics = ["shared/*.vhd"]\n')
+    assert set(told()) == {"basics", "project"}
 
 
 def test_a_project_with_its_own_list_keeps_it(tmp_path):

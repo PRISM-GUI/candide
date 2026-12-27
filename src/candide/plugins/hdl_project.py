@@ -22,12 +22,15 @@ STOP = "1 ms"  # of simulated time: a test bench in VHDL or Verilog whose clock 
 BUILD = "build"  # what Candide makes goes there: none of it is a source
 CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Made by Candide: it can be deleted.\n"  # of a CACHEDIR.TAG
 MOST_FILES = 5_000
+# For GHDL: what the other tools take too. Synopsys's std_logic_unsigned, and shared variables, as memories with two ports are written.
+VHDL_RULES = ("--std=08", "-fsynopsys", "-frelaxed")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TIME = re.compile(r"(\d{1,12}) ?(fs|ps|ns|us|ms|s)")
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 _PLATFORM = re.compile(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*")
-_KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str, "platform": str, "proof_steps": int}
-_KINDS = {str: "text", list: "list of texts", int: "number"}
+_KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str, "platform": str, "proof_steps": int, "libraries": dict}
+_THE_LANGUAGES_OWN = ("ieee", "std", "work")  # libraries of VHDL
+_KINDS = {str: "text", list: "list of texts", int: "number", dict: "table"}
 _ENTITY = re.compile(r"^[ \t]*entity\s+(\w+)\s+is\b(.*?)\bend\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _MODULE = re.compile(r"^[ \t]*module\s+(?:automatic\s+)?(\w+)\s*(#\s*\(.*?\)\s*)?(\(\s*[^\s)])?", re.MULTILINE | re.DOTALL)
 _CLASS = re.compile(r"^class\s+(\w+)\b", re.MULTILINE)
@@ -56,6 +59,7 @@ class Project:
     no_top: str = ""  # why there is no top module, of a project without the file
     needs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # there too: the files of a test bench, by its own; else all of them
     proof_steps: int = 0  # how many steps of the clock a proof looks at; 0: the usual
+    libraries: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # of VHDL: the patterns of the files of each, by its name in lower case
 
 
 @dataclass(frozen=True)
@@ -103,16 +107,27 @@ def read_project(root: pathlib.Path) -> Project:
     pins = said.get("pins", "")
     if pins and not names_a_project_file(pins):
         raise ProjectError(f"{FILE}: pins: {pins!r} is not a file of the project")
+    libraries = _libraries(said.get("libraries", {}))
+    sources = _patterns(said, "sources")
+    if sources:
+        sources = (*(pattern for patterns in libraries.values() for pattern in patterns), *sources)
     return Project(
-        said.get("top", ""), _patterns(said, "sources"), _patterns(said, "tests"), said.get("stop", ""),
-        said.get("board", ""), said.get("chip", ""), pins, said.get("platform", ""), proof_steps=max(said.get("proof_steps", 0), 0),
+        said.get("top", ""), sources, _patterns(said, "tests"), said.get("stop", ""),
+        said.get("board", ""), said.get("chip", ""), pins, said.get("platform", ""), proof_steps=max(said.get("proof_steps", 0), 0), libraries=libraries,
     )
 
 
-def _patterns(said: dict, name: str) -> tuple[str, ...]:
+def _libraries(said: dict) -> dict[str, tuple[str, ...]]:
+    for name, patterns in said.items():
+        if not _NAME.fullmatch(name) or name.lower() in _THE_LANGUAGES_OWN or not isinstance(patterns, list):
+            raise ProjectError(f'{FILE}: libraries: {name!r} is no library with its files, as maths = ["lib/maths/*.vhd"]')
+    return {name.lower(): _patterns(said, name, "libraries: ") for name in said}
+
+
+def _patterns(said: dict, name: str, of: str = "") -> tuple[str, ...]:
     patterns = said.get(name, [])
     if wrong := [each for each in patterns if not isinstance(each, str) or not names_a_project_file(each)]:
-        raise ProjectError(f"{FILE}: {name}: {wrong[0]!r} is not a file of the project")
+        raise ProjectError(f"{FILE}: {of}{name}: {wrong[0]!r} is not a file of the project")
     return tuple(patterns)
 
 

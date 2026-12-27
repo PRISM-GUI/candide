@@ -64,7 +64,7 @@ def _changed(core, *paths):
 def test_vhdl_goes_through_ghdl(project, core):
     assert core.hdl_design.design().top == "counter"
     ghdl, yosys = _asked(project)
-    assert ghdl == "ghdl synth --std=08 --workdir=build/blocks --out=verilog -o=build/blocks/design.v src/Counter.vhd -e counter"
+    assert ghdl == "ghdl synth --std=08 -fsynopsys -frelaxed --workdir=build/blocks --out=verilog -o=build/blocks/design.v src/Counter.vhd -e counter"
     assert yosys == "yosys -q -f verilog -sv -p hierarchy -auto-top; proc; write_json build/blocks/design.json build/blocks/design.v"
 
 

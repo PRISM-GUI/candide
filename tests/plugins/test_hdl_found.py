@@ -72,3 +72,20 @@ def test_names_that_glob_would_read_are_kept():
 def test_whether_a_folder_has_a_design(texts, there):
     root = pathlib.Path("/project")
     assert has_hardware(root, list(texts), lambda path: texts.get(path.relative_to(root).as_posix())) is there
+
+
+_KIT = "package kit is\n  component adder is port (a : in bit); end component;\n  component filter is port (a : in bit); end component;\nend package;\n"
+_PART = "entity {0} is port (a : in bit); end entity;\narchitecture r of {0} is begin end;\n"
+
+
+def test_a_package_that_names_components_needs_none_of_them():
+    top = "use work.kit.all;\nentity chip is port (a : in bit); end entity;\narchitecture r of chip is begin\n  u : adder port map (a);\nend;\n"
+    texts = {"kit.vhd": _KIT, "adder.vhd": _PART.format("adder"), "filter.vhd": _PART.format("filter"), "chip.vhd": top}
+    assert _found({**texts, "chip_tb.vhd": "entity chip_tb is end entity;\narchitecture s of chip_tb is begin\n  u : entity work.chip port map (a);\nend;\n"}).needs == {
+        "chip_tb.vhd": ("kit.vhd", "adder.vhd", "chip.vhd", "chip_tb.vhd")}
+
+
+def test_what_a_library_has_for_others_is_no_top_module():
+    top = "library parts;\nuse parts.kit.all;\nentity chip is port (a : in bit); end entity;\narchitecture r of chip is begin\n  u : adder port map (a);\nend;\n"
+    found = _found({"parts/kit.vhd": _KIT, "parts/adder.vhd": _PART.format("adder"), "parts/filter.vhd": _PART.format("filter"), "chip.vhd": top})
+    assert (found.top, found.sources) == ("chip", ("parts/kit.vhd", "chip.vhd", "parts/adder.vhd"))

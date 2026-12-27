@@ -106,3 +106,8 @@ def test_suites_are_told_when_they_tell_tests_apart(tmp_path):
     (tmp_path / "meson-info").mkdir()  # Meson puts the project before
     assert of(("a", ("p:net",)), ("b", ("p",))) == {"a": "net"} and of(("a", ("p",)), ("b", ("p",))) == {}
     assert of(("a", ("p:net",)), ("b", ("sub",))) == {"a": "p: net", "b": "sub"}
+
+
+def test_two_proofs_of_modules_of_a_same_name_keep_their_files():
+    tree = _tree(_test("prove fifo (rtl/a/fifo.vhd)"), _test("prove fifo (rtl/b/fifo.vhd)"), _test("rtl/test_fifo.py"))
+    assert [tree.label(tree.root_at(at)) for at in range(3)] == ["prove fifo (rtl/a/fifo.vhd)", "prove fifo (rtl/b/fifo.vhd)", "test_fifo.py"]

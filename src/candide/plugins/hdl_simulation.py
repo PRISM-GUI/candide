@@ -11,8 +11,9 @@ from itertools import chain
 
 from candide.plugins import hdl_cocotb
 from candide.plugins.hdl_bench import Conversion, prepared
+from candide.plugins.hdl_libraries import Libraries
 from candide.plugins.hdl_mixed import Step, entities_of
-from candide.plugins.hdl_project import PYTHON, STOP, VERILOG, VHDL, Bench, ProjectError, ReadText, in_language
+from candide.plugins.hdl_project import PYTHON, STOP, VERILOG, VHDL, VHDL_RULES, Bench, ProjectError, ReadText, in_language
 from candide.plugins.hdl_python import PROGRAM, import_folders, simulate_step
 
 FOLDER = "build/sim"
@@ -25,7 +26,6 @@ class Simulation:
     waves: str
     earlier: str  # where the waves of the run before go
     each: str  # the folder with those of each simulation, for a test bench in Python that has several
-    library: str  # where the compiled files are listed: one of an older run would name files that are gone
     writes: tuple[tuple[str, str], ...]  # files made before it, and their text
     compiled: Iterable[Step]  # each made when the one before has run: iterate it as they are run
     run: Step
@@ -39,23 +39,25 @@ def programs(bench: Bench) -> tuple[str, ...]:
 
 
 def simulation(
-    root: pathlib.Path, bench: Bench, files: list[str], stop: str, program: Callable[[str], str], read_text: ReadText
+    root: pathlib.Path, bench: Bench, files: list[str], stop: str, program: Callable[[str], str], read_text: ReadText,
+    libraries: Libraries = Libraries(),
 ) -> Simulation:
     folder = f"{FOLDER}/{bench.name}"
     waves = f"{folder}/{bench.name}.vcd"
     ours = in_language(files, bench.language)
     if bench.cocotb:
-        writes, steps, before = *_by_cocotb(root, bench, files, stop or hdl_cocotb.STOP, program, folder, waves), None
+        writes, steps, before = *_by_cocotb(root, bench, files, stop or hdl_cocotb.STOP, program, folder, waves, libraries), None
     elif bench.language == PYTHON:
         writes, steps, before = (), (simulate_step(root, ours, bench.path, waves, stop, program),), None
     else:
-        before = _before(root, bench, files, folder, program, read_text)
+        before = _before(root, bench, files, folder, program, read_text, libraries)
         ours = [before.made, *ours] if before else ours
-        writes, steps = (_by_ghdl if bench.language == VHDL else _by_icarus)(bench, ours, stop or STOP, program, folder, waves)
-    return Simulation(folder, waves, f"{folder}/{bench.name}.before.vcd", f"{folder}/each", f"{folder}/work-obj08.cf", writes, chain(before or (), steps[:-1]), steps[-1], before and before.own)
+        by_ghdl = bench.language == VHDL
+        writes, steps = _by_ghdl(bench, ours, stop or STOP, program, folder, waves, libraries) if by_ghdl else _by_icarus(bench, ours, stop or STOP, program, folder, waves)
+    return Simulation(folder, waves, f"{folder}/{bench.name}.before.vcd", f"{folder}/each", writes, chain(before or (), steps[:-1]), steps[-1], before and before.own)
 
 
-def _by_cocotb(root: pathlib.Path, bench: Bench, files: list[str], stop: str, program, folder: str, waves: str):
+def _by_cocotb(root: pathlib.Path, bench: Bench, files: list[str], stop: str, program, folder: str, waves: str, libraries: Libraries):
     vhdl, verilog = in_language(files, VHDL), in_language(files, VERILOG)
     if not bench.design:
         raise ProjectError("which module does it test? Name the file after it, as test_counter.py, or say the top one in fpga.toml")
@@ -67,23 +69,29 @@ def _by_cocotb(root: pathlib.Path, bench: Bench, files: list[str], stop: str, pr
         ours, simulator, writes = [extra, *verilog], "icarus", ((extra, _waves_module(bench.design, (root / waves).as_posix(), stop)),)
     program("ghdl" if vhdl else "iverilog")  # it is said when it is not there
     folders = import_folders(root, [bench.path])
-    return writes, (hdl_cocotb.step(program(hdl_cocotb.PROGRAM), simulator, bench.design, bench.path, folder, waves, stop, folders, ours),)
+    others, its_own = [path for path in vhdl if path in libraries.of], libraries.units.get(bench.design.lower())
+    # cocotb has GHDL work in another folder: a file is found there by its whole name only
+    imports = libraries.imports(program("ghdl"), (*VHDL_RULES, f"--workdir={folder}"), others) if others else ()
+    before = [tuple(str((root / word).resolve()) if word in libraries.of else word for word in step) for step in imports]
+    ours = [path for path in ours if libraries.of.get(path) == its_own]
+    return writes, (*before, hdl_cocotb.step(program(hdl_cocotb.PROGRAM), simulator, bench.design, bench.path, folder, waves, stop, folders, ours),)
 
 
-def _before(root: pathlib.Path, bench: Bench, files: list[str], folder: str, program, read_text: ReadText) -> Conversion | None:
+def _before(root: pathlib.Path, bench: Bench, files: list[str], folder: str, program, read_text: ReadText, libraries: Libraries) -> Conversion | None:
     if not (in_language(files, VHDL) and in_language(files, VERILOG)):
         return None
     texts = {path: read_text(root / path) or "" for path in files}
-    return prepared(bench.path, files, root, folder, texts, entities_of(texts), program)
+    return prepared(bench.path, files, root, folder, texts, entities_of(texts), program, libraries)
 
 
-def _by_ghdl(bench: Bench, files: list[str], stop: str, program, folder: str, waves: str):
-    ghdl, how = program("ghdl"), ("--std=08", f"--workdir={folder}")
+def _by_ghdl(bench: Bench, files: list[str], stop: str, program, folder: str, waves: str, libraries: Libraries):
+    ghdl, how = program("ghdl"), (*VHDL_RULES, f"--workdir={folder}")
+    where = libraries.where(folder, bench.unit)
     made = f"{folder}/{bench.name}"
     return (), (
-        (ghdl, "-i", *how, *files),
-        (ghdl, "-m", *how, "-o", made, bench.unit),
-        (ghdl, "--elab-run", *how, "-o", made, bench.unit, f"--vcd={waves}", "--vcd-enums", f"--stop-time={stop.replace(' ', '')}"),
+        *libraries.imports(ghdl, how, files),
+        (ghdl, "-m", *how, *where, "-o", made, bench.unit),
+        (ghdl, "--elab-run", *how, *where, "-o", made, bench.unit, f"--vcd={waves}", "--vcd-enums", f"--stop-time={stop.replace(' ', '')}"),
     )
 
 

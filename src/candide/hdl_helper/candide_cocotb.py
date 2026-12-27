@@ -56,8 +56,9 @@ def main():
     files = [whole(path) for path in asked.files]
     runner = _runner(asked.simulator)
     if asked.simulator == "ghdl":
-        build, extra = {"build_args": ["--std=08"]}, ["--vcd=" + whole(asked.waves), "--stop-time=" + asked.stop.replace(" ", "")]
-        run = {"test_args": ["--std=08"], "plusargs": extra}
+        how = ["--std=08", "-fsynopsys", "-frelaxed", "-P" + folder]  # hdl_project.VHDL_RULES
+        build, extra = {"build_args": how}, ["--vcd=" + whole(asked.waves), "--stop-time=" + asked.stop.replace(" ", "")]
+        run = {"test_args": how, "plusargs": extra}
     else:
         folders = list(dict.fromkeys(str(pathlib.Path(path).parent) for path in files))
         build, run = {"build_args": ["-s", "candide_waves"], "timescale": ("1ns", "1ps"), "includes": folders}, {}

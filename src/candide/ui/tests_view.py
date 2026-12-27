@@ -123,7 +123,7 @@ class TestsTree:
         if self._levels is not parts:
             return levels[-1].removeprefix(SUITE)
         if len(levels) == 1:
-            return pathlib.PurePosixPath(levels[0]).name
+            return levels[0] if levels[0].endswith(")") else pathlib.PurePosixPath(levels[0]).name  # "prove fifo (rtl/fifo.vhd)" is no path
         return levels[-1].removeprefix(levels[-2]).removeprefix("::")
 
     def note(self, node: int) -> str:

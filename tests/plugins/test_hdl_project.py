@@ -3,7 +3,7 @@ import os
 import pytest
 
 from candide.plugins.hdl_messages import Moment, read_messages
-from candide.plugins.hdl_project import Bench, ProjectError, benches, files_of, read_project
+from candide.plugins.hdl_project import VHDL_RULES, Bench, ProjectError, benches, files_of, read_project
 from candide.plugins.hdl_simulation import programs, simulation
 
 VHDL_BENCH = """-- entity commented is end entity;
@@ -75,9 +75,9 @@ def test_a_vhdl_bench_is_run_by_ghdl_with_the_vhdl_files(tmp_path):
     made = simulation(tmp_path, Bench("tb", "test/tb.vhd", 0), ["src/a.vhd", "src/b.v", "test/tb.vhd"], "2 us", str, lambda _path: "")
     assert programs(Bench("tb", "test/tb.vhd", 0)) == ("ghdl",)
     assert (*made.compiled, made.run) == (
-        ("ghdl", "-i", "--std=08", "--workdir=build/sim/tb", "src/a.vhd", "test/tb.vhd"),
-        ("ghdl", "-m", "--std=08", "--workdir=build/sim/tb", "-o", "build/sim/tb/tb", "tb"),
-        ("ghdl", "--elab-run", "--std=08", "--workdir=build/sim/tb", "-o", "build/sim/tb/tb", "tb",
+        ("ghdl", "-i", *VHDL_RULES, "--workdir=build/sim/tb", "src/a.vhd", "test/tb.vhd"),
+        ("ghdl", "-m", *VHDL_RULES, "--workdir=build/sim/tb", "-o", "build/sim/tb/tb", "tb"),
+        ("ghdl", "--elab-run", *VHDL_RULES, "--workdir=build/sim/tb", "-o", "build/sim/tb/tb", "tb",
          "--vcd=build/sim/tb/tb.vcd", "--vcd-enums", "--stop-time=2us"),
     )
 
@@ -97,6 +97,11 @@ def test_a_verilog_bench_is_run_by_icarus_and_writes_its_waves(tmp_path):
 def _said(tmp_path, *lines):
     said = read_messages(lines, tmp_path)
     return said, [(f.location.path, f.location.range.start.line, f.location.range.start.character, f.data["severity"], f.message) for f in said.facts]
+
+
+def test_an_error_that_goes_on_in_the_next_line_is_one(tmp_path):
+    _whole, facts = _said(tmp_path, "x.vhd:2:16:error: ';' expected at end of signal assignment", "x.vhd:2:16:error: (found: ':')", "x.vhd:4:1:error: other")
+    assert [fact[-1] for fact in facts] == ["';' expected at end of signal assignment (found: ':')", "other"]
 
 
 def test_ghdl_errors_have_their_place(tmp_path):

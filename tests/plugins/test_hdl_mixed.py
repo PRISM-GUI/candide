@@ -51,7 +51,7 @@ def test_what_verilog_uses_of_vhdl_is_made_with_its_generics(project):
     assert " ".join(next(steps)) == "yosys -q -f verilog -sv -p hierarchy -top top; proc; write_json out/mixed.json src/leaf cell.v src/top.v"
     five, minus = f"{5:032b}", "1" * 32
     _netlist(project, {"one": _cell(Width=five, Fast="1", FIRST="0", Code="1010", Name="01 "), "two": _cell(**{"$1": minus}), "same": _cell(width=minus)})
-    ghdl = "ghdl synth --std=08 --workdir=out --out=verilog -Wno-binding"
+    ghdl = "ghdl synth --std=08 -fsynopsys -frelaxed --workdir=out --out=verilog -Wno-binding"
     assert " ".join(next(steps)) == f"{ghdl} -gCode=1010 -gFirst='0' -gFast=true -gName=01 -gWidth=5 -o=out/mid_B1.v src/mid.vhd -e mid"
     _made(project, "mid_B1")
     assert " ".join(next(steps)) == f"{ghdl} -gWidth=-1 -o=out/mid_B2.v src/mid.vhd -e mid"

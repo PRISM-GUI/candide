@@ -6,7 +6,7 @@ from __future__ import annotations
 import pathlib
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
@@ -53,6 +53,7 @@ _OF_PINS = re.compile(
 _WRONG_PIN = re.compile(r"constrained to pin '(\w+)'|Pin (\w+) not found")
 _GHDL_TIME = re.compile(r"(\d+)(fs|ps|ns|us|ms|sec|s|min|hr)")
 _ICARUS_TIME = re.compile(r"^ +Time: (\d+) ")
+_FOUND = re.compile(r"\(found: .*\)")
 _TAB = 8
 _EXPONENTS = {"fs": -15, "ps": -12, "ns": -9, "us": -6, "ms": -3, "sec": 0, "s": 0}
 
@@ -91,7 +92,11 @@ def read_messages(lines: Iterable[str], root: pathlib.Path, pins: str = "") -> S
             continue
         if (severity := _WORDS.get(match["said"].lower())) is None:
             continue  # a note
-        facts.append(_fact(match, severity, root, pins))
+        fact = _fact(match, severity, root, pins)
+        if facts and _FOUND.fullmatch(fact.message) and facts[-1].location.path == fact.location.path:  # GHDL's "';' expected" goes on so
+            facts[-1] = replace(facts[-1], message=f"{facts[-1].message} {fact.message}")
+            continue
+        facts.append(fact)
         if severity == "error" and failed_at is None:
             failed_at = _moment(match, lines[number + 1 : number + 2])
     return Said(tuple(facts), failed_at, tuple(placeless))

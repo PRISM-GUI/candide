@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
 from candide.core.vcd import MADE_UP
+from candide.plugins.hdl_libraries import Libraries
 from candide.plugins.hdl_mixed import Entity, Step, closing, generic, to_verilog
 from candide.plugins.hdl_project import VERILOG, VHDL, ProjectError, in_language, language_of, without_comments
 
@@ -47,6 +48,7 @@ class Conversion:
     root: pathlib.Path
     folder: str
     vhdl: tuple[str, ...]
+    libraries: Libraries
     used: tuple[Converted, ...]
     ghdl: str
     own: frozenset[str]  # the words of the project that look as those GHDL makes up
@@ -58,7 +60,7 @@ class Conversion:
     def __iter__(self) -> Iterator[Step]:
         for each in self.used:
             given = [f"-g{name}={value}" for name, value in each.generics]
-            yield to_verilog(self.ghdl, each.entity, self.vhdl, self.folder, self._file(each), "-Wno-binding", *given)
+            yield to_verilog(self.ghdl, each.entity, self.vhdl, self.libraries, self.folder, self._file(each), "-Wno-binding", *given)
         texts = {each: (self.root / self._file(each)).read_text(encoding="utf-8") for each in self.used}
         (self.root / self.made).write_text(_joined(texts), encoding="utf-8")
 
@@ -170,7 +172,7 @@ def _joined(texts: Mapping[Converted, str]) -> str:
 
 
 def prepared(bench: str, files: list[str], root: pathlib.Path, folder: str, texts: Mapping[str, str],
-             entities: Mapping[str, Entity], program: Callable[[str], str]) -> Conversion | None:
+             entities: Mapping[str, Entity], program: Callable[[str], str], libraries: Libraries = Libraries()) -> Conversion | None:
     """What is to be made before the bench, None when it is all in its language."""
     if language_of(bench) == VHDL:
         if lacks := modules_a_vhdl_bench_lacks(bench, texts, entities):
@@ -178,7 +180,7 @@ def prepared(bench: str, files: list[str], root: pathlib.Path, folder: str, text
         return None
     used = used_entities(bench, texts, entities)
     own = frozenset(match[0] for text in texts.values() for match in _WIRE_WORD.finditer(text))
-    return Conversion(root, folder, tuple(in_language(files, VHDL)), tuple(used), program("ghdl"), own) if used else None
+    return Conversion(root, folder, tuple(in_language(files, VHDL)), libraries, tuple(used), program("ghdl"), own) if used else None
 
 
 def set_aside(waves: pathlib.Path, own: frozenset[str]) -> None:

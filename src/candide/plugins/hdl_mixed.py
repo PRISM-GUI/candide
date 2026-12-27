@@ -9,7 +9,8 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
-from candide.plugins.hdl_project import VHDL, ProjectError, language_of, without_comments
+from candide.plugins.hdl_libraries import Libraries
+from candide.plugins.hdl_project import VHDL, VHDL_RULES, ProjectError, language_of, without_comments
 
 Step = tuple[str, ...]
 YOSYS = ("-q", "-f", "verilog -sv")
@@ -34,6 +35,7 @@ class Mixed:
     folder: str
     top: str
     vhdl: tuple[str, ...]
+    libraries: Libraries
     verilog: tuple[str, ...]
     before: tuple[Step, ...]  # what makes the Verilog of a top module in VHDL
     made: tuple[str, ...]  # that Verilog
@@ -87,7 +89,7 @@ class Mixed:
     def _to_verilog(self, key: tuple, name: str) -> Step:
         entity, generics = key
         given = [f"-g{generic}={value}" for generic, value in generics]
-        return to_verilog(self.program("ghdl"), entity, self.vhdl, self.folder, self._file(name), "-Wno-binding", *given)
+        return to_verilog(self.program("ghdl"), entity, self.vhdl, self.libraries, self.folder, self._file(name), "-Wno-binding", *given)
 
     def _file(self, name: str) -> str:
         return f"{self.folder}/{name}.v"
@@ -98,8 +100,8 @@ class Mixed:
         file.write_text(text, encoding="utf-8")
 
 
-def to_verilog(ghdl: str, top: str, files: tuple[str, ...], folder: str, made: str, *more: str) -> Step:
-    return (ghdl, "synth", "--std=08", f"--workdir={folder}", "--out=verilog", *more, f"-o={made}", *files, "-e", top)
+def to_verilog(ghdl: str, top: str, files: tuple[str, ...], libraries: Libraries, folder: str, made: str, *more: str) -> Step:
+    return (ghdl, "synth", *VHDL_RULES, f"--workdir={folder}", "--out=verilog", *more, f"-o={made}", *libraries.arguments(files, top), "-e", top)
 
 
 def entities_of(texts: Mapping[str, str]) -> dict[str, Entity]:

@@ -19,7 +19,8 @@ from candide.core.files import read_regular, write_atomic
 from candide.core.tools import tools_dir
 from candide.core.workspace import is_vendored
 from candide.plugins.hdl_check import SOURCE as CHECK
-from candide.plugins.hdl_project import VHDL, is_source, language_of, without_comments
+from candide.plugins.hdl_libraries import libraries_of, without_consequences
+from candide.plugins.hdl_project import FILE as PROJECT, VHDL, Project, ProjectError, is_source, language_of, read_project, without_comments
 from candide.plugins.lsp_language import LspLanguage, Spec
 
 FILE = "vhdl_ls.toml"
@@ -39,10 +40,10 @@ def activate(core: Core):
     def changed(paths: set[str]) -> None:
         """The server reads its list when it starts."""
         nonlocal known
-        if not any(path == FILE or language_of(path) == VHDL for path in paths):
+        if not any(path in (FILE, PROJECT) or language_of(path) == VHDL for path in paths):
             return
         there = _files(core)
-        if FILE in paths or there != known:
+        if FILE in paths or PROJECT in paths or there != known:
             known = there
             if not language.asleep:
                 language.restart()
@@ -60,7 +61,8 @@ def activate(core: Core):
 def _not_said_twice(core: Core, path: str, facts: list[Fact]) -> list[Fact]:
     """What is checked at each save (hdl_check) has the better words: the server adds what that did not say of a line."""
     lines = {fact.location.range.start.line for fact in core.facts.of(path, "diagnostic") if fact.source == CHECK}
-    return [fact for fact in facts if fact.location.range.start.line not in lines and not fact.message.startswith(_ASIDE)]
+    said = without_consequences(facts) if language_of(path) == VHDL else facts
+    return [fact for fact in said if fact.location.range.start.line not in lines and not fact.message.startswith(_ASIDE)]
 
 
 def _files(core: Core) -> list[str]:
@@ -75,8 +77,16 @@ def _environment(core: Core) -> dict[str, str]:
     texts = {path: _text(root / path) for path in files} if len(files) <= _MOST_READ else dict.fromkeys(files, "")
     written = tools_dir().parent / "vhdl" / f"{hashlib.sha256(str(root).encode('utf-8', 'surrogateescape')).hexdigest()[:32]}.toml"
     written.parent.mkdir(parents=True, exist_ok=True)
-    write_atomic(written, configuration(root, texts))
+    write_atomic(written, configuration(root, texts, _said_or_found(root, texts)))
     return {_VARIABLE: str(written)}
+
+
+def _said_or_found(root: pathlib.Path, texts: Mapping[str, str]) -> Mapping[str, str]:
+    try:
+        said = read_project(root) if (root / PROJECT).is_file() else Project("", ())
+        return libraries_of(root, said, texts, lambda file: texts[file.relative_to(root).as_posix()]).of
+    except ProjectError:
+        return {}  # it is said in the file
 
 
 def _text(file: pathlib.Path) -> str:
@@ -86,15 +96,19 @@ def _text(file: pathlib.Path) -> str:
         return ""
 
 
-def configuration(root: pathlib.Path, texts: Mapping[str, str]) -> str:
-    """One library; when modules of a same name are in several files, as the lessons of a course may have, one for each folder."""
-    named = Counter(name.lower() for path, text in texts.items() for name in _ENTITY.findall(without_comments(path, text)))
+def configuration(root: pathlib.Path, texts: Mapping[str, str], libraries: Mapping[str, str]) -> str:
+    """The files of the project's own `libraries`, and one library for the rest; when modules of a same name are in several files, as the
+    lessons of a course may have, one for each folder."""
+    named = Counter(name.lower() for path, text in texts.items() if path not in libraries for name in _ENTITY.findall(without_comments(path, text)))
     apart = any(count > 1 for count in named.values())
-    libraries: dict[str, list[str]] = {}
+    folders: dict[str, list[str]] = {}
+    named_so: dict[str, list[str]] = {}
     for path in texts:
         folder = path.rpartition("/")[0] if apart else ""
-        libraries.setdefault(folder, []).append(str(root / path))
-    said = [f"{_library(at, folder)}.files = {json.dumps(files, ensure_ascii=False)}" for at, (folder, files) in enumerate(libraries.items())]
+        there = named_so.setdefault(libraries[path], []) if path in libraries else folders.setdefault(folder, [])
+        there.append(str(root / path))
+    lists = [*named_so.items(), *((_library(at, folder), files) for at, (folder, files) in enumerate(folders.items()))]
+    said = [f"{name}.files = {json.dumps(files, ensure_ascii=False)}" for name, files in lists]
     return "\n".join(["[libraries]", *said]) + "\n"
 
 

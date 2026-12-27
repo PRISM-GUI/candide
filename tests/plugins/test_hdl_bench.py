@@ -6,7 +6,7 @@ from candide.core.vcd import read_vcd
 from candide.core.waves_view import first_signals
 from candide.plugins.hdl_bench import Converted, set_aside, used_entities
 from candide.plugins.hdl_mixed import entities_of
-from candide.plugins.hdl_project import Bench, ProjectError
+from candide.plugins.hdl_project import VHDL_RULES, Bench, ProjectError
 from candide.plugins.hdl_simulation import simulation
 
 COUNTER = """library ieee; use ieee.std_logic_1164.all;
@@ -100,7 +100,7 @@ def test_ghdl_makes_verilog_of_them_and_icarus_reads_it_with_the_bench(tmp_path)
     made = _made(tmp_path)
     steps = iter(made.compiled)
     assert next(steps) == (
-        "ghdl", "synth", "--std=08", "--workdir=build/sim/tb", "--out=verilog", "-Wno-binding", "-gWIDTH=8",
+        "ghdl", "synth", *VHDL_RULES, "--workdir=build/sim/tb", "--out=verilog", "-Wno-binding", "-gWIDTH=8",
         "-o=build/sim/tb/counter.v", "src/Counter.vhd", "-e", "counter",
     )
     folder = tmp_path / made.folder

@@ -19,6 +19,7 @@ from candide.core.runner import RunHandle, Runner
 from candide.core.soc import Soc, read_soc
 from candide.plugins.hdl_blocks import Design, read_design
 from candide.plugins.hdl_netlist import FOLDER, BlocksError
+from candide.plugins.hdl_libraries import Libraries, libraries_of
 from candide.plugins.hdl_mixed import YOSYS, Mixed, entities_of, to_verilog
 from candide.plugins.hdl_project import MIXED, PYTHON, VERILOG, VHDL, Project, ReadText, file_of_top, files_of, in_language, language_of
 from candide.plugins.hdl_python import design_step
@@ -62,12 +63,13 @@ def reading(
     language = language_of(source)
     ours = in_language(files, language)
     vhdl, verilog = tuple(in_language(files, VHDL)), tuple(in_language(files, VERILOG))
+    libraries = libraries_of(root, project, vhdl, read_text)
     if language != PYTHON and vhdl and verilog:
         texts = {path: read_text(root / path) or "" for path in vhdl}
-        return _mixed(root, project.top, language, folder, vhdl, verilog, texts, program)
+        return _mixed(root, project.top, language, folder, vhdl, libraries, verilog, texts, program)
     if language == VHDL:
         top, made = project.top.lower(), f"{folder}/design.v"
-        return Reading(top, language, (to_verilog(program("ghdl"), top, vhdl, folder, made),), files=(made,), finds_top=True)
+        return Reading(top, language, (to_verilog(program("ghdl"), top, vhdl, libraries, folder, made),), files=(made,), finds_top=True)
     if language == PYTHON:
         made = f"{folder}/{project.top}"
         before = design_step(root, ours, source, project, folder, program, diagram)
@@ -76,11 +78,11 @@ def reading(
     return Reading(project.top, language, files=tuple(ours))
 
 
-def _mixed(root, top: str, language: str, folder: str, vhdl, verilog, texts: dict[str, str], program) -> Reading:
+def _mixed(root, top: str, language: str, folder: str, vhdl, libraries: Libraries, verilog, texts: dict[str, str], program) -> Reading:
     is_vhdl, made = language == VHDL, f"{folder}/design.v"
     top = top.lower() if is_vhdl else top
-    before = (to_verilog(program("ghdl"), top, vhdl, folder, made, "-Wno-binding"),) if is_vhdl else ()
-    steps = Mixed(root, folder, top, vhdl, verilog, before, (made,) if is_vhdl else (), entities_of(texts), program)
+    before = (to_verilog(program("ghdl"), top, vhdl, libraries, folder, made, "-Wno-binding"),) if is_vhdl else ()
+    steps = Mixed(root, folder, top, vhdl, libraries, verilog, before, (made,) if is_vhdl else (), entities_of(texts), program)
     return Reading(top, MIXED, steps, steps.script, finds_top=is_vhdl)
 
 

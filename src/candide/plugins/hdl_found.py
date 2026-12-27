@@ -10,10 +10,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from candide.plugins.hdl_cocotb import driven, first_test
+from candide.plugins.hdl_libraries import found_in as libraries
 from candide.plugins.hdl_prove import claimers
 from candide.plugins.hdl_project import FILE, PYTHON, VHDL, Project, ReadText, is_source, language_of, without_comments
 
-MOST_FOUND = 300  # files; a larger project says what is what in a fpga.toml
+MOST_FOUND = 2_000  # files; a larger project says what is what in a fpga.toml
 _VHDL_UNIT = re.compile(
     r"^[ \t]*(?:(?P<entity>entity)\s+(?P<name>\w+)\s+is\b|architecture\s+\w+\s+of\s+(?P<of>\w+)\s+is\b|(?P<package>package)\s+(?!body\b)(?P<package_name>\w+)\s+is\b"
     r"|package\s+body\s+(?P<body>\w+)\s+is\b)",
@@ -24,7 +25,8 @@ _VERILOG_UNIT = re.compile(
 )
 _VERILOG_PORTS = re.compile(r"\s*(?:import\b[^;]*;\s*)*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?\(\s*[^\s)]")
 _VHDL_PORTS = re.compile(r"\bport\s*\(", re.IGNORECASE)
-_VHDL_USES = re.compile(r"^[ \t]*use\s+work\.(\w+)", re.IGNORECASE | re.MULTILINE)  # before the unit that it is for
+_VHDL_USES = re.compile(r"^[ \t]*use\s+\w+\.(\w+)", re.IGNORECASE | re.MULTILINE)  # before the unit that it is for
+_VHDL_COMPONENT = re.compile(r"\bcomponent\s+\w+", re.IGNORECASE)  # said in a package for all who want it: that needs none of them
 _WORD = re.compile(r"\w+")
 
 
@@ -60,7 +62,7 @@ def found_in(root: pathlib.Path, files: Iterable[str], read_text: ReadText, top:
     proved = [unit for unit in units if not unit.is_bench and not unit.package and unit.name in claimers(unit.path, read_text(root / unit.path) or "")]
     named = [unit for unit in units if not unit.is_bench and top and unit.name.lower() == top.lower()]
     driving = _with_cocotb(root, files, read_text, [unit for unit in units if unit.ports and not unit.package], top)
-    first, why = (named[0], "") if named else _top([unit for unit in units if not unit.is_bench])
+    first, why = (named[0], "") if named else _top([unit for unit in units if not unit.is_bench], _in_libraries(root, units, read_text))
     return Project(
         top=top or (first.name if first else ""),
         sources=_escaped(_needed(first, units) if first else _in_order({unit.path for unit in units if not unit.is_bench}, units)),
@@ -73,7 +75,7 @@ def found_in(root: pathlib.Path, files: Iterable[str], read_text: ReadText, top:
 
 def _with_cocotb(root: pathlib.Path, files: Iterable[str], read_text: ReadText, designs: list[_Unit], top: str) -> dict[str, _Unit | None]:
     """The files of tests in Python, and what each drives."""
-    first = _top(designs)[0]
+    first = _top(designs, _in_libraries(root, designs, read_text))[0]
     found = {}
     for path in sorted(path for path in files if is_source(path) and language_of(path) == PYTHON):
         if first_test(read_text(root / path) or "") is not None:
@@ -101,6 +103,8 @@ def _units_in(path: str, text: str) -> list[_Unit]:
         # An architecture whose entity is in another file is no test bench of its own.
         unit.ports |= bool(said.get("of") and not any(each["entity"] and each["name"].lower() == key for each in found))
         unit.ports |= bool(_VHDL_PORTS.search(body) if vhdl and said["entity"] else not vhdl and _VERILOG_PORTS.match(body))
+        if vhdl and unit.package:
+            body = _VHDL_COMPONENT.sub("", body)
         unit.words = (unit.words | used).union(_WORD.findall(body.lower() if vhdl else body)) - {key}
     return list(units.values())
 
@@ -109,10 +113,15 @@ def _key(unit: _Unit) -> str:
     return unit.name.lower() if language_of(unit.path) == VHDL else unit.name
 
 
-def _top(designs: list[_Unit]) -> tuple[_Unit | None, str]:
-    """The module that no other uses, and why there is none."""
+def _in_libraries(root: pathlib.Path, units: Iterable[_Unit], read_text: ReadText) -> set[str]:
+    return set(libraries({path: read_text(root / path) or "" for path in {unit.path for unit in units} if language_of(path) == VHDL}))
+
+
+def _top(designs: list[_Unit], in_libraries: set[str]) -> tuple[_Unit | None, str]:
+    """The module that no other uses, and why there is none. A library's is there for whoever wants it."""
     used = {word for unit in designs for word in unit.words}
     tops = [unit for unit in designs if not unit.package and _key(unit) not in used]
+    tops = [unit for unit in tops if unit.path not in in_libraries] or tops
     if len(tops) > 1 and len(named := [unit for unit in tops if _key(unit).lower() == "top"]) == 1:
         tops = named
     if len(tops) == 1:

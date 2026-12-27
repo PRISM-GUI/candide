@@ -42,6 +42,7 @@ from candide.plugins.hdl_bench import set_aside
 from candide.plugins.hdl_blocks import blocks_text
 from candide.plugins.hdl_check import SOURCE as CHECK_SOURCE, Group, HdlCheck
 from candide.plugins.hdl_design import HdlDesign, Reading, reading
+from candide.plugins.hdl_libraries import Libraries, libraries_of
 from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_new_bench import header_of, new_bench
 from candide.plugins.hdl_messages import Moment, Said, read_messages
@@ -311,6 +312,9 @@ class FpgaPlugin(BuildPlugin):
             self._check.changed(path for path in paths if path != FILE and language_of(path) != PYTHON)
             self._tell()
 
+    def _libraries(self, project: Project, files: Iterable[str]) -> Libraries:
+        return libraries_of(self._root, project, files, self._core.runner.read_text)
+
     def _groups(self) -> list[Group]:
         """The files that each test bench is compiled with, and those of the design."""
         try:
@@ -320,11 +324,12 @@ class FpgaPlugin(BuildPlugin):
             if not project.needs:
                 tests = files_of(self._root, project.tests)
                 units = [project.top, *(bench.unit for bench in found if bench.language == VHDL)]
-                return [Group(tuple(dict.fromkeys([*sources, *tests])), tuple(sources), tuple(units))]
+                all_of_it = tuple(dict.fromkeys([*sources, *tests]))
+                return [Group(all_of_it, tuple(sources), tuple(units), self._libraries(project, all_of_it))]
             tests = {bench.path for bench in found}
             groups = [(files_of(self._root, project.needs[bench.path]), bench.unit) for bench in found if bench.path in project.needs]
             groups += [(sources, project.top)] if sources else []
-            return [Group(tuple(files), tuple(path for path in files if path not in tests), (unit,) if unit else ()) for files, unit in groups]
+            return [Group(tuple(files), tuple(path for path in files if path not in tests), (unit,) if unit else (), self._libraries(project, files)) for files, unit in groups]
         except ProjectError:
             return []
 
@@ -725,7 +730,7 @@ class FpgaPlugin(BuildPlugin):
         if bench.proof:
             return self._prove(project, bench, files)
         try:
-            plan = simulation(self._root, bench, files, project.stop, self._program, self._core.runner.read_text)
+            plan = simulation(self._root, bench, files, project.stop, self._program, self._core.runner.read_text, self._libraries(project, files))
         except ProjectError as why:  # of this test bench: the others run
             return Finished(1, False, 0.0, (f"{bench.path}:{bench.line + 1}: error: {why}",))
         self._prepare(plan, whole)
@@ -741,7 +746,7 @@ class FpgaPlugin(BuildPlugin):
         (self._root / FOLDER / "CACHEDIR.TAG").write_text(CACHE_TAG, encoding="utf-8")
         ours = in_language(files, proof.language) if proof.language else files
         try:
-            proved = self._prover.prove(proof, ours, project.proof_steps)
+            proved = self._prover.prove(proof, ours, project.proof_steps, self._libraries(project, ours))
         except ProjectError as why:
             return Finished(1, False, 0.0, (f"{proof.path}:{proof.line + 1}: error: {why}",))
         self._simulated.pop(proof.name, None)
@@ -820,7 +825,8 @@ class FpgaPlugin(BuildPlugin):
     def _prepare(self, plan: Simulation, whole: bool) -> None:
         self._folder(plan.folder)
         (self._root / FOLDER / "CACHEDIR.TAG").write_text(CACHE_TAG, encoding="utf-8")
-        (self._root / plan.library).unlink(missing_ok=True)
+        for listed in (self._root / plan.folder).glob("*-obj08.cf"):  # an older run's lists of a library's files: some may be gone
+            listed.unlink()
         if whole:
             shutil.rmtree(self._root / plan.each, ignore_errors=True)
             if (self._root / plan.waves).is_file():
