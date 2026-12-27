@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import pathlib
 import shutil
 import subprocess
@@ -435,7 +436,15 @@ class ArduinoPlugin(BuildPlugin):
     def _may_say_commands(self) -> str:
         """arduino-cli, to be asked how the files are compiled; "" when it is not to run. Only a build that was asked for
         downloads a compiler."""
-        said = self._read(self._said_file())
+        file = self._said_file()
+        try:
+            said = read_regular(file, _MOST_BYTES, allow_symlink=False).decode("utf-8", "replace")
+        except FileNotFoundError:
+            said = ""
+        except OSError:  # arduino-cli would read it, and it may name a compiler to download
+            return ""
+        if os.path.lexists(file.with_suffix(".yml")):  # it reads that one too
+            return ""
         with contextlib.suppress(ArduinoError):
             if Trust().trusts(self._root) and self._board() is not None and (said == self._built_for or not may_download(said)):
                 return find(_CLI, outside=[self._root]) or ""

@@ -20,6 +20,7 @@ LOCKS = {
     "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "bun.lock": "bun", "bun.lockb": "bun",
 }
 _WITHOUT_NODE_MODULES = (".pnp.cjs", ".pnp.js")  # Yarn's other way
+_A_MANAGER = re.compile(r"[a-z][a-z0-9-]{1,30}")
 _CALLS_SCRIPT = re.compile(r"^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?P<name>[\w:.-]+)$")
 _NEXT_COMMAND = re.compile(r"&&|\|\||;|\|")
 _VARIABLE = re.compile(r"^\w+=")
@@ -185,9 +186,10 @@ def _object(value: object) -> dict:
 
 
 def _manager(said: dict, files: Collection[str]) -> str:
-    by_lock = next((manager for lock, manager in LOCKS.items() if lock in files), "")
+    """The one that package.json names, even one that Candide does not know: the others refuse such a project. Else that of the lock file,
+    which may be an old one."""
     named = str(said.get("packageManager", "")).partition("@")[0]
-    return by_lock or (named if named in LOCKS.values() else "npm")
+    return named if _A_MANAGER.fullmatch(named) else next((manager for lock, manager in LOCKS.items() if lock in files), "npm")
 
 
 def _line_of(text: str, script: str) -> int:

@@ -4,6 +4,7 @@ it was served with changes: it shows itself again then."""
 from __future__ import annotations
 
 import hmac
+import http.client
 import http.server
 import mimetypes
 import os
@@ -24,6 +25,8 @@ from candide.core.files import is_own_file
 
 _INDEX = "index.html"
 _CHANGED = "/.candide/changed"
+_ONCE = "/.candide/once"  # gives who has the lasting key one that lets in once
+_A_KEY = re.compile(r"[\w-]{20,100}", re.ASCII)
 _NO_BROWSER = "--no-browser"
 _KEY = "candide"  # what an address gives to be let in, once: the browser keeps it as a cookie
 _WAIT = 20.0  # seconds a page's question waits for a change: few answers, and no loop that keeps the browser busy
@@ -71,6 +74,33 @@ def type_of(path: pathlib.Path) -> str:
 def address_of(page: str, port: int, key: str) -> str:
     """Where the page answers, as the browser is given it, with what lets it in."""
     return f"http://127.0.0.1:{port}/{urllib.parse.quote(page)}?{_KEY}={key}"
+
+
+def for_the_browser(address: str) -> str:
+    """The address the Run panel shows, with a key that lets in once in place of the lasting one: every user of the computer can read
+    what a browser is started with. Any other address as it is."""
+    try:
+        parts = urllib.parse.urlsplit(address)
+    except ValueError:
+        return address
+    query = urllib.parse.parse_qsl(parts.query)
+    lasting = dict(query).get(_KEY, "")
+    if parts.scheme != "http" or parts.hostname != "127.0.0.1" or not _A_KEY.fullmatch(lasting):
+        return address
+    try:
+        line = http.client.HTTPConnection(parts.hostname, parts.port, timeout=2)
+        line.request("GET", _ONCE, headers={"Cookie": f"{_cookie_of(parts.port)}={lasting}"})
+        once = line.getresponse().read(200).decode("ascii", "replace")
+        line.close()
+    except (OSError, http.client.HTTPException, ValueError):
+        return address
+    if not _A_KEY.fullmatch(once):
+        return address
+    return parts._replace(query=urllib.parse.urlencode([(name, once if name == _KEY else value) for name, value in query])).geturl()
+
+
+def _cookie_of(port: int | None) -> str:
+    return f"{_KEY}-{port}"  # a browser gives the cookies of 127.0.0.1 to all of its ports
 
 
 def roots_of(root: pathlib.Path, page: str) -> list[pathlib.Path]:
@@ -227,6 +257,8 @@ class _Answer(http.server.BaseHTTPRequestHandler):
             return
         elif not self.server.keys.is_lasting(self._kept()):
             self._said(403, _NO_KEY, body)
+        elif self.path == _ONCE:
+            self._said(200, self.server.keys.once(), body)
         elif self.path.startswith(_CHANGED):
             self._changed(body)
         elif self._sent_to_a_folder():
@@ -254,7 +286,7 @@ class _Answer(http.server.BaseHTTPRequestHandler):
         return True
 
     def _cookie(self) -> str:
-        return f"{_KEY}-{self.server.port}"  # a browser gives the cookies of 127.0.0.1 to all of its ports
+        return _cookie_of(self.server.port)
 
     def _kept(self) -> str:
         """The key the browser kept, "" when it has none."""

@@ -14,11 +14,12 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping
 
-from candide.core import npm, programs
+from candide.core import npm, programs, tools
 from candide.core.ansi import OWN_COLOURS
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.js_moves import JS_SUFFIXES
+from candide.core.setup import Check, OwnCommand
 from candide.core.workspace import BuildFolder
 from candide.plugins import node_tests
 from candide.plugins.build_model import SCRIPT, BuildModel, Target, Test, TestResult
@@ -97,10 +98,11 @@ class NodePlugin(ToolchainPlugin):
         self._sources: dict[str, Written] = {}  # by id, those of the sources and those a run told of
         self._made = tempfile.TemporaryDirectory(prefix="candide-node-", ignore_cleanup_errors=True)
         super().__init__(core, NodeBuild(core.workspace.root))
+        core.tool_checks.append(self._tool_checks)
 
     def _commands(self):
         return {
-            **super()._commands(), "install": (self.install, True), "lacks": (self.lacks, False),
+            **super()._commands(), "install": (self.install, True), "install_manager": (self.install_manager, True), "lacks": (self.lacks, False),
             "test_command": (self.test_command, False), "test_reported": (self.test_reported, False),
         }
 
@@ -140,12 +142,38 @@ class NodePlugin(ToolchainPlugin):
 
     def lacks(self) -> str:
         """The command that installs the packages package.json asks for, when there are none yet; "" else."""
-        return ", ".join(f"{f'cd {shlex.quote(each.home)} && ' if each.home else ''}{each.manager} install" for each in self._lacking)
+        return ", ".join(f"{f'cd {shlex.quote(each.home)} && ' if each.home else ''}{each.manager} install" for each in self._lacking if self._can_install(each))
+
+    def _can_install(self, package: NodeProject) -> bool:
+        return package.manager in ("npm", *npm.MANAGERS) or npm.manager_of_project(package.manager, self._root) is not None
+
+    def install_manager(self) -> str:
+        """Install the package manager that the project is for, pnpm, yarn or bun, for Candide alone."""
+        for name in (missing := self._lacks_managers()):
+            try:
+                npm.install_manager(name)
+            except tools.InstallError as error:
+                raise ToolError(f"{name} is not installed: {error}") from error
+        return f"{' and '.join(missing)} is installed" if missing else "it is there"
+
+    def _lacks_managers(self) -> list[str]:
+        """Those that Candide can install."""
+        asked = dict.fromkeys(each.manager for each in self.packages if each.manager != "npm")
+        return [name for name in asked if name in npm.MANAGERS and npm.manager_of_project(name, self._root) is None]
+
+    def _tool_checks(self) -> list[Check]:
+        asked = dict.fromkeys(each.manager for each in self.packages if each.manager != "npm")
+        return [self._check_of(name, npm.manager_of_project(name, self._root)) for name in asked]
+
+    def _check_of(self, name: str, there: tuple[list[str], dict[str, str]] | None) -> Check:
+        return Check(name, "Installs the project's packages and runs its scripts", there[0][-1] if there else "", needed=True, fix=OwnCommand("node.install_manager") if name in npm.MANAGERS else None)
 
     def install(self) -> RunResult:
-        """Install the packages that package.json asks for (`npm install`, or that of the project's package manager). It runs
-        the packages' own scripts."""
+        """Install the packages that package.json asks for (`npm install`, or that of the project's package manager, which is installed
+        first when it is not there). It runs the packages' own scripts."""
         self._check_trusted()
+        if self._lacks_managers():
+            self.install_manager()
         done = _in_turn(self._install(each) for each in self._lacking or self.packages[:1] or [NodeProject()])
         self._look_for_packages()
         self._worker.submit(self._look)

@@ -4,6 +4,8 @@ is plugged in, and nothing is written in the library."""
 import json
 import sys
 
+import time
+
 import pytest
 
 from candide.core.serial_port import Port
@@ -336,4 +338,21 @@ def test_a_choice_that_cannot_be_kept_holds_until_the_window_closes(tmp_path, to
     core.persist_dir = None
     core.commands.run("arduino.use_board", board="arduino:avr:uno")
     assert core.commands.run("arduino.build").exit_code == 0
+    core.close()
+
+
+@pytest.mark.parametrize("how", ["a link", "too large", "yml"])
+def test_a_sketch_yaml_that_is_not_read_asks_nothing_by_itself(tmp_path, tools, how):  # noqa: F811
+    """arduino-cli would read it, and download the compiler that it names."""
+    root = library(tmp_path)
+    (tmp_path / "there.yaml").write_text("profiles:\n  a:\n    platforms:\n      - platform: arduino:avr\n")
+    file = root / "examples/ssd1306" / ("sketch.yml" if how == "yml" else "sketch.yaml")
+    if how == "a link":
+        file.symlink_to(tmp_path / "there.yaml")
+    else:
+        file.write_text((tmp_path / "there.yaml").read_text() + "#" * (1 << 21 if how == "too large" else 0))
+    core = opened(root, tmp_path / "kept")
+    core.commands.run("arduino.use_board", board="arduino:avr:uno")
+    time.sleep(0.4)
+    assert not any("--only-compilation-database" in each for each in _asked(tools))
     core.close()

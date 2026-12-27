@@ -32,6 +32,10 @@ def open_web(target: str) -> bool:
     """Anyone writes in a page: only a web address opens, never a file or a program's own link."""
     if not target.startswith(("https://", "http://")):
         return False
+    if "candide=" in target:  # what lets in to a page that Candide serves
+        from candide.core.page_server import for_the_browser
+
+        target = for_the_browser(target)
     webbrowser.open(target)
     return True
 

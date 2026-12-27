@@ -216,6 +216,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A Python package of many designs for others (litex-boards) is no longer taken for one FPGA design that lacks its top module.
 - **Rust for a board**: Run starts a program built for another machine as the project's `.cargo/config.toml` says, with `probe-rs` or another runner. A Rust target, `flip-link`, `probe-rs` or `espflash` that is not there is named with the command that gets it.
 - When CMake looks for a library with a module of the project's own, as curl does for libpsl, the command that installs it names a package that exists.
+- A JavaScript project for pnpm, yarn or bun needs nothing first: when the one it is for is not on the computer, "Install them" gets it too, for Candide alone.
+- The name of a group in the `pip install --group …` of a project's CI is no longer offered as a package of that name.
 - When the first set-up of a CMake project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.
 - **Projects of STM32CubeIDE** (a `.cproject`, with no Makefile nor CMake): one click writes the CMake files that build them, with the project's own sources, flags, definitions and linker script. They are built, loaded and debugged as any other project for a board. ST's own examples for the STM32F4 build this way.
 - **An Arduino library's examples** are built and loaded against the library's own files: "Build > Sketch…" picks the one, and its board is kept outside the library.

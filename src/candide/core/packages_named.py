@@ -26,9 +26,8 @@ _INSTALLS = re.compile(r"\bpip3?[ \t]+install[ \t]+(?P<words>[^\n]{1,2000})")
 _ENDS = re.compile(r"\s(?:&&|\|\|?|;|#)\s|;\s")  # what follows is another command
 _OF_THE_SHELL = re.compile(r"[;&|$`(){}\\]")
 _IS_A_FILE = re.compile(r"\.(?:txt|in|toml|cfg|py|whl|zip|gz|lock|ya?ml)$", re.IGNORECASE)
-_WITH_A_FILE = ("-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target")
 _A_FOLDER = ("-f", "--find-links")
-_HARMLESS = ("--no-index", "--upgrade", "-U", "--force-reinstall", "--no-deps", "--pre", "--quiet", "-q", "--verbose", "-v", "--user")
+_HARMLESS = ("--no-index", "--upgrade", "-U", "--force-reinstall", "--no-deps", "--pre", "--quiet", "-q", "--verbose", "-v", "--user", "--no-cache-dir", "--break-system-packages", "--system")
 _ANOTHER_INDEX = re.compile(r"index[-_]?url|--(?:default-|no-)?index\b|find[-_]links|\b(?:PIP|UV)_\w*INDEX|\bpip3?[ \t]+config\b|\bpip\.(?:conf|ini)\b", re.IGNORECASE)
 _LINKS = re.compile(r"dependency[-_]links|easy_install|find[-_]links|index[-_]url", re.IGNORECASE)  # of a setup.py or a setup.cfg
 _PYPI = ("https://pypi.org/simple", "https://pypi.python.org/simple")
@@ -279,7 +278,8 @@ def _installed_by(text: str) -> Iterator[str]:
 
 
 def _packages_in(words: str) -> list[str]:
-    return [word for before, word in itertools.pairwise(["", *_words(words)]) if not word.startswith("-") and before not in (*_WITH_A_FILE, *_A_FOLDER)]
+    """The word after an option that is not known may be what this one takes: `--group release` names no package."""
+    return [word for before, word in itertools.pairwise(["", *_words(words)]) if not word.startswith("-") and (before in _HARMLESS or not before.startswith("-") or "=" in before)]
 
 
 def _all_packages_in(command: str) -> list[str]:

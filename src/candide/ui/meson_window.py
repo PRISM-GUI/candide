@@ -265,7 +265,12 @@ class MesonSide:
             self.w._offers.withdraw(_PACKAGES)
             return
         text = f"The packages that package.json asks for are not installed: {command}"
-        self.w._offers.make(Offer(_PACKAGES, text, "Install them", lambda: self.w._run_command("node.install", worker=self.w.core.builder)))
+        self.w._offers.make(Offer(_PACKAGES, text, "Install them", self._install_packages))
+
+    def _install_packages(self) -> None:
+        """The package manager may come with them: what the project still lacks is looked at again."""
+        done = self.w._run_command("node.install", worker=self.w.core.builder)
+        done.add_done_callback(lambda _done: self.w._post(self.w._setup.look))
 
     def _summary(self, model) -> str:
         if self.system not in TOOLCHAINS or model is None:

@@ -62,7 +62,7 @@ def test_nothing_runs_in_a_folder_that_is_not_trusted(opened, tmp_path, monkeypa
 
 def test_what_runs_the_projects_code_asks(opened, tmp_path):
     asks = {info.name.removeprefix("node.") for info in opened(write(tmp_path, NODE, trusted=False)).commands.list() if info.name.startswith("node.") and info.mutating}
-    assert asks == {"build", "build_target", "test", "test_one", "install"}
+    assert asks == {"build", "build_target", "test", "test_one", "install", "install_manager"}
 
 
 def test_an_option_given_to_a_script_is_not_npms(opened, tmp_path):
@@ -309,6 +309,40 @@ def test_a_package_manager_that_is_not_there(opened, tmp_path, monkeypatch):
     _looked_at(core)
     with pytest.raises(ToolError, match="for pnpm, which is not installed"):
         core.commands.run("node.build")
+
+
+def test_a_package_manager_that_candide_does_not_know_is_only_named(opened, tmp_path):
+    """Zod's: the package of that name on npm is another program."""
+    said = json.dumps({**json.loads(NODE["package.json"]), "packageManager": "nubby@0.11.6", "dependencies": {"a": "1"}})
+    core = opened(write(tmp_path, {**NODE, "package.json": said, "pnpm-lock.yaml": ""}))
+    _looked_at(core)
+    assert core.commands.run("node.lacks") == ""
+    assert next(each for looks in core.tool_checks for each in looks() if each.title == "nubby").fix is None
+    with pytest.raises(ToolError, match="for nubby, which is not installed$"):
+        core.commands.run("node.install")
+
+
+def test_a_missing_package_manager_is_installed_with_the_packages(opened, tmp_path, monkeypatch):
+    """For Candide alone; a script that calls it by its name finds it too."""
+    monkeypatch.setattr("candide.core.programs.find", lambda name, *_args, **_how: None)
+    monkeypatch.setattr("candide.core.tools.tools_dir", lambda: tmp_path / "tools")
+    asked = []
+
+    def install(packages, _run=None, *, scripts=False, place=None):
+        asked.append((packages, scripts))
+        write(place, {"node_modules/.bin/pnpm": '#!/bin/sh\necho "pnpm got $@, node: $(command -v node), $(command -v pnpm)"\n'}, trusted=False)
+        (place / "node_modules/.bin/pnpm").chmod(0o755)
+
+    monkeypatch.setattr("candide.core.npm.install", install)
+    core = opened(write(tmp_path / "p", {**NODE, "pnpm-lock.yaml": ""}))
+    _looked_at(core)
+    check = next(each for looks in core.tool_checks for each in looks() if each.title == "pnpm")
+    assert check.missing and check.needed and check.fix.name == "node.install_manager"
+    done = core.commands.run("node.install")
+    assert done.exit_code == 0 and done.command == "pnpm install" and asked == [(["pnpm"], True)]
+    said = "\n".join(core.output.last("build")[1])
+    assert "pnpm got install, node: /" in said and said.rstrip().endswith("/node-managers/node_modules/.bin/pnpm")
+    assert core.commands.run("node.build").command == "pnpm run build" and len(asked) == 1
 
 
 def test_the_scripts_are_run_by_the_manager_of_the_lock_file(opened, tmp_path, monkeypatch):

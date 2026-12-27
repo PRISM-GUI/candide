@@ -56,3 +56,10 @@ def test_an_offer_that_failed_does_not_come_back_by_itself(tmp_path):
             assert ITEM in [item["text"] for item in menu_items(window, "build_menu")]
     finally:
         window.close()
+
+
+def test_an_agent_that_writes_the_files_asks_first(tmp_path):
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    assert next(each for each in core.commands.list() if each.name == "window.write_cube_cmake").mutating
+    window.close()

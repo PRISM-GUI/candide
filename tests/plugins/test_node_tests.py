@@ -122,7 +122,7 @@ def test_what_the_script_asks_of_it():
 
 
 @pytest.mark.parametrize("files, said, manager", [
-    (("pnpm-lock.yaml",), {}, "pnpm"), (("yarn.lock",), {}, "yarn"), (("bun.lock",), {}, "bun"), (("package-lock.json",), {"packageManager": "pnpm@9"}, "npm"),
+    (("pnpm-lock.yaml",), {}, "pnpm"), (("yarn.lock",), {}, "yarn"), (("bun.lock",), {}, "bun"), (("package-lock.json",), {"packageManager": "pnpm@9"}, "pnpm"), (("pnpm-lock.yaml",), {"packageManager": "nub@0.11.6"}, "nub"), (("yarn.lock",), {"packageManager": 3}, "yarn"),
     ((), {"packageManager": "pnpm@9.1"}, "pnpm"), ((), {"packageManager": "/bin/sh"}, "npm"), ((), {}, "npm"),
 ])
 def test_which_package_manager_it_is_for(files, said, manager):

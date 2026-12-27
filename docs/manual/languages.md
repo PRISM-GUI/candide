@@ -111,7 +111,7 @@ together are worked on as one.
 ## JavaScript and TypeScript
 
 A folder with a `package.json`, and none of the build systems above at its root, has a Node panel with its scripts: a double click runs one, "Build" runs
-the `build` script. npm, pnpm, yarn or bun runs them, by the lock file there is; npm comes with Candide. When the packages are not installed,
+the `build` script. npm, pnpm, yarn or bun runs them, by the lock file there is; npm comes with Candide, and the others are installed with the project's packages when they are not there. When the packages are not installed,
 one line above the files offers to do it.
 
 The packages of folders below are in the same panel, their scripts named after their folder (`web: build`): those that the project's workspace names

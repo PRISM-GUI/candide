@@ -6,7 +6,7 @@ from __future__ import annotations
 import pathlib
 from collections.abc import Iterable
 
-from candide.core import npm, programs
+from candide.core import npm
 from candide.core.workspace import Workspace
 from candide.plugins.build_model import SCRIPT, Target
 from candide.plugins.node_project import FILE, NodeProject, packages_in
@@ -19,9 +19,10 @@ def manager_of(package: NodeProject, root: pathlib.Path) -> Started:
     """The package manager it is for, and what is set for it."""
     if package.manager == "npm":
         return npm.of_project(root)
-    if (found := programs.find(package.manager, outside=[root])) is None:
-        raise ToolError(f"this project is for {package.manager}, which is not installed")
-    return [found], {}
+    if (found := npm.manager_of_project(package.manager, root)) is None:
+        how = ": File > Set Up Tools installs it" if package.manager in npm.MANAGERS else ""  # another program may have its name on npm
+        raise ToolError(f"this project is for {package.manager}, which is not installed{how}")
+    return found
 
 
 def scripts_of(packages: Iterable[NodeProject], root: pathlib.Path) -> list[Target]:

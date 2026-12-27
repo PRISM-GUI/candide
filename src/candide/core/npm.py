@@ -12,6 +12,8 @@ import nodejs_wheel.executable as _nodejs
 
 from candide.core import programs, tools
 
+MANAGERS = ("pnpm", "yarn", "bun")  # npm has them
+
 
 def prefix() -> pathlib.Path:
     return tools.tools_dir() / "npm"
@@ -27,11 +29,11 @@ def program(name: str, packages: Iterable[str]) -> list[str] | None:
     return [node(), str(entry)] if entry is not None and entry.exists() else None
 
 
-def install(packages: Iterable[str], run: tools.Run = subprocess.run, *, scripts: bool = False) -> None:
+def install(packages: Iterable[str], run: tools.Run = subprocess.run, *, scripts: bool = False, place: pathlib.Path | None = None) -> None:
     """`scripts`: the packages may run their own at the install."""
     refused = [] if scripts else ["--ignore-scripts"]
     try:
-        tools.checked(run, [*command(), "install", "--prefix", str(prefix()), *refused, *packages])
+        tools.checked(run, [*command(), "install", "--prefix", str(place or prefix()), *refused, *packages])
     except OSError as error:
         raise tools.InstallError(str(error)) from error
 
@@ -54,7 +56,34 @@ def of_project(root: pathlib.Path) -> tuple[list[str], dict[str, str]]:
     """The user's npm; else Candide's own, and what its scripts need to find node."""
     if own := programs.find("npm", outside=[root]):
         return [own], {}
-    return command(), {"PATH": os.pathsep.join([str(pathlib.Path(node()).parent), os.environ.get("PATH", "")])}
+    return command(), {"PATH": _with_own_node()}
+
+
+def _with_own_node() -> str:
+    return os.pathsep.join([str(pathlib.Path(node()).parent), os.environ.get("PATH", "")])
+
+
+def manager_of_project(name: str, root: pathlib.Path) -> tuple[list[str], dict[str, str]] | None:
+    """The user's pnpm, yarn or bun; else the one installed for Candide, which the scripts it runs find too, after the user's own programs.
+    It is started as it is, never with node: pnpm and bun are programs of the machine."""
+    if own := programs.find(name, outside=[root]):
+        return [own], {}
+    there = _managers() / "node_modules" / ".bin"
+    found = there / (f"{name}.cmd" if os.name == "nt" else name)
+    if name not in MANAGERS or not found.exists():
+        return None
+    path = os.environ.get("PATH", "") if programs.find("node", outside=[root]) else _with_own_node()
+    return [str(found)], {"PATH": os.pathsep.join([path, str(there)])}
+
+
+def install_manager(name: str, run: tools.Run = subprocess.run) -> None:
+    """With its own scripts: they put the program of this machine in its place."""
+    install([name], run, scripts=True, place=_managers())
+
+
+def _managers() -> pathlib.Path:
+    """Apart from Candide's tools: a project's scripts look for programs there, and those are not theirs."""
+    return tools.tools_dir() / "node-managers"
 
 
 def command() -> list[str]:

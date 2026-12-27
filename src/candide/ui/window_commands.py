@@ -20,6 +20,7 @@ from candide.ui.window_tools import WindowTools
 _MUTATING = frozenset(
     {
         "window.save",
+        "window.write_cube_cmake",
         "window.suggestions",
         "window.stage_lines",
         "window.discard_lines",

@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from candide.core.page_server import Served, Serving, address_of, file_of, roots_of
+from candide.core.page_server import Served, Serving, address_of, file_of, for_the_browser, roots_of
 
 # What the page says, its own files being in its own folder: `/css/site.css` is `site/css/site.css`.
 ADDRESSES = [
@@ -425,3 +425,19 @@ def test_a_file_no_page_asked_for_shows_nothing_again(served, project):
     since = _since(_ask(served, "/site/page.html")[2])
     (project / "site/js/app.js").write_text("console.log(2)\n")
     assert _ask(served, f"/.candide/changed?since={since}")[0] == 204
+
+
+def test_the_browser_is_never_started_with_the_lasting_key(project):
+    server = Serving(roots_of(project, "index.html"), Served())
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        address = address_of("index.html", server.port, server.keys.lasting)
+        given = for_the_browser(address)
+        key = given.partition("?candide=")[2]
+        assert given.startswith(f"http://127.0.0.1:{server.port}/index.html?candide=") and server.keys.lasting not in given
+        assert server.keys.opens(key) and not server.keys.opens(key)
+        for other in (address.replace(server.keys.lasting, "x" * 43), "https://a.org/?candide=" + "x" * 43, "http://127.0.0.1:1/?candide=" + "x" * 43, "http://127.0.0.1:x/?candide=" + "x" * 43, "http://[a/?candide=b"):
+            assert for_the_browser(other) == other
+    finally:
+        server.shutdown()
+        server.server_close()

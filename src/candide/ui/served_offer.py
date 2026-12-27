@@ -7,7 +7,6 @@ from __future__ import annotations
 import socket
 import threading
 import time
-import webbrowser
 from urllib.parse import urlsplit
 
 from candide.core.images import opened_by
@@ -15,6 +14,7 @@ from candide.core.served_pages import address_in, shown
 from candide.plugins.pages import opens_the_browser
 from candide.plugins.run import RUN_CHANNEL
 from candide.ui.offers import Offer
+from candide.ui.page_links import open_web
 
 KEY = "served"
 TRIES = 10  # of a connection, before the address is taken for one that serves nothing: a client names some too
@@ -88,4 +88,4 @@ class ServedOffer:
 
 def _open(address: str) -> None:
     """A browser that starts slowly must not hold the window."""
-    threading.Thread(target=webbrowser.open, args=(address,), name="candide-browser", daemon=True).start()
+    threading.Thread(target=open_web, args=(address,), name="candide-browser", daemon=True).start()
