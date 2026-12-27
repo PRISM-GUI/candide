@@ -18,11 +18,13 @@ from candide.core.runner import RunHandle
 from candide.core.trust import Trust
 from candide.core.workspace import project_python
 from candide.plugins.git import Git
+from candide.plugins.git_model import log_records
 from candide.plugins.pytest_tests import CHANNEL, configured_below, refuse_option
 from candide.plugins.run import environment_of
 
 _COUNTS = re.compile(r"^[= ]*(\d+ \w+(?:, \d+ \w+)*) in [\d.]+s\b")  # pytest's last words: "1 failed, 2 passed in 0.12s"
-_LOG = ("git", "log", "--first-parent", "-n", "1000", "--date=short", "--format=%H%x00%ad%x00%s")
+_LOG = ("git", "log", "-z", "--first-parent", "-n", "1000", "--date=short", "--format=%H%x00%ad%x00%s")
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _FINDER = "import sys; print(any('editable' in type(f).__module__ for f in sys.meta_path[:1]))"
 # Runs pytest with the copy in place of the folder it was made from, where an editable install says the sources are: a module that an
 # older commit does not have must be missing there, not today's.
@@ -128,15 +130,7 @@ class BreakingCommitPlugin:
     def _commits(self) -> list[Commit]:
         """The commits of the branch checked out, newest first, the first parents only; none without a repository."""
         code, out, _err = self._git._run(list(_LOG), _LONG)
-        if code != 0:
-            return []
-        commits = []
-        for line in out.splitlines():
-            sha, _, rest = line.partition("\0")
-            date, _, subject = rest.partition("\0")
-            if sha:
-                commits.append(Commit(sha, date, subject))
-        return commits
+        return [Commit(*record) for record in log_records(out, 3) if _SHA.fullmatch(record[0])] if code == 0 else []
 
     def _search(self, name: str, path: str, commits: Sequence[Commit], folder: pathlib.Path, say: Callable[[str], None]) -> Found:
         copy = folder / "copy"

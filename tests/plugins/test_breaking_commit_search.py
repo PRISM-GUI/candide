@@ -288,3 +288,14 @@ def test_a_git_folder_named_by_the_environment_is_not_touched(opened, tmp_path, 
         core.commands.run("tests.find_breaking_commit", name=NAME)
     assert _broke(core) == ["return 2"]
     assert (_state(root), git_help.git(root, "symbolic-ref", "HEAD")) == before
+
+
+def test_a_subject_cannot_name_another_commit(opened, tmp_path):
+    """Python ends a line at characters that a commit's subject may hold."""
+    root = _repository(tmp_path / "repo")
+    _commit(root, {"thing.py": THING.format(value=1), "test_thing.py": TEST}, "good\u2028--orphan=x\x0bmain")
+    _commit(root, {"thing.py": THING.format(value=2)}, "bad\u2028-f")
+    core = opened(root)
+    assert [commit.subject for commit in core.breaking._commits()] == ["bad\u2028-f", "good\u2028--orphan=x\x0bmain"]
+    core.commands.run("tests.find_breaking_commit", name=NAME)
+    assert _broke(core) == ["bad\u2028-f"] and core.breaking.found[1].tried == 2
