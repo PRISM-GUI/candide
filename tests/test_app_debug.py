@@ -17,6 +17,7 @@ from candide.ui import menus
 from candide.core import debug_adapters
 from candide.core.core import open_workspace
 from candide.core.languages import Debugger
+from candide.core.thread_waits import Wait
 from candide.plugins.debug import NoDebugger
 
 FAKE = str(pathlib.Path(__file__).parent / "dap" / "fake_adapter.py")
@@ -194,6 +195,24 @@ def test_debug_file_stops_at_the_breakpoint_and_marks_the_paused_line(long_proje
             assert window._documents["long.py"].paused_line() == 1
             assert window.status.value == "Paused at long.py:2 (breakpoint)"
             assert _stack(window) == ["v MainThread", "    main  long.py:2", "    <module>  long.py:99"]
+    finally:
+        window.close()
+
+
+def test_a_deadlock_is_said_in_the_status_bar_and_beside_the_thread(long_project, monkeypatch):
+    window = _debugging(long_project)
+    found = concurrent.futures.Future()
+    monkeypatch.setattr(window.core.debugger, "waits", lambda: found)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._debug.debug_file()
+            _paused(window, app)
+            thread = window.core.debugger.state.thread
+
+            found.set_result((Wait(thread, "lock", "journal", thread),))
+
+            app.wait_until(lambda: window.status.value == "Deadlock: MainThread waits for journal, which it has itself", 5)
+            assert _stack(window)[0] == "v MainThread: waits for journal, which it has itself (deadlock)"
     finally:
         window.close()
 

@@ -119,6 +119,8 @@ class VariableSource(Protocol):
 
     def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future: ...
 
+    def waits(self, threads: tuple[ThreadInfo, ...], is_wanted: Callable[[], bool]) -> Future: ...
+
 
 class Debugger:
     """The current debug session's state and variables."""
@@ -233,6 +235,15 @@ class Debugger:
     def stopping_on(self) -> tuple[str, ...]:
         """The values the program stops for when they change."""
         return self.source.watched if self.source is not None and self.state.status not in ("idle", "ended") else ()
+
+    def waits(self) -> Future:
+        """What each thread of the paused program waits for, as a tuple of Wait. Empty for a program that is not in machine code."""
+        state = self.state
+        if self.source is None or not self.source.has_memory or state.status != "paused" or len(state.threads) < 2:
+            nothing: Future = Future()
+            nothing.set_result(())
+            return nothing
+        return self._ask(lambda source: source.waits(state.threads, lambda: self.state.status == "paused" and self.state.stop == state.stop))
 
     def memory(self, expression: str, count: int = 0) -> Future:
         """The bytes of a value of the shown frame, or of what a pointer leads to, as Memory; `count`: 0 for enough of them."""

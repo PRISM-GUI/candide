@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from candide.core.debugger import MOST_LISTED, DebugState, Debugger, Frame, ThreadInfo
+from candide.core.thread_waits import Wait, circle, names_of, said_of, said_of_circle
 from candide.core.exception_filters import ExceptionFilter, ExceptionFilters
 
 
@@ -41,6 +42,8 @@ class CallStackSource:
         self._known: dict[int, tuple[Frame, ...] | str] = {}  # what was read of each thread
         self._reading: set[int] = set()
         self._threads: tuple[ThreadInfo, ...] = ()
+        self._names: dict[int, str] = {}  # of the threads
+        self._waits: dict[int, str] = {}  # what a thread waits for, in words, once it is known
         self._stop = 0  # which stop's answers are still wanted
         self._first = (0, 0)  # the thread that stopped, and which of its frames to look at first
 
@@ -52,13 +55,21 @@ class CallStackSource:
             return
         if not same_stop:
             self._stop += 1
-            self._known, self._reading = {}, set()
+            self._known, self._reading, self._waits = {}, set(), {}
         self._first = (state.thread or 0, state.first)
         if threads:
             self._known[state.thread or 0] = state.frames
-        self._threads = threads
+        self._threads, self._names = threads, names_of(threads)
         self._build()
         self.changed()
+
+    def show_waits(self, waits: tuple[Wait, ...]) -> str:
+        """What the threads wait for, beside their names; the deadlock in words, "" without one."""
+        name_of = lambda thread: self._names.get(thread, "a thread")
+        dead = circle(waits)
+        self._waits = {wait.thread: said_of(wait, name_of) + (" (deadlock)" if wait.thread in dead else "") for wait in waits}
+        self.changed()
+        return said_of_circle(dead, waits, name_of)
 
     def root_count(self) -> int:
         return len(self._roots)
@@ -83,7 +94,9 @@ class CallStackSource:
     def label(self, node: int) -> str:
         row = self._nodes[node].row
         if isinstance(row, ThreadInfo):
-            return row.name if row.stopped else f"{row.name} (running)"
+            name = self._names.get(row.id, row.name)
+            waits = self._waits.get(row.id)
+            return f"{name} (running)" if not row.stopped else f"{name}: {waits}" if waits else name
         return row if isinstance(row, str) else frame_label(row)
 
     def row(self, node: int | None) -> ThreadInfo | Frame | str | None:

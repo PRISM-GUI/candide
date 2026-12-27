@@ -17,6 +17,7 @@ from candide.core.commands import CALLER
 from candide.core.core import Core
 from candide.core.crashes import Crash, core_kept_of, crashes_of, is_core_file, is_of_project
 from candide.core.debugger import DebugState, Frame, Instruction
+from candide.core.thread_waits import circle, names_of, said_of, said_of_circle
 from candide.core.hex_dump import hex_dump
 from candide.core.languages import Debugger, Language
 from candide.core.python_env import names_its_needs
@@ -452,7 +453,7 @@ class DebugPlugin:
     def state(self, wait: float = 0.0) -> dict:
         """Where the debugged program is: status ("idle", "starting", "running", "paused" or "ended"),
         the exception it stopped on, its call stack (1-based lines), the variables of the selected
-        frame, and the breakpoints. `wait`: after debug.continue or a step, the seconds (at most 60)
+        frame, the breakpoints, and what each thread of a C or C++ program waits for (`waits`: a deadlock is said there). `wait`: after debug.continue or a step, the seconds (at most 60)
         to wait for the program to pause or end."""
         debugger = self._core.debugger
         until = time.monotonic() + min(wait, _MOST_WAIT)
@@ -470,7 +471,18 @@ class DebugPlugin:
             "stack": [f"{frame.path}:{frame.line + 1} {frame.name}" for frame in frames[:_MOST_FRAMES]],
             "variables": self._variables() if frames else {},
             "breakpoints": self._breakpoint_places(),
+            "waits": self._waits(now) if paused else [],
         }
+
+    def _waits(self, now: DebugState) -> list[str]:
+        try:
+            waits = self._core.debugger.waits().result(_EVALUATE_TIMEOUT)
+        except Exception as error:
+            return [f"not known: {error or type(error).__name__}"]
+        names = names_of(now.threads)
+        name_of = lambda thread: names.get(thread, "a thread")
+        deadlock = said_of_circle(circle(waits), waits, name_of)
+        return ([deadlock] if deadlock else []) + [f"{name_of(wait.thread)} {said_of(wait, name_of)}" for wait in waits]
 
     def _is_closed_to_the_caller(self) -> bool:
         return self._is_outside and CALLER.get() is not None

@@ -255,6 +255,7 @@ def test_a_row_is_its_watch_even_when_the_list_changed_before_the_rows_were_read
 
 
 from candide.core.debugger import DebugState, ThreadInfo
+from candide.core.thread_waits import Wait
 from candide.ui.debug_panel import CallStackSource, open_thread
 
 MAIN = Frame(1, "main", "a.py", 1, 1)
@@ -299,6 +300,21 @@ def test_a_program_with_one_thread_shows_one_thread_with_its_frames_below():
     source.show(_paused(ThreadInfo(1, "MainThread")))
 
     assert _tree(source) == [("MainThread", [("main  a.py:2", []), ("<module>  a.py:99", [])])]
+
+
+def test_what_the_threads_wait_for_is_beside_their_names_until_the_program_goes_on():
+    source, _heard, changes = _stack()
+    threads = (ThreadInfo(1, "app"), ThreadInfo(2, "app"), ThreadInfo(3, "disk", False))
+    source.show(_paused(*threads))
+    asked = len(changes)
+    said = source.show_waits((Wait(1, "lock", "journal", 2), Wait(2, "lock", "accounts", 1)))
+    assert said == "Deadlock: app #1 waits for journal, app #2 waits for accounts: each is had by the next one" and len(changes) == asked + 1
+    assert [source.label(source.root_at(i)) for i in range(3)] == [
+        "app #1: waits for journal, which app #2 has (deadlock)", "app #2: waits for accounts, which app #1 has (deadlock)", "disk (running)",
+    ]  # fmt: skip
+    source.show(_paused(*threads, stop=2))
+    assert source.label(source.root_at(0)) == "app #1"
+    assert source.show_waits((Wait(1, "end"),)) == "" and source.label(source.root_at(0)) == "app #1: waits for a thread to end"
 
 
 def test_a_state_without_the_threads_list_shows_one_main_thread():

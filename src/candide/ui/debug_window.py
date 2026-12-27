@@ -11,6 +11,7 @@ from candide.core import debug_adapters, processes
 from candide.core.build_system import NO_TARGETS
 from candide.core.debugger import Frame, ThreadInfo
 from candide.core.download import megabytes
+from candide.core.thread_waits import Wait
 from candide.plugins.build_model import SCRIPT
 from candide.plugins.debug import NoDebugger, language_of_running
 from candide.plugins.run import language_of_build
@@ -379,6 +380,7 @@ class DebugSide:
                 self._sync_inline()
             else:
                 self._select_frame(node)
+                self._ask_waits(state.stop)
             self._reveal_first_stop()
         else:
             self._clear_paused()
@@ -388,6 +390,15 @@ class DebugSide:
         self.w.debug_running.value = state.status not in ("idle", "ended", "paused")
         self.w.debugging.value = self.w.debug_bar.value = state.status not in ("idle", "ended")
         self.w.status.value = state.text  # last: opening the file would show its name
+
+    def _ask_waits(self, stop: int) -> None:
+        asked = self.w.core.debugger.waits()
+        asked.add_done_callback(lambda done: self.w._post(lambda: self._show_waits(stop, () if done.exception() else done.result())))
+
+    def _show_waits(self, stop: int, waits: tuple[Wait, ...]) -> None:
+        state = self.w.core.debugger.state
+        if waits and state.status == "paused" and state.stop == stop and (deadlock := self.w.debug_stack_source.show_waits(waits)):
+            self.w.status.value = deadlock
 
     def _reveal_first_stop(self) -> None:
         """The panel, at the first stop of a run: after that, whether it shows is the user's choice."""

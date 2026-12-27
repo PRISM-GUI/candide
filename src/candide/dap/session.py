@@ -20,7 +20,7 @@ from candide.core.debug_adapters import is_server
 from candide.dap import instructions
 from candide.dap.client import DapClient
 from candide.dap.connection import AdapterEnded, DapError
-from candide.dap import arm_fault, value_table
+from candide.dap import arm_fault, lock_waits, value_table
 from candide.dap.memory import ProgramMemory
 from candide.dap.only_reads import WHY_NOT, breakpoint_only_reads, only_reads
 from candide.dap.server_client import ServerClient
@@ -295,6 +295,10 @@ class DebugSession:
 
     def stop_on_change(self, expression: str, on: bool, frame_id: int) -> Future:
         return self.answering(self._memory.watch if on else self._memory.unwatch, expression, frame_id)
+
+    def waits(self, threads: tuple[ThreadInfo, ...], is_wanted: Callable[[], bool]) -> Future:
+        """What each of them waits for, as a tuple of Wait; `is_wanted`: False once the program went on."""
+        return self.answering(lock_waits.read, self, self._helper, self._root, threads, is_wanted)
 
     def answering(self, job, *args) -> Future:
         """What `job` returns, which waits for the debugger more than once."""

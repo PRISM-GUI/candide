@@ -6,15 +6,17 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 import pytest
 
 from candide.core import debug_adapters
 from candide.core.breakpoints import Breakpoints
-from candide.core.debugger import MOST_LISTED
+from candide.core.debugger import MOST_LISTED, Debugger
 from candide.core.exception_filters import ExceptionFilters
 from candide.core.languages import Languages
+from candide.core.thread_waits import circle
 from candide.dap.session import DebugSession
 
 PROGRAM = """#include <stdio.h>
@@ -450,5 +452,74 @@ def test_a_program_goes_on_by_one_instruction_and_shows_those_around(tmp_path, n
             assert moved(lambda: session.step_over(by_instruction=True)) == each.address
         assert moved(lambda: session.step_into(by_instruction=True)) != around[call + 1].address
         assert states[-1].frames[0].name.startswith("twice")
+    finally:
+        session.stop()
+
+
+DEADLOCK = """\
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <pthread.h>
+#include <shared_mutex>
+#include <thread>
+struct Bank { std::mutex vault; };
+std::mutex accounts, journal;
+std::recursive_mutex deep;
+std::shared_mutex table;
+pthread_mutex_t plain = PTHREAD_MUTEX_INITIALIZER;
+std::condition_variable ready;
+void nap(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+void pay() { std::lock_guard a{accounts}; nap(50); std::lock_guard b{journal}; }
+void audit() { std::scoped_lock a{journal}; nap(50); std::unique_lock b{accounts}; }
+void digs() { std::lock_guard a{deep}; }
+void reads() { std::shared_lock a{table}; }
+void plainly() {
+    pthread_mutex_lock(&plain);
+    nap(1);
+}
+void waits() { std::mutex m; std::unique_lock l{m}; ready.wait(l); }
+void opens(Bank* bank) { std::lock_guard a{bank->vault}; }
+int main() {
+    auto* bank = new Bank;
+    std::lock_guard a{deep}; std::unique_lock t{table}; std::lock_guard v{bank->vault};
+    pthread_mutex_lock(&plain);
+    std::thread all[]{std::thread{pay}, std::thread{audit}, std::thread{digs}, std::thread{reads}, std::thread{plainly},
+                      std::thread{waits}, std::thread{opens, bank}};
+    all[0].join();
+}
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the lock says who has it on Linux only")
+@pytest.mark.parametrize("level", ["-O0", "-O2"])
+@pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
+def test_what_the_threads_wait_for_is_said(tmp_path, name, level):
+    if not _AVAILABLE[name] or shutil.which("c++") is None:
+        pytest.skip(f"{name} or c++ is not there, or ptrace is not permitted")
+    (tmp_path / "main.cpp").write_text(DEADLOCK)
+    executable = tmp_path / "main"
+    subprocess.run(["c++", "-std=c++17", "-g", level, "-pthread", str(tmp_path / "main.cpp"), "-o", str(executable)], check=True)
+    states = []
+    launch = {"exe": str(executable), "build": str(tmp_path)}
+    session = _session(tmp_path, name, lambda debugger: debug_adapters.fill(debugger.launch, launch), Breakpoints(), states)
+    debugger = Debugger()
+    try:
+        session.start()
+        _wait(lambda: states and states[-1].status == "running")
+        time.sleep(1.5)
+        session.pause()
+        _wait(lambda: states[-1].status == "paused")
+        debugger.source, debugger.state = session, states[-1]
+        started = time.monotonic()
+        waits = debugger.waits().result(30)
+        print(f"{time.monotonic() - started:.2f} s")
+        main, holder = min(thread.id for thread in states[-1].threads), {wait.thread: wait.holder for wait in waits}
+        said = sorted((wait.of, wait.name, "main" if wait.holder == main else "another" if wait.holder else "") for wait in waits)
+        assert said == sorted([
+            ("end", "", ""), ("lock", "", "main"), ("lock", "accounts", "another"), ("lock", "deep", "main"), ("lock", "journal", "another"),
+            ("lock", "plain", "main"), ("lock", "table", "main"), ("notification", "", ""),
+        ])  # fmt: skip
+        assert len(circle(waits)) == 2 and all(holder[each] != main for each in circle(waits))
     finally:
         session.stop()

@@ -26,6 +26,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Tried with gdb 18, lldb-dap 22 and debugpy on Linux; never on macOS or on Windows. Go and JavaScript programs are not joined.
 - gdb stops the program where it is, debugpy lets it go on until a breakpoint or Pause.
 
+## What the threads wait for
+
+- Tried with gdb 18 and lldb-dap 22 on Linux, with GCC's library. With LLVM's (libc++), and on macOS, only that a thread waits for a lock, not which nor who has it.
+- A lock taken with `pthread_mutex_lock` is known from the line that takes it: not when several are taken on one line, nor through a macro. Locks written with
+  a futex or an atomic of one's own, Rust's, and semaphores: nothing is said. The first 64 threads.
+
 ## Values that stop the program, memory and crashes
 
 - Tried with gdb 18 and lldb-dap 22 on Linux, on small programs; never on macOS, where a crash leaves no core file by default, nor on Windows.

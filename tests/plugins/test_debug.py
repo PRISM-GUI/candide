@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import Future
 
 import pytest
 from conftest import process_alive as _alive
@@ -13,6 +14,7 @@ from tests_helpers_toolchain import write
 
 from candide.core import processes, setup
 from candide.core.ansi import COLOUR_ENV
+from candide.core.thread_waits import Wait
 from candide.core.trust import Trust
 from candide.core.core import open_workspace
 from candide.core.languages import Debugger
@@ -990,7 +992,22 @@ def test_the_state_says_where_the_program_is_and_what_its_variables_hold(tmp_pat
     assert state["status"] == "paused" and state["stack"][0].startswith("a.py:2 ")
     [locals_] = state["variables"].values()
     assert set(locals_) == {"x", "point"}
-    assert state["breakpoints"] == ["a.py:2"]
+    assert state["breakpoints"] == ["a.py:2"] and state["waits"] == []
+
+
+def test_the_state_says_a_deadlock(tmp_path, log, monkeypatch):
+    core = _core(tmp_path)
+    _debug(core, tmp_path)
+    assert core.commands.run("debug.state", wait=5)["status"] == "paused"
+    found = Future()
+    found.set_result((Wait(1, "lock", "journal", 1),))
+    monkeypatch.setattr(core.debugger, "waits", lambda: found)
+    [deadlock, wait] = core.commands.run("debug.state")["waits"]
+    assert deadlock.startswith("Deadlock: ") and deadlock.endswith("waits for journal, which it has itself") and "journal" in wait
+    broken = Future()
+    broken.set_exception(RuntimeError("the program has ended"))
+    monkeypatch.setattr(core.debugger, "waits", lambda: broken)
+    assert core.commands.run("debug.state")["waits"] == ["not known: the program has ended"]
 
 
 def test_a_file_and_a_target_are_debugged_with_the_options_kept_for_them(tmp_path, log):

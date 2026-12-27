@@ -244,6 +244,9 @@ Breakpoints, stepping, variables and an expression console, through debugpy for
 Python, gdb or lldb-dap for C, C++, Rust and Fortran, and js-debug for JavaScript and TypeScript.
 "Debug a Running Program…" (or a right click on its row in the Monitor) joins one that hangs, say: it shows where it is, and goes on when you leave it.
 
+A C or C++ program that hangs: press Pause. Each thread says beside its name what it waits for ("waits for journal, which app #3 has"), and threads that wait for each
+other for ever are named in the status bar ("Deadlock: …"). Linux keeps which thread has a lock; elsewhere only the wait is said.
+
 While a program is debugged, a bar over the code continues or pauses it, steps over, into and out of a function, restarts and
 stops it. Its buttons name their keys. Drag it by its dots; a double click there puts it back in the middle at the top.
 
