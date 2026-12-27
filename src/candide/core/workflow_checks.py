@@ -1,6 +1,7 @@
 """Mistakes in GitHub workflows, as `actionlint` finds them (https://github.com/rhysd/actionlint): a key that does not exist,
 `${{ matrix.pyton }}`, an input an action does not have, a job that needs no other. It runs nothing of the project and uses no
-network; what it reads of the project (`${{ inputs.x }}` and the local actions) in the project's folder."""
+network. In a folder the user trusts, it also reads the project's own actions and has shellcheck read the scripts, which follows what
+they `source`, wherever that is."""
 
 from __future__ import annotations
 
@@ -9,9 +10,11 @@ import difflib
 import json
 import pathlib
 import subprocess
+import tempfile
 from typing import NamedTuple
 
 from candide.core import programs, tools
+from candide.core.process_group import OWN_GROUP, own_group, signal_group
 
 NAME = "actionlint"
 PACKAGES = ("actionlint-py", "shellcheck-py")  # what Candide installs for itself: shellcheck says what of a script is wrong
@@ -58,13 +61,28 @@ def is_workflow(path: str) -> bool:
     return len(parts) == 3 and parts[0] == ".github" and parts[1] == "workflows" and len(parts[2]) > len(".yml") and parts[2].endswith((".yml", ".yaml"))
 
 
-def check(program: str, shellcheck: str | None, root: pathlib.Path, path: str, text: str) -> list[Mistake]:
-    """What is wrong in `text`, which is the file at `path`; raised `ValueError` with the program's own words when it fails."""
-    asked = [program, "-format", "{{json .}}", "-stdin-filename", path, *_shellcheck_option(shellcheck), "-pyflakes=", "-"]
-    done = subprocess.run(asked, cwd=root, input=text.encode(), capture_output=True, timeout=_SECONDS)
-    if done.returncode not in (0, 1):  # 1: there are some
-        raise ValueError((done.stderr.decode(errors="replace").strip().splitlines() or [f"{NAME} failed"])[-1])
-    return read(done.stdout.decode(errors="replace"), text)
+def check(program: str, shellcheck: str | None, root: pathlib.Path | None, path: str, text: str) -> list[Mistake]:
+    """What is wrong in `text`, which is the file at `path`; raised `ValueError` with the program's own words when it fails.
+    `root`: the project's folder, or None for the text alone, when nothing it names may be read."""
+    asked = [program, "-format", "{{json .}}", "-stdin-filename", path, *_shellcheck_option(shellcheck if root else None), "-pyflakes=", "-"]
+    with tempfile.TemporaryDirectory(prefix="candide-", ignore_cleanup_errors=True) as nowhere:
+        code, output, errors = _said(asked, root or pathlib.Path(nowhere), text)
+    if code not in (0, 1):  # 1: there are some
+        raise ValueError((errors.strip().splitlines() or [f"{NAME} failed"])[-1])
+    return read(output, text)
+
+
+def _said(asked: list[str], folder: pathlib.Path, text: str) -> tuple[int, str, str]:
+    """What it wrote; at the end of the time, what it started ends with it."""
+    pipe = subprocess.PIPE
+    with subprocess.Popen(asked, cwd=folder, stdin=pipe, stdout=pipe, stderr=pipe, **OWN_GROUP) as process:
+        own_group(process)
+        try:
+            output, errors = process.communicate(text.encode(), _SECONDS)
+        except BaseException:
+            signal_group(process, kill=True)
+            raise
+    return process.returncode, output.decode(errors="replace"), errors.decode(errors="replace")
 
 
 def _shellcheck_option(found: str | None) -> list[str]:

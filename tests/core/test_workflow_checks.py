@@ -2,13 +2,15 @@
 
 import json
 import pathlib
+import subprocess
+import sys
 import time
 
 import pytest
 
 from candide.core import workflow_checks
 from candide.core.workflow_checks import is_workflow, read
-from conftest import write_program
+from conftest import process_alive, write_program
 
 SAID = pathlib.Path(__file__).parents[1] / "data" / "actionlint.json"
 PATH = ".github/workflows/t.yml"
@@ -217,3 +219,25 @@ def test_without_shellcheck_it_is_told_not_to_ask_it(tmp_path):
     program = write_program(tmp_path, "actionlint", ASKED % {"asked": str(asked)})
     workflow_checks.check(program, None, tmp_path, PATH, "on: push\n")
     assert "-shellcheck=" in json.loads(asked.read_text())["argv"]
+
+
+def test_of_a_folder_nobody_trusts_only_the_text_is_read(tmp_path):
+    asked = tmp_path / "asked.json"
+    program = write_program(tmp_path, "actionlint", ASKED.replace('"text"', '"folder": str(pathlib.Path.cwd()), "text"') % {"asked": str(asked)})
+    workflow_checks.check(program, "/usr/bin/shellcheck", None, PATH, "on: push\n")
+    seen = json.loads(asked.read_text())
+    assert "-shellcheck=" in seen["argv"] and "/usr/bin/shellcheck" not in seen["argv"]
+    assert not pathlib.Path(seen["folder"]).exists()  # an empty one, gone since
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="there, what it starts is in its job")
+def test_what_it_started_ends_with_the_time_it_has(tmp_path, monkeypatch):
+    kept = tmp_path / "pid"
+    program = write_program(tmp_path, "actionlint", f"import pathlib, subprocess, time\npathlib.Path({str(kept)!r}).write_text(str(subprocess.Popen(['sleep', '60']).pid))\ntime.sleep(60)\n")
+    monkeypatch.setattr(workflow_checks, "_SECONDS", 1.5)
+    with pytest.raises(subprocess.TimeoutExpired):
+        workflow_checks.check(program, None, tmp_path, PATH, "on: push\n")
+    until = time.monotonic() + 5
+    while process_alive(int(kept.read_text())) and time.monotonic() < until:
+        time.sleep(0.02)
+    assert not process_alive(int(kept.read_text()))

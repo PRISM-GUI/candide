@@ -288,6 +288,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Only the files directly in `.github/workflows` are read: those of another CI (GitLab's, Jenkins'), and the `action.yml` of a composite
   action, are not checked.
 - Tried with actionlint 1.7.12 on Linux only: on 43 workflows of real projects.
+- In a folder that is not trusted only the workflow's own text is checked: neither the scripts of its steps nor the project's own actions.
 - A workflow over 1 MB is not checked, and a project with more than 200 of them has only the first 200 read; nothing says so.
 
 ## History and monitor

@@ -16,6 +16,7 @@ from candide.core.facts import Fact
 from candide.core.files import is_own_file, project_text
 from candide.core.location import Location, Position, Range
 from candide.core.spelling import NoProgram
+from candide.core.trust import Trust
 
 _LOGGER = logging.getLogger(__name__)
 SOURCE = "actionlint"
@@ -180,7 +181,8 @@ class WorkflowsPlugin:
 
     def _asked(self, path: str, text: str) -> list[workflow_checks.Mistake]:
         found = self._program_or_raise()
-        return workflow_checks.check(found, workflow_checks.shellcheck(self._core.workspace.root), self._core.workspace.root, path, text)
+        root = self._core.workspace.root
+        return workflow_checks.check(found, workflow_checks.shellcheck(root), root if Trust().trusts(root) else None, path, text)
 
     def _program(self) -> str | None:
         return workflow_checks.program(self._core.workspace.root)
