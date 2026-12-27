@@ -64,6 +64,12 @@ def test_the_rest_of_the_extra_comes_with_a_package_of_it(tmp_path):
     ("pyyaml jinja2", ("pyyaml", "jinja2")),
     ("--upgrade pyyaml jinja2>=3 && ./go", ("pyyaml", "jinja2>=3")),
     ("pyyaml ./own", ("pyyaml",)),
+    ("pyyaml -Ur requirements.txt", ("pyyaml",)),
+    ("pyyaml -r requirements.txt jinja2", ("pyyaml",)),
+    ("--progress-bar off pyyaml", ("pyyaml",)),
+    ("pyyaml requirements.txt", ("pyyaml",)),
+    ("pyyaml jinja2;echo hello", ("pyyaml",)),
+    ("pyyaml $MORE jinja2", ("pyyaml",)),
     ("pyyaml git+https://x.org/a.git", ("pyyaml",)),
     ("pyyaml " + " ".join(f"p{number}" for number in range(40)), ("pyyaml",)),
 ])

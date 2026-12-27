@@ -22,6 +22,8 @@ _NOT_FOUND = re.compile(r"No module named '([^'\n]{1,200})'")
 _MESON_LACKS = re.compile(r"ERROR: \S+ is missing modules: ([\w., ]{1,500})")
 _INSTALLS = re.compile(r"\bpip3?[ \t]+install[ \t]+(?P<words>[^\n]{1,2000})")
 _ENDS = re.compile(r"\s(?:&&|\|\|?|;|#)\s|;\s")  # what follows is another command
+_OF_THE_SHELL = re.compile(r"[;&|$`(){}\\]")
+_IS_A_FILE = re.compile(r"\.(?:txt|in|toml|cfg|py|whl|zip|gz|lock|ya?ml)$", re.IGNORECASE)
 _WITH_A_FILE = ("-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target")
 _A_FOLDER = ("-f", "--find-links")
 _HARMLESS = ("--no-index", "--upgrade", "-U", "--force-reinstall", "--no-deps", "--pre", "--quiet", "-q", "--verbose", "-v", "--user")
@@ -104,7 +106,7 @@ def _beside(packages: Collection[str], ci: list[str], elsewhere: Container[str])
     """The most that one `pip install` with all of `packages` installs, when all of it are packages of PyPI."""
     found: tuple[str, ...] = ()
     for command in itertools.chain.from_iterable(map(_commands, ci)):
-        asked = _packages_in(command)
+        asked = _all_packages_in(command)
         own = tuple(dict.fromkeys(map(_plain, asked)))
         if set(packages) <= set(own) and all(own) and len(own) <= _MOST_TOGETHER and not any(name_in(need) in elsewhere for need in asked):
             found = max(found, own, key=len)
@@ -243,6 +245,13 @@ def _installed_by(text: str) -> Iterator[str]:
 
 def _packages_in(words: str) -> list[str]:
     return [word for before, word in itertools.pairwise(["", *_words(words)]) if not word.startswith("-") and before not in (*_WITH_A_FILE, *_A_FOLDER)]
+
+
+def _all_packages_in(command: str) -> list[str]:
+    """None when a word of it may be anything else, as what an option takes: a package of PyPI may be named "requirements.txt" too."""
+    named = [word for word in _words(command) if word not in _HARMLESS]
+    doubtful = _OF_THE_SHELL.search(command) or any(word.startswith("-") or _IS_A_FILE.search(word) for word in named)
+    return [] if doubtful else named
 
 
 def _words(command: str) -> list[str]:
