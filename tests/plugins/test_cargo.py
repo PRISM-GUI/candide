@@ -265,6 +265,40 @@ def test_the_crate_that_maturin_builds(opened, tmp_path):
 
 
 @needs_cargo
+@pytest.mark.parametrize("beside", [{}, {"pyproject.toml": '[project]\nname = "x"\n'}, {"web/package.json": '{"scripts": {"build": "vite"}}', "Makefile": "all:\n"}])
+def test_a_crate_in_a_folder_of_a_project_that_nothing_else_builds(opened, tmp_path, beside):
+    core = opened(_moved_to(tmp_path, "native/core", beside))
+    assert build_system(core) == "cargo"
+    looked_at(core)
+    assert core.commands.run("cargo.tests")[0] == f"native/core/{WRITTEN[0]}"
+    assert core.server_settings["rust"]()["linkedProjects"] == [str(tmp_path / "native/core/Cargo.toml")]
+
+
+@pytest.mark.parametrize(
+    ("others", "system"),
+    [
+        ({"package.json": '{"scripts": {"build": "vite"}}'}, "node"),
+        ({"api/go.mod": "module x\n"}, "go"),
+        ({"Makefile": "all:\n\tcc a.c\n", "a.c": ""}, "make"),
+        ({"other/Cargo.toml": '[package]\nname = "other"\n'}, None),
+    ],
+)
+def test_what_else_builds_the_project_wins_over_a_crate_below(opened, tmp_path, others, system):
+    assert build_system(opened(_moved_to(tmp_path, "rust", others))) == system
+
+
+def _moved_to(root, folder, others):
+    make_project(root)
+    (root / folder).mkdir(parents=True)
+    for name in {name.split("/")[0] for name in FILES}:
+        (root / name).rename(root / folder / name)
+    for name, text in others.items():
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_text(text)
+    return root
+
+
+@needs_cargo
 def test_a_test_knows_its_program_once_built(opened, tmp_path):
     core = opened(make_project(tmp_path))
     looked_at(core)

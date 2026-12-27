@@ -13,9 +13,11 @@ import tomllib
 
 from candide.core import programs, rust_coverage, rustup
 from candide.core.ansi import OWN_COLOURS
+from candide.core.build_system import build_system
 from candide.core.rust_coverage import Counter
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
+from candide.plugins.below import folders_with
 from candide.plugins.build_model import BuildModel, Option, ReadText, Target, Test, TestResult
 from candide.plugins.cargo_messages import FORMAT, PROGRESS, Messages
 from candide.plugins.cargo_project import (
@@ -25,12 +27,14 @@ from candide.plugins.cargo_tests import OWN_HARNESS, doc_filter, doc_place, resu
 from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.coverage_model import Counted, from_lcov
 from candide.plugins.gcov_coverage import CHANNEL as COVERAGE_CHANNEL
+from candide.plugins.make import is_make_project
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.miri_rounds import MiriMessages, in_rounds
 from candide.plugins.toolchain import CHECK_SOURCE, ToolchainPlugin, ToolError, is_in
 
 _FILE = "Cargo.toml"
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml")  # one of them at the root builds the project
+_OTHERS_ABOVE = ("go.mod", "go.work", "package.json", "platformio.ini")  # and these, when the crate is in a folder below
 _PROFILE = "profile"
 _ENV = {"CARGO_TERM_COLOR": "always", "CARGO_TERM_PROGRESS_WHEN": "never"}
 _LOOKING_ENV = {"RUSTUP_AUTO_INSTALL": "0"}  # to look at a project downloads no toolchain
@@ -50,7 +54,7 @@ def _counted_by(counter: Counter, argv_of):
 
 def activate(core):
     root = core.workspace.root
-    manifest = manifest_of(root)
+    manifest = manifest_of(root) or _only_one_below(core)
     if manifest is None or any((root / other).is_file() for other in _OTHERS):
         return None
     return CargoPlugin(core, manifest).stop
@@ -66,6 +70,16 @@ def manifest_of(root: pathlib.Path) -> str | None:
         return manifest.relative_to(root).as_posix() if manifest.is_file() else None
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return None
+
+
+def _only_one_below(core) -> str | None:
+    """That of a crate or a workspace in a folder of a project that nothing else builds. simplify: of several, none: the user opens theirs."""
+    root = core.workspace.root
+    if any((root / file).is_file() for file in _OTHERS_ABOVE) or build_system(core) is not None or folders_with("go.mod", root):
+        return None
+    folders = folders_with(_FILE, root)
+    alone = [folder for folder in folders if not any(folder.startswith(f"{other}/") for other in folders)]
+    return f"{alone[0]}/{_FILE}" if len(alone) == 1 and not is_make_project(root, core.workspace.files()) else None
 
 
 class CargoBuild:
@@ -133,7 +147,8 @@ class CargoPlugin(ToolchainPlugin):
 
     def _for_the_analyzer(self) -> dict:
         self._given = self._chosen_for_the_analyzer()
-        return {"cargo": self._given}
+        elsewhere = {} if self.file == _FILE else {"linkedProjects": [str(self._root / self.file)]}  # it looks one folder below, no further
+        return {"cargo": self._given, **elsewhere}
 
     def _chosen_for_the_analyzer(self) -> dict:
         """Before cargo was asked, those the user chose last time."""
