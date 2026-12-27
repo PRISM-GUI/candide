@@ -167,6 +167,23 @@ def test_a_file_the_requirements_include_may_name_another_index_too(tmp_path):
     assert asked() == ()
 
 
+@pytest.mark.parametrize("name", ["../elsewhere.txt", "missing.txt", "https://own.example/all.txt", "${WHERE}/all.txt", "deps/first.txt"])
+def test_nothing_is_offered_when_an_included_file_is_not_read_or_names_another_index(tmp_path, name):
+    """Whatever the project declares beside, and however far the file is."""
+    root = tmp_path / "project"
+    (root / "deps").mkdir(parents=True)
+    _project(root)
+    (root / "uv.lock").write_text("version = 1\n")
+    (tmp_path / "elsewhere.txt").write_text("numpy\n")
+    (root / "deps" / "first.txt").write_text("-r second.in\n")
+    (root / "deps" / "second.in").write_text("--extra-index-url https://own.example/\n")
+    (root / "requirements.txt").write_text("ddt\n")
+    asked = lambda: of_pypi(root, root, read_project(root), ["ddt"])  # noqa: E731
+    assert asked() == ("ddt",)
+    (root / "requirements.txt").write_text(f"ddt\n-r {name}\n")
+    assert asked() == ()
+
+
 @pytest.mark.parametrize("more", ['[[tool.uv.index]]\nurl = "x"\n', '[tool.uv.sources]\nddt = {index = "x"}\n'])
 def test_what_the_folders_above_the_python_project_say_counts(tmp_path, more):
     below = tmp_path / "a" / "b"

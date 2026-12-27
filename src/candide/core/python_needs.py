@@ -86,16 +86,17 @@ def with_included(root: pathlib.Path, files: list[pathlib.Path], includes: re.Pa
     for file in found:  # it grows
         if len(found) >= _MOST_FILES:
             break
-        there = {pathlib.Path(os.path.normpath(file.parent / name)) for name in _included(file, includes)} - known
+        said = _read(file).decode("utf-8", errors="replace")
+        there = {pathlib.Path(os.path.normpath(file.parent / name)) for name in included(said, includes)} - known
         new = sorted(each for each in there if each.is_relative_to(root))[: _MOST_FILES - len(found)]
         found += new
         known.update(new)
     return found
 
 
-def _included(file: pathlib.Path, includes: re.Pattern) -> list[str]:
-    lines = map(str.strip, _read(file).decode("utf-8", errors="replace").splitlines())
-    return [said["file"] for line in lines if (said := includes.match(line))]
+def included(text: str, includes: re.Pattern = _INCLUDES) -> list[str]:
+    """The files a requirements file names, as it names them."""
+    return [said["file"] for line in text.splitlines() if (said := includes.match(line.strip()))]
 
 
 def _written_at(path: pathlib.Path) -> float:

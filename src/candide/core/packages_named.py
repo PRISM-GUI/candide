@@ -15,7 +15,7 @@ from collections.abc import Collection, Container, Iterable, Iterator
 
 from candide.core.files import read_regular
 from candide.core.python_env import PythonProject, pyproject_of
-from candide.core.python_needs import with_included
+from candide.core.python_needs import included
 from candide.core.python_packages import canonical, name_in, needs_named, requirement
 
 NO_MODULE = "ModuleNotFoundError"
@@ -166,10 +166,10 @@ def of_pypi(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, ne
 def _ci_of_pypi(root: pathlib.Path, folder: pathlib.Path, project: PythonProject) -> list[str] | None:
     """The files of the project's CI; None when its packages may come from another index than PyPI."""
     places = _places(root, folder)
-    ci, others = _texts(root, _CI), [_texts(place, _REQUIREMENTS) for place in places] + [_included_texts(folder, project)]
-    if ci is None or None in others or any(map(_has_its_own_index, places)) or sum(len(_INSTALLS.findall(text)) for text in ci) > _MOST_COMMANDS:
+    ci, others = _texts(root, _CI), _all_requirements(root, places)
+    if ci is None or others is None or any(map(_has_its_own_index, places)) or sum(len(_INSTALLS.findall(text)) for text in ci) > _MOST_COMMANDS:
         return None
-    texts = [*(_without_own_wheel(text, project.name) for text in ci), *itertools.chain.from_iterable(others)]
+    texts = [*(_without_own_wheel(text, project.name) for text in ci), *others]
     return None if _uses_another_index(texts) else ci
 
 
@@ -226,10 +226,20 @@ def _table(said: dict, name: str) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def _included_texts(folder: pathlib.Path, project: PythonProject) -> list[str] | None:
-    """Of the files its requirements files include, whatever their names."""
-    said = [folder / name for name in project.files]
-    return _read_all([file for file in with_included(folder, said) if file not in said])
+def _all_requirements(root: pathlib.Path, places: list[pathlib.Path]) -> list[str] | None:
+    """The requirements files of these folders and what they include; None when one is not read: it is elsewhere, on the web, or missing."""
+    waiting = list(dict.fromkeys(file for place in places for pattern in _REQUIREMENTS for file in sorted(place.glob(pattern)) if not file.is_dir()))
+    known, texts = set(waiting), []
+    while waiting:
+        file = waiting.pop()
+        said = _read_all([file]) if len(texts) < _MOST_FILES and file.is_relative_to(root) else None
+        if said is None:
+            return None
+        texts += said
+        there = {pathlib.Path(os.path.normpath(file.parent / name)) for name in included(said[0])} - known
+        known |= there
+        waiting += there
+    return texts
 
 
 def _texts(root: pathlib.Path, patterns: tuple[str, ...]) -> list[str] | None:
