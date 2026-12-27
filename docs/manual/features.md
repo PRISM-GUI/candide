@@ -454,7 +454,9 @@ The words above a request then read "With: dev", and a click on them lists the e
 The answer reads as JSON with its indentation, or as what it is when it is a picture; Headers and What was sent stand beside it, with what proves
 who asked hidden. A value nobody gives stops the request, and its name is said. A JetBrains script beside a request is not run.
 
-An agent sends one with `http.send`, and you are asked each time: the question says where it goes.
+A redirect to another server gets none of what may prove who asks, and no body: the answer is then the redirect itself.
+
+An agent sends one with `http.send`, and you are asked each time: the question says where it goes, what goes along, and which private values it uses.
 
 ## Jupyter notebooks
 

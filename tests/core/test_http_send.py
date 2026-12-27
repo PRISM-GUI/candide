@@ -91,14 +91,21 @@ def test_a_307_keeps_the_method_and_the_body():
 def test_a_redirect_to_another_server_does_not_carry_what_proves_who_asked():
     with Web() as first, Web() as second:
         first.away = second.url
-        sent = Sent("GET", f"{first.url}/to-other", (("Authorization", "Bearer secret"), ("Cookie", "a=1")), b"")
+        sent = Sent("GET", f"{first.url}/to-other", (("Authorization", "Bearer secret"), ("Cookie", "a=1"), ("X-Api-Key", "k"), ("Accept", "text/*")), b"")
         answer = Sending(sent).run()
         asked = second.last()
 
     assert first.last().headers["authorization"] == "Bearer secret"
     assert asked.path == "/echo"
-    assert "authorization" not in asked.headers and "cookie" not in asked.headers
+    assert not {"authorization", "cookie", "x-api-key"} & asked.headers.keys() and asked.headers["accept"] == "text/*"
     assert answer.address == f"{second.url}/echo"
+
+
+def test_a_body_is_not_sent_to_a_server_that_the_first_one_names():
+    with Web() as first, Web() as second:
+        first.away = second.url
+        answer = Sending(Sent("PUT", f"{first.url}/kept-away", (), b"mine")).run()
+    assert answer.status == 307 and not second.asked
 
 
 def test_a_loop_of_redirects_stops():

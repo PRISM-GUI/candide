@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import inspect
 
+from candide.core.commands import CALLER
 from candide.core.core import NO_WINDOW, Core, NoWindow
 from candide.ui.git_window import GitSide
 from candide.ui.menus import SHOW_MEMORY, STOP_ON_CHANGE
@@ -58,9 +59,8 @@ _MUTATING = frozenset(
     }
 )
 
-# A command that leaves this computer: the user is asked for it, also by an agent whose requests are approved by themselves.
-# There is no way to keep a command from the agents Candide starts: each of the core's is one of their tools.
-_ALWAYS_ASKS = frozenset({"window.send_request"})
+# What it sends is in the window by then, not in the question the user would answer.
+_USERS_ONLY = {"window.send_request": "http.send sends a request for an agent, and asks the user with its address"}
 
 # Each hands itself to the window's logic thread, and does not wait: what it does, and its doc.
 _POSTED = {
@@ -336,7 +336,7 @@ def register_window_commands(core: Core) -> None:
     if "window.stop" in {info.name for info in core.commands.list()}:
         return
     for name, (action, doc) in _POSTED.items():
-        core.commands.command(name, mutating=name in _MUTATING, always_asks=name in _ALWAYS_ASKS)(_posting(core, action, doc))
+        core.commands.command(name, mutating=name in _MUTATING)(_posting(core, action, doc, _USERS_ONLY.get(name, "")))
     for name, (method, owner, mutating) in _ANSWERING.items():
         core.commands.command(name, mutating=mutating)(_answering(core, method, owner))
     core.commands.command("window.stop")(_stopping(core))
@@ -344,8 +344,12 @@ def register_window_commands(core: Core) -> None:
         register_commands(core, lambda: core.window._symbols if core.window is not None else None)
 
 
-def _posting(core: Core, action, doc: str):
+def _posting(core: Core, action, doc: str, instead: str = ""):
+    """`instead`: what an agent uses, when this is for the user alone."""
+
     def run() -> str | None:
+        if instead and CALLER.get() is not None:
+            return instead
         window = core.window
         if window is None:
             return NO_WINDOW

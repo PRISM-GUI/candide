@@ -24,8 +24,8 @@ REDIRECTS = (301, 302, 303, 307, 308)
 _CONNECT = 10.0  # seconds to reach the server
 _QUIET = 60.0  # seconds without a byte before it is given up
 _AGENT = "Candide"
-# What proves who asks: it does not go on to another computer or port.
-_SECRET = ("authorization", "cookie", "proxy-authorization")
+# What may go on to another computer or port than the one asked: any other header may prove who asks (X-Api-Key).
+_HARMLESS = ("accept", "accept-language", "accept-encoding", "user-agent", "content-type")
 _OURS = ("content-length", "transfer-encoding")  # said from the bytes themselves
 _FOLDINGS = ("gzip", "deflate")  # what an answer may be packed with: one that names others would come back unreadable
 _JSON_WORD = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{},:]|[^\s\[\]{},:"]+')
@@ -61,8 +61,9 @@ class Answer:
 class Sending:
     """One request on its way: on a thread of its own, stopped from another."""
 
-    def __init__(self, sent: Sent):
-        self._sent = sent
+    def __init__(self, sent: Sent, stays: bool = False):
+        """`stays`: a redirect to another server is the answer, not followed."""
+        self._sent, self._stays = sent, stays
         self._lock = threading.Lock()
         self._stopped = False
         self._connection: http.client.HTTPConnection | None = None
@@ -78,12 +79,17 @@ class Sending:
         for hop in range(MOST_REDIRECTS + 1):
             parts = _split(address)
             status, reason, headers, body, cut, more = self._once(parts, sent)
-            if more is None:
+            following = _after(sent, parts, address, more, status) if more is not None else None
+            if following is None or self._ends_here(parts, *following):
                 return Answer(status, reason, headers, body, time.monotonic() - started, without_password(address), cut)
             if hop == MOST_REDIRECTS:
                 break
-            sent, address = _after(sent, parts, address, more, status)
+            sent, address = following
         raise HttpError(f"{_server(_split(address))} sends it on by more than {MOST_REDIRECTS} redirects")
+
+    def _ends_here(self, parts: urllib.parse.SplitResult, sent: Sent, address: str) -> bool:
+        """A body was written for the server that is asked, not for one it names."""
+        return (self._stays or bool(sent.body)) and _is_elsewhere(parts, urllib.parse.urlsplit(address))
 
     def stop(self) -> None:
         """Another thread: the socket is shut down and `run` raises HttpError("stopped")."""
@@ -258,19 +264,23 @@ def _basic(proof: str) -> str:
     return f"Basic {base64.b64encode(proof.encode('utf-8')).decode('ascii')}"
 
 
+def _is_elsewhere(one: urllib.parse.SplitResult, other: urllib.parse.SplitResult) -> bool:
+    return (one.scheme, _server(one).lower()) != (other.scheme, _server(other).lower())
+
+
 def _after(sent: Sent, parts: urllib.parse.SplitResult, here: str, more: str, status: int) -> tuple[Sent, str]:
     """What goes on to the address the answer names: a POST's 301, 302 and 303 become a GET without a body, and what proves
     who asks is not sent to another scheme, computer or port."""
     address = urllib.parse.urljoin(here, more).split("#")[0]
     following = urllib.parse.urlsplit(address)
-    elsewhere = (parts.scheme, _server(parts)) != (following.scheme, _server(following))
+    elsewhere = _is_elsewhere(parts, following)
     if not elsewhere and parts.username is not None and following.username is None:
         address = urllib.parse.urlunsplit(following._replace(netloc=parts.netloc))
     plain = status in (301, 302, 303) and sent.method not in ("GET", "HEAD")
     headers = tuple(
         (name, value)
         for name, value in sent.headers
-        if not (elsewhere and name.lower() in (*_SECRET, "host")) and not (plain and name.lower().startswith("content-"))
+        if not (elsewhere and name.lower() not in _HARMLESS) and not (plain and name.lower().startswith("content-"))
     )
     return Sent("GET" if plain else sent.method, address, headers, b"" if plain else sent.body), address
 

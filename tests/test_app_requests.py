@@ -190,3 +190,12 @@ def test_a_renamed_file_keeps_its_environment_and_its_requests(tmp_path):
         assert shown.side._chosen == {"web.http": "prod"}
         shown.send()
         shown.until(lambda: shown.look.said.value.startswith("200 OK"))
+
+
+def test_the_window_s_own_command_is_not_for_an_agent(tmp_path, as_agent):
+    with Web() as web, Shown(tmp_path, FILE.format(url=web.url)) as shown:
+        assert "http.send" in as_agent(shown.window.core, "window.send_request")
+        shown.window.core.commands.run("window.send_request")
+        shown.until(lambda: web.asked)
+        shown.until(lambda: shown.look.answer is not None)
+        assert len(web.asked) == 1

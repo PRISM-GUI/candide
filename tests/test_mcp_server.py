@@ -4,6 +4,7 @@ import threading
 
 import httpx2
 import pytest
+from fake_requests import Web
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -18,6 +19,7 @@ from candide.core.panels import Panels
 from candide.core.picture import Picture
 from candide.core.workspace import Workspace
 from candide.mcp_server import start_mcp, stop_mcp
+from candide.plugins import http_requests
 
 pytestmark = pytest.mark.timeout(30)
 
@@ -189,6 +191,32 @@ def test_mutating_command_runs_when_approved(tmp_path):
     finally:
         stop_mcp(url)
         core.facts.close()
+
+
+def test_an_approved_web_request_is_sent_only_as_the_user_read_it(tmp_path):
+    changes = []
+
+    def approve(info, arguments):
+        assert info.shown(arguments)["sends"] == f"GET {web.url}/missions"
+        for change in changes:
+            change()
+        return True
+
+    with Web() as web:
+        (tmp_path / "api.http").write_text(f"GET {web.url}/missions\n")
+        core = _core(tmp_path)
+        http_requests.activate(core)
+        url, token = start_mcp(core, approve=approve, caller=1)
+        try:
+            asked = {"path": "api.http", "line": 1}
+            assert _text(_call(url, token, "http.send", asked)).startswith("200 OK")
+            changes.append(lambda: (tmp_path / "api.http").write_text(f"GET {web.url}/echo\n"))
+            refused = _call(url, token, "http.send", asked)
+            assert refused.is_error and "ask again" in _text(refused)
+            assert len(web.asked) == 1
+        finally:
+            stop_mcp(url)
+            core.facts.close()
 
 
 def test_mutating_command_refused_when_denied(tmp_path):

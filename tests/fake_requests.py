@@ -91,6 +91,8 @@ class Web:
             return 307, [("Location", "/echo")], b""
         if path == "/to-other":
             return 302, [("Location", f"{self.away}/echo")], b""
+        if path == "/kept-away":
+            return 307, [("Location", f"{self.away}/echo")], b""
         if path == "/loop":
             return 302, [("Location", "/loop")], b""
         if path == "/gzip":

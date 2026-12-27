@@ -1,6 +1,7 @@
 """The requests of an `.http` file as a plugin: the environments they may be sent with, the file a body may come from,
 and what an agent is told of an answer."""
 
+import contextvars
 import json
 import os
 
@@ -159,21 +160,63 @@ def test_a_request_is_known_by_the_line_it_is_at(tmp_path):
     assert [(each.title, each.line) for each in core.http.read("api.http", text).requests] == [("One", 1), ("Two", 4)]
 
 
-def test_the_user_reads_where_an_agent_s_request_goes_and_it_is_that_one_which_is_sent(tmp_path):
-    with Web() as web:
-        text = f"@token = secret\n### Add\nPOST {web.url}/echo?key={{{{token}}}}\n\n{{\"id\": \"{{{{$uuid}}}}\"}}\n"
-        core = opened(tmp_path, {"api.http": text})
-        info = next(each for each in core.commands.list() if each.name == "http.send")
-        asked = {"path": "api.http", "line": 3}
+def _asked(core, **arguments) -> dict:
+    return next(each for each in core.commands.list() if each.name == "http.send").shown(arguments)
 
-        assert info.shown(asked) == {**asked, "sends": f"POST {web.url}/echo"}
-        assert core.commands.run("http.send", **asked).startswith("200 OK")
-        info.shown(asked)
-        (core.workspace.root / "api.http").write_text(text.replace("/echo", "/missions"))
-        with pytest.raises(HttpError, match="has changed since the user was asked"):
-            core.commands.run("http.send", **asked)
+
+def test_the_user_reads_where_an_agent_s_request_goes_and_it_is_that_one_which_is_sent(tmp_path, as_agent):
+    with Web() as web:
+        text = f"@at = {web.url}\n### Add\nPOST {{{{at}}}}/echo?key={{{{token}}}}\nX-Key: {{{{ token }}}}\n\n{{\"id\": \"{{{{$uuid}}}}\"}}\n"
+        core = opened(tmp_path, {"api.http": text, "http-client.private.env.json": '{"dev": {"token": "secret", "other": 1}}'})
+        asked = {"path": "api.http", "line": 3, "environment": "dev"}
+
+        said = _asked(core, **asked)
+        assert said["sends"] == f"POST {web.url}/echo"
+        assert said["along"] == "a query; the headers X-Key; a body of 46 bytes; token of http-client.private.env.json"
+        assert "secret" not in str(said)
+        assert as_agent(core, "http.send", **asked).startswith("200 OK")
+        with pytest.raises(HttpError, match="not the one the user was asked about"):
+            as_agent(core, "http.send", **asked)  # nobody was asked again
         assert len(web.asked) == 1
-        assert "no request at line 1" in info.shown({"path": "api.http", "line": 1})["sends"]
+
+
+def test_what_changed_since_the_question_is_not_sent_even_when_another_call_asked_about_it(tmp_path, as_agent):
+    with Web() as web:
+        core = opened(tmp_path, {"api.http": f"POST {web.url}/echo\n\nfine\n"})
+        asked = {"path": "api.http", "line": 1}
+        first = contextvars.copy_context()  # as two calls of an agent are
+        first.run(_asked, core, **asked)
+        (core.workspace.root / "api.http").write_text(f"POST {web.url}/echo\n\nother\n")
+        contextvars.copy_context().run(_asked, core, **asked)
+
+        with pytest.raises(HttpError, match="ask again"):
+            first.run(as_agent, core, "http.send", **asked)
+        assert not web.asked
+
+
+def test_a_question_that_could_not_be_put_sends_nothing(tmp_path, as_agent):
+    with Web() as web:
+        core = opened(tmp_path, {"api.http": f"GET {web.url}/missions?a={{{{none}}}}\n"})
+        assert _asked(core, path="api.http", line=1)["sends"] == "nothing: No value for {{none}}"
+        (core.workspace.root / "api.http").write_text(f"GET {web.url}/missions\n")
+        with pytest.raises(HttpError, match="ask again"):
+            as_agent(core, "http.send", path="api.http", line=1)
+        assert not web.asked
+
+
+def test_an_agent_is_told_of_a_redirect_to_another_server_and_does_not_follow_it(tmp_path, as_agent):
+    with Web() as web, Web() as other:
+        web.away = other.url
+        core = opened(tmp_path, {"api.http": f"GET {web.url}/to-other\n"})
+        _asked(core, path="api.http", line=1)
+        said = as_agent(core, "http.send", path="api.http", line=1)
+        assert said.startswith("302") and f"Location: {other.url}/echo" in said and not other.asked
+
+
+def test_the_file_of_secrets_is_no_body(tmp_path):
+    core = opened(tmp_path, {"api.http": "POST http://127.0.0.1:9/\n\n< ./http-client.private.env.json\n", "http-client.private.env.json": "{}"})
+    with pytest.raises(HttpError, match="holds secrets"):
+        core.commands.run("http.send", path="api.http", line=1)
 
 
 def test_an_environment_that_is_not_there_is_named(tmp_path):
