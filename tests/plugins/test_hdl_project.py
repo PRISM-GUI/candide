@@ -126,7 +126,7 @@ def test_ghdl_errors_have_their_place(tmp_path):
         tmp_path, 'src/x.vhd:12:16:error: no declaration for "x"', "  led <= x;", "         ^",
         "src/x.vhd:3:1:warning: unit is not used [-Wunused]", "/opt/suite/libexec/ghdl:error: cannot find entity tip",
     )
-    assert facts == [("src/x.vhd", 11, 15, "error", 'no declaration for "x"'), ("src/x.vhd", 2, 0, "warning", "unit is not used [-Wunused]")]
+    assert facts == [("src/x.vhd", 11, 15, "error", 'no declaration for "x"'), ("src/x.vhd", 2, 0, "warning", "unit is not used")]
     assert said.placeless == ("cannot find entity tip",)
     assert said.failed_at is None
 
