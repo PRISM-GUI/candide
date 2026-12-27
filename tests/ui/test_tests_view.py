@@ -74,7 +74,7 @@ def test_the_clipboard_gets_every_failure_of_a_row():
 
 def test_flat_names_are_shown_whole_one_row_each():
     tree = TestsTree()
-    tree.show({id: Test(id, "", result="OK") for id in ("b/c", "a::b")}, flat=True)
+    tree.show({id: Test(id, "", result="OK") for id in ("b/c", "a::b")}, flat={"b/c", "a::b"})
     rows = [tree.root_at(index) for index in range(tree.root_count())]
     assert [tree.label(row) for row in rows] == ["a::b", "b/c"]
     assert [tree.note(row) for row in rows] == ["", ""] and not any(map(tree.has_children, rows))
@@ -88,14 +88,23 @@ def test_the_summary():
 def test_the_tests_of_a_build_are_under_their_suites_the_others_after():
     tree, tests = TestsTree(), dict([_test("walk", "FAIL"), _test("add"), _test("run"), _test("zero")])
     suites = {"walk": "slow", "run": "slow", "zero": "fast/er"}
-    tree.show(tests, flat=True, suites=suites)
+    tree.show(tests, flat=tests, suites=suites)
     assert _rows(tree) == {
         ("fast/er", "", "added"): {("zero", "", "added"): {}},
         ("slow", "1 failed, 1 passed", "error"): {("run", "", "added"): {}, ("walk", "", "error"): {}},
         ("add", "", "added"): {},
     }
-    tree.show(tests, True, flat=True, suites=suites)  # the failed ones alone: a suite still runs whole
+    tree.show(tests, True, flat=tests, suites=suites)  # the failed ones alone: a suite still runs whole
     assert tree.names_of(tree.key_of(tree.root_at(0))) == ["walk", "run"] and tree.names_of("add") == ["add"]
+
+
+def test_the_tests_of_a_build_and_those_of_files_show_together():
+    tree, build = TestsTree(), dict([_test("t/run", ""), _test("walk")])
+    tree.show({**build, **dict([_test("t/test_a.py::test_z")])}, flat=build, suites={"walk": "slow"})
+    assert _rows(tree) == {
+        ("slow", "", "added"): {("walk", "", "added"): {}}, ("t/run", "", "muted"): {},
+        ("test_a.py", "t", "added"): {("test_z", "", "added"): {}},
+    }
 
 
 def test_suites_are_told_when_they_tell_tests_apart(tmp_path):

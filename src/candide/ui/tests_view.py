@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 
 from prism import icons
 
@@ -46,18 +46,20 @@ class TestsTree:
         self._ids: dict[str, int] = {}
         self._keys: list[str] = []
         self._levels: Callable[[str], list[str]] = parts
+        self._flat: Collection[str] = ()  # the keys that are shown as they are
         self._names: dict[str, list[str]] = {}  # the tests of a suite, by its key
 
-    def show(self, tests: Tests, failed_only: bool = False, *, flat: bool = False, suites: Mapping[str, str] | None = None) -> None:
-        """`flat`: one row a test, whatever its name (Meson's), under its suite if it has one."""
+    def show(self, tests: Tests, failed_only: bool = False, *, flat: Collection[str] = (), suites: Mapping[str, str] | None = None) -> None:
+        """`flat`: those that are one row, whatever their name (Meson's), under their suite if they have one."""
         suites = suites or {}
-        self._levels = (lambda id: [SUITE + suites[id], id] if id in suites else [id]) if flat else parts
+        self._levels = lambda id: ([SUITE + suites[id], id] if id in suites else [id]) if id in flat else parts(id)
+        self._flat = {*flat, *(SUITE + suite for suite in suites.values())}
         self._names = {}
         for id, suite in suites.items():
             self._names.setdefault(SUITE + suite, []).append(id)
         shown = {id: test for id, test in tests.items() if test.bad or not failed_only}
         self._tests, self._children, self._under, self._above = shown, {"": []}, {}, {}
-        for test in sorted(shown.values(), key=lambda test: (flat and test.id not in suites, self._levels(test.id)[0], test.line)):
+        for test in sorted(shown.values(), key=lambda test: (test.id not in flat, test.id not in suites, self._levels(test.id)[0], test.line)):
             above = ""
             for key in self._levels(test.id):
                 if key not in self._under:
@@ -120,7 +122,7 @@ class TestsTree:
 
     def label(self, node: int) -> str:
         levels = self._levels(self._keys[node])
-        if self._levels is not parts:
+        if self._keys[node] in self._flat:
             return levels[-1].removeprefix(SUITE)
         if len(levels) == 1:
             return levels[0] if levels[0].endswith(")") else pathlib.PurePosixPath(levels[0]).name  # "prove fifo (rtl/fifo.vhd)" is no path
@@ -132,7 +134,7 @@ class TestsTree:
         if not self._children.get(key):
             (test,) = tests or (None,)
             return "" if test is None else _first_line(test.message) or _seconds(test.seconds)
-        folder = str(pathlib.PurePosixPath(key).parent) if self.is_file(node) and self._levels is parts else "."
+        folder = str(pathlib.PurePosixPath(key).parent) if self.is_file(node) and key not in self._flat else "."
         said = [counts(tests) if any(test.bad for test in tests) else "", "" if folder == "." else folder]
         return "  ".join(filter(None, said))
 

@@ -7,18 +7,28 @@ Runs in the project's Python, whatever it has: only the standard library and pyt
 import json
 import os
 import re
+import sys
 
 import pytest
 
 REPORT = "CANDIDE_PYTEST_REPORT"
 ONE_PROCESS = "CANDIDE_PYTEST_ONE_PROCESS"  # a debugger follows this process only
 REPEAT = "CANDIDE_PYTEST_REPEAT"  # as many times at most, until a test fails
+FIRST = "CANDIDE_PYTEST_FIRST"  # what the build makes: before the sources of the same package, in the folder pytest runs in
 _MAX_MESSAGE = 2000
 _COLOURS = re.compile(r"\x1b\[[0-9;]*m")
 _PLACES = (
     re.compile(r"^(\S.*?):(\d+): in ", re.M),
     re.compile(r'^(?:E\s+)?\s*File "(.+?)", line (\d+)', re.M),
 )
+
+
+def _import_what_is_built():
+    built = [folder for folder in os.environ.get(FIRST, "").split(os.pathsep) if folder]
+    sys.path[:] = [*built, *(folder for folder in sys.path if folder not in built)]
+
+
+_import_what_is_built()
 
 
 def pytest_load_initial_conftests(early_config, args):
@@ -28,6 +38,7 @@ def pytest_load_initial_conftests(early_config, args):
 
 
 def pytest_configure(config):
+    _import_what_is_built()  # a conftest.py beside the package put its folder first
     path = os.environ.get(REPORT)
     # An xdist worker says nothing: the process that started it hears every result.
     if path and not hasattr(config, "workerinput"):

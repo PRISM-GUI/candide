@@ -86,6 +86,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - A build that runs out of memory says so, and one click builds again with fewer files at once.
 - In a container, "As the free memory allows" and the Monitor count the memory and the processors the container has, not the whole machine's.
 - CMake with Makefiles no longer compiles every file at the same time: as many as there are processors.
+- **A Python package built by Meson or CMake** shows its pytest tests beside those of the build. They run on what was just built, without installing the package.
 - The Python environment of a package that Meson or CMake builds has what builds it too, a generator of bindings say, so that the Meson and CMake panels can
   build it. A program that the build does not find is named with the command that installs it.
 - A build that fails because a Python package is missing offers to install it, or to use the project's environment when CMake was set up with another Python.

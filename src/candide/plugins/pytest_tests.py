@@ -18,6 +18,7 @@ from candide.core.ansi import OWN_COLOURS
 from candide.core.build_system import WITH_TESTS, build_system
 from candide.core.core import Core
 from candide.core.facts import Fact
+from candide.core.files import read_regular
 from candide.core.python_env import pyproject_of
 from candide.core.python_folder import python_folder
 from candide.core.trust import Trust
@@ -35,6 +36,9 @@ from candide.plugins.run import python_env
 CHANNEL = "tests"
 COVERAGE_SOURCE = "pytest.coverage"
 FIND_CHANNEL = "tests.find"  # in no panel: thousands of names
+_PYTEST_SECTION = re.compile(r"^\[(?:tool:)?pytest\]", re.MULTILINE)
+_MOST_BYTES = 1_000_000
+_FIRST = "CANDIDE_PYTEST_FIRST"
 _REPORTER = pathlib.Path(__file__).parent.parent / "pytest_reporter"
 _TEST_FILE = re.compile(r"(test_.*|.*_test|conftest)\.py")
 _HOLDS_TESTS = re.compile(r"(test_.*|.*_test)\.py")
@@ -351,7 +355,8 @@ def reporter_env(core: Core) -> dict[str, str]:
         python_env(core).get("PYTHONPATH") or os.environ.get("PYTHONPATH", ""),
         str(_REPORTER),
     ]
-    return {"PYTHONPATH": os.pathsep.join(filter(None, paths))}
+    built = python_env(core).get("PYTHONPATH", "")
+    return {"PYTHONPATH": os.pathsep.join(filter(None, paths)), **({_FIRST: built} if built else {})}
 
 
 def _env(core: Core, report: pathlib.Path) -> dict[str, str | None]:
@@ -404,6 +409,21 @@ def _told(test: Test) -> str:
 def refuse_option(id: str) -> None:
     if id.startswith("-"):
         raise ValueError(f"{id!r} is an option, not a test")
+
+
+def is_configured(root: pathlib.Path) -> bool:
+    """The project says how pytest runs here."""
+    folder = python_folder(root)
+    if (folder / "pytest.ini").is_file() or "pytest" in pyproject_of(folder).get("tool", {}):
+        return True
+    return any(_PYTEST_SECTION.search(_text(folder / name)) for name in ("setup.cfg", "tox.ini"))
+
+
+def _text(path: pathlib.Path) -> str:
+    try:
+        return read_regular(path, _MOST_BYTES, allow_symlink=False).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def has_tests(root: pathlib.Path, files: list[str]) -> bool:

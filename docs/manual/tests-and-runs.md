@@ -4,6 +4,8 @@
 
 A project with pytest files has a Tests panel; so has one of Meson, CMake, Make, Cargo, Go or Node, with the tests of its build. "Run all" runs them with the project's own Python
 (its virtualenv, else the one Candide runs on, which needs pytest); results show while they come.
+A Meson or CMake project that says how its pytest runs (`[tool.pytest.ini_options]`, `pytest.ini`) shows both kinds, unless the build runs pytest itself.
+Its Python tests import the modules the build just made: the project is built before they run, and is not to be installed.
 "Find" lists the tests without running them. The arrow on a row runs a file, a class or one test;
 a double-click goes to the line that failed; a right-click debugs it. "Run > Run Test at Cursor"
 (Ctrl+Alt+T) runs the one you are writing. The failures are in the Problems panel too, and agents

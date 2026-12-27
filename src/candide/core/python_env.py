@@ -88,13 +88,16 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
     declared = isinstance(table, dict)
     system = said.get("build-system")
     backend = str(system.get("build-backend", "")) if isinstance(system, dict) else ""
+    builders = _builders(system.get("requires"), backend == _REBUILDS) if backend.startswith(_BUILD_FOLDERS) else ()
+    if _taken_elsewhere(root, builders):  # uv follows these sources only when it builds the project by itself
+        builders = ()
     return PythonProject(
         by_uv=declared and (root / "uv.lock").is_file(),
         package=setup or bool(backend),
         declared=declared,
         compiles=backend.startswith(_COMPILES),
-        builders=_builders(system.get("requires"), backend == _REBUILDS) if backend.startswith(_BUILD_FOLDERS) else (),
-        rebuilds=backend == _REBUILDS,
+        builders=builders,
+        rebuilds=backend == _REBUILDS and bool(builders),
         name=_name(table) if declared else "",
         extras=_names(table.get("optional-dependencies")) if declared else (),
         groups=_names(said.get("dependency-groups")),
@@ -105,6 +108,23 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
 def _builders(requires: object, with_ninja: bool) -> tuple[str, ...]:
     said = [str(each) for each in requires] if isinstance(requires, list) else []
     return (*filter(_REQUIREMENT.fullmatch, said), *(["ninja"] if with_ninja and shutil.which("ninja") is None else []))
+
+
+def _taken_elsewhere(root: pathlib.Path, builders: tuple[str, ...]) -> bool:
+    """Whether [tool.uv.sources], here or in a folder above, says where one of `builders` comes from: PyPI may have another of its name."""
+    named = {_plain_name(match[0]) for each in builders if (match := _NAME.match(each))}
+    return bool(named) and any(named.intersection(map(_plain_name, _uv_sources(folder))) for folder in (root, *root.parents))
+
+
+def _plain_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _uv_sources(folder: pathlib.Path) -> dict:
+    said: object = pyproject_of(folder)
+    for part in ("tool", "uv", "sources"):
+        said = said.get(part) if isinstance(said, dict) else None
+    return said if isinstance(said, dict) else {}
 
 
 def _name(table: dict) -> str:

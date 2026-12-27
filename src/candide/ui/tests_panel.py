@@ -1,23 +1,25 @@
 """The Tests panel: the project's tests with their last results, run from here or from the Run menu.
-Meson or CMake runs them in a project of theirs, unless its build folder declares none; else pytest does. Cargo's, Go's and
+Meson or CMake runs them in a project of theirs, unless its build folder declares none; else pytest does. Both show when the project
+says how its pytest runs, and the build does not run it. Cargo's, Go's and
 Node's show with pytest's: a Python package written in Rust has both. The runs go through the window's build worker, one at a time; results are posted back."""
 
 from __future__ import annotations
 
 import shlex
+from collections.abc import Callable
 
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import COMPILED, COUNT_LINES, SET_UP, TOOLCHAINS
 from candide.core.trust import Trust
 from candide.core.wrapping import wraps
-from candide.plugins.build_model import BuildModel
+from candide.plugins.build_model import BuildModel, python_modules, runs_pytest
 from candide.plugins import cargo_tests, go_tests, node_tests
 from candide.plugins.cargo_tests import doc_place
 from candide.plugins.compiler_output import shown
 from candide.plugins.hdl_cocotb import are_tests
 from candide.plugins.hdl_project import FILE as FPGA_FILE
 from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of, under, written_at
-from candide.plugins.pytest_tests import CHANNEL
+from candide.plugins.pytest_tests import CHANNEL, is_configured
 from candide.plugins.run import language_of_build
 from candide.ui import panel_icons
 from candide.ui.meson_tests import TIMED_OUT, as_tests, suites_of
@@ -67,6 +69,7 @@ class TestsSide:
         self._wanted_again = False  # a file was saved while tests ran
         self._looking = False  # pytest is asked for the tests, none runs
         self._looked = False  # by itself, when the panel was first shown
+        self._configured = by_pytest and system in SET_UP and is_configured(window.core.workspace.root)
         self._unfolded: set[int] = set()  # groups opened for a failure: the user may fold them again
         source = window.tests_source
         source.run, source.open = lambda key: self.run([key]), self._open
@@ -99,6 +102,8 @@ class TestsSide:
 
     def _panels_shown(self, names: list[str]) -> None:
         """The first look at the panel finds pytest's tests: that runs the project's code, so in a trusted folder only."""
+        if self._has_both and not self._is_built:
+            return
         if self._looked or PANEL not in names or _PYTEST not in self._runners() or self._is_running() or self.w.core.tests.known():
             return
         self._looked = True
@@ -142,6 +147,7 @@ class TestsSide:
         self._model = model
         self._simulates = self._system == "fpga" and model is not None and self._has_simulations([test.path for test in model.tests if test.path])
         self.refresh()
+        self._panels_shown(self.w.layout.shown)
 
     def _has_simulations(self, paths: list[str]) -> bool:
         """That pytest does not run: it does those of designs in Python."""
@@ -153,7 +159,17 @@ class TestsSide:
         only_found = self._system == "fpga" and not self._simulates and not (self.w.core.workspace.root / FPGA_FILE).is_file()  # among a Python project's own tests
         if self._system is None or ((declares_none or only_found) and self._pytest):
             return (_PYTEST,)
-        return (_BUILD, _PYTEST) if (self._system in _FROM_SOURCES or self._simulates) and self._pytest else (_BUILD,)
+        return (_BUILD, _PYTEST) if (self._system in _FROM_SOURCES or self._simulates or self._has_both) and self._pytest else (_BUILD,)
+
+    @property
+    def _has_both(self) -> bool:
+        """The build's tests, and pytest's that the build does not run."""
+        return self._configured and (self._model is None or not runs_pytest(self._model))
+
+    @property
+    def _is_built(self) -> bool:
+        """The modules that pytest's tests import, those the build makes."""
+        return self._model is not None and all(module.is_file() for module in python_modules(self._model))
 
     def _tests_of(self, runner: str) -> Tests:
         return self._build_tests if runner == _BUILD else self.w.core.tests.known()
@@ -222,7 +238,7 @@ class TestsSide:
             self._note_passed(runner)
         w.tests_by_pytest.value = _PYTEST in runners
         w.tests_counted.value = _PYTEST in runners or self._system in COUNT_LINES
-        w.tests_source.show(tests, w.tests_failed_only.value, flat=runners == (_BUILD,) and self._system not in _FROM_SOURCES, suites=suites_of(self._model))
+        w.tests_source.show(tests, w.tests_failed_only.value, flat=self._build_tests if (runners == (_BUILD,) or self._has_both) and self._system not in _FROM_SOURCES else (), suites=suites_of(self._model))
         w.tests_rows.refresh()
         failed = set(w.tests_source.failed_groups())
         if failed - self._unfolded:
@@ -234,10 +250,15 @@ class TestsSide:
         """`ids`: tests, files or groups of them; all of them without. `how`: `repeat` or `time_limit`, for who has them."""
         self._last = ids
         ids = None if ids is None else [name for id in ids for name in self.w.tests_source.names_of(id)]
-        for runner in self._runners():
-            chosen = None if ids is None else [id for id in ids if self._by_build(id) == (runner == _BUILD)]
-            if chosen == []:
-                continue
+        asked = {runner: None if ids is None else [id for id in ids if self._by_build(id) == (runner == _BUILD)] for runner in self._runners()}
+        asked = {runner: chosen for runner, chosen in asked.items() if chosen != []}
+        if self._has_both and self._model is not None and _PYTEST in asked:  # `meson test` makes only what its own tests need
+            self._start(f"{self._system}.build", then=lambda: self._run_asked(asked, how))
+        else:
+            self._run_asked(asked, how)
+
+    def _run_asked(self, asked: dict[str, list[str] | None], how: dict[str, object]) -> None:
+        for runner, chosen in asked.items():
             coverage = {"coverage": self.w.tests_coverage.value} if runner == _PYTEST or self._system in COUNT_LINES else {}
             if runner == _BUILD:
                 self._run_built(chosen, coverage | how)
@@ -286,19 +307,22 @@ class TestsSide:
             return
         self.w._debug.start(self.w.core.languages.get("python"), "debug.test", {"id": id})
 
-    def _start(self, command: str, **arguments) -> None:
+    def _start(self, command: str, then: Callable[[], None] = lambda: None, **arguments) -> None:
+        """`then`: once it worked."""
         self._running += 1
         self._looking = command == "tests.find"
         self._show_running()
         future = self.w._run_command(command, worker=self.w.core.builder, **arguments)
-        again = lambda: self._start(command, **arguments)  # noqa: E731
-        future.add_done_callback(lambda done: self.w._post(lambda: self._ended(done, again)))
+        again = lambda: self._start(command, then, **arguments)  # noqa: E731
+        future.add_done_callback(lambda done: self.w._post(lambda: self._ended(done, again, then)))
 
-    def _ended(self, done, again) -> None:
+    def _ended(self, done, again, then) -> None:
         self._running -= 1
         self._looking = False
         self._show_running()
         result = None if done.cancelled() or done.exception() else done.result()
+        if getattr(result, "exit_code", 1) == 0:
+            then()
         if self.w._python is not None and (missing := getattr(result, "missing", "")):
             self.w._python.offer_package(missing, again)
         if getattr(result, "out_of_memory", False):
@@ -319,10 +343,11 @@ class TestsSide:
 
     def _at_caret(self) -> str | None:
         runners = self._runners()
-        if _BUILD in runners and self._system not in _FROM_SOURCES:
+        here = self.w._caret_line()
+        by_pytest = _PYTEST in runners and here is not None and here[0].endswith(".py")
+        if _BUILD in runners and self._system not in _FROM_SOURCES and not by_pytest:
             self.w.status.value = _NO_PLACE
             return None
-        here = self.w._caret_line()
         id = None if here is None else self.written_at(*here) or at_line(self._known().values(), *here)
         if id is None:
             more = ": \u201cFind\u201d in the Tests panel looks for new ones" if _PYTEST in runners else ""

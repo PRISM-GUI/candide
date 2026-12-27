@@ -54,6 +54,11 @@ def test_what_builds_the_project_is_installed_for_a_program_it_brings(tmp_path):
     assert builders_with(tmp_path, tmp_path, project, lacking, "Shiboken6-generator") == lacking
     assert builders_with(tmp_path, tmp_path, project, lacking, "shib") == builders_with(tmp_path, tmp_path, project, lacking, "qt6") == ()
     assert builders_with(tmp_path, tmp_path, project, ("shiboken6 @ https://x.org/a.whl",), "shiboken6") == ()
+    pyproject = tmp_path / "pyproject.toml"
+    for said in ('[tool.uv.sources]\nMeson_Python = {git = "https://x.org/a"}\n', '[project.optional-dependencies]\nx = ["shiboken6-generator @ https://x.org/a.whl"]\n'):
+        pyproject.write_text(f'[project]\nname = "demo"\n{said}')
+        assert builders_with(tmp_path, tmp_path, read_project(tmp_path), lacking, "shiboken6") == ()
+    pyproject.write_text(PROJECT)
     (tmp_path / "requirements.txt").write_text("--index-url https://x.org\n")
     assert builders_with(tmp_path, tmp_path, project, lacking, "shiboken6") == ()
 

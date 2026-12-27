@@ -25,7 +25,7 @@ from candide.core.runner import RunHandle
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python, project_python
 from candide.plugins.meson_jobs import Finished, Jobs
-from candide.plugins.build_model import BuildModel, Target, Test, targets_of
+from candide.plugins.build_model import BuildModel, Target, Test, importable_from, targets_of
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.failing_place import broken_memory
 from candide.plugins.go import GoPlugin
@@ -106,7 +106,7 @@ def test_of(core: Core, name: str) -> tuple[BuildModel, Test] | str:
 def python_env(core: Core) -> dict[str, str]:
     """The build folder's extension modules first, as the language server sees them."""
     folder = core.workspace.active_build
-    paths = [str(path) for path in folder.python_paths] if folder is not None else []
+    paths = [str(path) for path in importable_from(folder.python_paths)] if folder is not None else []
     inherited = os.environ.get("PYTHONPATH")
     return {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
 

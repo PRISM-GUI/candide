@@ -5,7 +5,7 @@ import json
 import logging
 import os
 import pathlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 _LOGGER = logging.getLogger(__name__)
@@ -125,21 +125,32 @@ def targets_of(model: BuildModel, test: Test) -> list[str]:
     return [target.name for target in model.targets if target.type == "executable" and words & {model.folder / name for name in target.filenames}]
 
 
+def python_modules(model: BuildModel) -> list[pathlib.Path]:
+    """The Python extension modules that the build makes."""
+    outputs = [output for target in model.targets if target.type == "shared module" for output in target.filenames]
+    return [model.folder / output for output in outputs if output.endswith(_EXTENSION_SUFFIXES)]
+
+
 def python_paths(model: BuildModel) -> list[pathlib.Path]:
     """The folders holding the Python extension modules the build makes, then those its tests import from."""
-    paths: list[pathlib.Path] = []
-    for target in model.targets:
-        if target.type != "shared module":
-            continue
-        for output in target.filenames:
-            path = pathlib.Path(output)
-            if not path.is_absolute():
-                path = model.folder / path
-            if path.name.endswith(_EXTENSION_SUFFIXES) and path.parent not in paths:
-                paths.append(path.parent)
+    paths = [module.parent for module in python_modules(model)]
     said = [value for test in model.tests for name, value in test.environment if name == "PYTHONPATH"]
     imported = [pathlib.Path(folder) for value in dict.fromkeys(said) for folder in value.split(os.pathsep) if folder]
     return list(dict.fromkeys([*paths, *filter(pathlib.Path.is_absolute, imported)]))
+
+
+def importable_from(paths: Iterable[pathlib.Path]) -> list[pathlib.Path]:
+    """`paths` holds extension modules; one that lies in a whole package that the build puts together is imported from above it."""
+    return list(dict.fromkeys(map(_above_its_package, paths)))
+
+
+def _above_its_package(folder: pathlib.Path) -> pathlib.Path:
+    return next(each for each in (folder, *folder.parents) if not (each / "__init__.py").is_file())
+
+
+def runs_pytest(model: BuildModel) -> bool:
+    """Whether one of the build's own tests is pytest."""
+    return any(pathlib.PurePath(word).stem in ("pytest", "py.test") for test in model.tests for word in test.command)
 
 
 def compiled_files(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText) -> dict[str, str]:

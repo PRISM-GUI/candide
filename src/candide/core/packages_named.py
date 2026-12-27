@@ -50,8 +50,8 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
     if ci is None:
         return {}
     wanted = {canonical(_CALLED.get(module, module)): module for module in modules}
-    needs = [*(need for _place, need in needs_named(folder, project)), *itertools.chain.from_iterable(map(_installed_by, ci))]
-    elsewhere = {name_in(need) for need in needs if "@" in need}.union([canonical(project.name)], *map(_sources, _places(root, folder)))
+    needs = _needs(folder, project, ci)
+    elsewhere = _from_elsewhere(root, folder, project, needs)
     found: dict[str, str] = {}
     for need in needs:
         name = name_in(need)
@@ -66,8 +66,21 @@ def builders_with(root: pathlib.Path, folder: pathlib.Path, project: PythonProje
     when one of these brings it, going by their names. () otherwise."""
     wanted = canonical(name)
     brings = [each for each in map(name_in, lacking) if each == wanted or each.startswith(f"{wanted}-")]
-    asked = tuple(map(_plain, lacking))
-    return asked if brings and all(asked) and _ci_of_pypi(root, folder, project) is not None else ()
+    asked, ci = tuple(map(_plain, lacking)), _ci_of_pypi(root, folder, project)
+    if not brings or not all(asked) or ci is None:
+        return ()
+    elsewhere = _from_elsewhere(root, folder, project, [*_needs(folder, project, ci), *project.builders])
+    return () if elsewhere.intersection(map(name_in, lacking)) else asked
+
+
+def _needs(folder: pathlib.Path, project: PythonProject, ci: list[str]) -> list[str]:
+    """Each line of the project's files and of its CI that names a package."""
+    return [*(need for _place, need in needs_named(folder, project)), *itertools.chain.from_iterable(map(_installed_by, ci))]
+
+
+def _from_elsewhere(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, needs: list[str]) -> set[str]:
+    """The packages that PyPI may have under the same name, and that are not the project's."""
+    return {name_in(need) for need in needs if "@" in need}.union([canonical(project.name)], *map(_sources, _places(root, folder)))
 
 
 def _places(root: pathlib.Path, folder: pathlib.Path) -> list[pathlib.Path]:

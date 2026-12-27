@@ -18,6 +18,7 @@ from candide.core.python_checks import CONFIGURATIONS, EVERYTHING, QUIET, is_a_g
 from candide.core.python_classes import subclasses
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, project_python
+from candide.plugins.build_model import importable_from
 from candide.plugins.hdl_cocotb import packages_of_the_tools
 from candide.plugins.hdl_project import VERILOG, VHDL, language_of
 from candide.plugins.lsp_language import (
@@ -103,7 +104,7 @@ def _settings(
     has_its_own = python != pathlib.Path(sys.executable)
     if has_its_own and Trust().trusts(core.workspace.root):
         settings.setdefault("python", {})["pythonPath"] = str(python)
-    built = folder.python_paths if folder is not None else []
+    built = importable_from(folder.python_paths) if folder is not None else []
     built = [*built, *(packages_of_the_tools(core.workspace.root) if _describes_hardware(core) else ())]
     paths = [str(path) for path in (*built, *(() if has_its_own else of_scripts))]
     for section in ("basedpyright", "python"):

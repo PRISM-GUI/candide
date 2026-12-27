@@ -84,6 +84,16 @@ def test_a_package_that_builds_itself_again_when_imported_keeps_its_builders(tmp
     ]
 
 
+def test_a_builder_that_comes_from_elsewhere_is_left_to_uv(tmp_path):
+    said = '\n[tool.uv.sources]\nMeson_Python = {git = "https://x.org/a"}\n'
+    into = ["uv", "pip", "install", "--python", ".venv"]
+    alone = [["uv", "venv", ".venv"], [*into, "-e", "."]]
+    assert creation(tmp_path, _project(tmp_path, MESON + said), uv="uv") == alone  # it follows them when it builds the project apart
+    below = tmp_path / "python"
+    below.mkdir()
+    assert creation(below, _project(below, MESON), uv="uv") == alone  # a workspace's hold in the folders below
+
+
 def test_a_package_meson_builds_takes_no_more_of_the_computer_than_other_builds(tmp_path):
     found, python = _project(tmp_path, MESON), tmp_path / "python"
     limit = ["--config-settings-package", "demo:compile-args=-j4"]

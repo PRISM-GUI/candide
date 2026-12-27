@@ -261,3 +261,50 @@ def test_a_suite_runs_whole_and_a_test_until_it_fails(meson_window):
             window._post(lambda label=label: window._tests._chosen(label))
         app.wait_until(lambda: len(ran) == 2, 5)
         assert ran == [("meson.test", {"names": ["bad"]}), ("meson.test", {"names": ["bad"], "repeat": 100})]
+
+
+EXTENSION = """project('demo', 'c')
+python = import('python').find_installation('python3', required: false)
+if not python.found() or not python.dependency(required: false).found()
+  error('no Python to build for')
+endif
+subdir('demo')
+test('good', find_program('true'))
+"""
+CORE = """#include <Python.h>
+static PyObject *value(PyObject *self, PyObject *args) { return PyLong_FromLong(VALUE); }
+static PyMethodDef methods[] = {{"value", value, METH_NOARGS, ""}, {0}};
+static struct PyModuleDef module = {PyModuleDef_HEAD_INIT, "_core", 0, -1, methods};
+PyMODINIT_FUNC PyInit__core(void) { return PyModule_Create(&module); }
+"""
+
+
+def test_the_pytest_tests_of_a_package_that_meson_builds_show_beside_mesons_and_import_what_is_built(tmp_path):
+    files = {
+        "meson.build": EXTENSION,
+        "demo/meson.build": "python.extension_module('_core', '../core.c')\nconfigure_file(input: '__init__.py', output: '__init__.py', copy: true)\n",
+        "demo/__init__.py": "from ._core import value\n",
+        "core.c": CORE.replace("VALUE", "3"),
+        "pytest.ini": "[pytest]\n",
+        "tests/test_a.py": "import demo\n\n\ndef test_value():\n    assert demo.value() == 3\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    if subprocess.run([*meson_program(), "setup", "builddir"], cwd=tmp_path, capture_output=True).returncode != 0:
+        pytest.skip("needs meson, ninja, a C compiler and Python's headers")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=90) as app:
+            window._post(lambda: window._reveal_panel("tests"))
+            app.wait_until(lambda: window.tests_summary.value == "1 not run", 20)  # pytest's are not looked for before the module is there
+            assert not window._tests._looked
+            window._post(lambda: window._run_chosen("Run All Tests"))
+            app.wait_until(lambda: window.tests_summary.value == "2 passed" and _done(window), 60)
+            assert set(window._tests._known()) == {"good", "tests/test_a.py::test_value"}
+            (tmp_path / "core.c").write_text(CORE.replace("VALUE", "4"), encoding="utf-8")
+            window._post(lambda: window._tests.run(["tests/test_a.py::test_value"]))  # built again first
+            app.wait_until(lambda: window.tests_summary.value == "1 failed, 1 passed" and _done(window), 60)
+    finally:
+        window.close()

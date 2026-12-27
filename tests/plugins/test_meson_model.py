@@ -5,7 +5,7 @@ import pathlib
 import shutil
 
 from candide.core.runner import LocalRunner
-from candide.plugins.build_model import Compiler, Library, Option, Target, Test, TestResult, option_text, python_paths
+from candide.plugins.build_model import Compiler, Library, Option, Target, Test, TestResult, importable_from, option_text, python_paths, runs_pytest
 from candide.plugins.meson_model import declared_line, read_model
 
 FIXTURE = pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project" / "builddir"
@@ -132,6 +132,21 @@ def test_an_unfinished_folder_gives_an_empty_model(tmp_path):
 def test_python_paths_are_the_folders_of_extension_modules(monkeypatch):
     monkeypatch.setattr("candide.plugins.build_model._EXTENSION_SUFFIXES", (".so",))  # the fixture is a Linux build
     assert python_paths(_model(FIXTURE)) == [FIXTURE / "python"]
+
+
+def test_a_package_the_build_puts_together_is_imported_from_above_it(tmp_path):
+    (tmp_path / "demo" / "inner").mkdir(parents=True)
+    assert importable_from([tmp_path / "demo"]) == [tmp_path / "demo"]
+    for folder in ("demo", "demo/inner"):
+        (tmp_path / folder / "__init__.py").touch()
+    assert importable_from([tmp_path / "demo" / "inner", tmp_path / "demo", tmp_path]) == [tmp_path]
+
+
+def test_whether_the_build_runs_pytest_itself():
+    model = dataclasses.replace(_model(FIXTURE), tests=(Test("a", command=("/usr/bin/python3", "tests/test_a.py")),))
+    assert not runs_pytest(model)
+    assert runs_pytest(dataclasses.replace(model, tests=(*model.tests, Test("b", command=("python3", "-m", "pytest", "tests")))))
+    assert runs_pytest(dataclasses.replace(model, tests=(Test("b", command=("/usr/bin/pytest", "tests")),)))
 
 
 def test_python_paths_hold_what_the_tests_import_from(tmp_path):
