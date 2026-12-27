@@ -177,10 +177,11 @@ class Keys:
 
     def opens(self, key: str) -> bool:
         """Whether an address with this key is let in; one that lets in once is spent."""
-        if key in self._once:
-            self._once.discard(key)
-            return True
-        return self.is_lasting(key)
+        try:
+            self._once.remove(key)  # looked for and spent in one step: two may ask at the same instant
+        except KeyError:
+            return self.is_lasting(key)
+        return True
 
     def is_lasting(self, key: str) -> bool:
         return hmac.compare_digest(key.encode(), self.lasting.encode())
