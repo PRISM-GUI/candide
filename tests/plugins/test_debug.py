@@ -690,6 +690,7 @@ def test_a_step_by_one_instruction_says_the_granularity(tmp_path, log, monkeypat
     assert core.commands.run("debug.step_over_instruction") is None
     _wait(lambda: _requests(log, "next"))
     assert _requests(log, "next") == [{"threadId": 1, "granularity": "instruction"}]
+    _paused(core)
 
     assert core.commands.run("debug.step_instruction") is None
     _wait(lambda: _requests(log, "stepIn"))
