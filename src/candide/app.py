@@ -3481,7 +3481,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         tr_plot = prism.plot_field()
         tr_rows_source = trends
         tr_rows = prism.table_field(trends)
-        setup_popup = prism.popup(modal=True, width=620, height=560)
+        setup_popup = prism.popup(modal=True, width=620)
         setup_title = prism.label("New build folder")
         setup_by_meson = prism.field(True)
         setup_name = prism.text_field(
