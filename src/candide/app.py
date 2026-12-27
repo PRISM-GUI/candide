@@ -42,6 +42,7 @@ from candide.ui.at_caret import AtCaret
 from candide.ui.bookmarks_window import BookmarksSide
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_checks_offer import CommitChecksOffer
+from candide.ui.cube_offer import CubeOffer
 from candide.ui.code_font import CodeFont
 from candide.ui.console_window import ConsoleSide
 from candide.agents.issue_prompt import selection_task
@@ -548,6 +549,7 @@ class _Window(prism.Model):
         self._workflow_offer = WorkflowsOffer(self)
         self._served_offer = ServedOffer(self)
         self._commit_checks = CommitChecksOffer(self)
+        self._cube = CubeOffer(self)
         self._image_offer = ImageOffer(self)
         self._setup = SetupSide(self)
         self.gh_setup.observe(lambda _clicks: self._setup.show())
@@ -2196,15 +2198,14 @@ class _Window(prism.Model):
         prism.quit()
         return True
 
-    def offer_reopen(self) -> None:
+    def offer_reopen(self, why: str = "This folder is trusted now: what was off starts when it opens again.") -> None:
         if self.may_reopen:
-            why = "This folder is trusted now: what was off starts when it opens again."
-            self._offers.make(Offer("reopen", why, "Open again", self._reopen_or_say, "Later", kept=False))
+            self._offers.make(Offer("reopen", why, "Open again", lambda: self._reopen_or_say(why), "Later", kept=False))
 
-    def _reopen_or_say(self) -> None:
+    def _reopen_or_say(self, why: str) -> None:
         if not self.reopen():
             self.status.value = "Save your files and end what runs first"
-            self.offer_reopen()
+            self.offer_reopen(why)
 
     def open_drawing(self, target: str, where: str) -> bool:
         """The diagram clicked in a page, in a tab of its own with zoom, checked against the code; `where` names the tab, or is the

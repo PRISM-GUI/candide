@@ -63,6 +63,7 @@ class MenuBar:
         self._has_cpp = any(language is not None and language.name == "cpp" for language in languages)
         self._has_python = bool({"py", "ipynb"} & set(suffixes))
         self.w._window_tab.files_changed()
+        self.w._cube.files_changed()
         self._has_latex = "tex" in suffixes and core.papers is not None
         self.refresh()
 
@@ -125,6 +126,7 @@ class MenuBar:
             "board_debug": board is not None and bool(board.debug),
             "flash": board is not None and bool(board.flash),
             "no_build": w._meson.system is None,
+            "cube": w._cube.there,
             "presets": w._meson.system == "cmake" and self._has_presets,
             "cpp": self._has_cpp,
             "latex": self._has_latex,

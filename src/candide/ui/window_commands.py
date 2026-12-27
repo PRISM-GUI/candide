@@ -252,6 +252,10 @@ _POSTED = {
         lambda w: w._of_git(lambda git: git.blame.open_commit()),
         "Opens the commit that last changed the caret's line, in the Git panel's History tab.",
     ),
+    "window.write_cube_cmake": (
+        lambda w: w._cube.choose(),
+        "Writes the CMake files of a project made with STM32CubeIDE, so that Candide builds it, loads it and debugs it: picks which when there are several.",
+    ),
     "window.commit_checks": (
         lambda w: w._commit_checks.choose(),
         "Checks the files changed since the last commit, or every file of the project, with pre-commit, as a commit would, and shows what it finds in the Problems: picks which.",
