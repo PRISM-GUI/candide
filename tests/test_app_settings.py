@@ -340,6 +340,28 @@ def test_the_steps_of_the_zoom(now, steps, then):
     assert zoomed(now, steps) == then
 
 
+def test_the_files_compiled_at_once_of_one_project_are_its_own(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_popup.open, 5)
+        assert (window.st_build_jobs.value, window.st_build_jobs_here.value) == ("As many as the machine can", "As everywhere")
+        window.st_build_jobs.value = "2 at most"
+        app.wait_until(lambda: window.core.settings.everywhere("build_jobs") == 2, 5)
+        window.st_build_jobs_here.value = "3 at most"
+        app.wait_until(lambda: window.core.settings.current.build_jobs == 3, 5)
+        assert _saved() == {"build_jobs": 2}
+        assert tomllib.loads(window.core.settings.here_file.read_text()) == {"build_jobs": 3}
+        assert window.st_build_jobs.value == "2 at most"  # it says what is so everywhere
+        window.st_build_jobs.value = "3 at most"  # the same as here: still to be kept for the others
+        app.wait_until(lambda: _saved() == {"build_jobs": 3}, 5)
+        window.st_build_jobs.value = "2 at most"
+        app.wait_until(lambda: _saved() == {"build_jobs": 2}, 5)
+        window.st_build_jobs_here.value = "As everywhere"
+        app.wait_until(lambda: window.core.settings.current.build_jobs == 2, 5)
+        assert window.core.settings.here("build_jobs") is None and _saved() == {"build_jobs": 2}
+
+
 def test_a_save_does_what_the_editorconfig_asks(make, tmp_path):
     window = make()
     (tmp_path / ".editorconfig").write_text("[*.py]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n")

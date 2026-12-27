@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 from candide.core import build_limit
 from candide.core.build_system import NOTHING_TO_BUILD, SET_UP, TITLES, TOOLCHAINS, build_command, build_system
+from candide.core.settings import SettingsError
 from candide.core.trust import Trust
 from candide.plugins.meson import meson_program
 from candide.plugins.build_model import Library, Option, option_text, shown_path
@@ -248,10 +249,14 @@ class MesonSide:
             return
 
         def build() -> None:
-            settings.set("build_jobs", fewer)
+            try:
+                settings.set_here("build_jobs", fewer)
+            except (OSError, SettingsError) as error:
+                self.w.status.value = f"Not built again: {error}"
+                return
             again()
 
-        text = "The memory ran out while compiling: fewer files at once need less. Settings > \"Files compiled at once\" keeps it so."
+        text = "The memory ran out while compiling: fewer files at once need less. Settings keeps it so for this project."
         button = f"Build again, {build_limit.files_at_once(fewer)} at once"
         self.w._offers.make(Offer(_MEMORY, text, button, build, "Not now", kept=False, first=True))
 

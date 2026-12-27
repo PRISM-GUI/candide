@@ -138,6 +138,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - **A tree of the widgets of a PRISM program's window** stands at the left of its picture, under the widget that holds each: a widget hidden
   under others, or too small to click, has a row with its name and size. A click outlines it in the picture, a double click goes to its code.
 - When a debug session ends, the program that serves the board to gdb ends with it. An emulator (QEMU) went on for ever, with a whole processor.
+- **Files compiled at once** can be fewer for one heavy project: see "The same, in this project" in the Settings window. When a build runs out of memory, the button that
+  builds again with fewer sets it for that project only.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

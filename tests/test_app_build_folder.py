@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import shutil
+import tomllib
 from types import SimpleNamespace
 
 import prism
@@ -140,9 +141,14 @@ def test_a_build_that_ran_out_of_memory_is_offered_with_fewer_files_at_once(wind
     with prism.headless(window, timeout=20) as app:
         window._post(lambda: window._run_command("meson.build", worker=window.core.builder))
         app.wait_until(lambda: window.of_there.value and "memory ran out" in window.of_text.value, 5)
+        assert window.of_text.value == (
+            "The memory ran out while compiling: fewer files at once need less. Settings keeps it so for this project."
+        )
         assert window.of_yes.text == "Build again, 3 at once" and "the memory ran out" in window.status.value
         window.of_yes.value += 1
         app.wait_until(lambda: ran == [0, build_limit.BY_MEMORY] and "done" in window.status.value, 5)
+        assert window.core.settings.everywhere("build_jobs") == 0  # what is so everywhere does not change
+        assert tomllib.loads(window.core.settings.here_file.read_text()) == {"build_jobs": build_limit.BY_MEMORY}
         assert "memory" not in window.of_text.value or not window.of_there.value
 
 

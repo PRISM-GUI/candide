@@ -1,3 +1,4 @@
+import hashlib
 import os
 import tomllib
 
@@ -5,9 +6,10 @@ import pydantic
 import pytest
 
 from candide.core.settings import Settings, SettingsError, SettingsStore
+from candide.core.trust import user_state
 
 
-def _store(tmp_path, user="", project=""):
+def _store(tmp_path, user="", project="", here=""):
     folder = tmp_path / "project"
     (folder / ".candide").mkdir(parents=True)
     if project:
@@ -16,7 +18,11 @@ def _store(tmp_path, user="", project=""):
     if user:
         file.parent.mkdir()
         file.write_text(user)
-    return SettingsStore(folder, file)
+    here_file = tmp_path / "here" / "settings.toml" if here else None
+    if here_file is not None:
+        here_file.parent.mkdir()
+        here_file.write_text(here)
+    return SettingsStore(folder, file, here_file)
 
 
 def test_without_a_file_the_settings_are_the_defaults(tmp_path):
@@ -123,3 +129,92 @@ def test_a_line_of_a_table_leaves_the_others(tmp_path):
 def test_a_project_does_not_choose_the_programs_that_run(tmp_path):
     store = _store(tmp_path, project='[servers]\npython = "ty"\n[formatters]\npython = "black"\n')
     assert store.current == Settings()
+
+
+def test_a_value_kept_for_one_project_wins_over_the_users(tmp_path):
+    store = _store(tmp_path, user="build_jobs = 4\n")
+    store.set_here("build_jobs", 2)
+    assert (store.current.build_jobs, store.here("build_jobs"), store.everywhere("build_jobs")) == (2, 2, 4)
+    assert SettingsStore(tmp_path / "project", store.file).current.build_jobs == 2  # another window of it
+
+
+def test_what_one_project_keeps_is_kept_out_of_the_project_and_of_the_users_file(tmp_path):
+    store = _store(tmp_path, user="build_jobs = 4\n")
+    store.set_here("build_jobs", 2)
+    assert not store.here_file.is_relative_to(tmp_path / "project")
+    assert tomllib.loads(store.here_file.read_text()) == {"build_jobs": 2}
+    assert tomllib.loads(store.file.read_text()) == {"build_jobs": 4}
+
+
+def test_the_file_of_one_projects_settings_is_the_same_each_time(tmp_path):
+    store = _store(tmp_path)
+    digest = hashlib.sha256(os.fsencode((tmp_path / "project").resolve())).hexdigest()[:16]
+    assert store.here_file == user_state() / "settings" / f"{digest}.toml"
+
+
+def test_another_project_does_not_have_it(tmp_path):
+    store = _store(tmp_path, user="build_jobs = 4\n")
+    store.set_here("build_jobs", 2)
+    (tmp_path / "other" / ".candide").mkdir(parents=True)
+    elsewhere = SettingsStore(tmp_path / "other", store.file)
+    assert elsewhere.current.build_jobs == 4
+    assert elsewhere.here("build_jobs") is None and elsewhere.everywhere("build_jobs") == 4
+
+
+def test_none_takes_the_value_of_one_project_back(tmp_path):
+    store = _store(tmp_path, user="build_jobs = 4\n")
+    store.set_here("build_jobs", 2)
+    store.set_here("build_jobs", None)
+    assert store.current.build_jobs == 4 and store.here("build_jobs") is None
+    assert tomllib.loads(store.here_file.read_text()) == {}
+
+
+def test_a_wrong_value_and_another_name_are_refused_for_one_project(tmp_path):
+    store = _store(tmp_path)
+    with pytest.raises(pydantic.ValidationError):
+        store.set_here("build_jobs", 5000)
+    with pytest.raises(ValueError, match="theme"):
+        store.set_here("theme", "light")
+    assert not store.here_file.exists()
+
+
+def test_a_project_file_cannot_set_the_files_compiled_at_once(tmp_path):
+    store = _store(tmp_path, project="build_jobs = 2\n")
+    assert store.current.build_jobs == Settings().build_jobs
+
+
+def test_what_another_window_changed_is_read_again(tmp_path):
+    ours, theirs = SettingsStore(tmp_path), SettingsStore(tmp_path)
+    told = []
+    ours.observe(told.append)
+    theirs.set("build_jobs", 2)
+    assert ours.current.build_jobs == 0
+    ours.read_again()
+    ours.read_again()
+    assert ours.current.build_jobs == 2 and [each.build_jobs for each in told] == [2]
+
+
+def test_observers_are_told_when_a_project_keeps_one_of_its_own(tmp_path):
+    store = _store(tmp_path, user="build_jobs = 4\n")
+    told = []
+    store.observe(told.append)
+    store.set_here("build_jobs", 2)
+    assert told[-1] == store.current and told[-1].build_jobs == 2
+
+
+def test_a_broken_file_of_one_project_is_ignored(tmp_path):
+    store = _store(tmp_path, user="build_jobs = 4\n")
+    store.here_file.parent.mkdir(parents=True, exist_ok=True)
+    store.here_file.write_text("build_jobs = \n")
+    assert SettingsStore(tmp_path / "project", store.file).current.build_jobs == 4
+
+
+def test_setting_the_same_one_everywhere_leaves_the_projects_own_alone(tmp_path):
+    store = _store(tmp_path, user="build_jobs = 4\n")
+    store.set_here("build_jobs", 2)
+    store.set("build_jobs", 8)
+    assert (store.current.build_jobs, store.everywhere("build_jobs")) == (2, 8)
+
+
+def test_the_value_of_everywhere_is_the_users_or_the_usual_one(tmp_path):
+    assert _store(tmp_path).everywhere("build_jobs") == Settings().build_jobs

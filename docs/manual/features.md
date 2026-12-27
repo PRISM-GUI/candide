@@ -239,7 +239,7 @@ Definition" are right in C and C++. The Make panel lists the programs, then the 
 before the first build. When the Makefile changes, one line offers to ask make again, and a build does it too: a Makefile can run commands as it
 is read, so Candide does not do it by itself. A Makefile in a project of another build system, or in a Python one, is left alone.
 
-The status bar says how far a build is, "Build… 37 of 120". On a small machine, Settings > "Files compiled at once" limits how much of it a build takes: a number, or "As the free memory allows", which counts 2 GB for each file when a build starts. It is `build_jobs` in the settings' file. When a build runs out of memory, one click builds again with fewer. A build of more than 20 seconds ends with the two files that took the longest; Trends has them all.
+The status bar says how far a build is, "Build… 37 of 120". On a small machine, Settings > "Files compiled at once" limits how much of it a build takes: a number, or "As the free memory allows", which counts 2 GB for each file when a build starts. It is `build_jobs` in the settings' file. When a build runs out of memory, one click builds again with fewer, and keeps that number for this project alone. The row below, "The same, in this project", shows it: give a heavy project fewer files than the others there. A build of more than 20 seconds ends with the two files that took the longest; Trends has them all.
 
 The option `b_coverage` of a Meson folder, `--coverage` of a CMake one, shows in the editors which lines the tests ran; for Rust, Go and
 JavaScript, "Coverage" in the Tests panel does.

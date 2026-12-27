@@ -28,6 +28,7 @@ assert set(WRAPS) == set(typing.get_args(Wrap))
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
 OWN_FONT = "Candide's own"
 OWN_SHELL = "The system's own"
+AS_EVERYWHERE = "As everywhere"  # a number that this project does not set for itself
 ZOOMS = (50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)  # percent
 # A number's choices: what each value is called.
 _NUMBERS = {
@@ -36,6 +37,7 @@ _NUMBERS = {
     "memory_alert_percent": {each: f"{each}% of the memory" for each in (25, 50, 75, 90)},
     "cpu_alert_minutes": {0: "Never", **{each: f"{each} minutes" for each in (5, 10, 30, 60, 120)}},
 }
+_HERE = ("build_jobs",)  # the numbers that this project may also set for itself
 DEFAULT = "default"
 _PAGES = ("General", "Languages", "Suggestions", "Keys")
 _NOTIFY = ("notify_agents", "notify_runs", "notify_github", "notify_monitor")
@@ -76,6 +78,11 @@ def key_rows(settings: Settings, commands: list[str]) -> list[_Row]:
 
 def _named_by(rows: list[_Row], key: str, other_than: str) -> str:
     return next((f"\u201c{row.action}\u201d" for row in rows if key and row.key == key and row.name != other_than), "")
+
+
+def _number_label(name: str, value: int) -> str:
+    """A number written in the file by hand is a choice too."""
+    return _NUMBERS[name].get(value, str(value))
 
 
 class KeysTable:
@@ -199,6 +206,7 @@ class SettingsSide:
     def __init__(self, window):
         self.w = window
         self._store = window.core.settings
+        self._filling = False  # the page itself changes a field: no choice of the user's
         window.st_keys_source.change = self._change_key
         window.st_theme.observe(lambda label: self._chosen("theme", THEMES, label))
         window.st_keymap.observe(lambda label: self._chosen("keymap", KEYMAPS, label))
@@ -208,6 +216,8 @@ class SettingsSide:
         window.st_shell.observe(lambda label: self._listed_chosen("shell", OWN_SHELL, label))
         for name in _NUMBERS:
             getattr(window, f"st_{name}").observe(functools.partial(self._number_chosen, name))
+        for name in _HERE:
+            getattr(window, f"st_{name}_here").observe(functools.partial(self._number_chosen, name, here=True))
         window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
         window.st_organize_imports.observe(lambda on: self._set("organize_imports_on_save", bool(on)))
         window.st_close_pairs.observe(lambda on: self._set("close_pairs", bool(on)))
@@ -245,6 +255,7 @@ class SettingsSide:
                     vb.form_row("Wrap long lines", w.st_wrap),
                     vb.form_row("Indent new files by", w.st_tab_size),
                     vb.form_row("Files compiled at once", w.st_build_jobs),
+                    vb.form_row("The same, in this project", w.st_build_jobs_here),
                     prism.has_terminal and vb.form_row("Shell of terminals", w.st_shell),
                     vb.form_row("Say when a program uses", w.st_memory_alert_percent),
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
@@ -273,6 +284,7 @@ class SettingsSide:
         )
 
     def show(self) -> None:
+        self._store.read_again()
         settings = self._store.current
         self.w.st_theme.value = THEMES[settings.theme]
         self.w.st_keymap.value = KEYMAPS[settings.keymap]
@@ -282,7 +294,9 @@ class SettingsSide:
         self._show_listed("shell", OWN_SHELL, [])
         threading.Thread(target=self._look_for_choices, name="candide-choices", daemon=True).start()
         for name in _NUMBERS:
-            self._show_number(name, getattr(settings, name))
+            self._show_number(name, self._store.everywhere(name) if name in _HERE else getattr(settings, name))
+        for name in _HERE:
+            self._show_number_here(name)
         self._suggestions.show(settings)
         self._languages.show_for(self.w.current_path)
         self.w.st_format.value = settings.format_on_save
@@ -325,15 +339,39 @@ class SettingsSide:
 
     def _show_number(self, name: str, value: int) -> None:
         """One written in the file by hand is a choice too."""
-        names = _NUMBERS[name]
-        field = getattr(self.w, f"st_{name}")
-        field.options = [names.get(each, str(each)) for each in sorted({*names, value})]
-        field.value = names.get(value, str(value))
+        options = [_number_label(name, each) for each in sorted({*_NUMBERS[name], value})]
+        self._show_choice(getattr(self.w, f"st_{name}"), options, _number_label(name, value))
 
-    def _number_chosen(self, name: str, label: str | None) -> None:
-        if label:
-            named = {text: value for value, text in _NUMBERS[name].items()}
-            self._set(name, named[label] if label in named else int(label))
+    def _show_number_here(self, name: str) -> None:
+        """What this project keeps of its own, else "As everywhere" with what that is."""
+        kept, everywhere = self._store.here(name), self._store.everywhere(name)
+        values = {*_NUMBERS[name], everywhere, *([] if kept is None else [kept])}
+        options = [AS_EVERYWHERE, *(_number_label(name, each) for each in sorted(values))]
+        shown = AS_EVERYWHERE if kept is None else _number_label(name, kept)
+        self._show_choice(getattr(self.w, f"st_{name}_here"), options, shown)
+
+    def _show_choice(self, field, options: list[str], value: str) -> None:
+        """Says what the settings are; the page's own change is nobody's choice."""
+        self._filling = True
+        try:
+            field.options = options
+            field.value = value
+        finally:
+            self._filling = False
+
+    def _number_chosen(self, name: str, label: str | None, here: bool = False) -> None:
+        """`here`: what this project keeps of its own, "As everywhere" going back to the user's."""
+        if not label or self._filling:
+            return
+        if here and label == AS_EVERYWHERE:
+            self._set_here(name, None)
+            return
+        named = {text: value for value, text in _NUMBERS[name].items()}
+        value = named[label] if label in named else int(label)
+        if here:
+            self._set_here(name, value)
+        else:
+            self._set(name, value)
 
     def _show_zoom(self, zoom: int) -> None:
         self.w.st_zoom.options = [f"{each}%" for each in sorted({*ZOOMS, zoom})]
@@ -357,15 +395,27 @@ class SettingsSide:
             self._set(name, value)
 
     def _set(self, name: str, value) -> bool:
-        if getattr(self._store.current, name) == value:
+        if (self._store.everywhere(name) if name in _HERE else getattr(self._store.current, name)) == value:
             return True
+        if not self._saved(lambda: self._store.set(name, value)):
+            return False
+        self._refresh_keys()
+        return True
+
+    def _set_here(self, name: str, value) -> bool:
+        """One this project keeps alone; None gives it back to the user's."""
+        if self._store.here(name) == value:
+            return True
+        return self._saved(lambda: self._store.set_here(name, value))
+
+    def _saved(self, change: Callable[[], None]) -> bool:
+        """The note says why when a choice cannot be kept."""
         try:
-            self._store.set(name, value)
+            change()
         except (OSError, SettingsError) as error:
             self.w.st_note.value = f"Not saved: {error}"
             return False
         self.w.st_note.value = ""
-        self._refresh_keys()
         return True
 
     def _change_key(self, name: str, text: str) -> bool:
