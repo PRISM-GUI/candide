@@ -352,3 +352,10 @@ def test_what_the_other_configuration_says_otherwise_is_told():
 
     project = read(cproject(configuration("Debug", linker("a")), configuration("Release", linker("b"))))
     assert project.unread == ("The linker scripts of Release are not those of Debug, which are used for both",)
+
+
+@pytest.mark.parametrize("up", ["9" * 9, "9" * 5000])
+def test_a_link_too_far_up_is_said(up):
+    link = f"<link><name>Core/x.c</name><type>1</type><locationURI>PARENT-{up}-PROJECT_LOC/x.c</locationURI></link>"
+    project = read(cproject(configuration("Debug")), project_file(links=link))
+    assert project.sources.files == () and "is left out" in project.unread[0]

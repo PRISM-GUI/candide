@@ -355,3 +355,10 @@ def test_the_files_build_a_tiny_program(tmp_path, folder):
     built = subprocess.run(["cmake", "--build", str(tmp_path / "build")], capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
     assert (tmp_path / "build" / "tiny.elf").is_file()
+
+
+def test_a_library_is_a_name_and_no_command_of_the_shell():
+    link = Linker(libraries=("m", ":libPDMFilter_CM4_GCC_wc32.a", "x$(touch ran)", "y; touch ran", "-T other.ld", "arm_cortexM4lf_math"))
+    text = lists(debug=Settings("Debug", link=link))
+    assert "PRIVATE\n    -lm\n    -l:libPDMFilter_CM4_GCC_wc32.a\n    -larm_cortexM4lf_math\n    -Wl,--start-group" in text
+    assert text.count("is left out: it is no name of a library") == 3

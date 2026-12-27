@@ -17,6 +17,7 @@ endif()""".splitlines()
 _CXX_ONLY = ("-fno-exceptions", "-fno-rtti", "-fno-use-cxa-atexit")
 _CANNOT = re.compile(r"[\x00-\x1f\x7f]|\$<")
 _IN_REGEX = re.compile(r"[][+.*()^$?|\\{}]")
+_LIBRARY = re.compile(r":?[A-Za-z0-9_][\w.+-]*", re.ASCII)
 _PLAIN = re.compile(r"[\w./+=*,-]+")  # needs no quotes
 
 
@@ -181,6 +182,14 @@ def _link_options(project: CubeProject, name: str, left_out: list[str]) -> list[
     return _call(f"target_link_options({name} PRIVATE", _kept(words))
 
 
+def _is_a_library(one: str, left_out: list[str]) -> bool:
+    """A name and nothing else: CMake gives a -l to the shell as it is."""
+    if _LIBRARY.fullmatch(one):
+        return True
+    left_out.append(f"The library {one} is left out: it is no name of a library")
+    return False
+
+
 def _script(project: CubeProject, left_out: list[str]) -> str:
     """Where the linker script is, escaped; "" without one."""
     script = project.debug.link.script
@@ -194,7 +203,7 @@ def _library_folder(one: str, left_out: list[str]) -> str | None:
 
 def _libraries(project: CubeProject, name: str, left_out: list[str]) -> list[str]:
     """What is linked: the libraries of the project, then the C library's and C++'s, in one group."""
-    own = _kept([_text(f"-l{one}", left_out, "library") for one in project.debug.link.libraries])
+    own = [f"-l{one}" for one in project.debug.link.libraries if _is_a_library(one, left_out)]
     group = ["-Wl,--start-group", "-lc", "-lm", *(["-lstdc++", "-lsupc++"] if project.cpp else ()), "-Wl,--end-group"]
     return _call(f"target_link_libraries({name} PRIVATE", [*own, *group])
 
