@@ -86,7 +86,8 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
 
 def with_its_extra(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, packages: Collection[str]) -> tuple[str, tuple[str, ...]]:
     """The extra or group that names all of `packages`, and them with the rest of it: what needs one of them soon needs the others. The
-    name is "" when there is none, or one too long to be asked for whole."""
+    name is "" when there is none, or one too long to be asked for whole. In a folder whose files name no package, they come with what
+    its CI installs beside them."""
     needs = needs_named(folder, project)
     ci = _ci_of_pypi(root, folder, project)
     elsewhere = _from_elsewhere(root, folder, project, _needs(folder, project, ci)) if ci is not None else set()
@@ -95,7 +96,19 @@ def with_its_extra(root: pathlib.Path, folder: pathlib.Path, project: PythonProj
         own = tuple(plain for need in asked if name_in(need) not in elsewhere and (plain := _plain(need)) and (";" not in need or plain in packages))
         if ci is not None and set(packages) <= set(own) and len(own) <= _MOST_TOGETHER:
             return extra, own
-    return "", tuple(packages)
+    beside = _beside(packages, ci, elsewhere) if ci and not needs else ()
+    return "", beside or tuple(packages)
+
+
+def _beside(packages: Collection[str], ci: list[str], elsewhere: Container[str]) -> tuple[str, ...]:
+    """The most that one `pip install` with all of `packages` installs, when all of it are packages of PyPI."""
+    found: tuple[str, ...] = ()
+    for command in itertools.chain.from_iterable(map(_commands, ci)):
+        asked = _packages_in(command)
+        own = tuple(dict.fromkeys(map(_plain, asked)))
+        if set(packages) <= set(own) and all(own) and len(own) <= _MOST_TOGETHER and not any(name_in(need) in elsewhere for need in asked):
+            found = max(found, own, key=len)
+    return found
 
 
 def builders_with(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, lacking: tuple[str, ...], name: str) -> tuple[str, ...]:

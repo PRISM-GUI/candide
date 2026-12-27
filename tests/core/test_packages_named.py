@@ -60,6 +60,22 @@ def test_the_rest_of_the_extra_comes_with_a_package_of_it(tmp_path):
     assert with_its_extra(tmp_path, tmp_path, read_project(tmp_path), ["cyclopts>=4"]) == ("", ("cyclopts>=4",))
 
 
+@pytest.mark.parametrize("beside, wanted", [
+    ("pyyaml jinja2", ("pyyaml", "jinja2")),
+    ("--upgrade pyyaml jinja2>=3 && ./go", ("pyyaml", "jinja2>=3")),
+    ("pyyaml ./own", ("pyyaml",)),
+    ("pyyaml git+https://x.org/a.git", ("pyyaml",)),
+    ("pyyaml " + " ".join(f"p{number}" for number in range(40)), ("pyyaml",)),
+])
+def test_a_folder_that_names_no_package_gets_what_its_ci_installs_together(tmp_path, beside, wanted):
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "a.yml").write_text("      - run: pip install pyyaml\n")
+    (tmp_path / ".github" / "workflows" / "b.yml").write_text(f"      - run: pip install {beside}\n")
+    assert with_its_extra(tmp_path, tmp_path, PythonProject(), ["pyyaml"]) == ("", wanted)
+    (tmp_path / "pyproject.toml").write_text(PROJECT)
+    assert with_its_extra(tmp_path, tmp_path, read_project(tmp_path), ["pyyaml"]) == ("", ("pyyaml",))
+
+
 def test_what_builds_the_project_is_installed_for_a_program_it_brings(tmp_path):
     project = _project(tmp_path)
     lacking = ("shiboken6_generator==6.12.0", "meson-python>=0.16")
