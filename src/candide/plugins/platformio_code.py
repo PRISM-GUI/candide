@@ -16,7 +16,6 @@ from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.imports import CPP_SUFFIXES
 from candide.core.trust import Trust, user_state
 from candide.core.workspace import CompileCommands
-from candide.plugins.platformio_project import FILE
 
 _LOG = logging.getLogger(__name__)
 _COMMANDS = "compile_commands.json"
@@ -28,9 +27,10 @@ class PlatformioCode:
     """Asks pio how the files are compiled after a build that went well, and tells clangd. The list pio writes at the
     root is moved into Candide's own folder; a compile_commands.json of the user's own is never touched."""
 
-    def __init__(self, core, compiledb: Callable[[], list[str]]):
+    def __init__(self, core, compiledb: Callable[[], list[str]], settings: Callable[[], str]):
         self._core = core
         self._compiledb = compiledb  # pio run --environment NAME --target compiledb
+        self._settings = settings  # what platformio.ini says, with the files it names
         self._root = core.workspace.root
         self._kept = user_state() / "platformio" / hashlib.sha256(os.fsencode(self._root)).hexdigest()[:32]
         self._known: tuple[str, list[str]] | None = None  # what the last ask was for
@@ -41,7 +41,7 @@ class PlatformioCode:
         """After a build that went well: ask pio how the files are compiled, when platformio.ini or the C/C++ files changed."""
         if (self._root / _COMMANDS).exists():
             return  # the user's own: clangd reads it where it is, and it is left alone
-        said = self._core.runner.read_text(self._root / FILE) or ""
+        said = self._settings()
         now = said, self._files()
         if now == self._known:
             return

@@ -1,6 +1,9 @@
 """The serial ports the system says it has, and a monitor on one: a pseudo-terminal is the board."""
 
+import fcntl
 import os
+import struct
+import sys
 import time
 
 import pytest
@@ -116,6 +119,15 @@ def monitor(request, monkeypatch):
     monitor = SerialMonitor()
     yield monitor
     monitor.close()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads the speed as Linux keeps it")
+@pytest.mark.parametrize("speed", [115200, 250000, 74880])
+def test_a_port_opens_at_the_speed_that_is_asked(board, speed):
+    port = serial_port.open_port(str(board.path), speed)
+    kept = struct.unpack("4IB19s2I", fcntl.ioctl(port, 0x802C542A, bytes(44)))
+    serial_port.close_port(port)
+    assert kept[-2:] == (speed, speed)
 
 
 @posix

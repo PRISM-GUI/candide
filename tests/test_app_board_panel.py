@@ -9,7 +9,7 @@ from candide.app import build_window
 from candide.core import serial_port
 from candide.core.board import Board
 from candide.core.core import open_workspace
-from candide.core.serial_port import Port
+from candide.core.serial_port import SPEEDS, Port
 from candide.ui import board_window
 from plugins.test_fpga_load import _asked, project  # noqa: F401  (a fixture)
 
@@ -61,6 +61,14 @@ def test_a_project_without_a_board_has_no_board_panel(tmp_path, opened):
     window.app.wait_until(lambda: "panel.board" in window._menu_bar._there(), 10)
     assert window.bo_title.value == "Mine" and window.bo_loads.value and not window.bo_flashes.value and not window.bo_choice.value
     assert "board" in window._menu_bar._there() and "flash" not in window._menu_bar._there()
+
+
+@pytest.mark.parametrize("speed", [250000, 74880, 9600])
+def test_a_board_whose_port_has_a_speed_of_its_own_opens(tmp_path, opened, speed):
+    window = opened(tmp_path)
+    window._post(lambda: window.core.board.show(Board("Mine", speed=speed)))
+    window.app.wait_until(lambda: window.bo_speed.value == str(speed), 10)
+    assert window.bo_speed.options == [str(each) for each in sorted({*SPEEDS, speed})]
 
 
 def test_the_panel_says_the_board_and_how_full_its_chip_is(project, opened, plugged):  # noqa: F811

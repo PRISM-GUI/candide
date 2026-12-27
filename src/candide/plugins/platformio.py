@@ -13,12 +13,13 @@ import re
 import shlex
 import tempfile
 import time
+from functools import partial
 
 from candide.core import machine
 from candide.core.board import Board as ProjectsBoard
 from candide.core.board_addresses import BoardAddresses
 from candide.core.facts import Fact
-from candide.core.files import write_atomic
+from candide.core.files import project_text, write_atomic
 from candide.core.programs import find
 from candide.core.serial_port import ports
 from candide.core.setup import Check, Typed
@@ -75,6 +76,7 @@ class PlatformioPlugin(BuildPlugin):
         self._root = core.workspace.root
         self._full = ""  # how full the chip is, as last built
         self._chosen = ""  # the environment kept for this project
+        self._made_of: list[str] = []  # platformio.ini and those it names, as last read
         self._written: list[platformio_tests.Written] = []  # the tests of the sources
         self._met: dict[str, Test] = {}  # those only a run tells of: a suite that crashed, a case not read
         self._results: tuple[TestResult, ...] = ()  # of the last run
@@ -85,7 +87,7 @@ class PlatformioPlugin(BuildPlugin):
         core.serial.explained = BoardAddresses(self._root, self._built_program)
         self._unwatch = core.workspace.observe(self._files_changed)
         self._say_board()
-        self._code = PlatformioCode(core, self._compiledb)
+        self._code = PlatformioCode(core, self._compiledb, self._text)
 
     def stop(self) -> None:
         self._unwatch()
@@ -149,7 +151,8 @@ class PlatformioPlugin(BuildPlugin):
         return platformio_project.environments(self._text())
 
     def _text(self) -> str:
-        return self._core.runner.read_text(self._root / platformio_project.FILE) or ""
+        self._made_of, text = platformio_project.files_and_text(partial(project_text, self._root, {}), self._core.workspace.files)
+        return text
 
     def _current_environment(self) -> Environment | None:
         """The one chosen, while it still exists; else the default one."""
@@ -175,7 +178,7 @@ class PlatformioPlugin(BuildPlugin):
             _LOGGER.exception("cannot save the chosen environment")
 
     def _files_changed(self, paths: set[str]) -> None:
-        if platformio_project.FILE in paths:
+        if platformio_project.FILE in paths or paths.intersection(self._made_of):
             self._say_board()
         if any(_is_test_source(path) for path in paths):
             self._read_tests()

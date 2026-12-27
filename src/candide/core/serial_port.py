@@ -7,8 +7,10 @@ import codecs
 import contextlib
 import os
 import pathlib
+import platform
 import re
 import select
+import struct
 import sys
 import threading
 from collections import deque
@@ -23,7 +25,11 @@ except ImportError:  # Windows
     termios = None
 
 _POSIX = termios is not None
-SPEEDS = (9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
+SPEEDS = (9600, 19200, 38400, 57600, 115200, 230400, 250000, 460800, 921600)
+FASTEST = 10_000_000
+_ANY_SPEED = 0x542B  # Linux's TCSETS2, for a speed that has no name, as the 74880 of an ESP8266; with the size of what it is given, below
+_NAMED_SPEEDS, _SPEED_AS_SAID = 0o010017, 0o010000  # CBAUD | CBAUDEX, and BOTHER
+_SPEED_OF_A_MAC = 0x80045402  # IOSSIOSPEED, as pyserial has it
 # What follows a line that is sent, by its name in the settings: how it is shown, and the bytes. A terminal sends a carriage return.
 ENDINGS = {"return": ("CR", b"\r"), "newline": ("LF", b"\n"), "both": ("CR LF", b"\r\n"), "none": ("No ending", b"")}
 KEPT_LINES = 5000
@@ -324,12 +330,13 @@ def open_port(device: str, speed: int) -> int:
     port = os.open(device, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     try:
         code = getattr(termios, f"B{speed}", None)
-        if code is None:
-            raise OSError(f"this system does not know the speed {speed}")
         *_modes, control = termios.tcgetattr(port)
         flags = termios.CS8 | termios.CREAD | termios.CLOCAL
         control[termios.VMIN], control[termios.VTIME] = 1, 0
-        termios.tcsetattr(port, termios.TCSANOW, [0, 0, flags, 0, code, code, control])
+        named = termios.B38400 if code is None else code
+        termios.tcsetattr(port, termios.TCSANOW, [0, 0, flags, 0, named, named, control])
+        if code is None:
+            _set_speed(port, speed)
         with contextlib.suppress(OSError):  # a terminal made for a test may refuse
             fcntl.ioctl(port, termios.TIOCEXCL)
     except termios.error as error:
@@ -339,6 +346,20 @@ def open_port(device: str, speed: int) -> int:
         os.close(port)
         raise
     return port
+
+
+def _set_speed(port: int, speed: int) -> None:
+    """One that termios has no name for. simplify: on the processors whose Linux has the usual numbers, not on MIPS or PowerPC."""
+    if sys.platform == "darwin":
+        fcntl.ioctl(port, _SPEED_OF_A_MAC, struct.pack("I", speed))
+        return
+    if not sys.platform.startswith("linux") or platform.machine().startswith(("mips", "ppc", "sparc", "alpha", "parisc")):
+        raise OSError(f"this system does not know the speed {speed}")
+    shape = "4IB19s2I"
+    size = struct.calcsize(shape) << 16
+    *modes, _in, _out = struct.unpack(shape, fcntl.ioctl(port, 0x80000000 | size | 0x542A, bytes(struct.calcsize(shape))))
+    modes[2] = modes[2] & ~_NAMED_SPEEDS | _SPEED_AS_SAID
+    fcntl.ioctl(port, 0x40000000 | size | _ANY_SPEED, struct.pack(shape, *modes, speed, speed))
 
 
 def close_port(port: int) -> None:

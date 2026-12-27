@@ -1,6 +1,6 @@
 """A platformio.ini, read as pio reads it: its environments, the one built by default, and how full the chip is. Pure functions."""
 
-from candide.plugins.platformio_project import Environment, default_name, environments, usage
+from candide.plugins.platformio_project import Environment, default_name, environments, files_and_text, usage
 
 INI = """[platformio]
 default_envs = uno, nano
@@ -30,12 +30,44 @@ def test_the_environments_are_read_with_what_env_gives_them():
 
 
 def test_what_a_section_does_not_say_comes_from_env_and_the_speed_is_9600_without_a_number():
-    text = "[env]\nmonitor_speed = 57600\n[env:uno]\nboard = uno\n[env:nano]\nboard = nano\nmonitor_speed = fast\n"
+    text = "[env]\nmonitor_speed = 57600\n[env:uno]\nboard = uno\n[env:nano]\nboard = nano\nmonitor_speed = fast\n[env:big]\nmonitor_speed = 999999999999\n[env:marlin]\nmonitor_speed = 250000\n"
     assert environments(text) == [
         Environment("uno", board="uno", speed=57600),
         Environment("nano", board="nano", speed=9600),
+        Environment("big", speed=9600),
+        Environment("marlin", speed=250000),
     ]
     assert environments("[env:uno]\nboard = uno\n") == [Environment("uno", board="uno")]
+
+
+def _whole(files):
+    return files_and_text(files.get, lambda: list(files))
+
+
+def test_the_files_that_extra_configs_names_count_as_pio_reads_them():
+    files = {
+        "platformio.ini": "[platformio]\ndefault_envs = b\nextra_configs =\n  ini/*.ini\n  more.ini\n  not_there.ini\n[env]\nmonitor_speed = 1200\n[env:a]\nplatform = atmelavr\nboard = uno\n",
+        "ini/x.ini": "[env:b]\nextends = env:a\nboard = nanoatmega328\n",
+        "ini/deeper/y.ini": "[env:no]\nboard = no\n",
+        "more.ini": "[platformio]\nextra_configs = last.ini\n[env:a]\nboard = megaatmega2560\n",
+        "last.ini": "[env:c]\nextends = env:b\n[platformio]\ndefault_envs = c\n",
+    }
+    read, text = _whole(files)
+    assert read == ["platformio.ini", "ini/x.ini", "more.ini", "last.ini"]
+    assert environments(text) == [
+        Environment("a", "atmelavr", "megaatmega2560", speed=1200), Environment("b", "atmelavr", "nanoatmega328", speed=1200), Environment("c", "atmelavr", "nanoatmega328", speed=1200),
+    ]
+    assert default_name(text) == "c"
+
+
+def test_files_that_name_each_other_are_read_once_and_none_outside_the_project_is():
+    files = {"platformio.ini": "[platformio]\nextra_configs = a.ini, ../b.ini, /etc/c.ini\n", "a.ini": "[platformio]\nextra_configs = platformio.ini\n", "../b.ini": "[env:b]\n", "/etc/c.ini": "[env:c]\n"}
+    assert _whole(files)[0] == ["platformio.ini", "a.ini"]
+
+
+def test_a_broken_file_leaves_the_others():
+    files = {"platformio.ini": "[platformio]\nextra_configs = a.ini\n  b.ini\n", "a.ini": "[env:a\n", "b.ini": "[env:b]\nboard = uno\n"}
+    assert environments(_whole(files)[1]) == [Environment("b", board="uno")]
 
 
 def test_values_are_kept_as_written_and_broken_text_gives_no_environment():

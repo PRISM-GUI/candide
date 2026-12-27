@@ -14,6 +14,7 @@ from functools import cache
 import yaml
 
 from candide.core.files import read_regular
+from candide.core.serial_port import FASTEST
 
 FILE = "sketch.yaml"
 LIBRARY = "library.properties"  # of a library of Arduino
@@ -22,7 +23,7 @@ _SKETCH = re.compile(r"\w[\w.-]*\.ino", re.ASCII)  # https://docs.arduino.cc/ard
 _FQBN = re.compile(r"[\w.-]+:[\w.-]+:[\w.-]+(?::[\w.-]+=[\w.-]+(?:,[\w.-]+=[\w.-]+)*)?", re.ASCII)
 _DEFAULT = re.compile(r"^default_fqbn:.*$", re.MULTILINE)
 _ONLY_NAMES = {"default_fqbn", "default_port", "default_port_config", "default_programmer", "default_protocol"}
-_SPEED = re.compile(r"^[^/\n]*\bSerial\.begin\s*\(\s*(\d+)", re.MULTILINE)
+_SPEED = re.compile(r"^[^/\n]*\bSerial\.begin\s*\(\s*([0-9]{1,8})\b", re.MULTILINE)
 _NUMBER = re.compile(r"\d+")
 _EXAMPLES = "examples"
 _DEPTHS = (3, 4)  # of the parts of an example's sketch: examples, a name, its .ino file; or a group between them
@@ -135,10 +136,10 @@ def _read(text: str) -> dict:
     return said
 
 
-def speed_of(sources: Iterable[str], known: Iterable[int], usual: int = 9600) -> int:
+def speed_of(sources: Iterable[str], usual: int = 9600) -> int:
     """That of the serial port, as the sketch asks for it."""
     said = next((int(found.group(1)) for text in sources if (found := _SPEED.search(text))), usual)
-    return said if said in known else usual
+    return said if 0 < said <= FASTEST else usual
 
 
 def usage(lines: Iterable[str]) -> str:

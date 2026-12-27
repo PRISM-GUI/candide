@@ -22,7 +22,7 @@ from candide.core.build_sources import is_a_part_of_esp_idf
 from candide.core.facts import Fact
 from candide.core.files import is_own_file, read_regular, write_atomic, write_bytes_atomic
 from candide.core.programs import find
-from candide.core.serial_port import SPEEDS, port_of, ports
+from candide.core.serial_port import port_of, ports
 from candide.core.setup import Check, Typed, install, package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
@@ -250,7 +250,7 @@ class ArduinoPlugin(BuildPlugin):
             board = self._board()
         except ArduinoError:
             board = None  # said when it is built
-        speed = speed_of((self._read(path) for path in self._sources()), SPEEDS)
+        speed = speed_of((self._read(path) for path in self._sources()))
         title, usb = (board.title, board.usb) if board else ("Arduino", ())
         self._core.board.show(ProjectsBoard(title, usb, build="arduino.build", load="arduino.load", note=self._full, speed=speed))
 

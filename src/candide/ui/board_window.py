@@ -10,7 +10,7 @@ from collections.abc import Callable
 from candide.core.ansi import strip_ansi
 from candide.core.board import Board
 from candide.core.serial_curves import Curves
-from candide.core.serial_port import ENDINGS, Port, is_plugged, port_of, ports
+from candide.core.serial_port import ENDINGS, SPEEDS, Port, is_plugged, port_of, ports
 from candide.ui import panel_icons
 
 PANEL = "board"
@@ -104,7 +104,10 @@ class BoardSide:
             w.bo_loads.value = w.bo_flashes.value = False
             return
         if w.bo_title.value != board.title:
-            w.bo_title.value, w.bo_speed.value = board.title, str(board.speed)
+            w.bo_title.value = board.title
+            if str(board.speed) not in w.bo_speed.options:
+                w.bo_speed.options = [str(each) for each in sorted({*SPEEDS, board.speed})]
+            w.bo_speed.value = str(board.speed)
         w.bo_note.value = board.note
         w.bo_loads.value, w.bo_flashes.value = bool(board.load), bool(board.flash)
         w.let_in_panel(PANEL)

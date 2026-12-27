@@ -58,9 +58,8 @@ def test_choosing_a_board_leaves_the_rest_of_the_file():
 
 
 def test_the_speed_is_the_one_the_sketch_opens_its_port_with():
-    known = (9600, 115200)
-    assert speed_of(["void a();", "  Serial.begin(115200);"], known) == 115200
-    assert speed_of(["// Serial.begin(115200);"], known) == speed_of(["Serial.begin(31250);"], known) == 9600
+    assert speed_of(["void a();", "  Serial.begin(115200);"]) == 115200 and speed_of(["Serial.begin(74880);"]) == 74880
+    assert speed_of(["// Serial.begin(115200);"]) == speed_of(["Serial.begin(99999999);"]) == speed_of([f"Serial.begin({'9' * 5000});"]) == speed_of(["Serial.begin(0);"]) == 9600
 
 
 def test_how_full_the_chip_is():
