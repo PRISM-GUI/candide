@@ -11,6 +11,7 @@ from candide.plugins.fpga_boards import BoardError
 from candide.plugins.mcu_boards import STM32, Board, ChipId, read_board
 
 _NAME = re.compile(r"STM32(WBA|[A-Z][A-Z0-9])([0-9A-Z]{2})([A-Z])([0-9A-Z])[0-9A-Zx]*", re.ASCII)  # family, line, pins, flash
+_LINE = re.compile(r"STM32(WBA|[A-Z][A-Z0-9])([0-9A-Z]{2})", re.ASCII)  # without the letters of its pins and flash
 _FLASH = {"4": 16, "6": 32, "8": 64, "B": 128, "Z": 192, "C": 256, "D": 384, "E": 512, "F": 768, "G": 1024, "H": 1536, "I": 2048, "J": 4096}  # KB
 _FLASH_START = 0x08000000
 # OpenOCD's file for each family (0.12), where it is not "stm32" + family + "x.cfg".
@@ -26,31 +27,37 @@ ST_LINKS = ("0483:3748", "0483:374b", "0483:374d", "0483:374e", "0483:374f", "04
 _IOC = re.compile(r"^(board|Mcu\.CPN|Mcu\.UserName|Mcu\.Name)=(\S+)$", re.MULTILINE)
 _REGION = re.compile(r"^\s*(\w+)\s*(?:\([^)]*\))?\s*:\s*ORIGIN\s*=\s*(0x[0-9a-fA-F]+)\s*,\s*LENGTH\s*=\s*(0x[0-9a-fA-F]+|\d+)\s*([KM]?)", re.MULTILINE)
 _RAM = range(0x20000000, 0x40000000)
+_FLASHES = range(_FLASH_START, 0x08200000)
+_NONE = Memory(0, 0)
 _UNITS = {"": 1, "K": 1024, "M": 1 << 20}
 
 
-def chip_board(chip: str, probe: str = "", ram: Memory = Memory(0, 0)) -> Board:
-    """`probe`: of PROBES, an ST-LINK without. `ram`: as the project's linker script has it."""
+def chip_board(chip: str, probe: str = "", ram: Memory = _NONE, flash: Memory = _NONE) -> Board:
+    """`probe`: of PROBES, an ST-LINK without. `ram`, `flash`: as the project's linker script has them; the flash is needed for a chip whose name
+    does not say it, as STM32F429."""
     probe = probe or "stlink"
     if probe not in PROBES:
         raise BoardError(f"probe is {' or '.join(PROBES)}")
-    if (said := _NAME.fullmatch(chip)) is None or said[4] not in _FLASH:
+    said = _NAME.fullmatch(chip) or _LINE.fullmatch(chip)
+    if says_its_flash(chip):
+        flash = Memory(_FLASH_START, _FLASH[said[4]] << 10)
+    if said is None or not flash.size:
         raise BoardError(f"{chip}: the name of a chip is whole, as STM32F446RE")
-    family, line, _pins, size = said.groups()
+    family, line = said[1], said[2]
     if family not in _TARGETS:
         raise BoardError(f"the {chip}: Candide does not know how OpenOCD loads the STM32{family}")
-    target = _TWO_BANKS.get(family, _TARGETS[family]) if size == "I" else _TARGETS[family]
+    target = _TWO_BANKS.get(family, _TARGETS[family]) if flash.size > 1 << 20 else _TARGETS[family]
     says = next((number for number, lines in _H7_LINES.items() if line in lines), None) if family == "H7" else None
     if family == "H7" and says is None:
         raise BoardError(f"the {chip}: Candide does not know this kind of H7, and the program of another can lock it")
     title, usb = PROBES[probe]
     return Board(
-        "", chip, STM32, chip, usb, "openocd", (f"interface/{probe}.cfg", f"target/{target}"), Memory(_FLASH_START, _FLASH[size] << 10), ram,
+        "", chip, STM32, chip, usb, "openocd", (f"interface/{probe}.cfg", f"target/{target}"), flash, ram,
         None if says is None else ChipId(_H7_SAYS_AT, says), debug=(f"interface/{probe}.cfg", f"target/{target}"), probe=title,
     )
 
 
-def cube_board(text: str, known: Iterable[str], ram: Memory = Memory(0, 0)) -> Board | None:
+def cube_board(text: str, known: Iterable[str], ram: Memory = _NONE) -> Board | None:
     """Of STM32CubeMX's .ioc file: the board it names when it is one of `known`, else its chip; None when it says neither."""
     said = dict(_IOC.findall(text))
     names = {_plain(name): name for name in known}
@@ -61,10 +68,17 @@ def cube_board(text: str, known: Iterable[str], ram: Memory = Memory(0, 0)) -> B
 
 
 def chip_of_scripts(paths: Iterable[str]) -> str:
-    """The one chip the linker scripts are for, by ST's way to name them, STM32F746NGHx_FLASH.ld; "" for none or several."""
-    named = {short_name(path.rpartition("/")[2].partition("_")[0].upper()) for path in paths if path.lower().endswith(".ld")}
+    """The one chip the linker scripts are for, by ST's way to name them, STM32F746NGHx_FLASH.ld, or stm32f429.ld, where the
+    chip is named by its line only; "" for none or several."""
+    named = {short_name(re.split(r"[_.]", path.rpartition("/")[2])[0].upper()) for path in paths if path.lower().endswith(".ld")}
     whole = [name for name in named if (said := _NAME.fullmatch(name)) and said[4] in _FLASH and said[1] in _TARGETS]
-    return whole[0] if len(whole) == 1 else ""
+    lines = [name for name in named if (said := _LINE.fullmatch(name)) and said[1] in _TARGETS]
+    found = whole or lines
+    return found[0] if len(found) == 1 else ""
+
+
+def says_its_flash(chip: str) -> bool:
+    return (said := _NAME.fullmatch(chip)) is not None and said[4] in _FLASH
 
 
 def short_name(chip: str) -> str:
@@ -79,5 +93,13 @@ def _plain(name: str) -> str:
 
 def linker_ram(script: str) -> Memory:
     """The largest memory for variables a linker script has, or none."""
+    return _largest(script, _RAM)
+
+
+def linker_flash(script: str) -> Memory:
+    return _largest(script, _FLASHES)
+
+
+def _largest(script: str, places: range) -> Memory:
     found = [Memory(int(start, 16), int(size, 0) * _UNITS[unit]) for _name, start, size, unit in _REGION.findall(script)]
-    return max((memory for memory in found if memory.start in _RAM and memory.size), key=lambda memory: memory.size, default=Memory(0, 0))
+    return max((memory for memory in found if memory.start in places and memory.size), key=lambda memory: memory.size, default=_NONE)

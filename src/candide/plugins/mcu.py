@@ -38,7 +38,7 @@ from candide.plugins.meson_jobs import Jobs, RunResult
 from candide.plugins.build_compilers import compilers_said
 from candide.plugins.build_plugin import result_of
 from candide.plugins.run import executable_path
-from candide.plugins.stm32_chips import ST_LINKS, chip_board, chip_of_scripts, cube_board, linker_ram, short_name
+from candide.plugins.stm32_chips import ST_LINKS, chip_board, chip_of_scripts, cube_board, linker_flash, linker_ram, says_its_flash, short_name
 
 _ARM_COMPILER = "arm-none-eabi-gcc"
 _FIRST_FOLDER = "build"
@@ -137,7 +137,7 @@ class McuPlugin:
     def _board(self) -> Board | None:
         """The one board.toml names; else what ESP-IDF, the build folder's options, the project's folders, STM32CubeMX or the linker script say."""
         if (project := self._project()) is not None:
-            return read_board(project.board) if project.board else chip_board(project.chip, project.probe, self._ram(project.chip))
+            return read_board(project.board) if project.board else self._board_of(project.chip, project.probe)
         if self._is_idf():
             return esp_chip(self._idf_target())
         if self._is_pico():
@@ -149,21 +149,29 @@ class McuPlugin:
             return read_board(chosen[0]) if len(chosen) == 1 else None
         board = cube_board(self._cube_text(), names())
         if board is None and (chip := self._chip_of_scripts()):
-            board = chip_board(chip)
+            return self._board_of(chip)
         return board if board is None or board.name else replace(board, ram=self._ram(board.chip))
+
+    def _board_of(self, chip: str, probe: str = "") -> Board:
+        script = self._script_of(chip)
+        return chip_board(chip, probe, linker_ram(script), linker_flash(script))
 
     def _cube_text(self) -> str:
         """What STM32CubeMX kept of the project, beside its build files."""
         return next((self._read(path) or "" for path in sorted(self._root.glob("*.ioc")) if is_own_file(self._root, path.name)), "")
 
     def _chip_of_scripts(self) -> str:
-        return chip_of_scripts(path for path in self._core.workspace.files() if not is_vendored(path))
+        chip = chip_of_scripts(path for path in self._core.workspace.files() if not is_vendored(path))
+        return chip if says_its_flash(chip) or linker_flash(self._script_of(chip)).size else ""
 
     def _ram(self, chip: str) -> Memory:
-        """By the linker script named after the chip, or the only one."""
+        return linker_ram(self._script_of(chip))
+
+    def _script_of(self, chip: str) -> str:
+        """The text of the linker script named after the chip, or of the only one."""
         there = [path for path in self._core.workspace.files() if path.lower().endswith(".ld") and is_own_file(self._root, path)]
         named = [path for path in there if short_name(chip).lower() in path.lower()] or (there if len(there) == 1 else [])
-        return linker_ram(self._read(self._root / named[0]) or "") if named else Memory(0, 0)
+        return (self._read(self._root / named[0]) or "") if named else ""
 
     def _project(self) -> Project | None:
         text = self._read(self._root / FILE)

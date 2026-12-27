@@ -233,7 +233,7 @@ probe = "jlink"  # or "cmsis-dap"
 ```
 
 A project of STM32CubeMX or STM32CubeIDE needs no `board.toml`, whether CMake or its Makefile builds it: the chip is read in its `.ioc` file, or in the name of
-its linker script, `STM32F746NGHx_FLASH.ld`. Its programs are loaded and debugged through an ST-LINK.
+its linker script: `STM32F746NGHx_FLASH.ld`, or `stm32f429.ld` when the script says how large the flash is. Its programs are loaded and debugged through an ST-LINK.
 
 A board is a file of plain data. For another one of your own, copy
 [one of Candide's](../../src/candide/boards/mcu) into `boards/mcu/` beside your `settings.toml`. For a Black Pill with an ST-LINK on its four pins, copy

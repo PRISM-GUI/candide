@@ -15,7 +15,7 @@ Not released yet. It needs prism-gui 0.1.18.
   crash (a core file, or the crashes Linux kept) to see where it was, with its variables.
 - **A program that does not link** has its errors in Problems: each missing function at the line that uses it, with the project's file that defines it if there is
   one; what is defined twice, the libraries not found, a firmware too large for its chip. The assembler's errors are there too.
-- **STM32CubeMX projects**, and any project for an STM32 whose linker script has ST's usual name, are built, loaded and debugged as they are. `board.toml` may name
+- **STM32CubeMX projects**, and any project for an STM32 whose linker script has the chip's name, are built, loaded and debugged as they are. `board.toml` may name
   a chip and a probe for a board of your own.
 - **Projects written for CMake 3.4 or older** are set up by CMake 4 too.
 - A compiler or a program that prints hundreds of megabytes no longer holds the build, nor fills the memory; colours are read five times faster.

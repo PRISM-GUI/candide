@@ -9,7 +9,7 @@ from candide.plugins import make, mcu
 from candide.plugins.firmware import Memory
 from candide.plugins.fpga_boards import BoardError
 from candide.plugins.mcu_boards import names, openocd_argv, read_project
-from candide.plugins.stm32_chips import chip_board, chip_of_scripts, cube_board, linker_ram, short_name
+from candide.plugins.stm32_chips import chip_board, chip_of_scripts, cube_board, linker_flash, linker_ram, short_name
 from plugins.test_fpga import new_core
 from plugins.test_mcu import _asked, tools  # noqa: F401
 
@@ -72,10 +72,21 @@ def test_a_short_name_and_the_ram():
 
 @pytest.mark.parametrize("paths, chip", [
     (["ld/STM32F746NGHx_FLASH.ld", "ld/STM32F746NGHX_RAM.ld", "other.ld"], "STM32F746NG"), (["STM32F746NGHx_FLASH.ld", "STM32F103C8Tx_FLASH.ld"], ""),
+    (["f4/stm32f429.ld", "stm32f429_2.ld", "cortex-m.ld"], "STM32F429"), (["stm32f429.ld", "STM32F746NGHx_FLASH.ld"], "STM32F746NG"), (["stm32f429.ld"], "STM32F429"), (["stm32f429.ld", "stm32f746.ld"], ""),
     (["stm32_flash.ld", "STM32F4.ld", "STM32F746NGHx.c"], ""), ([], ""),
 ])
 def test_the_linker_script_of_a_project_names_its_chip(paths, chip):
     assert chip_of_scripts(paths) == chip
+
+
+def test_a_chip_known_by_its_line_has_the_flash_the_script_says():
+    script = "MEMORY\n{\n\trom (rx) : ORIGIN = 0x08000000, LENGTH = 1024K\n\tram (rwx) : ORIGIN = 0x20000000, LENGTH = 128K\n\tccm (rwx) : ORIGIN = 0x10000000, LENGTH = 64K\n}\n"
+    assert linker_flash(script) == Memory(0x08000000, 1 << 20) and linker_ram(script) == Memory(0x20000000, 128 << 10)
+    board = chip_board("STM32F429", flash=linker_flash(script))
+    assert (board.title, board.flash.size, board.scripts[1]) == ("STM32F429", 1 << 20, "target/stm32f4x.cfg")
+    assert chip_board("STM32H743", flash=Memory(0x08000000, 2 << 20)).scripts[1] == "target/stm32h7x_dual_bank.cfg"
+    with pytest.raises(BoardError, match="is whole"):
+        chip_board("STM32F429", flash=linker_flash("nothing"))
 
 
 def test_board_toml_names_a_board_or_a_chip():
@@ -131,6 +142,20 @@ def test_a_project_of_cubemx_with_a_makefile_is_built_and_loaded(tmp_path, tools
     assert result.exit_code == 0, result
     assert _asked(core)[-1].startswith("openocd -f interface/stlink.cfg -f target/stm32f7x.cfg")
     assert _asked(core)[-1].endswith("program {build/blinky.elf} verify reset exit")
+    core.close()
+
+
+@pytest.mark.parametrize("script, title", [(SCRIPT, "STM32F429"), ("INCLUDE cortex-m.ld\n", "")], ids=["whole", "without the flash"])
+def test_a_script_named_by_the_line_of_the_chip(tmp_path, script, title):
+    (tmp_path / "Makefile").write_text("all:\n")
+    (tmp_path / "ld").mkdir()
+    (tmp_path / "ld/stm32f429.ld").write_text(script)
+    Trust().trust(tmp_path)
+    core = new_core(tmp_path)
+    core.add_teardown(mcu.activate(core) or (lambda: None))
+    assert (core.board.now.title if core.board.now else "") == title
+    if title:
+        assert (core.board.now.load, core.board.now.debug) == ("mcu.load", "mcu.debug")
     core.close()
 
 
