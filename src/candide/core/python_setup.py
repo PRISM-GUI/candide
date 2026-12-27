@@ -18,7 +18,12 @@ Needs = list[tuple[str, list[str]]]  # what asks ("" for the project itself, or 
 
 
 def needs_in_setup(root: pathlib.Path) -> Needs:
-    return [*_in_code(_text(root / "setup.py")), *needs_in_settings(root)]
+    return [(place, needs) for place, needs in _in_code(_text(root / "setup.py")) if needs] + needs_in_settings(root)
+
+
+def extras_in_setup(root: pathlib.Path) -> dict[str, list[str]]:
+    """Each extra, with the packages it asks for: none for one whose packages are computed, which can be installed as well."""
+    return {place: needs for place, needs in [*needs_in_settings(root), *_in_code(_text(root / "setup.py"))] if place}
 
 
 def needs_in_settings(root: pathlib.Path) -> Needs:
@@ -42,7 +47,7 @@ def _in_code(text: str) -> Needs:
         if isinstance(extras, ast.Dict):
             found += [(key.value, value) for key, value in zip(extras.keys, extras.values) if isinstance(key, ast.Constant) and isinstance(key.value, str)]
         budget = iter(range(_MOST_PARTS))
-        return [(place, needs) for place, node in found if (needs := _texts(node, names, budget))]
+        return [(place, _texts(node, names, budget)) for place, node in found]
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return []
 

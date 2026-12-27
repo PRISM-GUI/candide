@@ -43,6 +43,17 @@ def test_extras_and_groups_are_read_and_no_name_can_be_an_option(tmp_path):
     assert _project(tmp_path, PACKAGE.replace("hatchling.build", "mesonpy")).compiles
 
 
+def test_the_extras_of_a_setup_py_or_a_setup_cfg_can_be_chosen(tmp_path):
+    (tmp_path / "setup.py").write_text("tests = ['pytest', 'ddt']\nextras = {'testing': tests, '--no-deps': [], 'all': sum([], [])}\nsetup(extras_require=extras)\n")
+    found = read_project(tmp_path)
+    assert found.choices == ("testing", "all") and found.with_pytest == ("testing",) and "testing" in found.suggested
+    assert any(".[testing]" in argv for argv in creation(tmp_path, found, uv="uv", with_=("testing",)))
+    (tmp_path / "setup.py").write_text("setup()\n")
+    assert read_project(tmp_path).choices == ()  # read again once it changed
+    (tmp_path / "setup.cfg").write_text("[options.extras_require]\ndocs = sphinx\n")
+    assert read_project(tmp_path).choices == ("docs",)
+
+
 def test_the_group_that_has_pytest_is_suggested_whatever_its_name(tmp_path):
     groups = '[project]\nname = "demo"\nversion = "1"\n[dependency-groups]\ndocs = ["pytest-sphinx"]\nci = ["ruff", "PyTest>=8.2"]\nmaintain = [{include-group = "ci"}, "twine"]\n'
     assert _project(tmp_path, groups).suggested == ("ci",)

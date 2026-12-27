@@ -4,6 +4,8 @@ facts: the Tests panel, the Problems panel and the Trends tab read them."""
 
 from __future__ import annotations
 
+import configparser
+import fnmatch
 import os
 import pathlib
 import re
@@ -459,8 +461,29 @@ def has_tests(root: pathlib.Path, files: list[str], system: str | None = None) -
     """`system`: what builds the project. Beside Cargo, Go, Node or Make, scripts with tests of their own deep in the folder are not its tests."""
     if system in TOOLCHAINS and not is_configured(root) and read_project(python_folder(root)) is None:
         files = [file for file in files if pathlib.PurePosixPath(file).parts[0] in _TEST_FOLDERS or "/" not in file]
-    ours = {file for file in files if _TEST_FILE.fullmatch(pathlib.PurePosixPath(file).name) and not is_vendored(file)}
+    named = _named_as_tests(python_folder(root))
+    ours = {file for file in files if (_TEST_FILE.fullmatch(pathlib.PurePosixPath(file).name) or named(file)) and not is_vendored(file)}
     return bool(ours.difference(_of_a_simulator(root, files)))
+
+
+def _named_as_tests(folder: pathlib.Path) -> Callable[[str], bool]:
+    """What the project calls its files of tests, for one that sets `python_files`: `tests.py` in many a Django project."""
+    said = pyproject_of(folder).get("tool", {}).get("pytest", {})
+    given = (said.get("ini_options") or said).get("python_files", "") if isinstance(said, dict) else ""
+    patterns = given if isinstance(given, list) else str(given or _in_sections(folder)).split()
+    return lambda file: file.endswith(".py") and any(isinstance(each, str) and fnmatch.fnmatchcase(pathlib.PurePosixPath(file).name, each) for each in patterns)
+
+
+def _in_sections(folder: pathlib.Path) -> str:
+    for name, section in (("pytest.ini", "pytest"), ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):
+        settings = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            settings.read_string(_text(folder / name))
+        except configparser.Error:
+            continue
+        if settings.has_section(section):
+            return settings.get(section, "python_files", fallback="")
+    return ""
 
 
 def _of_a_simulator(root: pathlib.Path, files: list[str]) -> list[str]:

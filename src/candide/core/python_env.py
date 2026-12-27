@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from candide.core import programs, python_workspace
 from candide.core.files import read_regular
 from candide.core.python_choice import folder_of, is_conda
+from candide.core.python_setup import extras_in_setup
 
 FOLDER = ".venv"
 _BEFORE = ".venv-before"  # the one being replaced
@@ -80,7 +81,7 @@ class PythonProject:
 
 def read_project(root: pathlib.Path) -> PythonProject | None:
     """None for a folder that is not a Python project: a pyproject.toml that only configures tools makes none."""
-    return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"))
+    return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"), *(_written_at(root / name) for name in ("setup.py", "setup.cfg")))
 
 
 def _written_at(path: pathlib.Path) -> tuple[int, int, int] | None:
@@ -92,7 +93,7 @@ def _written_at(path: pathlib.Path) -> tuple[int, int, int] | None:
 
 
 @functools.lru_cache(maxsize=16)
-def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonProject | None:
+def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> PythonProject | None:
     """Kept until a file comes, goes or changes: several parts of the window ask, each time any file of the project changes."""
     said = pyproject_of(root)
     table, setup = said.get("project"), (root / "setup.py").is_file()
@@ -104,7 +105,7 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
     by_uv = (declared or workspace) and (root / "uv.lock").is_file()
     system = said.get("build-system")
     backend = str(system.get("build-backend", "")) if isinstance(system, dict) else ""
-    extras, groups = (table.get("optional-dependencies") if declared else None), said.get("dependency-groups")
+    extras, groups = (table.get("optional-dependencies") if declared else extras_in_setup(root)), said.get("dependency-groups")
     builders = _builders(system.get("requires"), backend == _REBUILDS) if backend.startswith(_BUILD_FOLDERS) else ()
     if _taken_elsewhere(root, builders):  # uv follows these sources only when it builds the project by itself
         builders = ()

@@ -197,6 +197,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - **HTML pages** open with "Run File": a page of the project is served on this computer and shown in the browser, where its modules and its `fetch` work as on
   a web site, and it shows itself again when you save it or a file it uses.
 - Profiling a program that closes all its files, as a daemon does, can no longer take what it writes in a pipe of its own.
+- Python projects with a `setup.py`: its extras can be chosen as the environment is made. Tests in files that pytest's settings name (`python_files = tests.py`) are found.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

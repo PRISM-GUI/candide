@@ -402,6 +402,22 @@ def test_tests_that_xdist_shares_out_run_again_in_one_process(make, tmp_path):
     assert run.runs == 4
 
 
+@pytest.mark.parametrize(("name", "text", "there"), [
+    ("pytest.ini", "[pytest]\npython_files = check_*.py tests.py\n", True),
+    ("setup.cfg", "[tool:pytest]\npython_files =\n    tests.py\n", True),
+    ("tox.ini", "[pytest]\npython_files=tests.py", True),
+    ("pyproject.toml", '[tool.pytest.ini_options]\npython_files = ["tests.py"]\n', True),
+    ("pyproject.toml", '[tool.pytest.ini_options]\npython_files = "tests.py"\n', True),
+    ("pyproject.toml", "[tool]\npytest = 3\n", False),
+    ("pytest.ini", "[pytest]\npython_files = check_*.py\n", False),
+    ("pytest.ini", "[pytest]\n", False),
+    ("pytest.ini", "python_files = tests.py", False),
+])
+def test_the_files_of_tests_have_the_names_the_project_says(tmp_path, name, text, there):
+    (tmp_path / name).write_text(text)
+    assert pytest_tests.has_tests(tmp_path, ["app/tests.py", "app/tests.txt", "manage.py"]) is there
+
+
 @pytest.mark.parametrize(("files", "system", "there"), [
     (["package.json", "etc/scripts/test_x.py"], "node", False),
     (["package.json", "tests/test_x.py"], "node", True),
