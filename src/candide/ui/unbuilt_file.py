@@ -7,7 +7,7 @@ import functools
 import pathlib
 from collections.abc import Collection
 
-from candide.core.build_sources import source_of, sources_of
+from candide.core.build_sources import own_project_of, source_of, sources_of
 from candide.core.build_system import SET_UP, build_system
 from candide.core.core import Core
 from candide.core.trust import Trust
@@ -23,6 +23,7 @@ class UnbuiltFile:
     def __init__(self, window):
         self.w = window
         self._known: dict[str, bool] = {}  # whether the build leaves the file out
+        self._own: dict[str, str | None] = {}  # the project below the top that a file left out is part of
         self._left: set[str] = set()  # what the user knows about
 
     def build_changed(self) -> None:
@@ -37,7 +38,7 @@ class UnbuiltFile:
         elif path in self._known:
             self._say(path)
         else:
-            asked = self.w._runner.submit(left_out, self.w.core, path)
+            asked = self.w._runner.submit(_found_out, self.w.core, path)
             asked.add_done_callback(lambda done: self.w._post(functools.partial(self._answered, path, done)))
 
     def _may_be(self, path: str) -> bool:
@@ -47,7 +48,7 @@ class UnbuiltFile:
         return w.problems_source.errors([path])[path] > 0 and Trust().trusts(w.core.workspace.root)
 
     def _answered(self, path: str, done) -> None:
-        self._known[path] = not done.cancelled() and done.exception() is None and done.result()
+        self._known[path], self._own[path] = (False, None) if done.cancelled() or done.exception() is not None else done.result()
         if path == self.w._path:
             self._say(path)
 
@@ -58,9 +59,17 @@ class UnbuiltFile:
         if (other := of_another(self.w.core, path)) is not None:
             self._offer_its_own(path, other)
             return
+        if (own := self._own[path]) is not None:
+            self._offer_its_window(path, own)
+            return
         text = f"The build does not compile {path}: some of the errors shown there may not be real."
         file = nearest_above(path, _FILES[self.w._meson.system], self.w.core.workspace.files())
         self.w._offers.make(Offer(_KEY, text, f"Open {file}", lambda: self.w._open(file), "Not now", kept=False, refuse=lambda: self._left.add(path)))
+
+    def _offer_its_window(self, path: str, folder: str) -> None:
+        text = f"{path} is part of {folder}, a project of its own that this build leaves out: some of the errors shown there may not be real."
+        act = functools.partial(self.w._new_project.launch, self.w.core.workspace.root / folder)
+        self.w._offers.make(Offer(_KEY, text, f"Open {folder} in its own window", act, "Not now", kept=False, refuse=lambda: self._left.add(path)))
 
     def _offer_its_own(self, path: str, source: str) -> None:
         w = self.w
@@ -70,6 +79,12 @@ class UnbuiltFile:
         button = f"Set up {source}\u2026" if folder is None else f"Use {folder}"
         act = w._meson.show_setup if folder is None else functools.partial(w._run_command, w._meson.command("select"), name=folder)
         w._offers.make(Offer(_KEY, text, button, act, "Not now", kept=False, refuse=lambda: self._left.add(path)))
+
+
+def _found_out(core: Core, path: str) -> tuple[bool, str | None]:
+    """Any thread. Whether the build leaves the file out, and the project of its own that has it."""
+    out = left_out(core, path)
+    return out, own_project_of(core.workspace.root, core.workspace.files(), path) if out else None
 
 
 def of_another(core: Core, path: str) -> str | None:

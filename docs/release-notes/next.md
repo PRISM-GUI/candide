@@ -108,6 +108,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - A compiler that is not where the project's toolchain file says is told with that file, which one click opens, also when the project chooses the file itself.
 - In an ESP-IDF project, completion, hover and jumps work for the newest chips and the first ones too: Candide uses the clangd that ESP-IDF brings.
 - An `#include` that is not used directly is a hint in the editor, no longer a warning: an umbrella header is no mistake. A `.clangd` with `UnusedIncludes` keeps the warnings.
+- A file of a project inside the project (the firmware of a board beside a desktop program) says so when the build leaves it out, and one click opens that project in its own window.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

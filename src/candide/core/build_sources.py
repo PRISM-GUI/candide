@@ -47,6 +47,13 @@ def _is_a_project(root: pathlib.Path, folder: str, file: str) -> bool:
     return not (root / folder / ".git").exists() and _IS_A_PROJECT.search(project_text(root, {}, f"{folder}/{file}") or "") is not None
 
 
+def own_project_of(root: pathlib.Path, files: Collection[str], path: str) -> str | None:
+    """The nearest folder above the file, below the top, that Meson or CMake builds as a project: `boards/korvo1`."""
+    there = set(files)
+    folders = (folder.as_posix() for folder in list(pathlib.PurePosixPath(path).parents)[:-1])
+    return next((folder for folder in folders for file in ("meson.build", "CMakeLists.txt") if f"{folder}/{file}" in there and _is_a_project(root, folder, file)), None)
+
+
 def chosen(sources: Collection[str], asked: str) -> str:
     """The one to set up; raises ValueError when it has to be said, or is none of them."""
     if asked and asked not in sources:

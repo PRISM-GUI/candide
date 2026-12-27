@@ -127,3 +127,19 @@ def test_a_file_of_another_folder_that_is_built_by_itself(tmp_path):
             app.wait_until(lambda: _said(window), 5)
     finally:
         window.close()
+
+
+def test_a_file_of_a_project_inside_is_opened_with_it(window, tmp_path, monkeypatch):
+    for name, text in {"boards/one/CMakeLists.txt": "project(one)\n", "boards/one/main/CMakeLists.txt": "idf_component_register()\n", "boards/one/main/app.cpp": "int d;\n"}.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True, parents=True)
+        (tmp_path / name).write_text(text)
+    window._workspace_changed([str(tmp_path / "boards")])
+    launched = []
+    monkeypatch.setattr(window._new_project, "launch", launched.append)
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: "boards/one/main/app.cpp" in window.core.workspace.files(), 5)
+        _open(window, app, "boards/one/main/app.cpp")
+        _errors(window, "boards/one/main/app.cpp")
+        app.wait_until(lambda: "is part of boards/one, a project of its own" in _said(window), 5)
+        _on_logic_thread(window, app, window._offers._waiting["build.unbuilt"].act)
+        assert launched == [tmp_path / "boards/one"]
