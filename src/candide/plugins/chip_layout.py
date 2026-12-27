@@ -437,6 +437,17 @@ class Box:
 
 
 @dataclass(frozen=True)
+class Span:
+    """A part of the chip's outline on the plot: a lane of a row of tiles, from the first tile of a kind to the last that touches it."""
+
+    left: float
+    right: float
+    lane: int
+    kind: str
+    y: int  # the row of tiles
+
+
+@dataclass(frozen=True)
 class Plan:
     boxes: tuple[Box, ...]
     rows: tuple[str, ...]  # each lane's name: the tile's row on its first one
@@ -464,20 +475,59 @@ class Plan:
 
 
 _MOST_ROWS = 8  # of cells in a tile: more go beside each other
+LOGIC = "logic"  # the kind of most tiles of a chip
 _TILE = 0.92  # what a tile's cells take of its width
 
 
-def plan(cells: tuple[Cell, ...]) -> Plan:
-    """Each tile as wide as 1, its registers on the right, in the order of their slots: where in a tile they are is only in their name."""
+def plan(cells: tuple[Cell, ...], chip_rows: int = 0) -> Plan:
+    """Each tile as wide as 1, its registers on the right, in the order of their slots: where in a tile they are is only in their name.
+    `chip_rows`: the rows of tiles the chip has, from its outline; 0: only those the cells are in."""
     tiles: dict[tuple[int, int, bool], list[int]] = defaultdict(list)
     for number in sorted(range(len(cells)), key=lambda number: _natural(cells[number].slot)):
         cell = cells[number]
         tiles[cell.x, cell.y, cell.is_register].append(number)
     height = min(max(map(len, tiles.values()), default=1), _MOST_ROWS)
     first, last = min((y for _x, y, _ in tiles), default=0), max((y for _x, y, _ in tiles), default=-1)
+    if chip_rows:
+        first, last = 0, max(last, chip_rows - 1)
     boxes = tuple(box for (x, y, right), inside in tiles.items() for box in _tile(x + right * _TILE / 2, (y - first) * (height + 1), inside, height))
     rows = [f"Y{y}" if row == 0 else "" for y in range(first, last + 1) for row in range(height + 1)]
     return Plan(boxes, tuple(rows), first, height)
+
+
+def outline_spans(drawn: Plan, tiles: dict[str, tuple[Tile, ...]]) -> tuple[Span, ...]:
+    """The whole chip behind the cells, on each lane of a row of tiles. The tiles of logic that touch are one span, which keeps a chip of
+    20,000 tiles to a few thousand spans; each of the others is its own, with its edges."""
+    found = []
+    for kind, places in tiles.items():
+        rows: dict[int, list[int]] = defaultdict(list)
+        for x, y in places:
+            rows[y].append(x)
+        for y, xs in rows.items():
+            parts = _runs(xs) if kind == LOGIC else ((x, x + _TILE) for x in xs)
+            found += [Span(left, right, lane, kind, y) for left, right in parts for lane in _lanes_of(drawn, y)]
+    return tuple(sorted(found, key=lambda span: (span.lane, span.left)))
+
+
+def _lanes_of(drawn: Plan, y: int) -> range:
+    """The lanes of a row of tiles, without the empty one below them."""
+    first = (y - drawn.first) * (drawn.height + 1)
+    return range(first, first + drawn.height)
+
+
+def _runs(xs: list[int]) -> Iterator[tuple[int, int]]:
+    """The places that touch, as one from its first to the one after its last."""
+    left = right = None
+    for x in sorted(xs):
+        if left is None:
+            left = right = x
+        elif x == right + 1:
+            right = x
+        else:
+            yield left, right + 1
+            left = right = x
+    if left is not None:
+        yield left, right + 1
 
 
 def _tile(left: float, lane: int, inside: list[int], height: int) -> Iterator[Box]:

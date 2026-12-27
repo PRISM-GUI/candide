@@ -2855,7 +2855,7 @@ class _Window(prism.Model):
             self._notebooks.draw_again()
             self._scripts.draw_again()
             self._agents.set_light(light)
-            self._chip.draw_lines()
+            self._chip.draw_again()
 
     def _settings_changed(self, settings) -> None:
         self._post(functools.partial(self._apply_settings, settings))

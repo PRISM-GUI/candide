@@ -1,5 +1,6 @@
-"""The Chip tab of an FPGA project: where the last build put the design. Each cell is a box in its tile, coloured by module; the
-slowest path is a line over them; a cell, a module and a step of the path lead to the code, and the code to its cells."""
+"""The Chip tab of an FPGA project: where the last build put the design, over the whole chip. Each cell is a box in its tile,
+coloured by module; the whole chip is behind them, tile by tile in the colour of what it holds; the slowest path is a line over
+them; a cell, a module and a step of the path lead to the code, and the code to its cells."""
 
 from __future__ import annotations
 
@@ -9,12 +10,14 @@ from dataclasses import dataclass
 
 from candide.core.location import Location, Position, Range
 from candide.plugins.chip_changes import part_changes, path_change, signed, use_changes
-from candide.plugins.chip_layout import Cell, Layout, LayoutError, Path, Plan, Source, Step, place_text, plain, plan, said_of
+from candide.plugins.chip_layout import LOGIC, Cell, Layout, LayoutError, Path, Plan, Source, Span, Step, outline_spans, place_text, plain, plan, said_of
+from candide.plugins.chip_outline import WORDS, Outline, colour_of, kind_of_use
 
 CHIP_KEY = "chip:"  # its tab among the files; no file in the workspace is named so
 HOW = (
-    "Each box is a cell of the chip in its tile, registers on the right, in the colour of its module. The red line is the slowest path. "
-    "A click on a cell says what it is; the wheel zooms, a drag moves"
+    "Each box is a cell of the chip in its tile, registers on the right, in the colour of its module, over the whole chip. The red "
+    "line is the slowest path. A click on a cell says what it is, on an empty tile what the chip holds there; the wheel zooms, a "
+    "drag moves"
 )
 _COLOURS = ("#4f8fd6", "#d6a04f", "#4fbf74", "#c065c9", "#b07d62", "#45b8b8", "#a8b545", "#8b78d8", "#d67fa8", "#8a9a5b")
 _OTHERS = "#7d8794"  # the modules after those
@@ -34,11 +37,20 @@ class Drawn:
     plan: Plan
     colours: dict[str, str]  # of each module
     before: Layout | None = None  # that of the build before
+    outline: Outline | None = None  # the whole chip, when nextpnr said where it has what
+    spans: tuple[Span, ...] = ()  # its tiles, behind the cells
 
 
-def drawn(layout: Layout, before: Layout | None = None) -> Drawn:
+def drawn(layout: Layout, before: Layout | None = None, outline: Outline | None = None) -> Drawn:
     names = [part for part, _logic, _registers in layout.parts()]
-    return Drawn(layout, plan(layout.cells), {name: _COLOURS[place] if place < len(_COLOURS) else _OTHERS for place, name in enumerate(names)}, before)
+    colours = {name: _COLOURS[place] if place < len(_COLOURS) else _OTHERS for place, name in enumerate(names)}
+    shown = plan(layout.cells, outline.height if outline is not None else 0)
+    return Drawn(layout, shown, colours, before, outline, outline_spans(shown, outline.tiles) if outline is not None else ())
+
+
+def empty_text(span: Span) -> str:
+    """What a part of the outline is: which tile, but for the logic, whose tiles are drawn together."""
+    return WORDS[span.kind] if span.kind == LOGIC else f"X{int(span.left)} Y{span.y}: {WORDS[span.kind]}"
 
 
 def through(step: Step) -> str:
@@ -204,8 +216,9 @@ class ChipSide:
 
     @staticmethod
     def _read_now(reader, before: Drawn | None) -> tuple[Drawn, bool]:  # worker thread
-        layout = reader.layout()
-        return before if before is not None and before.layout is layout else drawn(layout, reader.before()), reader.is_old()
+        layout, outline = reader.layout(), reader.outline()
+        same = before is not None and before.layout is layout and before.outline == outline
+        return before if same else drawn(layout, reader.before(), outline), reader.is_old()
 
     def _arrived(self, done: Future) -> None:
         self._reading = False
@@ -242,6 +255,7 @@ class ChipSide:
         w.ch_has_paths.value = len(layout.paths) > 1
         taken = use_changes(layout, found.before)
         w.ch_uses_source.cells = [(use.name, str(use.taken), str(use.of), use.share, signed(taken.get(use.kind, 0))) for use in layout.uses]
+        w.ch_uses_source.colours = self._colours_of_uses()
         for table in (w.ch_parts, w.ch_uses):
             table.selection = []
             table.refresh()
@@ -273,12 +287,17 @@ class ChipSide:
 
     def _draw_cells(self) -> None:
         shown = self._drawn
-        cells, boxes = shown.layout.cells, shown.plan.boxes
+        cells, boxes, spans = shown.layout.cells, shown.plan.boxes, shown.spans
         colour = lambda box: shown.colours[cells[box.cell].part] if self._lit is None else _LIT if box.cell in self._lit else _UNLIT
         self.w.ch_plot.set_spans(
-            [box.left for box in boxes], [box.right for box in boxes], lanes=[box.lane for box in boxes],
-            labels=[cells[box.cell].slot for box in boxes], lane_names=list(shown.plan.rows),
-            colors=[colour(box) for box in boxes], tips=[place_text(cells[box.cell]) for box in boxes], unit="", row_height=0,
+            [span.left for span in spans] + [box.left for box in boxes],
+            [span.right for span in spans] + [box.right for box in boxes],
+            lanes=[span.lane for span in spans] + [box.lane for box in boxes],
+            labels=[""] * len(spans) + [cells[box.cell].slot for box in boxes],
+            lane_names=list(shown.plan.rows),
+            colors=[colour_of(span.kind, self.w.light) for span in spans] + [colour(box) for box in boxes],
+            tips=[empty_text(span) for span in spans] + [place_text(cells[box.cell]) for box in boxes],
+            unit="", row_height=0,
         )
 
     def _all(self) -> None:
@@ -286,6 +305,17 @@ class ChipSide:
         self._chosen = None
         self._light(None, "")
         self.draw_lines()
+
+    def _colours_of_uses(self) -> list[str]:
+        return [colour_of(kind_of_use(use.name), self.w.light) for use in self._drawn.layout.uses]
+
+    def draw_again(self) -> None:
+        """In the colours of the window's theme."""
+        if self._drawn is not None:
+            self.w.ch_uses_source.colours = self._colours_of_uses()
+            self.w.ch_uses.refresh()
+            self._draw_cells()
+            self.draw_lines()
 
     def draw_lines(self) -> None:
         """The chosen path, and the wires of the chosen cell."""
@@ -319,9 +349,16 @@ class ChipSide:
     # What the user chooses
 
     def _clicked(self, hit) -> None:
-        if self._drawn is None or not hasattr(hit, "lane") or not 0 <= hit.index < len(self._drawn.plan.boxes):
+        if self._drawn is None or not hasattr(hit, "lane"):
             return
-        self._choose(self._drawn.plan.boxes[hit.index].cell)
+        shown, spans = self._drawn, len(self._drawn.spans)
+        if 0 <= hit.index - spans < len(shown.plan.boxes):
+            self._choose(shown.plan.boxes[hit.index - spans].cell)
+        elif 0 <= hit.index < spans:
+            self._say_span(shown.spans[hit.index])
+
+    def _say_span(self, span: Span) -> None:
+        self._say_title(empty_text(span))
 
     def _choose(self, cell: int) -> None:
         self._chosen = cell

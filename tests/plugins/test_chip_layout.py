@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from candide.plugins.chip_layout import LayoutError, Source, branches, layout_text, place_text, plain, plan, read_layout, way
+from candide.plugins.chip_layout import LayoutError, Source, branches, layout_text, outline_spans, place_text, plain, plan, read_layout, way
 
 ROOT = pathlib.Path("/work/blink")
 LIBRARY = "/opt/oss-cad-suite/bin/../share/yosys/lattice/arith_map_ccu2c.v:74.7-80.4"
@@ -122,6 +122,34 @@ def test_what_a_cell_is_told_as(layout):
 ])
 def test_the_name_in_the_code(name, said):
     assert plain(name) == said
+
+
+def test_the_whole_chip_makes_the_plan_as_high_as_the_chip_is(layout):
+    drawn = plan(layout.cells, chip_rows=14)
+    assert (drawn.first, drawn.height) == (0, 2) and len(drawn.rows) == 14 * (drawn.height + 1)
+    assert drawn.rows[0] == "Y0" and drawn.rows[9 * (drawn.height + 1)] == "Y9"
+    assert drawn.middle_of_tile(4, 22) == (4.46, -(22 * (drawn.height + 1) + drawn.height / 2))
+    assert plan(layout.cells).first == 9  # without an outline, only the rows that are used
+
+
+def test_the_outline_of_the_chip_is_on_the_lanes_of_its_tiles_behind_the_cells(layout):
+    drawn = plan(layout.cells, chip_rows=14)
+    tiles = {"logic": ((0, 0), (1, 0), (3, 0)), "memory": ((2, 0), (4, 1))}
+    spans = outline_spans(drawn, tiles)
+    assert [(span.left, span.right, span.lane, span.kind) for span in spans] == [
+        (0, 2, 0, "logic"), (2, 2.92, 0, "memory"), (3, 4, 0, "logic"),
+        (0, 2, 1, "logic"), (2, 2.92, 1, "memory"), (3, 4, 1, "logic"),
+        (4, 4.92, 3, "memory"), (4, 4.92, 4, "memory"),
+    ]
+
+
+def test_a_chip_of_many_tiles_makes_a_few_spans():
+    cells = read_layout(json.dumps({"modules": {"top": {"cells": {"a": _cell("LUT4", "X0Y0/LUT0")}}}}), "", ROOT).cells
+    drawn = plan(cells, chip_rows=134)
+    everywhere = tuple((x, y) for x in range(166) for y in range(134))  # a GateMate: 22,244 tiles
+    spans = outline_spans(drawn, {"logic": everywhere})
+    assert len(spans) == 134 * drawn.height
+    assert {(span.left, span.right) for span in spans} == {(0, 166)}
 
 
 def test_what_shows_first_is_where_most_cells_are():

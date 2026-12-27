@@ -37,6 +37,7 @@ from candide.plugins.fpga_boards import (
 from candide.plugins.fpga_pins import suffix_of, wire, with_said
 from candide.plugins.chip_changes import before_of, changes_text, keep
 from candide.plugins.chip_layout import layout_text
+from candide.plugins.chip_outline import ChipOutlines
 from candide.plugins.chip_reader import ChipReader
 from candide.plugins.hdl_bench import set_aside
 from candide.plugins.hdl_blocks import blocks_text
@@ -217,12 +218,14 @@ class FpgaPlugin(BuildPlugin):
         core.tool_checks.append(self._tool_checks)
         self._design = core.hdl_design = HdlDesign(self._root, core.runner, self._trusted_project, self._program)
         self._prover = Prover(self._root, self._run_in, self._program, core.runner.read_text)
-        self._chip = core.chip = ChipReader(self._root, self._board_folder, lambda: files_of(self._root, self._read_project().sources))
+        self._outlines = ChipOutlines(self._root, self._board_or_none, lambda: self._read_project().chip, core.runner, self._program)
+        self._chip = core.chip = ChipReader(self._root, self._board_folder, lambda: ["fpga.toml", *files_of(self._root, self._read_project().sources)], self._outlines)
 
     def stop(self) -> None:
         self._unwatch()
         self._check.stop()
         self._design.stop()
+        self._outlines.stop()
         super().stop()
 
     def _tool_checks(self) -> list[Check]:

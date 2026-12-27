@@ -87,8 +87,7 @@ def _gowin(job: _Job):
     part = job.chip["part"]
     return ".fs", (
         job.yosys(f"synth_gowin{job.design.top_option} -family {job.chip['synth']}"),
-        (job.program("nextpnr-himbaechel"), "-q", "--device", job.chip["device"], "--vopt", f"family={part}", "--vopt", f"cst={job.pins}",
-         "--json", f"{job.made}.json", *job.placed),
+        (job.program("nextpnr-himbaechel"), "-q", *chip_words("gowin", job.chip), "--vopt", f"cst={job.pins}", "--json", f"{job.made}.json", *job.placed),
         (job.program("gowin_pack"), "-c", "-d", part, "-o", f"{job.made}.fs", f"{job.made}{PLACED}"),
     )
 
@@ -96,8 +95,8 @@ def _gowin(job: _Job):
 def _ecp5(job: _Job):
     return ".bit", (
         job.yosys(f"synth_ecp5{job.design.top_option}"),
-        (job.program("nextpnr-ecp5"), "-q", f"--{job.chip['size']}", "--package", job.chip["package"], "--speed", job.chip["speed"],
-         "--lpf", job.pins, "--json", f"{job.made}.json", "--textcfg", f"{job.made}.config", *job.placed),
+        (job.program("nextpnr-ecp5"), "-q", *chip_words("ecp5", job.chip), "--lpf", job.pins, "--json", f"{job.made}.json", "--textcfg", f"{job.made}.config",
+         *job.placed),
         (job.program("ecppack"), "--compress", "--input", f"{job.made}.config", "--bit", f"{job.made}.bit"),
     )
 
@@ -105,7 +104,7 @@ def _ecp5(job: _Job):
 def _gatemate(job: _Job):
     return ".bit", (
         job.yosys(f"synth_gatemate{job.design.top_option} -luttree -nomx8"),
-        (job.program("nextpnr-himbaechel"), "-q", f"--device={job.chip['device']}", "--router", "router2", "--vopt", f"ccf={job.pins}",
+        (job.program("nextpnr-himbaechel"), "-q", *chip_words("gatemate", job.chip), "--router", "router2", "--vopt", f"ccf={job.pins}",
          "--vopt", f"out={job.made}.txt", "--json", f"{job.made}.json", *job.placed),
         (job.program("gmpack"), f"{job.made}.txt", f"{job.made}.bit"),
     )
@@ -116,8 +115,8 @@ def _ice40(job: _Job):
     dsp = " -device u -dsp" if size.startswith("u") else ""  # the UltraPlus alone has multipliers
     return ".bin", (
         job.yosys(f"synth_ice40{job.design.top_option}{dsp}"),
-        (job.program("nextpnr-ice40"), "-q", f"--{size}", "--package", job.chip["package"], "--pcf", job.pins,
-         "--json", f"{job.made}.json", "--asc", f"{job.made}.asc", *job.placed),
+        (job.program("nextpnr-ice40"), "-q", *chip_words("ice40", job.chip), "--pcf", job.pins, "--json", f"{job.made}.json", "--asc", f"{job.made}.asc",
+         *job.placed),
         (job.program("icepack"), f"{job.made}.asc", f"{job.made}.bin"),
     )
 
@@ -160,6 +159,22 @@ _FAMILIES = {
 def programs(board: Board) -> tuple[str, ...]:
     family = _FAMILIES[board.family]
     return (*family.programs, family.loader)
+
+
+def placer(family: str) -> str:
+    """The program that places a design on a chip of this family: the second of its three, after the synthesis."""
+    return _FAMILIES[family].programs[1]
+
+
+def chip_words(family: str, chip: dict[str, str]) -> tuple[str, ...]:
+    """What chooses the chip, as nextpnr takes it: a build and the whole chip's outline both need it, and nothing else of a design."""
+    if family == "ice40":
+        return (f"--{chip['size']}", "--package", chip["package"])
+    if family == "ecp5":
+        return (f"--{chip['size']}", "--package", chip["package"], "--speed", chip["speed"])
+    if family == "gowin":
+        return ("--device", chip["device"], "--vopt", f"family={chip['part']}")
+    return (f"--device={chip['device']}",)  # GateMate
 
 
 def folder_of(board: Board) -> str:

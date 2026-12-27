@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from types import SimpleNamespace
 
 import prism
 import pytest
@@ -10,13 +11,26 @@ import pytest
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
+from candide.plugins.chip_outline import colour_of
 from candide.ui.chip_tab import CHIP_KEY, drawn, path_line
+from conftest import write_program
 from plugins.test_chip_changes import _was
 from plugins.test_chip_layout import PLACED, REPORT
 
+# The whole chip behind the placed design: 60 rows of 100 tiles of logic, a block of memory and a pin.
+OUTLINE = json.dumps({"tiles": {
+    "logic": [[x, y] for y in range(60) for x in range(100)],
+    "memory": [[4, 22]],
+    "pins": [[0, 30]],
+}})
+OUTLINE_TOOL = f"""
+import os, pathlib
+pathlib.Path(os.environ["CANDIDE_CHIP_OUTLINE"]).write_text({OUTLINE!r})
+"""
+
 
 @pytest.fixture
-def root(tmp_path):
+def root(tmp_path, monkeypatch):
     root = tmp_path / "project"
     made = root / "build" / "board" / "ulx3s"
     made.mkdir(parents=True)
@@ -27,6 +41,10 @@ def root(tmp_path):
     (made / "top.pnr.json").write_text(PLACED)
     (made / "report.json").write_text(REPORT)
     Trust().trust(root)
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    write_program(bin, "nextpnr-ecp5", "raise SystemExit(1)")  # never the one of this machine
+    monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
     return root
 
 
@@ -41,9 +59,16 @@ def window(root):
         window.close()
 
 
-def _shown(window):
+@pytest.fixture
+def outlined(root, tmp_path):
+    """nextpnr, writing the whole chip instead of what the placed design can tell."""
+    write_program(tmp_path / "bin", "nextpnr-ecp5", OUTLINE_TOOL)
+    return json.loads(OUTLINE)
+
+
+def _shown(window, whole=False):
     window._post(window._chip.show)
-    window.app.wait_until(lambda: window._chip._drawn is not None, 20)
+    window.app.wait_until(lambda: window._chip._drawn is not None and (window._chip._drawn.outline is not None or not whole), 20)
 
 
 def test_the_cells_the_modules_and_the_slowest_path_show(window):
@@ -140,7 +165,7 @@ def test_the_path_goes_through_the_middle_of_its_cells(window):
     _shown(window)
     shown = window._chip._drawn
     xs, ys = path_line(shown, shown.layout.path)
-    assert len(xs) == len(ys) == 2 and 44 < xs[0] < xs[1] < 45 and ys == [-0.5, -0.5]
+    assert len(xs) == len(ys) == 2 and 44 < xs[0] < xs[1] < 45 and ys == [-((9 - shown.plan.first) * (shown.plan.height + 1) + 0.5)] * 2
     assert drawn(shown.layout).colours["d1"] != shown.colours["d2"]
 
 
@@ -174,3 +199,44 @@ def test_a_chosen_cell_shows_the_wires_it_drives_in_a_colour_of_the_theme(window
     window._post(window._chip._all)
     window.app.wait_until(lambda: window.ch_plot.series_len(1) == 0, 5)
     assert window._chip._chosen is None
+
+
+def test_the_whole_chip_stands_behind_the_cells(window, outlined):
+    _shown(window, whole=True)
+    shown = window._chip._drawn
+    assert shown.outline.height == 60
+    assert shown.plan.first == 0 and len(shown.plan.rows) == 60 * (shown.plan.height + 1)
+    assert window.ch_plot.x_range == (43, 47)  # the view still opens on what is used
+    assert window.ch_title.value == "5 cells, slowest path 1.75 ns"
+    first = 22 * (shown.plan.height + 1)
+    memory = [(span.left, span.right, span.lane) for span in shown.spans if span.kind == "memory"]
+    assert memory == [(4, 4.92, lane) for lane in range(first, first + shown.plan.height)]  # on the lanes of its row of tiles
+    assert (0, 0.92, 30 * (shown.plan.height + 1)) in [(span.left, span.right, span.lane) for span in shown.spans if span.kind == "pins"]
+    assert len(shown.spans) < len(outlined["tiles"]["logic"])  # the tiles of logic that touch are one span
+
+
+def test_a_click_on_an_empty_tile_says_what_it_holds(window, outlined):
+    _shown(window, whole=True)
+    shown = window._chip._drawn
+    span = next(span for span in shown.spans if span.kind == "memory")
+    window._post(lambda: window._chip._clicked(SimpleNamespace(index=shown.spans.index(span), lane=span.lane)))
+    window.app.wait_until(lambda: window.ch_title.value == "X4 Y22: an empty block of memory", 5)
+
+
+def test_a_click_on_a_cell_is_still_the_cell(window, outlined):
+    _shown(window, whole=True)
+    shown = window._chip._drawn
+    window._post(lambda: window._chip._clicked(SimpleNamespace(index=len(shown.spans), lane=0)))
+    window.app.wait_until(lambda: window._chip._chosen is not None, 5)
+    cell = shown.layout.cells[shown.plan.boxes[0].cell]
+    assert window._chip._chosen == shown.plan.boxes[0].cell and window.ch_title.value.startswith(cell.name)
+
+
+def test_the_rows_of_what_is_used_have_the_colour_of_their_kind(window, outlined):
+    _shown(window, whole=True)
+    fills = lambda: [window.ch_uses_source.cell_fill(row, 0) for row in range(len(window.ch_uses_source.cells))]
+    wanted = lambda light: [colour_of(kind, light) for kind in ("other", "memory", "logic")]  # ODDR, the blocks of memory, the logic
+    before = window.light
+    assert fills() == wanted(before) != wanted(not before)
+    window._post(lambda: window._set_light(not before))
+    window.app.wait_until(lambda: fills() == wanted(not before), 5)

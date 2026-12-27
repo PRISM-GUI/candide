@@ -162,6 +162,9 @@ Not released yet. It needs prism-gui 0.1.18.
   own. Built for `native_sim`, the program is run and debugged as any other. A mistake in `prj.conf` or in an overlay is
   shown at its line, and so is an option that Zephyr silently leaves out. The program may be in `app/`, as in Zephyr's example-application. "Build > Load into the Board" writes the program with `west flash`, as the board's maker wants. Zephyr, the Zephyr SDK and
   `west` are looked for without a shell to prepare, and Set Up Tools says what is missing.
+- **The whole chip** is drawn behind the cells of View > Chip, with what each of its tiles holds: its memories, its multipliers, its pins and its
+  clock lines, so that one sees what the design leaves empty. A click on an empty tile says what it is, and each row of "Used" takes the colour
+  of its kind.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).
