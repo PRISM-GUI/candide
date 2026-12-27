@@ -50,6 +50,6 @@ def thrown(function: str, helper: str) -> str:
 
 def asked(expression: str, helper: str) -> str:
     """lldb (seen in 22) looks for ever for the end of a cast to a const type, which gives the same value without it."""
-    if helper != "lldb" or '"' in expression:
+    if helper != "lldb" or '"' in expression or "'" in expression:
         return expression
     return _CAST.sub(lambda found: f"({_CONST.sub('', found[1])})", expression)

@@ -13,17 +13,21 @@ from test_dap_session import wait_for
 
 _COMMANDS = {"gdb": ["gdb", "--quiet", "-nx", "--interpreter=dap"], "lldb": ["lldb-dap"]}
 _COMPILERS = {"a.cpp": ["g++", "-std=c++20"], "a.f90": ["gfortran"]}
+LIBCXX = ["clang++", "-std=c++20", "-stdlib=libc++", "-fstandalone-debug"]  # the library of a Mac
 
 
 @contextlib.contextmanager
-def stopped_in(folder, source, line, debugger="gdb", optimized="-O0", name="a.cpp"):
+def stopped_in(folder, source, line, debugger="gdb", optimized="-O0", name="a.cpp", compiler=None):
     """Its session and what it said, stopped at a line (from 0)."""
-    argv, compiler = _COMMANDS[debugger], _COMPILERS[name]
+    argv, compiler = _COMMANDS[debugger], compiler or _COMPILERS[name]
     for needed in (argv[0], compiler[0]):
         if not shutil.which(needed):
             pytest.skip(f"needs {needed}")
     (folder / name).write_text(source)
-    subprocess.run([*compiler, "-g", optimized, name, "-o", "a"], cwd=folder, check=True)
+    done = subprocess.run([*compiler, "-g", optimized, name, "-o", "a"], cwd=folder, capture_output=True, text=True)
+    if done.returncode and compiler is LIBCXX:
+        pytest.skip("needs libc++")
+    assert done.returncode == 0, done.stderr
     breakpoints, states, output = Breakpoints(), [DebugState()], []
     breakpoints.toggle(name, line)
     launch = {"request": "launch", "program": str(folder / "a"), **({"disableASLR": False} if debugger == "lldb" else {})}

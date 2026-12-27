@@ -32,6 +32,7 @@ def test_the_other_expressions_of_lldb_stay():
 def test_lldb_is_asked_for_no_cast_to_a_const_type():
     assert looks.asked("*(const double *)p + (std::vector<int> const &)v", "lldb") == "*(double *)p + (std::vector<int> &)v"
     assert looks.asked('f("(const x)")', "lldb") == 'f("(const x)")'
+    assert looks.asked("f('(', (const int *)p)", "lldb") == "f('(', (const int *)p)"
     assert looks.asked("*(const double *)p", "gdb") == "*(const double *)p"
     assert looks.asked("const_cast<const A*>(a)", "lldb") == "const_cast<const A*>(a)"
 

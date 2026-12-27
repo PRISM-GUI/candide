@@ -70,7 +70,7 @@ def thrown():
         said = _what(exception) if _is_a_standard_one(kind) else "" if caught and name.endswith("*") else _value(exception, name)
     except (gdb.error, UnicodeError):
         said = ""  # its type is not described in the program
-    name = re.sub(r"std::(?:__cxx11::)?basic_string<char, .*> >", "std::string", name)
+    name = re.sub(r"std::(?:__cxx11::)?basic_string<char, [^<>]*(?:<[^<>]*>[^<>]*)*>", "std::string", name)
     return f"{name}: {' '.join(said.split())}"[:_LONGEST] if said else name
 
 

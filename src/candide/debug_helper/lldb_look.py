@@ -8,7 +8,9 @@ import lldb
 _CATEGORY = "candide"
 _TYPE = "_ZTI"  # how the names of the types begin
 _MOST_BASES = 20
-_TEXT = re.compile(r"std::(?:__\w+::)?basic_string<char, .*> ?>")
+_ALLOCATOR = re.compile(r", std::allocator<[^<>]*(?:<[^<>]*>[^<>]*)*>")
+_INNER = re.compile(r"\bstd::__\w+::")
+_TEXT = re.compile(r"std::(?:__\w+::)?basic_string<char, [^<>]*(?:<[^<>]*>[^<>]*)*>")
 _LISTED = 6
 _LONGEST_ITEM = 60
 _LONGEST = 200
@@ -69,7 +71,8 @@ def _thrown(frame):
     symbol = _symbol(target, kind)
     if frame.GetFunctionName() != "__cxa_throw" or not symbol.startswith(_TYPE):
         return ""
-    name = _TEXT.sub("std::string", _demangled(symbol).removeprefix("typeinfo for "))
+    name = _INNER.sub("std::", _TEXT.sub("std::string", _demangled(symbol).removeprefix("typeinfo for ")))
+    name = _ALLOCATOR.sub("", name)
     said = _what(frame, exception) if _is_a_standard_one(target, kind) else _value(frame, exception, name)
     return f"{name}: {said}" if said else name
 
@@ -77,7 +80,8 @@ def _thrown(frame):
 def _symbol(target, address):
     """Without the version of the library that some have: "_ZTISt13runtime_error@GLIBCXX_3.4"."""
     symbol = target.ResolveLoadAddress(address).GetSymbol()
-    return (symbol.GetMangledName() or symbol.GetName() or "").partition("@")[0]
+    name = (symbol.GetMangledName() or symbol.GetName() or "").partition("@")[0]
+    return f"_{name.lstrip('_')}"  # a Mac writes one more before each
 
 
 def _demangled(symbol):
@@ -111,8 +115,10 @@ def _what(frame, exception):
 
 
 def _value(frame, exception, name):
-    value = frame.EvaluateExpression(f"*({name} *){exception}")
-    if value.GetError().Fail():
+    names = (name, name.replace("std::", "std::__1::"))  # with LLVM's library, only the whole name is known for sure
+    values = (frame.EvaluateExpression(f"*({each} *){exception}") for each in names)
+    value = next((each for each in values if each.GetError().Success()), None)
+    if value is None:
         return ""
     members = (value.GetChildAtIndex(at) for at in range(min(value.GetNumChildren(), _LISTED)))
     return _cut(value.GetSummary() or value.GetValue() or "{" + ", ".join(f"{each.GetName()}:{_said(each)}" for each in members) + "}", _LONGEST)
