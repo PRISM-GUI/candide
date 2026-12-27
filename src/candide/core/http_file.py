@@ -53,10 +53,11 @@ def requests_of(text: str) -> list[Request]:
     return found
 
 
-def variables_of(text: str) -> dict[str, str]:
-    """The `@name = value` lines above the request line of any part, each with the values written above it already in it.
+def variables_of(text: str, known: dict[str, str] | None = None) -> dict[str, str]:
+    """The `@name = value` lines above the request line of any part, each with the values written above it, and those `known`
+    from elsewhere, already in it: added to these.
     One that grows past `MOST_BYTES` is an `HttpError`: filling it would never end."""
-    found: dict[str, str] = {}
+    found: dict[str, str] = dict(known or {})
     for _start, written in _parts(text[:MOST_BYTES]):
         chunk, _has_script = _without_scripts(written)
         for line in chunk[: _until_request(chunk)]:

@@ -176,7 +176,7 @@ def address_of(sent: Sent) -> str:
     return without_password(_whole(sent))
 
 
-def _shown(address: str) -> str:
+def shown_address(address: str) -> str:
     """One that cannot be read may still hold a password."""
     scheme, there, rest = address.partition("://")
     server, slash, path = rest.partition("/")
@@ -195,7 +195,7 @@ def _split(address: str) -> urllib.parse.SplitResult:
     except ValueError:  # a port that is no number, an open bracket
         known = False
     if not known:
-        raise HttpError(f"{_shown(address)} is not an address of the web: it begins with http:// or https:// and names a computer")
+        raise HttpError(f"{shown_address(address)} is not an address of the web: it begins with http:// or https:// and names a computer")
     return parts
 
 

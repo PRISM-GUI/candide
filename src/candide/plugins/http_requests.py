@@ -5,9 +5,13 @@ from __future__ import annotations
 
 import contextvars
 import json
+import os
+import pathlib
 import posixpath
+import urllib.parse
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from candide.core import files, http_file, http_send
 from candide.core.commands import CALLER
@@ -24,7 +28,8 @@ _MOST_SAID = 100_000  # letters of an answer that an agent is told
 _HIDDEN = ("set-cookie", "authorization")  # what it tells of the user, which an agent has no business with
 _REFUSED = "the request, or what it is filled with, is not the one the user was asked about: ask again"
 # What the user was asked about, of the call that asks and then sends: another one, of the same request, has its own.
-_APPROVED: contextvars.ContextVar[tuple | None] = contextvars.ContextVar("approved request", default=None)
+_APPROVED: contextvars.ContextVar["Whole | None"] = contextvars.ContextVar("approved request", default=None)
+_MARK = "\ue000"  # of a private use, as Unicode says
 _CUT = "\u2026 cut"
 
 
@@ -35,6 +40,32 @@ class Reading:
     requests: tuple[http_file.Request, ...]
     environments: tuple[str, ...]
     trouble: str  # said of a file of environments that cannot be read; "" when all is well
+
+
+class Whole(NamedTuple):
+    """All that makes what is sent, before `{{$uuid}}` and the others, which differ each time."""
+
+    request: http_file.Request
+    values: dict[str, str]
+    marked: dict[str, str]  # the same, a mark instead of each private value: where one goes, however it gets there
+    secret: tuple[str, ...]  # the name each mark stands for
+    file: bytes
+
+    def sent(self, values: dict[str, str] | None = None) -> http_send.Sent:
+        values, request = self.values if values is None else values, self.request
+        headers = tuple((name, http_file.filled(value, values)) for name, value in request.headers)
+        written = self.file.decode("utf-8", errors="replace") if request.fills_file else request.body
+        body = self.file if request.body_file and not request.fills_file else http_file.filled(written, values).encode("utf-8")
+        return http_send.Sent(request.method, http_file.filled(request.address, values), headers, body)
+
+    def secrets_in(self, marked: http_send.Sent) -> list[str]:
+        written = "\n".join((marked.address, *(value for _name, value in marked.headers), marked.body.decode("utf-8", errors="replace")))
+        return sorted(name for at, name in enumerate(self.secret) if f"{_MARK}{at}{_MARK}" in written)
+
+    def unmarked(self, text: str) -> str:
+        for at, name in enumerate(self.secret):
+            text = text.replace(f"{_MARK}{at}{_MARK}", "{{" + name + "}}")
+        return text
 
 
 class HttpPlugin:
@@ -62,7 +93,7 @@ class HttpPlugin:
         whole = self._whole(path, text, request, environment)
         if by_agent and asked != whole:
             raise http_file.HttpError(_REFUSED)
-        return said_of(http_send.Sending(self._sent(request, whole), stays=by_agent).run(), request.has_script)
+        return said_of(http_send.Sending(whole.sent(), stays=by_agent).run(), request.has_script)
 
     def _asked(self, arguments: dict) -> dict:
         """What the user reads before an agent sends: where it goes and what goes along, which a path and a line do not tell."""
@@ -71,30 +102,12 @@ class HttpPlugin:
             path, line, environment = str(arguments["path"]), int(arguments["line"]), str(arguments.get("environment", ""))
             text, request = self._request(path, line)
             whole = self._whole(path, text, request, environment)
-            sent = self._sent(request, whole)
+            sent = whole.sent()
+            said = {**arguments, "sends": f"{sent.method} {_where(whole, sent)}", "along": _along(whole, sent)}
         except (KeyError, TypeError, ValueError) as error:
             return {**arguments, "sends": f"nothing: {error}"}
         _APPROVED.set(whole)
-        return {**arguments, "sends": f"{sent.method} {http_send.address_of(sent).partition('?')[0]}", "along": self._along(path, request, environment, sent)}
-
-    def _along(self, path: str, request: http_file.Request, environment: str, sent: http_send.Sent) -> str:
-        """No value: the conversation is kept."""
-        private = http_file.environments_of("", self._environment_files(path)[2] or "").get(environment, {})
-        written = "\n".join(self._written(path, request)).replace(" ", "")
-        used = sorted(name for name in private if "{{" + name.replace(" ", "") + "}}" in written)
-        said = (
-            "a query" if "?" in sent.address else "",
-            f"the headers {', '.join(name for name, _value in sent.headers)}" if sent.headers else "",
-            f"{request.body_file}, {http_send.size_of(len(sent.body))}" if request.body_file else f"a body of {http_send.size_of(len(sent.body))}" if sent.body else "",
-            f"{', '.join(used)} of {_PRIVATE}" if used else "",
-        )
-        return "; ".join(filter(None, said)) or "nothing"
-
-    def _written(self, path: str, request: http_file.Request) -> list[str]:
-        """Where a value may be asked for, those of the file too, which may lead to one of the environment."""
-        body = self._body_file(path, request).decode("utf-8", errors="replace") if request.fills_file else request.body
-        variables = [line for line in self.text(path).split("\n") if line.startswith("@")]
-        return [request.address, body, *(value for _name, value in request.headers), *variables]
+        return said
 
     def _request(self, path: str, line: int) -> tuple[str, http_file.Request]:
         text = self.text(path)
@@ -103,10 +116,16 @@ class HttpPlugin:
             raise http_file.HttpError(f"there is no request at line {line}")
         return text, request
 
-    def _whole(self, path: str, text: str, request: http_file.Request, environment: str) -> tuple:
-        """All that makes it, before `{{$uuid}}` and the others, which differ each time."""
-        values = self._values(path, text, environment)
-        return request, values, self._body_file(path, request) if request.body_file else b""
+    def _whole(self, path: str, text: str, request: http_file.Request, environment: str) -> Whole:
+        folder, public, private = self._environment_files(path)
+        known = http_file.environments_of(public or "", private or "")
+        if environment and environment not in known:
+            raise http_file.HttpError(f"no environment is named {environment}: there is {', '.join(known) or 'none'}")
+        secret = tuple(http_file.environments_of("", private or "").get(environment, {}))
+        values = known.get(environment, {})
+        marked = {**values, **{name: f"{_MARK}{at}{_MARK}" for at, name in enumerate(secret)}}
+        file = self._body_file(path, request) if request.body_file else b""
+        return Whole(request, http_file.variables_of(text, values), http_file.variables_of(text, marked), secret, file)
 
     def read(self, path: str, text: str) -> Reading:
         """What the window needs of a file, as its editor has it."""
@@ -119,20 +138,7 @@ class HttpPlugin:
 
     def sending(self, path: str, text: str, request: http_file.Request, environment: str = "") -> http_send.Sending:
         """It on its way, every value filled and the body's file read."""
-        return http_send.Sending(self._sent(request, self._whole(path, text, request, environment)))
-
-    def _sent(self, request: http_file.Request, whole: tuple) -> http_send.Sent:
-        _request, values, file = whole
-        headers = tuple((name, http_file.filled(value, values)) for name, value in request.headers)
-        written = file.decode("utf-8", errors="replace") if request.fills_file else request.body
-        body = file if request.body_file and not request.fills_file else http_file.filled(written, values).encode("utf-8")
-        return http_send.Sent(request.method, http_file.filled(request.address, values), headers, body)
-
-    def _values(self, path: str, text: str, environment: str) -> dict[str, str]:
-        known = self._environments(path)[0]
-        if environment and environment not in known:
-            raise http_file.HttpError(f"no environment is named {environment}: there is {', '.join(known) or 'none'}")
-        return {**known.get(environment, {}), **http_file.variables_of(text)}
+        return http_send.Sending(self._whole(path, text, request, environment).sent())
 
     def text(self, path: str) -> str:
         """Its text as the editor has it, else the disk's: an `HttpError` when the project has no such file."""
@@ -172,14 +178,51 @@ class HttpPlugin:
         """The bytes of the file the body names: it is relative to the `.http` file, and must be one of the project's."""
         root = self._core.workspace.root
         target = posixpath.normpath(_joined(posixpath.dirname(path), request.body_file))
-        if posixpath.basename(target).lower() == _PRIVATE:
-            raise http_file.HttpError(f"{_PRIVATE} holds secrets: it is not sent")
         if not names_a_project_file(target) or not files.is_own_file(root, target):
             raise http_file.HttpError(f"{request.body_file} is not a file of the project")
+        if _is_private(root / target):
+            raise http_file.HttpError(f"{_PRIVATE} holds secrets: it is not sent")
         try:
             return files.read_regular(root / target, _MOST_BODY, allow_symlink=False)
         except OSError as error:
             raise http_file.HttpError(f"{request.body_file} cannot be read: {error}") from error
+
+
+def _is_private(file: pathlib.Path) -> bool:
+    """Also by the other names Windows has for it: in capitals, with a dot or a stream after it, or cut to eight letters."""
+    if pathlib.PureWindowsPath(file.name.partition(":")[0]).name.rstrip(". ").lower() == _PRIVATE:
+        return True
+    try:
+        return os.path.samefile(file, file.with_name(_PRIVATE))
+    except OSError:
+        return False
+
+
+def _where(whole: Whole, sent: http_send.Sent) -> str:
+    """The server as it is, the rest without a private value: the conversation is kept."""
+    marked = whole.unmarked(whole.sent(whole.marked).address.partition("?")[0])
+    try:
+        address = http_send.address_of(sent).partition("?")[0]
+        parts = urllib.parse.urlsplit(address)
+    except ValueError:
+        parts = urllib.parse.SplitResult("", "", "", "", "")
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise http_file.HttpError(f"{http_send.shown_address(marked)} is not an address of the web")
+    if not any("{{" + name + "}}" in marked for name in whole.secret):
+        return address
+    return f"{parts.scheme}://{parts.netloc}, as {http_send.shown_address(marked)}"
+
+
+def _along(whole: Whole, sent: http_send.Sent) -> str:
+    """No value: the conversation is kept."""
+    marked, size, file = whole.sent(whole.marked), http_send.size_of(len(sent.body)), whole.request.body_file
+    said = (
+        "a query" if "?" in sent.address else "",
+        f"the headers {', '.join(name for name, _value in sent.headers)}" if sent.headers else "",
+        f"{file}, {size}" if file else f"a body of {size}" if sent.body else "",
+        f"{', '.join(used)} of {_PRIVATE}" if (used := whole.secrets_in(marked)) else "",
+    )
+    return "; ".join(filter(None, said)) or "nothing"
 
 
 def said_of(answer: http_send.Answer, has_script: bool = False) -> str:

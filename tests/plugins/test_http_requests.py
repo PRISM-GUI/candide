@@ -4,6 +4,7 @@ and what an agent is told of an answer."""
 import contextvars
 import json
 import os
+import sys
 
 import pytest
 from fake_requests import Web
@@ -180,6 +181,31 @@ def test_the_user_reads_where_an_agent_s_request_goes_and_it_is_that_one_which_i
         assert len(web.asked) == 1
 
 
+def test_a_private_value_is_named_however_it_gets_there_and_is_never_in_the_question(tmp_path):
+    secret = {"dev": {"token": "s3cret", "my key": "k3y", "unused": "x", "base": "http://127.0.0.1:9/t3nant"}}
+    core = opened(tmp_path, {
+        "api.http": "@auth = Bearer {{token}}\n### One\nGET {{base}}/a/{{ my key }}/b?c=d\nAuthorization: {{auth}}\nX-Other: {{public}}\n"
+        "### Two\nGET ftp-{{token}}://a/b\n### Three\nPOST http://127.0.0.1:9/\n\n<@ ./body.json\n",
+        "body.json": "{{public}}",
+        "http-client.env.json": '{"dev": {"public": "{{my key}}"}}',
+        "http-client.private.env.json": json.dumps(secret),
+    })
+    said = _asked(core, path="api.http", line=3, environment="dev")
+    assert said["sends"] == "GET http://127.0.0.1:9, as {{base}}/a/{{my key}}/b"
+    assert said["along"] == "a query; the headers Authorization, X-Other; base, my key, token of http-client.private.env.json"
+    assert _asked(core, path="api.http", line=9, environment="dev")["along"] == "./body.json, 3 bytes; my key of http-client.private.env.json"
+    wrong = _asked(core, path="api.http", line=7, environment="dev")
+    assert wrong["sends"] == "nothing: ftp-{{token}}://a/b is not an address of the web"
+    assert not any(value in str((said, wrong)) for value in ("s3cret", "k3y", "t3nant"))
+
+
+def test_a_value_of_the_file_may_use_one_of_the_environment(tmp_path):
+    with Web() as web:
+        core = opened(tmp_path, {"api.http": f"@auth = Bearer {{{{token}}}}\nGET {web.url}/echo\nX-Auth: {{{{auth}}}}\n", "http-client.env.json": '{"dev": {"token": "t"}}'})
+        core.commands.run("http.send", path="api.http", line=2, environment="dev")
+        assert web.last().headers["x-auth"] == "Bearer t"
+
+
 def test_what_changed_since_the_question_is_not_sent_even_when_another_call_asked_about_it(tmp_path, as_agent):
     with Web() as web:
         core = opened(tmp_path, {"api.http": f"POST {web.url}/echo\n\nfine\n"})
@@ -213,8 +239,14 @@ def test_an_agent_is_told_of_a_redirect_to_another_server_and_does_not_follow_it
         assert said.startswith("302") and f"Location: {other.url}/echo" in said and not other.asked
 
 
-def test_the_file_of_secrets_is_no_body(tmp_path):
-    core = opened(tmp_path, {"api.http": "POST http://127.0.0.1:9/\n\n< ./http-client.private.env.json\n", "http-client.private.env.json": "{}"})
+@pytest.mark.parametrize("name", ["http-client.private.env.json", "HTTP-CLIENT.PRIVATE.ENV.JSON", "http-client.private.env.json. .", "http-client.private.env.json::$DATA", "other.json"])
+def test_the_file_of_secrets_is_no_body(tmp_path, name):
+    core = opened(tmp_path, {"api.http": f"POST http://127.0.0.1:9/\n\n< ./{name}\n", "http-client.private.env.json": "{}"})
+    file = core.workspace.root / name
+    if name == "other.json":
+        os.link(file.with_name("http-client.private.env.json"), file)
+    elif sys.platform != "win32":
+        file.write_text("{}")
     with pytest.raises(HttpError, match="holds secrets"):
         core.commands.run("http.send", path="api.http", line=1)
 
