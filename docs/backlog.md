@@ -21,7 +21,7 @@ that make sense to that person) and for what the UI and UX can do better. Make C
       projects, a board by its chip, what fills the flash and the RAM, how deep the stack goes. Stepping by instruction.
       The chip's register file (SVD) is offered and fetched. Left: logs through the probe (RTT, SWO), Zephyr projects
 - [x] A C++ developer who knows PRISM well: the window of the program beside its code, drawn again after each save, also for an agent. A click on a widget of
-      the picture goes to its code.
+      the picture goes to its code. A tree of its widgets stands beside it (2026-12-27).
 - [x] A hard-core software optimizer: the time of each line beside the code, what the processor counted (instructions a cycle, branches, caches), the change since the profile before.
       The cycles of each loop in the Assembly tab.
       A program and its benchmarks timed, and compared between two commits.

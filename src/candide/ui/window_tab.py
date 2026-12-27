@@ -34,6 +34,8 @@ class WindowSide:
         self._project_uses = False
         self._widgets: list[dict] = []  # of the picture shown: what the code calls each, and where it is
         window.wn_picture.observe_spot_click(self._clicked)
+        window.wn_tree.observe_activate(self._row_clicked)
+        window.wn_tree.observe_selection(lambda _nodes: self._outline())
         window.wn_again.observe(lambda _clicks: self._draw())
         for chosen in (window.wn_size, window.wn_theme):
             chosen.observe(lambda _value: self._draw() if self._program else None)
@@ -42,11 +44,21 @@ class WindowSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.hstack(lambda: (vb.widget(w.wn_title), vb.spacer(), vb.widget(w.wn_size), vb.widget(w.wn_theme), vb.widget(w.wn_each_save), vb.widget(w.wn_again))),
+                vb.hstack(
+                    lambda: (
+                        vb.widget(w.wn_title), vb.spacer(), vb.widget(w.wn_size), vb.widget(w.wn_theme),
+                        vb.widget(w.wn_parts), vb.widget(w.wn_each_save), vb.widget(w.wn_again),
+                    )
+                ),
                 vb.visible_if(w.wn_has_said, lambda: vb.widget(w.wn_said)),
-                vb.visible_if(w.wn_there, lambda: vb.canvas(w.wn_picture)),
+                vb.visible_if(w.wn_there, lambda: self._build_window(vb)),
             )
         )
+
+    def _build_window(self, vb) -> None:
+        """The widgets at the left when they are asked for: one hidden under others, or too small, cannot be clicked."""
+        w = self.w
+        vb.split([(w.wn_parts, lambda: vb.tree(w.wn_tree, detail=False, filter=True)), lambda: vb.canvas(w.wn_picture)], sizes=[200, 800])
 
     @property
     def there(self) -> bool:
@@ -123,6 +135,7 @@ class WindowSide:
                 w.wn_picture.set_image(image.data)
                 self._widgets = widgets
                 w.wn_picture.set_spots([(each["x"], each["y"], each["width"], each["height"], each["code"]) for each in widgets])
+                self._show_widgets()
                 w.wn_there.value = True
             old = ", as it was before" if image is None and w.wn_there.value else ""
             w.wn_title.value = _short(name) + old
@@ -130,6 +143,23 @@ class WindowSide:
         if self._again and self._is_open():
             self._draw()
 
+    def _show_widgets(self) -> None:
+        """The tree of the widgets of this drawing; those the user closed stay closed while it is drawn again."""
+        w = self.w
+        opened = w.wn_source.show(self._program, self._widgets)
+        w.wn_tree.refresh()
+        w.wn_tree.expand_all(opened)
+        self._outline()
+
+    def _outline(self) -> None:
+        """The widget of the selected row, in the picture."""
+        chosen = self.w.wn_tree.selected
+        self.w.wn_picture.show_spot(None if chosen is None else self.w.wn_source.index(chosen))
+
+    def _row_clicked(self, node: int) -> None:
+        index = self.w.wn_source.index(node)
+        if index is not None:
+            self._clicked(index)
 
     def _clicked(self, index: int) -> None:
         if index >= len(self._widgets):
@@ -153,7 +183,7 @@ class WindowSide:
 
 
 def _short(name: str) -> str:
-    """The row has the size, the theme and two more beside it: the status bar says the whole path."""
+    """The row has the size, the theme and three more beside it: the status bar says the whole path."""
     return name.rpartition("/")[2]
 
 

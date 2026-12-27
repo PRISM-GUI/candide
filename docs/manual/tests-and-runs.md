@@ -173,6 +173,9 @@ An agent has it as `run.time` and `run.timings`, once you agree.
 imports `prism`, else a program of the build, which you pick. Candide builds it and runs it without opening anything; PRISM draws the window aside, writes its
 picture once nothing moves in it, and ends. The arguments, variables and folder of "Run > Run Options…" count.
 
+Tick "Widgets", beside the title, and a tree of the widgets stands at the left of the picture: each has a row, under the widget that holds it, with the last
+part of its name and its size. The widget of the selected row is outlined in the picture. A double click on a row goes to its code, as a click in the picture does: a widget hidden under others has a row too.
+
 It is drawn again each time you save a file of the project, as long as the tab is open and "After each save" is ticked. When the program no longer builds or starts, the
 tab says why over the last picture there was. Two lists beside the title draw it at another size, as a narrow window, and with PRISM's light or dark theme (prism-gui
 0.1.18 or later); the program itself is not changed. The item is in the menu when the project or the shown file uses PRISM.

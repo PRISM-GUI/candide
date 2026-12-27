@@ -145,6 +145,82 @@ def test_a_click_on_a_widget_goes_to_its_code(window):
     window._post(lambda: window._window_tab._clicked(9))  # of a picture that is gone
 
 
+NESTED = [
+    {"code": "Lab", "x": 0, "y": 0, "width": 400, "height": 300},
+    {"code": "Lab::group", "x": 10, "y": 10, "width": 200, "height": 100},
+    {"code": "Lab::group::rate", "x": 20, "y": 20, "width": 100, "height": 28},
+    {"code": "Lab::group::name", "x": 20, "y": 60, "width": 100, "height": 28},
+    {"code": "Lab::box", "x": 10, "y": 220, "width": 100, "height": 28},
+]
+
+
+def _tree(window):
+    return [(row.label, row.depth) for row in window.wn_tree.rows()]
+
+
+def _with_widgets(window, widgets):
+    """A program that draws its window and says where its widgets are, with the tree of them shown."""
+    root = window.core.workspace.root
+    (root / "lab.py").write_text(LAB)
+    window._workspace_changed(["lab.py"])
+    lists = f'\nwith open(os.environ["PRISM_SCREENSHOT_WIDGETS"], "w") as file:\n    file.write({json.dumps({"width": 4, "widgets": widgets})!r})\n'
+    (root / "app.py").write_text(APP + lists)
+    window._workspace_changed(["app.py"])
+    window._post(lambda: setattr(window.wn_parts, "value", True))
+    _show(window)
+    window.app.wait_until(lambda: bool(_tree(window)), 20)
+
+
+def test_the_widgets_are_shown_one_inside_the_other(window):
+    _with_widgets(window, NESTED)
+    assert _tree(window) == [("Lab", 0), ("group", 1), ("rate", 2), ("name", 2), ("box", 1)]
+
+
+def test_a_click_on_a_row_of_the_tree_goes_to_its_code(window):
+    _with_widgets(window, [
+        {"code": "Lab", "x": 0, "y": 0, "width": 400, "height": 300},
+        {"code": "Lab::rate", "x": 10, "y": 10, "width": 200, "height": 100},
+        {"code": "Lab::name", "x": 20, "y": 20, "width": 100, "height": 28},
+    ])
+    assert _tree(window) == [("Lab", 0), ("rate", 1), ("name", 2)]
+    name = window.wn_source.child_at(window.wn_source.child_at(window.wn_source.root_at(0), 0), 0)
+    window._post(lambda: window._window_tab._row_clicked(name))
+    window.app.wait_until(lambda: window.current_path == "lab.py" and window._documents["lab.py"].caret[0] == 4, 20)
+
+
+def test_the_widget_of_the_selected_row_is_outlined_as_long_as_it_is_there(window, monkeypatch):
+    _with_widgets(window, NESTED)
+    outlined = []
+    monkeypatch.setattr(type(window.wn_picture), "show_spot", lambda _picture, index: outlined.append(index))
+    box = window.wn_source.child_at(window.wn_source.root_at(0), 1)
+    window._post(lambda: setattr(window.wn_tree, "selected", box))
+    window.app.wait_until(lambda: outlined == [4], 20)
+    app = (window.core.workspace.root / "app.py").read_text()
+    _edit(window, "app.py", app + "print('once more')\n")
+    window.app.wait_until(lambda: window.wn_said.value == "once more", 30)
+    assert outlined[-1] == 4 and len(outlined) > 1
+    _edit(window, "app.py", app.replace('"code": "Lab::box"', '"code": "Lab::gone"') + "print('again')\n")
+    window.app.wait_until(lambda: window.wn_said.value == "again", 30)
+    assert outlined[-1] is None
+
+
+def test_a_node_of_the_tree_keeps_its_number_when_the_window_is_drawn_again(window):
+    _with_widgets(window, NESTED)
+    group = window.wn_source.child_at(window.wn_source.root_at(0), 0)
+    rate = window.wn_source.child_at(group, 0)
+    _edit(window, "app.py", (window.core.workspace.root / "app.py").read_text() + "print('again')\n")
+    window.app.wait_until(lambda: window.wn_said.value == "again", 30)
+    assert window.wn_source.child_at(window.wn_source.root_at(0), 0) == group and window.wn_source.child_at(group, 0) == rate
+    assert _tree(window) == [("Lab", 0), ("group", 1), ("rate", 2), ("name", 2), ("box", 1)]
+
+
+def test_the_tree_is_empty_once_a_program_says_no_widgets(window):
+    _with_widgets(window, NESTED)
+    _edit(window, "app.py", APP + "print('without')\n")
+    window.app.wait_until(lambda: window.wn_said.value == "without", 30)
+    assert _tree(window) == [] and window.wn_source.root_count() == 0
+
+
 def test_what_an_agent_writes_is_not_run(window):
     _show(window)
     (window.core.workspace.root / "app.py").write_text(APP + "print('of an agent')\n")

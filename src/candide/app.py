@@ -136,6 +136,7 @@ from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesS
 from candide.ui.window_commands import register_window_commands
 from candide.ui.window_tab import COMMAND as _WINDOW_PICTURE, SIZES as _WINDOW_SIZES, THEMES as _WINDOW_THEMES, WINDOW_KEY, WindowSide
 from candide.ui.window_tools import WindowTools
+from candide.ui.window_tree import WidgetSource
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
 from candide.plugins.compiler_column import column_said
 from candide.plugins import coverage_model
@@ -3172,6 +3173,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
     exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
     more_source = MoreSource()
     outline_source = OutlineSource()
+    window_source = WidgetSource()
     options, targets, dependencies, libraries, changes, wraps = OptionsTable(), TargetsTree(), Rows(), Rows(), ChangeRows(), Items()
     setup_choices = OptionsTable()
     package_rows = PackageTable()
@@ -3455,6 +3457,9 @@ def build_window(core: Core, initial=None) -> prism.Model:
         wn_again = prism.button("Redraw", primary=False)
         wn_size = prism.choice(list(_WINDOW_SIZES), next(iter(_WINDOW_SIZES)), tooltip="As the window would be that large; its program is not changed")
         wn_theme = prism.choice(list(_WINDOW_THEMES), next(iter(_WINDOW_THEMES)), tooltip="With PRISM's light or dark theme in place of its own")
+        wn_source = window_source
+        wn_tree = prism.tree_field(window_source)
+        wn_parts = prism.checkbox(False, "Widgets", tooltip="The widgets of the window, one inside the other. A double click: its code")
         wn_said = prism.label("", wrap=True)
         wn_has_said = prism.field(False)
         wn_there = prism.field(False)
