@@ -194,6 +194,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - A Python project that declares nothing: once its environment is made, Candide offers to install what the code imports. Its list of the packages that
   everybody knows went from 51 to 179 (numexpr, Flask, Django, IPython, PyQt…), and all that the project's own modules need is asked for at once.
 - HTML, CSS, SCSS and Less have code help: tags, properties and what they mean, mistakes in styles, the Outline, formatting.
+- **HTML pages** open with "Run File": a page of the project is served on this computer and shown in the browser, where its modules and its `fetch` work as on
+  a web site, and it shows itself again when you save it or a file it uses.
+- Profiling a program that closes all its files, as a daemon does, can no longer take what it writes in a pipe of its own.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).
