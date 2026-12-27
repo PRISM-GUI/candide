@@ -29,6 +29,8 @@ _MOST_BYTES = 1_000_000
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")  # of an extra or a group: never an option of the command
 _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
 _FOR_WORK = ("dev", "development", "local", "test", "tests", "testing")
+_RUNTIME = re.compile(r"python-3\.(\d{1,2})(?:\.\d+)?")  # as Heroku names it
+_MOST_RUNTIME, _OLDEST = 1000, 8  # uv has none older than 3.8
 _REQUIREMENTS = "requirements"  # the folder many a web site has them in
 # Building one of these compiles the project's C, C++ or Rust: not done without being asked.
 _COMPILES = ("mesonpy", "scikit_build_core", "maturin", "setuptools_rust", "sipbuild", "pybind11")
@@ -83,6 +85,18 @@ class PythonProject:
 def read_project(root: pathlib.Path) -> PythonProject | None:
     """None for a folder that is not a Python project: a pyproject.toml that only configures tools makes none."""
     return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"), *(_written_at(root / name) for name in ("setup.py", "setup.cfg", _REQUIREMENTS)))
+
+
+def python_named(root: pathlib.Path) -> str:
+    """The Python of a `runtime.txt`, with which a web host runs the project: "3.12"; "" without one. uv reads `.python-version` and `requires-python` itself."""
+    if (root / ".python-version").is_file() or "requires-python" in (pyproject_of(root).get("project") or ()):
+        return ""
+    try:
+        said = read_regular(root / "runtime.txt", _MOST_RUNTIME, allow_symlink=False).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    named = _RUNTIME.fullmatch(said.strip())
+    return f"3.{named[1]}" if named and int(named[1]) >= _OLDEST else ""
 
 
 def _written_at(path: pathlib.Path) -> tuple[int, int, int] | None:

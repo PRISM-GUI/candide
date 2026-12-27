@@ -212,6 +212,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - Python projects whose requirements are in a **`requirements/` folder** (many Django ones): `local.txt`, `dev.txt` or `test.txt` can be chosen, and what an included file asks for is no longer forgotten when Candide says what is missing.
 - When a package has no ready-made version for the project's Python, the Python it was made for is offered also when only the missing packages were being installed.
 - **Run File serves a web application**: Django's `manage.py`, or a file with a Flask or FastAPI application, is served as its framework does for a developer, starts again when a file changes, and is offered in the browser. Before, it ended at once or only printed its help. Debug File stops at breakpoints in it.
+- The form that makes a Python environment proposes the Python a `runtime.txt` names (Heroku's file).
+- A Python package of many designs for others (litex-boards) is no longer taken for one FPGA design that lacks its top module.
+- When the first set-up of a CMake project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

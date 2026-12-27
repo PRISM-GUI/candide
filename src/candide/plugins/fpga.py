@@ -54,7 +54,7 @@ from candide.plugins.hdl_project import (
 )
 from candide.plugins import hdl_cocotb, hdl_found, hdl_python
 from candide.plugins.hdl_python import (
-    BOARD_FILE, LIBRARIES, PLATFORM, PROGRAM, board_text, import_folders, library_of, makes_a_processor,
+    BOARD_FILE, LIBRARIES, PLATFORM, PROGRAM, board_text, import_folders, is_a_library, library_of, makes_a_processor,
 )
 from candide.plugins.hdl_signals import Place, places_of, value_names
 from candide.plugins.hdl_simulation import FOLDER, Simulation, simulation
@@ -91,7 +91,15 @@ def _is_project(core) -> bool:
     root = core.workspace.root
     if any((root / other).is_file() for other in ("meson.build", "CMakeLists.txt")):
         return False
-    return (root / FILE).is_file() or bool(library_of(root, read_python_project(root))) or _is_a_design(core)
+    return (root / FILE).is_file() or _is_a_design_in_python(core) or _is_a_design(core)
+
+
+def _is_a_design_in_python(core) -> bool:
+    root = core.workspace.root
+    python = read_python_project(root)
+    if not library_of(root, python):
+        return False
+    return not (python.package and is_a_library(root, _own_files(core), lambda path: _own_source(root, path.relative_to(root).as_posix())))
 
 
 def _is_a_design(core) -> bool:

@@ -17,7 +17,7 @@ from candide.core.gone_modules import Gone, gone_module, gone_name
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
 from candide.core.imports_read import imported, text_of
 from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
-from candide.core.python_env import PythonProject, installation, uv_program, version_of
+from candide.core.python_env import PythonProject, installation, python_named, uv_program, version_of
 from candide.core.python_packages import absent, lacking_builders, name_in
 from candide.core.setup import Typed
 from candide.core.trust import Trust
@@ -316,7 +316,7 @@ class PythonSide:
             f"Python {now.version} in {now.folder}. Making it again replaces .venv, once the new one is ready." if now.python
             else "Makes .venv in the project's folder. Tests, runs, terminals and the language server use it at once."
         )
-        w.py_version.value = version
+        w.py_version.value = version or (python_named(self._envs.folder) if uv_program() is not None else "")
         w.py_no_uv.value = uv_program() is None
         w.py_with.value = ", ".join(project.suggested or self._part_shown(project))
         no_choice = "The project has no extras" if declared else "It begins empty: no file of the project says what it needs. What its code imports is offered next."

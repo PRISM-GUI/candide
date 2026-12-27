@@ -42,6 +42,22 @@ def opened(project):
         core.close()
 
 
+def test_a_folder_whose_first_set_up_failed_is_set_up_again(opened, project):
+    """What CMake leaves then has nothing to build."""
+    lists = project / "CMakeLists.txt"
+    good = lists.read_text()
+    lists.write_text(good + "\nfind_package(NowhereAtAll REQUIRED)\n")
+    core = opened()
+    assert core.commands.run("cmake.setup", name="c").exit_code != 0
+    assert (project / "c" / "CMakeCache.txt").is_file() and core.commands.run("cmake.folders") == [] and core.commands.run("cmake.model") is None
+    lists.write_text(good)
+    assert core.commands.run("cmake.setup", name="c").exit_code == 0
+    assert core.commands.run("cmake.build").exit_code == 0
+    lists.write_text(good + "\nfind_package(NowhereAtAll REQUIRED)\n")
+    assert core.commands.run("cmake.reconfigure").exit_code != 0
+    assert core.workspace.active_build.name == "c"  # it can still be built as it was
+
+
 def test_a_folder_deleted_while_ctest_is_asked_about_it_does_not_come_back(opened, project, monkeypatch):
     Trust().trust(project)
     core = opened()

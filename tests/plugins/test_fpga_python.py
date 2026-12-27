@@ -1,9 +1,12 @@
 """FPGA projects in Python: Candide's helper with small stand-ins for Amaranth and Migen, and fake tools."""
 
 import os
+import pathlib
 
 import pytest
 
+from candide.core.build_system import build_system
+from candide.core.core import open_workspace
 from candide.core.soc import Peripheral, Soc
 from candide.core.trust import Trust
 from candide.core.vcd import read_vcd
@@ -99,6 +102,27 @@ def _of(core, bench="blink_sim"):
     return core.commands.run("fpga.simulate", bench=bench), core.commands.run("fpga.simulated", bench=bench)
 
 
+def test_a_library_of_designs_is_a_python_package_and_no_design(tmp_path):
+    """litex-boards: a file for each board, each with the same class."""
+    from candide.plugins.hdl_python import is_a_library
+
+    board = "from litex.soc.integration.soc_core import SoCCore\nclass _CRG(LiteXModule):\n    pass\nclass BaseSoC(SoCCore):\n    pass\n"
+    write = lambda files: [(tmp_path / name).write_text(text) for name, text in files.items()]  # noqa: E731
+    write({"setup.py": "", "pyproject.toml": '[project]\nname = "boards"\ndependencies = ["litex"]\n[build-system]\nrequires = []\nbuild-backend = "x"\n'})
+    write({f"board{n}.py": board for n in range(20)})
+    files = [path.name for path in tmp_path.iterdir()]
+    assert is_a_library(tmp_path, files, pathlib.Path.read_text)
+    assert not is_a_library(tmp_path, files[:8], pathlib.Path.read_text)  # one's own, whose top module Candide asks for
+    opened = open_workspace(tmp_path)
+    try:
+        assert build_system(opened) is None
+    finally:
+        opened.close()
+    write(dict.fromkeys(("sim.py", "test_boards.py"), "from migen.sim import run_simulation\nrun_simulation(x)\n"))
+    assert is_a_library(tmp_path, [*files, "test_boards.py"], pathlib.Path.read_text)
+    assert not is_a_library(tmp_path, [*files, "sim.py"], pathlib.Path.read_text)
+
+
 def test_a_python_project_that_asks_for_amaranth_needs_no_file_of_candides(project, core):
     model = core.commands.run("fpga.model")
     assert [(test.name, test.path, test.line) for test in model.tests] == [("blink_sim", "test/blink_sim.py", 11)]
@@ -133,6 +157,7 @@ def test_migen_is_simulated_too(project, core):
 
 TWO = """
 import os
+import pathlib
 
 os.environ["PYTEST_CURRENT_TEST"] = "a.py::test_again[3/4] (call)"
 

@@ -3,7 +3,7 @@ import pathlib
 import pytest
 
 from candide.core import refused
-from candide.core.python_env import creation, installing_itself, read_project, version_of
+from candide.core.python_env import creation, installing_itself, python_named, read_project, version_of
 
 PACKAGE = """
 [project]
@@ -34,6 +34,16 @@ def test_a_project_is_one_that_says_what_it_needs(tmp_path):
     (tmp_path / "requirements-gpu.txt").touch()
     found = read_project(tmp_path)
     assert found.suggested == ("requirements-test.txt", "requirements.txt") and not found.package
+
+
+def test_the_python_a_web_host_is_told_is_proposed(tmp_path):
+    assert python_named(tmp_path) == ""
+    for said, version in {"python-3.12.1\n": "3.12", "python-3.9": "3.9", "python-2.7.18": "", "python-3.6.8": "", "-p evil": "", "nodejs-20": ""}.items():
+        (tmp_path / "runtime.txt").write_text(said)
+        assert python_named(tmp_path) == version
+    (tmp_path / "runtime.txt").write_text("python-3.12.1")
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'a'\nrequires-python = '>=3.13'\n")
+    assert python_named(tmp_path) == ""
 
 
 def test_the_files_of_a_requirements_folder_can_be_chosen(tmp_path):

@@ -53,6 +53,7 @@ from candide.plugins.test_reports import with_reports
 _LOGGER = logging.getLogger(__name__)
 _FILE = "CMakeLists.txt"
 _CACHE = "CMakeCache.txt"
+_GENERATED = "CMakeFiles/TargetDirectories.txt"  # whatever the generator
 _PACKING = "CPackConfig.cmake"
 _PREFERRED_BUILD = "build"
 # Build folders are looked for here: beside the sources, and where presets usually put them.
@@ -80,6 +81,11 @@ def program(name: str) -> str:
     return shutil.which(name) or shutil.which(name, path=os.pathsep.join(_MORE_PATH)) or name
 
 
+def _never_made(folder: pathlib.Path) -> bool:
+    """CMake stopped at an error before it wrote how to build: there is nothing to build until the folder is set up again."""
+    return (folder / "CMakeFiles").is_dir() and not (folder / _GENERATED).is_file()
+
+
 class CMakeBuild:
     name = "cmake"
 
@@ -93,7 +99,7 @@ class CMakeBuild:
         above = {self.root, *(self.root / source for source in self.sources())}
         found = {cache.parent for folder in above for place in _PLACES for cache in folder.glob(f"{place}/{_CACHE}")}
         # Not one a dependency has under it, nor one copied from another checkout.
-        folders = [self.folder(path) for path in found if self.made_from(path) is not None]
+        folders = [self.folder(path) for path in found if self.made_from(path) is not None and not _never_made(path)]
         return sorted(folders, key=lambda folder: (folder.name != _PREFERRED_BUILD, folder.name))
 
     def made_from(self, path: pathlib.Path) -> str | None:

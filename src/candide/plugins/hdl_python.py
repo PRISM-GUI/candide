@@ -21,6 +21,7 @@ BOARD_FILE = "board.py"  # beside the design's top module...
 PLATFORM = "board:Platform"  # ...and what fpga.toml calls it
 _BOARDS = pathlib.Path(__file__).parent.parent / "templates" / "fpga_board"
 _PROCESSOR = re.compile(r"\bSoC(?:Core|Mini)\b")
+_MOST_MODULES = 20  # of a design whose top module is not found
 _FEMTOSECONDS = {"fs": 1, "ps": 10**3, "ns": 10**6, "us": 10**9, "ms": 10**12, "s": 10**15}
 
 
@@ -89,6 +90,14 @@ def found_in(root: pathlib.Path, files: Iterable[str], read_text: ReadText, top:
         top=tops[0] if len(tops) == 1 else "", sources=tuple(map(glob.escape, designs)), tests=tuple(map(glob.escape, benches)),
         no_top="" if len(tops) == 1 else _no_top(tops),
     )
+
+
+def is_a_library(root: pathlib.Path, files: Iterable[str], read_text: ReadText) -> bool:
+    """Many designs for others to import, as litex-boards, none of them simulated but by its tests: which one is built is not to be asked."""
+    texts = {path: read_text(root / path) or "" for path in in_language(files, PYTHON) if is_source(path)}
+    designs = "\n".join(filter(describes_hardware, texts.values()))
+    simulated = any(simulates(text) for path, text in texts.items() if not pathlib.PurePosixPath(path).name.startswith("test_"))
+    return len(_MODULE.findall(designs)) > _MOST_MODULES and not simulated and len(_tops(designs)) != 1
 
 
 _MODULE = re.compile(r"^class\s+(\w+)\s*\([^)]*\b(?:Elaboratable|Component|Module|LiteXModule|SoC|SoCCore|SoCMini)\b", re.MULTILINE)
