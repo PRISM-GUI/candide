@@ -107,6 +107,7 @@ _PACKAGES = {
     "c++": {"dnf": "gcc-c++", "apt": "g++", "pacman": "gcc", "winget": _BUILD_TOOLS},
     "gdb": {"dnf": "gdb", "apt": "gdb", "pacman": "gdb"},
     "valgrind": {"dnf": "valgrind", "apt": "valgrind", "pacman": "valgrind"},
+    "podman": {"dnf": "podman", "apt": "podman", "pacman": "podman", "brew": "podman", "winget": "RedHat.Podman"},
     "perf": {"dnf": "perf", "pacman": "perf"},  # Debian and Ubuntu do not name it alike
     "arm-none-eabi-gcc": {
         "dnf": "arm-none-eabi-gcc-cs arm-none-eabi-gcc-cs-c++ arm-none-eabi-newlib",
@@ -145,6 +146,7 @@ _PAGES = {
     "gcc": "https://go.dev/doc/articles/race_detector#Requirements",  # asked for by it only; it says what works on Windows
     "c++": "https://gcc.gnu.org/install/binaries.html",
     "gdb": "https://lldb.llvm.org/use/lldbdap.html",
+    "podman": "https://podman.io/docs/installation",
     "perf": "https://perfwiki.github.io/main/",
     "valgrind": "https://valgrind.org/downloads/repository.html",
     "arm-none-eabi-gcc": "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads",

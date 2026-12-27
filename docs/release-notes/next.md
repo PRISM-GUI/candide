@@ -171,6 +171,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - Old C code that GCC 15 refuses (it reads C as C23 when a project names no standard) is known as such: "Build as C17", beside the failed build, sets
   the folder's options and builds again. The same for the errors that were only warnings before GCC 14, when there are many.
 - Dockerfiles and Containerfiles are a language: colours, completion, help and mistakes (`docker-langserver`, installed when you agree), formatting on request.
+- "Run File" on a Dockerfile makes its image with podman or docker, from the folder that has the files it copies; when a step fails, the reason is on its line.
 - A Zephyr program for an emulated board (`qemu_…`) is started in the emulator with Run.
 - **Web requests** kept in an `.http` or `.rest` file are sent from the editor, as JetBrains' HTTP Client and VS Code's REST Client write
   them: a Send above each request, its answer beside the code as JSON, Headers or What was sent, environments from `http-client.env.json`,

@@ -501,6 +501,7 @@ _NOT_IN_MENUS = {
     "run.set_options": "Keeping how it runs",
     "run.own": "Running your command",
     "latex.build": "Making the PDF",
+    "image.build": "Making the image",
     "spelling.accept": "Misspelt words",
     "spelling.install": "Installing typos",
     "cpp.install_clang_tidy": "Installing clang-tidy",

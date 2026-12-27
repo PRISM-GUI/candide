@@ -12,7 +12,7 @@
 | LaTeX | texlab | latexindent | [papers](#latex), with latexmk or tectonic |
 | YAML, JSON | yaml-language-server, vscode-json-language-server | the server, prettier | |
 | TOML | tombi | tombi | |
-| Dockerfiles, Containerfiles | docker-langserver | the server | |
+| Dockerfiles, Containerfiles | docker-langserver | the server | "Run File" makes the image, with podman or docker |
 | CMake's files | neocmakelsp | gersemi | |
 | Verilog, SystemVerilog | slang-server | verible | [simulation, boards](boards.md#fpga-modules) |
 | VHDL | vhdl_ls | `ghdl fmt` | [simulation, boards](boards.md#fpga-modules) |
@@ -36,6 +36,10 @@ servers fetch the schema a file names, the Dockerfiles' asks Docker Hub for the 
 
 Without texlab too, the list after `\ref{` offers the labels of the project's papers, after `\cite{` the keys of the bibliography with their titles, and
 after `\input{` or `\includegraphics{` the files. The Outline shows the sections.
+
+"Run File" on a Dockerfile or Containerfile makes its image with podman or docker, in a folder you trust. The files it copies are looked for in its own folder,
+then in those above it: `docker/Dockerfile` that copies `src` is built from the project's folder. `images/base/Dockerfile` makes the image `base`, `docker/Dockerfile.dev` of `mango` makes `mango:dev`.
+When a step fails, the reason is on its line.
 
 "Run File" (Ctrl+Shift+F10) on a `.tex` or `.bib` file makes the PDF of its paper, in a folder you trust, and shows it beside the text. "Run Again" makes
 it again; the pages stay where you were. What is wrong is in Problems, on its line.
