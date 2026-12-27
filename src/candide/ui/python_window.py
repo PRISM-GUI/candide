@@ -198,7 +198,9 @@ class PythonSide:
         return self._command(*packages) if packages else ""
 
     def _install_itself(self, then: Callable[[], None]) -> None:
-        self.w.status.value = "Installing the project\u2026"
+        project = self._envs.project()
+        slow = project is not None and project.compiles  # and nothing shows while it does
+        self.w.status.value = "Compiling and installing the project, which may take minutes\u2026" if slow else "Installing the project\u2026"
         future = self._worker.submit(self._envs.install_itself)
         future.add_done_callback(lambda done: self.w._post(lambda: self._installed("The project", done, then)))
 
