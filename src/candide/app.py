@@ -119,6 +119,7 @@ from candide.ui.kept_rows import TAKE_BACK
 from candide.ui.kept_versions import KeptVersions
 from candide.ui.tabs import TabsSide, reads_files
 from candide.ui.tidy_code import TidyCode
+from candide.ui.tidy_fixes_side import TidyFixesSide
 from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
 from candide.ui.arduino_window import ArduinoSide
 from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
@@ -525,6 +526,7 @@ class _Window(prism.Model):
         self._grow = GrowSelection(self)
         self._extract = ExtractSide(self)
         self._describe = DescribeSide(self)
+        self._tidy_fixes = TidyFixesSide(self)
         self._test_switch = TestSwitch(self)
         self._other_places = OtherPlaces(self)
         self._peek = PeekSide(self, functools.partial(highlight_of, core))
@@ -1854,7 +1856,7 @@ class _Window(prism.Model):
             self.status.value = f"Quick fixes failed: {error}"
             actions = []
         titles = distinct([action.title for action in actions])
-        here = [*self._spelling.fixes(path), *self._extract.fixes(path), *self._describe.fixes(path)] if path == self._path else []
+        here = [*self._spelling.fixes(path), *self._tidy_fixes.fixes(path), *self._extract.fixes(path), *self._describe.fixes(path)] if path == self._path else []
         rows = [*here, *((title, functools.partial(self._apply_fix, path, action)) for title, action in zip(titles, actions))]
         if rows:
             self._quick.choose(rows, "Fix it how?")
@@ -2085,6 +2087,8 @@ class _Window(prism.Model):
             document.replace(start, end, "")
 
     def _problems_menu_choice(self, label: str) -> None:
+        if self._tidy_fixes.chosen(label):
+            return
         if label == "Copy":
             node = self.problems.selected
             copy_text(self.problems_source.text_of(node) if node is not None else "")
@@ -2094,9 +2098,11 @@ class _Window(prism.Model):
             self._failures.ask_about_problems(self.problems_source.text_of(self.problems.selected))
 
     def _problems_menu_items(self) -> list[str]:
-        """On a file's row, "Ask an agent" is about all its problems."""
-        items = output_items(copy_selection=True, clear=False)
-        return [*items, "-", ASK] if self._failures.can_ask and self.problems.selected is not None else items
+        """On a file's row, "Ask an agent" is about all its problems; the fixes of the problem that is chosen come first."""
+        items, chosen = output_items(copy_selection=True, clear=False), self.problems.selected
+        fixes = self._tidy_fixes.offered(self.problems_source.fact_of(chosen) if chosen is not None else None)
+        rest = [*items, "-", ASK] if self._failures.can_ask and chosen is not None else items
+        return [*fixes, "-", *rest] if fixes else rest
 
     def _apply_edits(self, path: str, edits: list) -> None:
         """An open file is edited in place (one undo step); a closed one is rewritten on disk."""

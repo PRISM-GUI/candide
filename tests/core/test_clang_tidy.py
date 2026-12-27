@@ -1,9 +1,10 @@
 """What clang-tidy is given, and what is kept of its words; then the driver, with a program in its place."""
 
 import json
+import os
 import sys
 
-from candide.core import clang_tidy
+from candide.core import clang_tidy, tidy_fixes
 from candide.core.build_progress import how_far
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
@@ -53,3 +54,59 @@ def test_what_clang_cannot_read_is_told_apart():
     assert not clang_tidy.not_read("/a.cpp:1:1: warning: unused [clang-diagnostic-unused-variable]")
     assert not clang_tidy.not_read("error: unknown argument: '-freflection' [clang-diagnostic-error]")
     assert not clang_tidy.not_read("/a.cpp:1:1: error: x [bugprone-x,-warnings-as-errors]")
+
+
+EXPORTED = """\
+---
+MainSourceFile:  '{folder}/src/a.cpp'
+Diagnostics:
+  - DiagnosticName:  bugprone-x
+    DiagnosticMessage:
+      Message:         say what is wrong [bugprone-x]
+      FilePath:        './src/a.cpp'
+      FileOffset:      4
+      Replacements:
+        - FilePath:        './src/a.cpp'
+          Offset:          4
+          Length:          1
+          ReplacementText: "b"
+    Level:           Warning
+    BuildDirectory:  '{folder}'
+"""
+
+
+def _tidy_in_its_place(tmp_path, exported: str | None = None) -> list[str]:
+    """A clang-tidy of its own, which exports a file of its own: one fix of `src/a.cpp`, or `exported`."""
+    (tmp_path / "src").mkdir(exist_ok=True)
+    (tmp_path / "src" / "a.cpp").write_text("int a;\n", encoding="utf-8")
+    fake = tmp_path / "tidy.py"
+    fake.write_text(
+        "import pathlib, sys\n"
+        'export = next(word.split("=", 1)[1] for word in sys.argv if word.startswith("--export-fixes="))\n'
+        f"pathlib.Path(export).write_text({(exported if exported is not None else EXPORTED.format(folder=tmp_path))!r})\n"
+        "print('src/a.cpp:1:5: warning: wrong [bugprone-x]')\n"
+    )
+    (tmp_path / clang_tidy.COMMANDS).write_text(json.dumps([{"directory": str(tmp_path), "file": "src/a.cpp", "arguments": ["c++"]}]))
+    return [sys.executable, str(fake)]
+
+
+def test_what_it_would_change_is_kept_beside_the_files_it_read(tmp_path, capsys):
+    clang_tidy.run_all(str(tmp_path), 1, _tidy_in_its_place(tmp_path))
+    assert "src/a.cpp:1:5: warning: wrong [bugprone-x]" in capsys.readouterr().out
+    source = str(tmp_path / "src" / "a.cpp")
+    [data] = json.loads((tmp_path / clang_tidy.FIXES).read_text(encoding="utf-8"))
+    assert tidy_fixes.fix_of(data) == tidy_fixes.Fix("bugprone-x", source, 0, 4, (tidy_fixes.Hunk(source, "int a;", ((4, 5, "b"),), 0, 1, None, "", True),))
+    assert [name for name in os.listdir(tmp_path) if name.startswith("fixes-")] == []
+
+
+def test_an_export_that_cannot_be_read_keeps_what_it_said(tmp_path, capsys):
+    clang_tidy.run_all(str(tmp_path), 1, _tidy_in_its_place(tmp_path, exported="Diagnostics: ["))
+    assert "src/a.cpp:1:5: warning: wrong [bugprone-x]" in capsys.readouterr().out
+    assert json.loads((tmp_path / clang_tidy.FIXES).read_text(encoding="utf-8")) == []
+
+
+def test_a_header_that_two_files_include_is_one_fix():
+    hunks = (tidy_fixes.Hunk("/p/a.h", "int a;", ((0, 3, "long"),), 0, 1, None, None, True),)
+    same = tidy_fixes.Fix("bugprone-x", "/p/a.h", 3, 4, hunks)
+    other = tidy_fixes.Fix("bugprone-y", "/p/a.h", 3, 4, hunks)
+    assert clang_tidy.each_once([same, same, other]) == [same, other]

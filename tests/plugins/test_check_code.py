@@ -74,3 +74,20 @@ def test_what_cannot_be_checked_says_why(core, monkeypatch):
     Trust().distrust(core.workspace.root)
     with pytest.raises(ValueError, match="trust this folder"):
         core.commands.run("meson.check")
+
+
+def test_what_it_proposes_is_made_and_still_compiles(core):
+    root = core.workspace.root
+    (root / clang_tidy.SETTINGS).write_text("Checks: '-*,modernize-use-nullptr,modernize-use-override,modernize-use-equals-default,performance-for-range-copy'\nHeaderFilterRegex: '.*'\n")
+    (root / "src/helper.h").write_text(HELPER + "// \u00e9\nstruct Base { virtual ~Base() {} };\nstruct Two : Base { virtual ~Two() {} };\ninline bool same(int* a, int* b) { return a == b; }\ninline bool none() { return same(0, 0); }\n")
+    (root / "src/two.cpp").write_text('#include "helper.h"\nint zero(int by) { return none() ? by : 0; }\n')
+    assert core.commands.run("meson.check").warnings == 6
+    fix = lambda **given: core.commands.run("cpp.fix_check", **given)
+    assert fix(path="src/helper.h", line=9, check="modernize-use-nullptr", all_like_it=True) == "Fixed 2 places in 1 file"
+    assert fix(path="src/helper.h", line=7) == "Fixed 2 places in 1 file"  # "override" and "= default", on one line
+    assert fix(path="src/one.cpp", line=4) == "Fixed 1 place in 1 file"
+    text = (root / "src/helper.h").read_text()
+    assert "struct Two : Base { ~Two() override = default; };" in text and "same(nullptr, nullptr)" in text
+    assert "for (const std::string& word : words)" in (root / "src/one.cpp").read_text()
+    assert core.commands.run("meson.build").exit_code == 0
+    assert core.commands.run("meson.check").warnings == 1 and _said(core) == [("src/helper.h", 6, "modernize-use-equals-default]")]

@@ -5,22 +5,26 @@ https://clang.llvm.org/extra/clang-tidy/"""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
-from collections.abc import Collection, Iterable, Mapping
+import tempfile
+import threading
+from collections.abc import Callable, Collection, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from candide.core import programs, tools
+from candide.core import programs, tidy_fixes, tools
 from candide.core.compile_flags import entry_words, split_command, without_outputs
 from candide.core.facts import Fact
 
 NAME = "clang-tidy"
 SETTINGS = ".clang-tidy"
 COMMANDS = "compile_commands.json"
+FIXES = "fixes.json"  # what each of them would change, for the plugin to read before the folder goes
 NONE = f"{NAME}, which looks for mistakes in C and C++, is not installed: File > Set Up Tools has it"
 # For a project that says nothing: likely mistakes and slow code, no matter of taste. Left out: those that are wrong more often than not.
 _CHECKS = ",".join([
@@ -71,13 +75,50 @@ def _check(fact: Fact) -> str:
     return said[1] if said else fact.message
 
 
-def _said(entry: dict, tidy: list[str], folder: str) -> list[str]:
+def _said(entry: dict, tidy: list[str], folder: str, texts: Callable[[str], bytes | None]) -> tuple[list[str], list[tidy_fixes.Fix]]:
+    """What it says of one file, and what it would change there."""
     path = os.path.normpath(os.path.join(entry["directory"], entry["file"]))
-    ended = subprocess.run([*tidy, "-p", folder, path], cwd=entry["directory"], capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, check=False)
+    descriptor, export = tempfile.mkstemp(dir=folder, prefix="fixes-", suffix=".yaml")
+    os.close(descriptor)
+    try:
+        ended = subprocess.run(
+            [*tidy, f"--export-fixes={export}", "-p", folder, path], cwd=entry["directory"], capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, check=False
+        )
+        fixes = _exported(export, texts)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(export)
     lines = [_whole(line, entry["directory"]) for line in ended.stdout.splitlines() if not _COUNTS.match(line)]
     if not lines and ended.returncode:
-        return [f"{path}: {line}" for line in ended.stderr.splitlines() if not _COUNTS.match(line)][:20]
-    return lines
+        return [f"{path}: {line}" for line in ended.stderr.splitlines() if not _COUNTS.match(line)][:20], fixes
+    return lines, fixes
+
+
+def _exported(export: str, texts: Callable[[str], bytes | None]) -> list[tidy_fixes.Fix]:
+    """None of them when it cannot be read: the lines it printed are what matters."""
+    try:
+        return tidy_fixes.read(pathlib.Path(export).read_text(encoding="utf-8", errors="replace"), texts)
+    except OSError:
+        return []
+
+
+class _Texts:
+    """The files an export names, read once: a header is named by each file that includes it."""
+
+    def __init__(self) -> None:
+        self._read: dict[str, bytes | None] = {}
+        self._lock = threading.Lock()
+
+    def __call__(self, path: str) -> bytes | None:
+        with self._lock:
+            if path in self._read:
+                return self._read[path]
+        try:
+            data = pathlib.Path(path).read_bytes()
+        except OSError:
+            data = None
+        with self._lock:
+            return self._read.setdefault(path, data)
 
 
 def _whole(line: str, folder: str) -> str:
@@ -88,10 +129,27 @@ def _whole(line: str, folder: str) -> str:
 
 def run_all(folder: str, at_once: int, tidy: list[str], say=print) -> None:
     entries: Iterable[dict] = json.loads((pathlib.Path(folder) / COMMANDS).read_text(encoding="utf-8"))
+    texts, found = _Texts(), []
     with ThreadPoolExecutor(at_once) as pool:
-        running = {pool.submit(_said, entry, tidy, folder): entry for entry in entries}
+        running = {pool.submit(_said, entry, tidy, folder, texts): entry for entry in entries}
         for number, done in enumerate(as_completed(running), 1):
-            say("\n".join([f"[{number}/{len(running)}] {os.path.basename(running[done]['file'])}", *done.result()]), flush=True)
+            lines, fixes = done.result()
+            found += fixes
+            say("\n".join([f"[{number}/{len(running)}] {os.path.basename(running[done]['file'])}", *lines]), flush=True)
+    _keep_fixes(folder, each_once(found))
+
+
+def each_once(fixes: Iterable[tidy_fixes.Fix]) -> list[tidy_fixes.Fix]:
+    """A header says the same to each file that includes it."""
+    return list({(fix.path, fix.line, fix.column, fix.check): fix for fix in reversed(list(fixes))}.values())[::-1]
+
+
+def _keep_fixes(folder: str, fixes: list[tidy_fixes.Fix]) -> None:
+    """A list of lists, which a NamedTuple is once JSON writes it."""
+    try:
+        (pathlib.Path(folder) / FIXES).write_text(json.dumps([list(fix) for fix in fixes]), encoding="utf-8")
+    except OSError:  # the diagnostics are said already: no fix is no reason to lose them
+        pass
 
 
 if __name__ == "__main__":

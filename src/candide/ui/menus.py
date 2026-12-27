@@ -511,6 +511,7 @@ _NOT_IN_MENUS = {
     "commit_checks.run": "Checking the changes",
     "commit_checks.turn_on": "Turning on the checks of commits",
     "cpp.install_clang_tidy": "Installing clang-tidy",
+    "cpp.fix_check": "Fixing what clang-tidy found",
     "run.profile_file": "Profiling a file",
     "run.profile_target": "Profiling a target",
     "run.profile_running": "Profiling a running program",

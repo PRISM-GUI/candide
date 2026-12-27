@@ -81,6 +81,9 @@ What you set yourself in `ASAN_OPTIONS`, `UBSAN_OPTIONS` or `TSAN_OPTIONS` is re
 those changed since the last commit, the open one, or the whole project, several at once. What it finds is in Problems and stays there until the
 file is checked again. The project's `.clang-tidy` says what to look for. Without one Candide looks for likely mistakes and slow code,
 and leaves out matters of taste. A file that uses what only GCC has may not be read whole; the status bar says for how many. "File > Set Up Tools" installs clang-tidy.
+Most of what it finds comes with the change clang-tidy itself proposes: Quick Fix at the caret, or a right click on its row in Problems, makes it, and so does
+"Fix all 200 of performance-unnecessary-value-param" for the same mistake everywhere in the project. A line you changed since the check is left alone; the status bar says how many.
+Build afterwards: clang-tidy is now and then wrong itself, for example when it writes `std::cmp_equal` without the `#include` it needs.
 
 ## Errors in templates
 

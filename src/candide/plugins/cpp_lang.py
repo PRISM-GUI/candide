@@ -17,7 +17,7 @@ from candide.core.files import read_regular
 from candide.core.manual_pages import manual_page
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
-from candide.plugins import esp_idf
+from candide.plugins import clang_tidy_check, esp_idf
 from candide.plugins.assembly import Assembler
 from candide.plugins.binary_sizes import BinarySizes
 from candide.plugins.build_compilers import for_another_machine
@@ -146,6 +146,12 @@ def activate(core: Core):
             return struct_layout.as_text(struct_layout.layout_at(core.code_model, path, line - 1))
         except (struct_layout.NoLayout, TimeoutError) as error:
             return f"unavailable: {error or 'the language server did not answer'}"
+
+    @core.commands.command("cpp.fix_check", mutating=True)
+    def _fix_check(path: str, line: int, check: str = "", all_like_it: bool = False) -> str:
+        """Make the change clang-tidy itself proposes for the problem it found at the 1-based `line` of `path`, or with all_like_it
+        for every problem of `check` in the project: the one Build > Check the Code put in Problems."""
+        return clang_tidy_check.fix_check(core, path, line, check, all_like_it)
 
     core.tool_checks.append(partial(_tool_checks, core))
     return plugin.stop

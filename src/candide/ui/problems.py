@@ -194,6 +194,10 @@ class ProblemsTree:
         facts = self._facts.get(path, [])
         return facts[index] if 0 <= index < len(facts) else None
 
+    def fact_of(self, node: int) -> Fact | None:
+        """The problem a row is; None for a file's row, and for what a compiler noted elsewhere."""
+        return None if self._keys[node][2] >= 0 else self._fact(node)
+
     def _note_of(self, node: int) -> str | None:
         """What the row says of its own when it is a note."""
         note = self._keys[node][2]
