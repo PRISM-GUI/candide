@@ -86,6 +86,8 @@ class Core:
         self.serial = SerialMonitor()
         self.board.observe(self._board_came)
         self.firmware = None  # what a microcontroller's project asks of its build (plugins/mcu.py), once its plugin is loaded
+        # What setting up one of the project's folders needs in its environment; asked of the firmware's plugin even while something else is built.
+        self.environment_of_source: Callable[[str], dict[str, str]] = lambda _source: {}
         self.compile_commands: CompileCommands | None = None  # said by the build plugin of a project without build folders
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
         self.server_settings: dict[str, Callable[[], dict]] = {}  # what the build tells a language's server, asked at its start

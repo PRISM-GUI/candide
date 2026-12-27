@@ -158,6 +158,8 @@ class FailureSide:
         library = missing_library(lines[-_LAST:])
         python = self.w._python
         ours = python.bringing(library.name) if library and python is not None else ""
+        firmware = self.w.core.firmware
+        ours = ours or (firmware.command_for(library.name) if library and library.kind == "compiler" and firmware is not None else "")
         self._gets = ours or (library and command_for(library, package_manager())) or ""
         self.w.fl_build_lacks.value = bool(self._gets) and prism.has_terminal
         of_meson = library is None and self.w._meson.system == "meson"

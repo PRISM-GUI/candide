@@ -25,6 +25,13 @@ def test_the_option_that_says_to_build_the_tests(options, said):
     assert option_of(_model(*options), "/p/demo") == said
 
 
+def test_an_option_that_the_project_does_not_declare_is_of_a_library():
+    model = _model(("ENABLE_TESTING", "boolean", False), ("DEMO_ENABLE_TESTS", "boolean", False))
+    assert option_of(model, "/p/demo", lambda name: name.startswith("DEMO")) == ("DEMO_ENABLE_TESTS", "true")
+    assert option_of(model, "/p/demo", lambda name: False) is None
+    assert option_of(_model(("BUILD_TESTING", "boolean", False)), "/p/demo", lambda name: False) == ("BUILD_TESTING", "true")
+
+
 def test_the_tests_of_a_library_are_not_the_projects_own():
     off = ("with_tests", "boolean", False)
     library = Target("stduuid", "executable", "1", ("subprojects/stduuid/test",), part="stduuid")

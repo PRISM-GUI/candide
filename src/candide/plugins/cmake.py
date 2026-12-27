@@ -259,9 +259,10 @@ class CMakePlugin(SetUpPlugin):
         argv += self._environment_s_python(folder)
         argv += [f"-D{option}" for option in options or []]
         self._ask(folder)
-        finished = self._jobs.run(name, argv, self._root, cancellable=False)
+        needs = self._core.environment_of_source(source)
+        finished = self._jobs.run(name, argv, self._root, cancellable=False, env=needs)
         if _refuses_the_project(finished):
-            finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], self._root, cancellable=False)
+            finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], self._root, cancellable=False, env=needs)
         self._say_configured(folder, finished, source)
         if finished.exit_code == 0:
             self.select(name)

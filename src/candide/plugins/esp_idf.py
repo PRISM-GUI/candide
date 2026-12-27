@@ -19,6 +19,8 @@ _SECONDS = 60
 _USUAL = ("esp/esp-idf", "esp/*/esp-idf", ".espressif/*/esp-idf")  # in the home folder
 _SUFFIX = ".exe" if os.name == "nt" else ""
 _COMPILERS = re.compile(r"(?:riscv32-esp|xtensa-esp\w*)-elf-")
+_XTENSA = ("esp32", "esp32s2", "esp32s3")
+_FOR_ONE_CHIP = re.compile(r"xtensa-(esp\w+)-elf-")
 _VERSION = re.compile(r"IDF_VERSION_(?:MAJOR|MINOR)\s+(\d+)")
 _TOOLS, _PYTHON_ENV, _MADE_FILE = "IDF_TOOLS_PATH", "IDF_PYTHON_ENV_PATH", "IDF_DEACTIVATE_FILE_PATH"
 _INSTALL = "install.bat" if os.name == "nt" else "install.sh"
@@ -132,7 +134,7 @@ def _variables(text: str) -> dict[str, str]:
 
 def compiler(chip: str, path: str) -> str | None:
     """A chip's own, on `path`: ESP-IDF may be installed for other chips only."""
-    names = (f"xtensa-{chip}-elf-gcc", *(() if chip in ("esp32", "esp32s2", "esp32s3") else ("riscv32-esp-elf-gcc",)))
+    names = (f"xtensa-{chip}-elf-gcc", *(() if chip in _XTENSA else ("riscv32-esp-elf-gcc",)))
     return next(filter(None, (shutil.which(name, path=path) for name in names)), None)
 
 
@@ -145,6 +147,12 @@ def clangd(install: Install | None) -> str | None:
     places = (install.tools, install.tools / "tools") if install is not None else ()
     found = [file for place in places for file in place.glob(f"esp-clangd/*/esp-clangd/bin/clangd{_SUFFIX}")]
     return str(max(found, key=lambda file: file.stat().st_mtime)) if found else None
+
+
+def chip_of(compiler: str, target: str) -> str:
+    """The chip to install a compiler for, "all" when it is not known. `target`: that of the project."""
+    said = _FOR_ONE_CHIP.match(pathlib.PurePath(compiler).name)
+    return said[1] if said else "all" if target in _XTENSA else target
 
 
 def add_chip(install: Install, chip: str) -> str:

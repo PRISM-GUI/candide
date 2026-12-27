@@ -90,7 +90,7 @@ class McuPlugin:
         if not self._builder:
             return False
         if self._sources != (TOP,):
-            return self._is_zephyr() or any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.workspace.files())
+            return self._is_zephyr() or any(map(self._has_an_sdk, self._sources)) or any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.workspace.files())
         return (
             (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or self._is_zephyr() or bool(self._own_boards())
             or bool(_CUBE_CHIP.search(self._cube_text()) or self._chip_of_scripts())
@@ -99,6 +99,7 @@ class McuPlugin:
     def start(self) -> Callable[[], None]:
         core = self._core
         core.serial.explained = BoardAddresses(self._root, self._loaded)
+        core.environment_of_source = self.environment
         for name, function in (("load", self.load), ("debug", self.debug), ("fetch_registers", self.fetch_registers)):
             core.commands.command(f"mcu.{name}", always_asks=True)(function)
         core.commands.command("mcu.registers_to_fetch")(self.registers_to_fetch)
@@ -142,8 +143,9 @@ class McuPlugin:
             return False  # said when it is loaded
 
     def _source(self) -> str | None:
-        """Of the folders that can be set up, the one the active build folder is made from; None when it is not known."""
-        if len(self._sources) == 1:
+        """Of the folders that can be set up, the one the active build folder is made from; None when it is not known. Before anything
+        is set up, the first one speaks for the others when all are made with the maker's SDK."""
+        if len(self._sources) == 1 or self._core.workspace.active_build is None and all(map(self._has_an_sdk, self._sources)):
             return self._sources[0]
         return source_of(self._core.workspace, self._core.workspace.active_build)
 
@@ -241,11 +243,14 @@ class McuPlugin:
         active = self._core.workspace.active_build
         return self._root if active is None or self._builder == "make.build" else active.path
 
-    def _is_idf(self) -> bool:
-        return is_idf(self._cmake_lists())
+    def _is_idf(self, source: str | None = None) -> bool:
+        return is_idf(self._cmake_lists(source))
 
-    def _is_pico(self) -> bool:
-        return pico_sdk.is_pico(self._cmake_lists())
+    def _is_pico(self, source: str | None = None) -> bool:
+        return pico_sdk.is_pico(self._cmake_lists(source))
+
+    def _has_an_sdk(self, source: str) -> bool:
+        return self._builder == "cmake.build" and (self._is_idf(source) or self._is_pico(source))
 
     def _is_zephyr(self) -> bool:
         return self._builder == "cmake.build" and zephyr.is_zephyr(self._cmake_lists())
@@ -327,8 +332,9 @@ class McuPlugin:
         """What Zephyr calls the board of a build folder. On the window's thread too: the board's own file only."""
         return zephyr.title_of(self._zephyr_folders(), name)
 
-    def _cmake_lists(self) -> str:
-        return self._read(self._top / "CMakeLists.txt") or ""
+    def _cmake_lists(self, source: str | None = None) -> str:
+        """Of what is built now, or of one of the folders that can be set up."""
+        return self._read((self._top if source is None else self._root / source) / "CMakeLists.txt") or ""
 
     def _cmake_cache(self) -> str:
         folder = self._core.workspace.active_build
@@ -356,6 +362,8 @@ class McuPlugin:
 
     def sets_itself_up(self) -> bool:
         """Whether its first build folder needs nothing from the user."""
+        if len(self._sources) > 1:
+            return False  # they choose which
         try:
             return self._is_idf() or self._is_pico() or bool(self._cross_file())
         except BoardError:
@@ -365,6 +373,8 @@ class McuPlugin:
         """How the first build folder is set up; None: the user chooses."""
         if self._is_zephyr():
             raise BoardError("a Zephyr project is built for a board: mcu.boards lists them, mcu.build_for sets it up and builds it")
+        if len(self._sources) > 1:
+            return None
         cross = self._cross_file()
         if not cross and not self._is_idf() and not self._is_pico():
             return None
@@ -376,13 +386,13 @@ class McuPlugin:
         project = self._project()
         return "" if project is None else project.cross
 
-    def environment(self) -> dict[str, str]:
-        """What the build's commands need. Not on the window's thread."""
-        if self._is_pico():
-            return self._pico_environment()
+    def environment(self, source: str | None = None) -> dict[str, str]:
+        """What the build's commands need; `source`: of that folder, which is being set up. Not on the window's thread."""
+        if self._is_pico(source):
+            return self._pico_environment(source)
         if self._is_zephyr():
             return self._zephyr_environment()
-        if not self._is_idf():
+        if not self._is_idf(source):
             return {}
         with self._idf_lock:
             found = esp_idf.find()
@@ -392,10 +402,18 @@ class McuPlugin:
                 self._idf = (found, esp_idf.environment(found, os.environ.get("PATH", os.defpath)))
             return self._idf[1]
 
-    def _pico_environment(self) -> dict[str, str]:
+    def command_for(self, compiler: str) -> str:
+        """The command that installs a compiler Espressif makes, which no package manager has; "" for another."""
+        if not esp_idf.makes_for_its_chips(compiler) or (found := esp_idf.find()) is None or found.script:
+            return ""
+        with self._idf_lock:
+            self._idf = None  # it changes with what is installed
+        return esp_idf.add_chip(found, esp_idf.chip_of(compiler, self._idf_target()))
+
+    def _pico_environment(self, source: str | None = None) -> dict[str, str]:
         if (sdk := pico_sdk.find()) is not None:
             return {pico_sdk.PATH: str(sdk), **self._picotool_for_cmake()}
-        if pico_sdk.brings_its_own(self._cmake_lists()):
+        if pico_sdk.brings_its_own(self._cmake_lists(source)):
             return {}
         raise BoardError(_NO_SDK)
 

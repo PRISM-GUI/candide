@@ -135,3 +135,11 @@ def test_its_own_clangd_is_the_newest_there(home):
 ])
 def test_the_compilers_for_its_chips(compiler, ours):
     assert esp_idf.makes_for_its_chips(compiler) is ours
+
+
+@pytest.mark.parametrize("compiler, target, chip", [
+    ("xtensa-esp32s3-elf-gcc", "esp32", "esp32s3"), ("/opt/xtensa-esp32-elf-g++", "esp32c3", "esp32"),
+    ("riscv32-esp-elf-gcc", "esp32c6", "esp32c6"), ("riscv32-esp-elf-gcc", "esp32", "all"),
+])
+def test_the_chip_a_missing_compiler_is_installed_for(compiler, target, chip):
+    assert esp_idf.chip_of(compiler, target) == chip

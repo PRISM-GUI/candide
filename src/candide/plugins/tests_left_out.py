@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+from collections.abc import Callable
 
 from candide.core.workspace import is_vendored
 from candide.plugins.build_model import BuildModel, Option, Test, targets_of
@@ -16,12 +17,17 @@ _AROUND = {"with", "build", "enable", "enabled", "unit", "make"}  # any other wo
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
 
-def tests_option(model: BuildModel, project: str) -> tuple[str, str] | None:
-    """The option to change, and its value then; None when the build has tests of the project, or no such option. `project`: its name."""
+_OF_CTEST = "BUILD_TESTING"  # include(CTest) makes it: the project need not name it
+
+
+def tests_option(model: BuildModel, project: str, is_its_own: Callable[[str], bool] = lambda _option: True) -> tuple[str, str] | None:
+    """The option to change, and its value then; None when the build has tests of the project, or no such option. `project`: its name.
+    `is_its_own`: whether the project declares an option; with CMake, those of its libraries are beside its own."""
     if any(_is_own(model, test) for test in model.tests):
         return None
     there = [option for option in model.options if option.type in _OFF and option.value == _OFF[option.type] and _says_tests(option, project)]
-    best = min(there, key=lambda option: len(option.name), default=None)
+    by_length = sorted(there, key=lambda option: len(option.name))
+    best = next((option for option in by_length if option.name == _OF_CTEST or is_its_own(option.name)), None)
     return None if best is None else (best.name, _ON[best.type])
 
 

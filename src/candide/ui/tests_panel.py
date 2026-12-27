@@ -11,8 +11,10 @@ from collections.abc import Callable
 
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import COMPILED, COUNT_LINES, SET_UP, TOOLCHAINS, TRIED
+from candide.core.files import project_text
 from candide.core.imports_read import imported, text_of
 from candide.core.trust import Trust
+from candide.core.workspace import is_vendored
 from candide.core.wrapping import wraps
 from candide.plugins.build_model import BuildModel, python_modules, runs_pytest
 from candide.plugins import cargo_tests, go_tests, hdl_cocotb, node_tests
@@ -42,6 +44,7 @@ _COMMAND_OF = {"cargo": cargo_tests.command_of, "go": go_tests.command_of, "node
 _FROM_SOURCES = (*TOOLCHAINS, "platformio")  # whose tests are read from the sources, at the lines they are written on
 _BUILD, _PYTEST = "build", "pytest"  # who has tests
 _MOST_READ = 20  # of the files of tests, for what they import
+_MOST_BUILD_FILES = 500  # read on the window's thread: small ones, up to the first that names the option
 NO_TESTS = "This project has no test Candide can run"
 _NO_BUILD_FOLDER = "Set up a build folder to see the project's tests."
 _NO_BUILD_TEST = "The build folder has no test."
@@ -361,12 +364,20 @@ class TestsSide:
 
     def _offer_own_tests(self) -> None:
         """After tests ran: the user wants them, and the build may leave the project's own out."""
-        left_out = tests_option(self._model, str(self.w.core.workspace.root)) if self._system in SET_UP and self._model is not None else None
+        left_out = tests_option(self._model, str(self.w.core.workspace.root), self._declares) if self._system in SET_UP and self._model is not None else None
         if left_out is None:
             self.w._offers.withdraw(_LEFT_OUT)
             return
         text = f"The project's own tests are not in this build: its option {left_out[0]} is off."
         self.w._offers.make(Offer(_LEFT_OUT, text, "Turn it on and run them", lambda: self._bring_in(*left_out), first=True))
+
+    def _declares(self, option: str) -> bool:
+        """Whether the project's own CMake files name the option; what Meson says of its options is enough."""
+        if self._system != "cmake":
+            return True
+        workspace, texts = self.w.core.workspace, self.w.core.documents.texts()
+        ours = (path for path in workspace.files() if path.endswith(("CMakeLists.txt", ".cmake")) and not is_vendored(path))
+        return any(option in (project_text(workspace.root, texts, path) or "") for path in itertools.islice(ours, _MOST_BUILD_FILES))
 
     def _bring_in(self, option: str, value: str) -> None:
         self._start(f"{self._system}.configure_all", then=self.run, values={option: value})

@@ -359,6 +359,33 @@ def test_an_esp_idf_project_is_built_in_its_environment_and_loaded(tmp_path, idf
     core.close()
 
 
+@pytest.mark.skipif(not shutil.which("cmake"), reason="no CMake")
+def test_one_of_several_esp_idf_projects_below_is_set_up_in_its_environment(tmp_path, idf, tools, monkeypatch):
+    """A library of drivers with a demonstration in each folder, as most of them are published."""
+    root = tmp_path / "drivers"
+    for name in ("Blink", "Scroll"):
+        shutil.copytree(made(tmp_path, "esp32c3_devkitm", name), root / name)
+        (root / name / "board.toml").unlink()
+        shutil.rmtree(root / name / ".git", ignore_errors=True)
+    Trust().trust(root)
+    core = new_core(root)
+    mcu.activate(core)
+    cmake.activate(core)
+    assert core.firmware.first_setup() is None and not core.firmware.sets_itself_up()  # the user says which
+    assert core.commands.run("cmake.setup", name="Scroll/build", source="Scroll").exit_code == 0
+    core.wait_until_posted()
+    assert core.board.now.title.startswith("ESP32")
+    core.close()
+
+
+def test_the_compiler_of_an_espressif_chip_comes_from_esp_idf(tmp_path, idf):
+    core = opened(made(tmp_path, "esp32c3_devkitm"), cmake)
+    assert core.firmware.command_for("xtensa-esp32s3-elf-g++") == f'"{idf / 'install.sh'}" esp32s3'
+    assert core.firmware.command_for("riscv32-esp-elf-gcc").endswith(" esp32c3")
+    assert core.firmware.command_for("arm-none-eabi-gcc") == ""
+    core.close()
+
+
 def test_an_esp_idf_project_says_its_chip_when_it_names_no_board(tmp_path, idf):
     root = made(tmp_path, "esp32s31_korvo")
     (root / "board.toml").unlink()

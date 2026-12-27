@@ -201,6 +201,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - Python projects with a `setup.py`: its extras can be chosen as the environment is made. Tests in files that pytest's settings name (`python_files = tests.py`) are found.
 - One test of a JavaScript project alone, run or debugged, gets the variables its `test` script gives (`NODE_OPTIONS=--experimental-vm-modules jest`): without them jest could
   not read its files.
+- ESP-IDF and Pico SDK projects in folders below the top, as the examples of a driver, are set up with their SDK. When the compiler of a chip is missing, the line offers
+  ESP-IDF's own command for that chip.
+- With CMake, the tests of a library are no longer offered as the project's own.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).
