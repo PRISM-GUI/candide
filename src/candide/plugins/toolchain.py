@@ -176,13 +176,13 @@ class ToolchainPlugin(BuildPlugin):
         folder = self._core.workspace.active_build
         errors, warnings = (sum(getattr(result, name) for result in said) for name in ("errors", "warnings"))
         seconds, code = sum(result.seconds for result in said), next((result.exit_code for result in said if result.exit_code), 0)
-        failed: tuple[str, ...] = ()
+        ended: dict = {}
         if results and folder is not None:
             self._note_met(results, complete and not errors)
             self._results[folder.name] = results
-            failed = self._keep_tests(self._read_model(folder.path), Finished(code, False, seconds, ()), complete and not errors, [*map(for_history, lines.facts)], watched)
+            ended = self._keep_tests(self._read_model(folder.path), Finished(code, False, seconds, ()), complete and not errors, [*map(for_history, lines.facts)], watched)
         self._core.post(self._tell)
-        return RunResult(commands_of(said), code, False, seconds, errors, warnings, failed, lines.said)
+        return RunResult(commands_of(said), code, False, seconds, errors, warnings, coverage=lines.said, **ended)
 
     # Running the tool
 

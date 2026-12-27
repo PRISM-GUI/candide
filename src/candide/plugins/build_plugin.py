@@ -24,7 +24,7 @@ from candide.core.packages_named import modules_not_found
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, BuildSystem, environment_python, is_vendored
 from candide.plugins import coverage_model, gcov_coverage
-from candide.plugins.build_model import FAILED, PROGRAMS_AND_LIBRARIES, BuildModel, compiled_files
+from candide.plugins.build_model import FAILED, PASSED, PROGRAMS_AND_LIBRARIES, BuildModel, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics, shown
 from candide.plugins.failing_place import every_failure, where_failed
@@ -287,9 +287,9 @@ class BuildPlugin:
                 checks.leaks_refused = True
                 return self._run_tests(names, argv_of, repeats)
             counted = coverage_model.counted(*self._lines_run(folder, started)) if counts_lines else coverage_model.Counted()
-            failed = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, counted.facts)])
+            ended = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, counted.facts)])
             lacking = modules_not_found(result.output for result in made.results if result.result in FAILED)
-            return result_of(finished, failed_tests=failed, coverage=counted.said, not_found=lacking, runs=self._times_run(made, finished) if repeats else 0)
+            return result_of(finished, **ended, coverage=counted.said, not_found=lacking, runs=self._times_run(made, finished) if repeats else 0)
 
         return self._on_active(argv_of, True, facts, env=OWN_COLOURS | checks.environment(stops=True))
 
@@ -307,8 +307,8 @@ class BuildPlugin:
         if lines:
             self._core.facts.replace_source(gcov_coverage.SOURCE, {fact.location.path: [fact] for fact in lines})
 
-    def _keep_tests(self, model: BuildModel, finished: Finished, complete: bool, more: list[Fact] | None = None, watched: bool = False) -> tuple[str, ...]:
-        """The results as facts, now and in the history (with `more`); the names of the failed ones. `watched`: with checks that make
+    def _keep_tests(self, model: BuildModel, finished: Finished, complete: bool, more: list[Fact] | None = None, watched: bool = False) -> dict[str, object]:
+        """The results as facts, now and in the history (with `more`); what a RunResult says of them. `watched`: with checks that make
         them many times slower, which no time in Trends compares with."""
         kept = self._replace_test_facts(model)
         if kept and not watched and not is_watched_folder(model.folder.name):
@@ -316,7 +316,8 @@ class BuildPlugin:
                 TEST_SOURCE, [*kept, *(more or [])], commit=self._core.commit(), complete=complete,
                 ok=finished.exit_code == 0, seconds=finished.seconds,
             )
-        return tuple(result.name for result in model.results if result.result in FAILED)
+        failed = tuple(result.name for result in model.results if result.result in FAILED)
+        return {"failed_tests": failed, "passed_tests": sum(result.result in PASSED for result in model.results)}
 
     def _replace_test_facts(self, model: BuildModel) -> list[Fact]:
         """Each where it failed, else where it is declared, else at the top of the project's build file."""

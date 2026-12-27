@@ -127,6 +127,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - Markdown preview: the settings above a page (`title: ...`) are a block of code, no longer words run together, and links by name (`[[Page#Heading|words]]`, `![[picture.png]]`, as Obsidian and Quartz write them) can be followed.
 - Node projects: tests that a script runs with `tsx --test` are listed and run one by one.
 - A folder cloned inside a trusted one is never taken for that folder's project before it is trusted itself.
+- After the tests of a build, the status bar says how many passed, or how many of them failed.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

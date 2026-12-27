@@ -45,6 +45,7 @@ PROGRAMS_AND_LIBRARIES = {"executable", "static library", "shared library", "sha
 LANGUAGES = {"c": "C", "cpp": "C++", "objc": "Objective-C", "objcpp": "Objective-C++", "cs": "C#", "cuda": "CUDA", "cython": "Cython", "nasm": "NASM"}
 
 FAILED = ("FAIL", "TIMEOUT", "ERROR", "UNEXPECTEDPASS")
+PASSED = ("OK", "EXPECTEDFAIL")
 
 
 @dataclass(frozen=True)

@@ -730,9 +730,9 @@ class FpgaPlugin(BuildPlugin):
             self._keep_result(bench, finished)
         said = self._keep_messages(runs)
         ran = replace(self.model(), results=tuple(self._results[bench.name] for bench, run in zip(chosen, runs) if not run.cancelled))
-        failed = self._keep_tests(ran, _joined(runs), not names)
+        ended = self._keep_tests(ran, _joined(runs), not names)
         self._tell()
-        return replace(self._result(runs, said), failed_tests=failed)
+        return replace(self._result(runs, said), **ended)
 
     def _run(self, project: Project, bench: Bench, whole: bool) -> Finished:
         files = list(dict.fromkeys(files_of(self._root, self._hardware_of(project, bench))))

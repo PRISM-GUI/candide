@@ -3,6 +3,8 @@ import sys
 import threading
 import time
 
+import pytest
+
 from candide.core.output import Output
 from candide.plugins.meson_jobs import Jobs, RunResult
 
@@ -288,4 +290,14 @@ def test_a_few_failed_tests_are_named_and_the_others_counted():
     said = lambda *names: str(RunResult("meson test", 1, False, 2.0, failed_tests=names))
     assert said("a", "b", "c") == "failed: tests a, b, c (2.0 s)"
     assert said(*"abcdefg") == "failed: tests a, b, c and 4 more (2.0 s)"
+
+
+@pytest.mark.parametrize("ran, said", [
+    ({"passed_tests": 48}, "done: 48 tests passed (2.0 s)"),
+    ({"passed_tests": 1}, "done: 1 test passed (2.0 s)"),
+    ({"passed_tests": 46, "failed_tests": ("a", "b")}, "done: 2 of 48 tests: a, b (2.0 s)"),
+    ({"passed_tests": 1, "runs": 5}, "done: 5 runs, none failed (2.0 s)"),
+])
+def test_how_many_tests_passed_is_said(ran, said):
+    assert str(RunResult("meson test", 0, False, 2.0, **ran)) == said
 

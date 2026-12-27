@@ -39,6 +39,7 @@ class RunResult:
     errors: int = 0
     warnings: int = 0
     failed_tests: tuple[str, ...] = ()
+    passed_tests: int = 0
     coverage: str = ""  # "67 % of the lines run", or why it is not known
     note: str = ""  # what else there is to know of what was made
     not_found: tuple[str, ...] = ()  # the Python modules that the build, or some of the tests, failed without
@@ -58,7 +59,10 @@ class RunResult:
             details.append(f"{self.warnings} warning{'s' if self.warnings > 1 else ''}")
         if self.failed_tests:
             more = len(self.failed_tests) - _NAMED
-            details.append(f"tests {', '.join(self.failed_tests[:_NAMED])}{f' and {more} more' if more > 0 else ''}")
+            ran = f"{len(self.failed_tests)} of {len(self.failed_tests) + self.passed_tests} tests:" if self.passed_tests else "tests"
+            details.append(f"{ran} {', '.join(self.failed_tests[:_NAMED])}{f' and {more} more' if more > 0 else ''}")
+        elif self.passed_tests and not self.runs:
+            details.append(f"{self.passed_tests} test{'s' if self.passed_tests > 1 else ''} passed")
         if self.runs:
             details.append(said_of_runs(self.runs, bool(self.failed_tests)))
         if self.out_of_memory:

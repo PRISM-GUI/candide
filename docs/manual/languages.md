@@ -70,7 +70,8 @@ features chosen in the Cargo panel.
 [Tests and runs](tests-and-runs.md).
 
 Cargo runs programs that a project brings (build scripts, macros). In a folder you do not trust nothing of it runs, not even to list what the
-project builds.
+project builds. In a trusted one they run as soon as a file of the project changes, whoever changed it: rust-analyzer needs what they
+make, and `cargo` is the one that the project's `rust-toolchain.toml` names.
 
 ## Go
 

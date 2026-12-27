@@ -283,9 +283,9 @@ class PlatformioPlugin(BuildPlugin):
             results = tuple(platformio_tests.results_of(_report_of(self._core.runner.read_text(report)), environment.name, self._written, self._root))
             self._results = results
             self._note_met(results, not names)
-            failed = self._keep_tests(self.model(), finished, not names)
+            ended = self._keep_tests(self.model(), finished, not names)
             self._core.post(self._core.workspace.tell_model)
-            return dataclasses.replace(result, failed_tests=failed)
+            return dataclasses.replace(result, **ended)
 
     def test_one(self, name: str) -> RunResult:
         """Run one test: its whole suite runs, and all the results of that suite are kept."""

@@ -4,6 +4,7 @@ import json
 import pathlib
 import sys
 import threading
+import time
 import types
 
 import pytest
@@ -1643,6 +1644,14 @@ def test_the_log_point_output_shows_in_the_run_panel(long_project, monkeypatch):
 def _flat(window):
     """The call stack's visible rows in order, as (node, text): an open thread is marked "v",
     a closed one ">", and its frames are indented below it."""
+    while True:
+        try:
+            return _rows_now(window)
+        except (KeyError, IndexError):  # the window replaced them while this thread read them
+            time.sleep(0.01)
+
+
+def _rows_now(window):
     source, tree = window.debug_stack_source, window.debug_stack
     rows = []
     for index in range(source.root_count()):
