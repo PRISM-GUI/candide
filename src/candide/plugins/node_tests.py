@@ -208,7 +208,7 @@ def of_report(text: str, root: pathlib.Path) -> list[Ran]:
     found = []
     for file in json.loads(text)["testResults"]:
         path, tests = shown(pathlib.PurePath(file["name"]), root), file["assertionResults"]
-        if not tests and file["status"] == "failed":
+        if file.get("status") == "failed" and not any(test["status"] == "failed" for test in tests):  # it, or what it does before its tests
             found.append(Ran(path, (), "ERROR", said=_said(file.get("message") or "The file does not load")))
         for test in tests:
             place, failures = test.get("location") or {}, test.get("failureMessages") or []

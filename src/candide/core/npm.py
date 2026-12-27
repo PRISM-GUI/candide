@@ -56,11 +56,7 @@ def of_project(root: pathlib.Path) -> tuple[list[str], dict[str, str]]:
     """The user's npm; else Candide's own, and what its scripts need to find node."""
     if own := programs.find("npm", outside=[root]):
         return [own], {}
-    return command(), {"PATH": _with_own_node()}
-
-
-def _with_own_node() -> str:
-    return os.pathsep.join([str(pathlib.Path(node()).parent), os.environ.get("PATH", "")])
+    return command(), {"PATH": os.pathsep.join([str(pathlib.Path(node()).parent), os.environ.get("PATH", "")])}
 
 
 def manager_of_project(name: str, root: pathlib.Path) -> tuple[list[str], dict[str, str]] | None:
@@ -68,22 +64,29 @@ def manager_of_project(name: str, root: pathlib.Path) -> tuple[list[str], dict[s
     It is started as it is, never with node: pnpm and bun are programs of the machine."""
     if own := programs.find(name, outside=[root]):
         return [own], {}
-    there = _managers() / "node_modules" / ".bin"
-    found = there / (f"{name}.cmd" if os.name == "nt" else name)
+    found = _managers() / (f"{name}.cmd" if os.name == "nt" else name)
     if name not in MANAGERS or not found.exists():
         return None
-    path = os.environ.get("PATH", "") if programs.find("node", outside=[root]) else _with_own_node()
-    return [str(found)], {"PATH": os.pathsep.join([path, str(there)])}
+    return [str(found)], {"PATH": with_managers(os.environ.get("PATH", ""))}
+
+
+def with_managers(path: str) -> str:
+    """The PATH `path`, then the managers installed for Candide, and its node for who has none."""
+    return os.pathsep.join([path, str(_managers()), str(pathlib.Path(node()).parent)]) if _managers().is_dir() else path
 
 
 def install_manager(name: str, run: tools.Run = subprocess.run) -> None:
     """With its own scripts: they put the program of this machine in its place."""
-    install([name], run, scripts=True, place=_managers())
+    install([name], run, scripts=True, place=_managers_home())
+
+
+def _managers_home() -> pathlib.Path:
+    """Apart from Candide's tools: a project's scripts look for programs there, and those are not theirs."""
+    return tools.tools_dir() / "node-managers"
 
 
 def _managers() -> pathlib.Path:
-    """Apart from Candide's tools: a project's scripts look for programs there, and those are not theirs."""
-    return tools.tools_dir() / "node-managers"
+    return _managers_home() / "node_modules" / ".bin"
 
 
 def command() -> list[str]:

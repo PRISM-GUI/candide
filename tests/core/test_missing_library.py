@@ -13,6 +13,9 @@ CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:233 
   version "")""".splitlines()
 
 
+BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\u2551 Please run the following command to download new browsers: \u2551\n\u2551                 \u2551\n\u2551     {}      \u2551\n\u2551 <3 Playwright Team"
+
+
 @pytest.mark.parametrize(
     ("lines", "library", "manager", "command"),
     [
@@ -38,6 +41,12 @@ CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:233 
         (["Program shiboken6 found: NO", "", "a/meson.build:14:11: ERROR: Program 'shiboken6' not found or not executable"], Missing("shiboken6", "program"), "dnf", "sudo dnf install /usr/bin/shiboken6"),
         (["meson.build:4:0: ERROR: Program 'shiboken6' not found or not executable"], Missing("shiboken6", "program"), "apt", None),
         (["error[E0463]: can't find crate for `core`", "  = note: the `thumbv6m-none-eabi` target may not be installed"], Missing("thumbv6m-none-eabi", "rust target"), None, "rustup target add thumbv6m-none-eabi"),
+        ([BROWSERS.format("pnpm exec playwright install")], Missing("Playwright", "browsers", ("pnpm exec playwright install",)), None, "pnpm exec playwright install"),
+        ([BROWSERS.format("playwright install chromium")], Missing("Playwright", "browsers", ("playwright install chromium",)), "dnf", "playwright install chromium"),
+        ([BROWSERS.format("npx playwright install; id")], Missing("Playwright", "browsers", ("npx playwright install",)), None, "npx playwright install"),
+        ([BROWSERS.format("sh -c id")], None, None, None),
+        (["[err] /home/a/.cache/ms-playwright/chromium-1/chrome: error while loading shared libraries: libatk-1.0.so.0: cannot open"], Missing("Playwright", "browsers"), "apt", "npx playwright install-deps"),
+        (["./app: error while loading shared libraries: libmine.so.1: cannot open"], None, "dnf", None),
         (["error: linker `flip-link` not found"], Missing("flip-link", "program"), None, "cargo install --locked flip-link"),
         (["error: linker `cc` not found"], Missing("cc", "compiler"), "apt", "sudo apt install gcc"),
         (["error: linker `arm-none-eabi-gcc` not found"], Missing("arm-none-eabi-gcc", "compiler"), "brew", "brew install --cask gcc-arm-embedded"),

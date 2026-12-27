@@ -153,10 +153,19 @@ _ASKED = re.compile(
 _SET = re.compile(r"^\s*set\s*\(\s*(\w+)\s+\"?([\w.+-]+)\"?\s*\)", re.MULTILINE)
 
 
+# The browsers of Playwright, which its packages do not bring: it says itself, in a frame, how the project gets its own version of them.
+_BROWSERS = re.compile(r"to download new browsers:[ \u2551]+((?:(?:npx|pnpm exec|yarn|yarn dlx|npm exec|bunx|bun x) )?playwright install(?: [a-z][a-z-]*)*)")
+_NOT_LINKED = re.compile(r"ms-playwright\S*: error while loading shared libraries: ")
+_OF_A_BROWSER = (  # what Chromium is linked with
+    "alsa-lib at-spi2-atk at-spi2-core atk cairo cups-libs dbus-libs libX11 libXcomposite libXdamage libXext libXfixes libXrandr libdrm libxkbcommon"
+    " mesa-libgbm nspr nss pango"
+)
+
+
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program", "compiler" or "rust target" when it is the one not found
-    parts: tuple[str, ...] = ()  # of it that the build uses, when it says so
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program", "compiler", "rust target" or "browsers" when it is the one not found
+    parts: tuple[str, ...] = ()  # of it that the build uses, when it says so; of "browsers", the command that gets them, () when they lack libraries
     lacking_in: str = ""  # the folder of the Qt that has not this part of it, when no package can add it there
 
 
@@ -169,6 +178,8 @@ def wrapped_library(lines: Iterable[str]) -> Missing | None:
 
 def missing_library(lines: Iterable[str]) -> Missing | None:
     said = " ".join(" ".join(map(strip_ansi, lines)).split())
+    if (browsers := _BROWSERS.search(said)) is not None or _NOT_LINKED.search(said):
+        return Missing("Playwright", "browsers", (browsers[1],) if browsers else ())
     if (qt := _QT_LACKS.search(said)) is not None:
         return Missing(qt[2], "cmake", lacking_in="" if qt[1].startswith(_OF_A_MANAGER) else qt[1])
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
@@ -206,6 +217,9 @@ def _known(name: str) -> bool:
 def command_for(library: Missing, manager: str | None) -> str | None:
     """None when its package is not known."""
     name = library.name.lower()
+    if library.kind == "browsers":
+        with_libraries = INSTALLS["dnf"].format(_OF_A_BROWSER) if manager == "dnf" else "npx playwright install-deps" if manager == "apt" else None
+        return library.parts[0] if library.parts else with_libraries
     if library.kind == "rust target":
         return f"rustup target add {library.name}"
     if library.name in _OF_CARGO:

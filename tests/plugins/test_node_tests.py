@@ -147,11 +147,12 @@ def test_what_vitest_and_jest_leave(tmp_path):
             _entry("plain", "pending"), _entry("made here", "passed", line=99),
         ]},
         {"name": str(tmp_path / "broken.test.ts"), "status": "failed", "message": "Cannot find module 'x'\nmore", "assertionResults": []},
+        {"name": str(tmp_path / "before.test.ts"), "status": "failed", "message": "beforeAll failed", "assertionResults": [_entry("left out", "skipped")]},
     ]}
     found = {result.name: result for result, _test in results_of(of_report(json.dumps(report), tmp_path), read_tests("a.test.ts", SOURCE))}
     case = "a.test.ts::sum::adds %i to (%i)::adds 1 to (1)"
     assert {name: result.result for name, result in found.items()} == {
-        "a.test.ts::sum::adds": "OK", case: "FAIL", case.replace("1", "2"): "OK", "a.test.ts::plain": "SKIP", "a.test.ts::made here": "OK", "broken.test.ts": "ERROR",
+        "a.test.ts::sum::adds": "OK", case: "FAIL", case.replace("1", "2"): "OK", "a.test.ts::plain": "SKIP", "a.test.ts::made here": "OK", "broken.test.ts": "ERROR", "before.test.ts": "ERROR", "before.test.ts::left out": "SKIP",
     }
     assert found[case].message == "AssertionError: expected 1 to be 2" and found[case].duration == 0.012
     assert found["broken.test.ts"].message == "Cannot find module 'x'" and found["a.test.ts::made here"].written_at == ("a.test.ts", 98)

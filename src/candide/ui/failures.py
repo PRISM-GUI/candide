@@ -16,7 +16,7 @@ from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import SET_UP
 from candide.core.files import read_regular
-from candide.core.missing_library import NEVER_STARTED, asked_of_pkg_config, command_for, missing_library, named_in, placed_in
+from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, missing_library, named_in, placed_in
 from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
@@ -58,6 +58,11 @@ def _worked(done: Future) -> bool:
 
 def _missing_tool(lines: list[str]) -> str:
     return next((line for line in lines[:1] if line.endswith(NOT_INSTALLED)), "")
+
+
+def _browsers_said(browsers: Missing, command: str) -> str:
+    what = "Playwright's browsers are not on this computer" if browsers.parts else "Playwright's browsers need libraries that are not on this computer"
+    return f"{what}: {command}" if command else what
 
 
 class FailureSide:
@@ -161,10 +166,14 @@ class FailureSide:
         return self._never_started(lines) if panel == "run" else ""
 
     def _never_started(self, lines: list[str]) -> str:
-        """The program that cargo was to start the user's with, as probe-rs for one of a board, when it is not there."""
-        starter = missing_library(line for line in lines[-_LAST:] if NEVER_STARTED in line)
+        """The program that cargo was to start the user's with, as probe-rs for one of a board, or the browsers of its tests, when they
+        are not there."""
+        browsers = missing_library(lines[-_LAST:]) if any("playwright" in line for line in lines[-_LAST:]) else None
+        starter = browsers if browsers and browsers.kind == "browsers" else missing_library(line for line in lines[-_LAST:] if NEVER_STARTED in line)
         self._starts_it = (starter and command_for(starter, package_manager())) or ""
         self.w.fl_run_lacks.value = bool(self._starts_it) and prism.has_terminal
+        if starter and starter.kind == "browsers":
+            return _browsers_said(starter, self._starts_it)
         return f"{starter.name}, which starts it, is not installed" + (f": {self._starts_it}" if self._starts_it else "") if starter else ""
 
     def _lacks(self, command: str, lines: list[str]) -> str:
@@ -195,6 +204,8 @@ class FailureSide:
         if no_compiler:
             named = f", which {pathlib.PurePath(self._names_it).name} names," if self._names_it else ""
             return f"The compiler {library.name}{named} is not there" + (f": {self._gets}" if self._gets else "")
+        if library and library.kind == "browsers":
+            return _browsers_said(library, self._gets)
         if library and library.lacking_in:
             return f"{library.name} is not in the Qt of {library.lacking_in}: add it with Qt's Maintenance Tool"
         if library:

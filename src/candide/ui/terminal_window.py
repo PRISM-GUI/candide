@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection
 import prism
 
 from candide.core import shells
+from candide.core.npm import with_managers
 from candide.core.panels import is_shown
 from candide.core.trust import Trust
 from candide.core.python_choice import activated
@@ -319,6 +320,7 @@ class TerminalSide:
         # A folder from elsewhere may ship an environment whose `ls` is not ls.
         trusted = Trust().trusts(root)
         environment = {**python_env(core), **activated(project_python(root), os.environ)} if trusted else {}
+        environment["PATH"] = with_managers(environment.get("PATH") or os.environ.get("PATH", ""))  # `pnpm` is typed here too
         folder, variables = shell.place or (str(root), {})
         command = shell.program or self._own_shell()
         shell.tell(None)

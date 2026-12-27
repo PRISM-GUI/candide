@@ -124,6 +124,17 @@ def test_what_starts_a_program_of_a_board_is_offered(window, monkeypatch):  # no
         assert window.fl_run_text.value.startswith("The program failed")
 
 
+def test_the_browsers_that_tests_lack_are_offered(window):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        said = "to download new browsers: \u2551 \u2551 \u2551     pnpm exec playwright install    \u2551"
+        _run(window, "pnpm run test", "build", "error", said)
+        app.wait_until(lambda: window.fl_build.value and window.fl_build_lacks.value, 5)
+        assert window.fl_build_text.value == "Playwright's browsers are not on this computer: pnpm exec playwright install"
+        _run(window, "python -m pytest", "tests", "error", said.replace("pnpm exec ", ""))
+        app.wait_until(lambda: window.fl_run.value and window.fl_run_lacks.value, 5)
+        assert window.fl_run_text.value == "Playwright's browsers are not on this computer: playwright install"
+
+
 def test_the_file_that_names_a_compiler_that_is_not_there_opens(window):  # noqa: F811
     root = window.core.workspace.root
     (root / "sparc.ini").write_text("[binaries]\nc = '/opt/none/sparc-rtems-gcc'\n")

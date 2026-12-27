@@ -245,6 +245,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   written examples, never from a real run of each).
 - MSVC's errors were read from written examples, never from a real build. A compiler's message is put together again from the rows of a narrow
   terminal by GCC's and clang's caret line: without one (`-fno-diagnostics-show-caret`), a column after a tab or a non-ASCII letter is read as clang's.
+- JavaScript: a `test` script that runs a framework twice (Vite's: the unit tests, then those in a browser) gives the results of its last run only. The browsers of
+  Playwright are named when they are missing, not looked for before the tests run. yarn 2 and later is not installed for Candide: yarn says itself how to get it.
 - "Find the Commit That Broke It": never the tests of Make, Arduino, PlatformIO or an FPGA, nor an example of Rust's documentation; a crate, a package or a test
   file that had another name in older commits stops the search there. The packages the project is installed with are those of today,
   not those of the commit tried, a Node project's `node_modules` being linked into the copy; submodules are not fetched; only the first parents are walked,
