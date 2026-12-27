@@ -24,10 +24,12 @@ A test that fails now and then: right-click it, "Run Until It Fails". It runs up
 output is kept; the status bar says at which run. This works for pytest, Meson and CMake, for one test, a file or a suite. Agents have it as `repeat`.
 In a Meson project, a test stopped for being too slow also offers "Run Without Its Time Limit".
 
-A test of pytest that failed also says which commit broke it: right-click it, "Find the Commit That Broke It". Candide runs that test, as it is written
-now, on the commits before, in a copy of the repository made elsewhere, and one line above the files offers to show the commit that broke it, in the
-Git panel. Your files, your branch and your `.git` are not touched. It needs a folder you trust, for older commits run their code. The
-Tests console has a line for each commit tried; what you run meanwhile goes on, and Stop ends the search. Agents have it as `tests.find_breaking_commit`.
+A test that failed also says which commit broke it: right-click it, "Find the Commit That Broke It". Candide runs that test on the
+commits before, in a copy of the repository made elsewhere, and one line above the files offers to show the commit that broke it, in the
+Git panel. A pytest test is the one written now; a test of Meson or CMake is the one that each commit has, built in a folder of its
+own with the options you chose for your build folder, so the first commit takes as long as a whole build. Your files, your branch and your `.git`
+are not touched. It needs a folder you trust, for older commits run their code. The Tests console has a line for each commit tried;
+what you run meanwhile goes on, and Stop ends the search. Agents have it as `tests.find_breaking_commit`.
 
 Tick "Run on save" and what ran last (all the tests, a file, one test, those that failed) runs again each time you save a file, until
 you take the tick away or close Candide. A page of text does not count.

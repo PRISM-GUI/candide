@@ -7,6 +7,8 @@ from candide.app import build_window
 from candide.core.breaking_commit import Commit, Found
 from candide.core.core import open_workspace
 from candide.plugins import breaking_commit
+from candide.plugins.build_model import BuildModel, Test, TestResult
+from candide.ui.meson_tests import as_tests
 from candide.ui.tests_panel import BROKE
 
 SUITE = "from helper import check\n\n\ndef test_good():\n    pass\n\n\ndef test_bad():\n    check()\n"
@@ -46,6 +48,51 @@ def test_the_label_is_there_for_a_failed_test_and_not_for_a_passed_one(tmp_path)
             window._post(lambda: setattr(window.tests_rows, "selected", _row(window, "test_bad")))
             app.wait_until(lambda: BROKE in window._tests._menu(), 10)
             window._post(lambda: setattr(window.tests_rows, "selected", _row(window, "test_good")))
+            app.wait_until(lambda: BROKE not in window._tests._menu(), 10)
+    finally:
+        window.close()
+
+
+def _any_row(window, label):
+    """The row that shows `label`, be it a file of tests, a suite or a test of a build."""
+    source = window.tests_source
+    roots = [source.root_at(index) for index in range(source.root_count())]
+    below = [source.child_at(root, index) for root in roots for index in range(source.child_count(root))]
+    return next(row for row in (*roots, *below) if source.label(row) == label)
+
+
+def _as_a_build(window, model):
+    """The panel shows `model` as the active build folder's, as a build of the project would have made it."""
+    tests = window._tests
+    tests._model, tests._build_tests = model, as_tests(model, {}, window.core.workspace.root)
+    tests.refresh()
+
+
+def _with_two_tests(root):
+    """What Meson says of a build folder of two tests, the second of which failed."""
+    return BuildModel(
+        folder=root / "builddir",
+        tests=(Test("good"), Test("bad")),
+        results=(TestResult("good", "OK", 0.1), TestResult("bad", "FAIL", 0.1)),
+    )
+
+
+def test_the_label_is_there_for_a_failed_test_of_a_meson_project_and_no_other(tmp_path):
+    root = git_help.made(tmp_path, meson_build="project('demo', 'c')\n")
+    core = _opened(root)
+    window = build_window(core)
+    try:
+        with prism.headless(window, timeout=60) as app:
+            app.wait_until(lambda: window._git.git is not None, 10)
+            window._post(lambda: _as_a_build(window, _with_two_tests(root)))
+            app.wait_until(lambda: window.tests_source.root_count() == 2, 10)
+            window._post(lambda: setattr(window.tests_rows, "selected", _any_row(window, "bad")))
+            app.wait_until(lambda: BROKE in window._tests._menu(), 10)
+            window._post(lambda: setattr(window.tests_rows, "selected", _any_row(window, "good")))
+            app.wait_until(lambda: BROKE not in window._tests._menu(), 10)
+            window._post(lambda: (setattr(window._tests, "_system", "cargo"), window._tests.refresh()))
+            app.wait_until(lambda: window.tests_source.root_count() == 2, 10)
+            window._post(lambda: setattr(window.tests_rows, "selected", _any_row(window, "bad")))
             app.wait_until(lambda: BROKE not in window._tests._menu(), 10)
     finally:
         window.close()

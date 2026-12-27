@@ -1,5 +1,6 @@
 """The plugin that finds the commit that broke a test, on a real repository and a real pytest."""
 
+import os
 import pathlib
 import sys
 import threading
@@ -10,7 +11,7 @@ import pytest
 import git_help
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
-from candide.plugins import breaking_commit
+from candide.plugins import breaking_commit, breaking_pytest
 from candide.plugins.run import Program
 
 THING = "def value():\n    return {value}\n"
@@ -194,7 +195,7 @@ def test_an_older_commit_does_not_find_a_module_only_today_has(opened, tmp_path)
     program.write_text(f"#!/bin/sh\nPYTHONPATH={where}:$PYTHONPATH exec {sys.executable} \"$@\"\n", encoding="utf-8")
     program.chmod(0o755)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(breaking_commit, "project_python", lambda _root: program)
+        patch.setattr(breaking_pytest, "project_python", lambda _root: program)
         core.commands.run("tests.find_breaking_commit", name=NAME)
     assert _broke(core) == ["bad, in a new module"]
 
@@ -224,7 +225,7 @@ def test_a_fixture_an_older_commit_does_not_have_is_no_failure(opened, tmp_path)
     ],
 )
 def test_what_pytest_said_is_more_than_its_exit_code(code, last, answer):
-    assert breaking_commit._answer(code, ["E  1 failed in 0.1s of another", last, ""]) is answer
+    assert breaking_pytest._answer(code, ["E  1 failed in 0.1s of another", last, ""]) is answer
 
 
 def test_stop_ends_the_search_between_two_runs_too(opened, tmp_path):
@@ -260,7 +261,7 @@ def test_a_test_that_does_not_end_is_stopped_and_a_second_search_is_refused(open
     core.commands.run("tests.stop")
     search.join(20)
     assert answers == ["Stopped"]
-    monkeypatch.setattr(breaking_commit, "_LONGEST_RUN", 1.0)
+    monkeypatch.setattr(breaking_pytest, "LONGEST_RUN", 1.0)
     assert core.commands.run("tests.find_breaking_commit", name=NAME).startswith("It could not run in a copy of the last commit")
 
 
@@ -299,3 +300,13 @@ def test_a_subject_cannot_name_another_commit(opened, tmp_path):
     assert [commit.subject for commit in core.breaking._commits()] == ["bad\u2028-f", "good\u2028--orphan=x\x0bmain"]
     core.commands.run("tests.find_breaking_commit", name=NAME)
     assert _broke(core) == ["bad\u2028-f"] and core.breaking.found[1].tried == 2
+
+
+def test_commits_are_built_on_the_disk_and_what_a_killed_search_left_goes(tmp_path, monkeypatch):
+    monkeypatch.setenv("CANDIDE_CACHE_DIR", str(tmp_path))
+    old, running = tmp_path / "commits/candide-commits-old", tmp_path / "commits/candide-commits-running"
+    for folder in (old, running):
+        (folder / "copy").mkdir(parents=True)
+    os.utime(old, (0, 0))
+    assert breaking_commit._place() == tmp_path / "commits"
+    assert running.is_dir() and not old.exists()

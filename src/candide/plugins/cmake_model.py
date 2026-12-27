@@ -313,14 +313,33 @@ def _labels(test: dict) -> tuple[str, ...]:
 
 def _results(text: str | None) -> list[TestResult]:
     """A JUnit file as ctest writes it."""
-    if not text:
-        return []
-    try:
-        suite = ElementTree.fromstring(text)
-    except ElementTree.ParseError:  # half written
+    suite = _parsed(text)
+    if suite is None:
         return []
     started = _seconds(suite.get("timestamp", ""))
     return [dataclasses.replace(_result(case), started=started) for case in suite.iter("testcase")]
+
+
+def answer_of_test(text: str | None, name: str) -> bool | None:
+    """What ctest's report says of the test `name`: status "run" passed, "fail" failed, any other (`notrun`, `disabled`) tells
+    nothing. A broken file tells nothing either, and never raises."""
+    suite = _parsed(text)
+    if suite is None:
+        return None
+    said = [case.get("status") for case in suite.iter("testcase") if case.get("name") == name]
+    if "fail" in said:
+        return False
+    return True if "run" in said else None
+
+
+def _parsed(text: str | None) -> ElementTree.Element | None:
+    """The file's XML; None when it is missing or half written."""
+    if not text:
+        return None
+    try:
+        return ElementTree.fromstring(text)
+    except ElementTree.ParseError:
+        return None
 
 
 def _seconds(timestamp: str) -> float:

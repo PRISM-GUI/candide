@@ -253,7 +253,7 @@ class CMakePlugin(SetUpPlugin):
         if folder == self._root.resolve() or not folder.is_relative_to(self._root.resolve()):
             raise ValueError("a build folder goes in a folder of its own in the project")
         kind = _BUILD_TYPES.get(buildtype, buildtype)
-        argv = [program("cmake"), "-S", source, "-B", name, *_ninja(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+        argv = [program("cmake"), "-S", source, "-B", name, *ninja(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
         argv += [f"-DCMAKE_BUILD_TYPE={kind}"] if kind else []
         argv += [f"-DCMAKE_TOOLCHAIN_FILE={path if source == TOP else self._root / path}" for path in (cross_files or [])[:1]]
         argv += [f"-D{option}" for option in options or []]
@@ -282,7 +282,7 @@ class CMakePlugin(SetUpPlugin):
     def wipe_rebuild(self) -> RunResult:
         """Set the active folder up again from nothing (`cmake --fresh`, which forgets the options
         set in it), then build everything again."""
-        wiped = self._configured(lambda folder: [program("cmake"), "--fresh", *_kept(self.model()), str(folder)])
+        wiped = self._configured(lambda folder: [program("cmake"), "--fresh", *kept(self.model()), str(folder)])
         if wiped.exit_code != 0 or wiped.cancelled:
             return wiped
         return self._on_active(lambda folder: [*self._build_argv(folder, []), "--clean-first"], True)
@@ -321,10 +321,10 @@ class CMakePlugin(SetUpPlugin):
 
     def _checking_options(self, kind: str) -> list[str]:
         model, checks = self.model(), memory_checks.compiler_flags(kind)
-        kept = dict(option.removeprefix("-D").split("=", 1) for option in _kept(model))
+        given = dict(option.removeprefix("-D").split("=", 1) for option in kept(model))
         compilers = {option.name: str(option.value) for option in (model.options if model else ()) if option.name in _COMPILERS and option.value}
-        flags = {name: f"{kept.get(name, '')} {checks}".strip() for name in FLAGS}
-        ours = {name: value for name, value in (compilers | kept | flags).items() if name != "CMAKE_BUILD_TYPE"}
+        flags = {name: f"{given.get(name, '')} {checks}".strip() for name in FLAGS}
+        ours = {name: value for name, value in (compilers | given | flags).items() if name != "CMAKE_BUILD_TYPE"}
         return [f"{name}={value}" for name, value in ours.items()]
 
     def setup_choices(self, source: str = "") -> SetupChoices:
@@ -418,7 +418,7 @@ class CMakePlugin(SetUpPlugin):
         built = self._compile(self._targets_of(names))  # ctest runs what is there, be it older than the files
         if _stopped(built):
             return built
-        chosen = ["-R", f"^({'|'.join(map(_quoted, names))})$"] if names else []
+        chosen = ["-R", f"^({'|'.join(map(quoted, names))})$"] if names else []
         again = ["--repeat", f"until-fail:{repeat}"] if repeat > 1 else []
         return self._ctest(
             names,
@@ -476,19 +476,16 @@ class CMakePlugin(SetUpPlugin):
 
     def _ask(self, folder: pathlib.Path) -> None:
         """What CMake must tell of the folder the next time it runs there."""
-        query = folder / QUERY_FILE
         try:
-            query.parent.mkdir(parents=True, exist_ok=True)
-            query.write_text(json.dumps(QUERY), encoding="utf-8")
+            write_query(folder)
         except OSError:
             _LOGGER.exception("cannot ask CMake about %s", folder)
 
     def _list_tests(self, folder: pathlib.Path) -> None:
         lines: list[str] = []
-        argv = [program("ctest"), "--test-dir", str(folder), *self._config(folder, "-C"), "--show-only=json-v1"]
         try:
-            if self._core.runner.run(argv, self._root, lines.append).wait(_LISTING_SECONDS) == 0:
-                (folder / TESTS_FILE).write_text("\n".join(lines[_first_brace(lines):]), encoding="utf-8")
+            if self._core.runner.run(listing(folder, *self._config(folder, "-C")), self._root, lines.append).wait(_LISTING_SECONDS) == 0:
+                keep_listing(folder, lines)
         except Exception:  # no ctest, a folder gone meanwhile: the last known tests stay
             _LOGGER.warning("cannot list the tests of %s", folder, exc_info=True)
 
@@ -501,24 +498,40 @@ def _stopped(result: RunResult) -> bool:
     return result.exit_code != 0 or result.cancelled
 
 
+def write_query(folder: pathlib.Path) -> None:
+    """Asks CMake to leave what it knows in the build folder, the next time it configures it."""
+    query = folder / QUERY_FILE
+    query.parent.mkdir(parents=True, exist_ok=True)
+    query.write_text(json.dumps(QUERY), encoding="utf-8")
+
+
+def listing(folder: pathlib.Path, *configuration: str) -> list[str]:
+    return [program("ctest"), "--test-dir", str(folder), *configuration, "--show-only=json-v1"]
+
+
+def keep_listing(folder: pathlib.Path, lines: list[str]) -> None:
+    """The tests that ctest listed, for `read_model`."""
+    (folder / TESTS_FILE).write_text("\n".join(lines[_first_brace(lines):]), encoding="utf-8")
+
+
 def _first_brace(lines: list[str]) -> int:
     """ctest says which folder it enters before the JSON."""
     return next((index for index, line in enumerate(lines) if line.startswith("{")), 0)
 
 
-def _quoted(name: str) -> str:
+def quoted(name: str) -> str:
     """`name` in a CMake regular expression."""
     return re.sub(r"([][.*+?^$()|\\])", r"\\\1", name)
 
 
-def _ninja() -> list[str]:
+def ninja() -> list[str]:
     """Ninja when there is one, the bundled one included: it builds in parallel and Trends reads its log."""
     if found := shutil.which("ninja") or ninja_env().get("NINJA"):
         return ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={found}"]
     return []
 
 
-def _kept(model: BuildModel | None) -> list[str]:
+def kept(model: BuildModel | None) -> list[str]:
     """--fresh empties the cache: what the project's options and the build type were set to goes along."""
     names = ("CMAKE_BUILD_TYPE", "CMAKE_TOOLCHAIN_FILE", "CMAKE_EXPORT_COMPILE_COMMANDS", "CMAKE_INSTALL_PREFIX", *FLAGS)
     options = model.options if model is not None else ()

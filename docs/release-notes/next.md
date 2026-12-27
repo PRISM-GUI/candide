@@ -180,7 +180,7 @@ Not released yet. It needs prism-gui 0.1.18.
   underlined as it is typed, and listed in the Problems panel, by actionlint, which Candide offers to install for itself.
 - **QML**: completion, mistakes, renaming and formatting by Qt's own language server, which Candide installs with PySide6; "Run File" shows the page.
 - **A failed test says which commit broke it**: right-click it in the Tests panel, "Find the Commit That Broke It". The test, as it is written now, runs
-  on the commits before, in a copy of the repository made elsewhere, and the commit opens in the Git panel; your files and `.git` are never touched. An agent has it as `tests.find_breaking_commit`.
+  on the commits before, in a copy of the repository made elsewhere, and the commit opens in the Git panel; your files and `.git` are never touched. A test of Meson or CMake too, and then it is the test that each commit has, built in a folder of its own with the options of your build folder. An agent has it as `tests.find_breaking_commit`.
 - A commit that the project's own hooks refuse shows all they said in the Run panel and what they found in the Problems, on their lines; a project that checks its commits with pre-commit but whose copy has no hook is offered to turn it on, and "Git > Check the Changes as a Commit" runs the same checks without a commit.
 - **clang-tidy's own fixes** for what "Build > Check the Code" found: Quick Fix at the caret, or a right click on a row of Problems, makes the change it proposes, and "Fix all 200 of performance-unnecessary-value-param" every one of that check in the project.
 - A design for an FPGA with no test bench and no board said "Build: done" though nothing was made: it says now what is missing, and where to choose it.

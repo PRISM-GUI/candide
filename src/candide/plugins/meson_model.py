@@ -13,6 +13,7 @@ from candide.plugins.build_model import (
     FAILED,
     LANGUAGES,
     MAX_OUTPUT_CHARS,
+    PASSED,
     BuildModel,
     Compiler,
     Library,
@@ -146,16 +147,39 @@ def _option_value(value: object) -> object:
 
 def _machine_files(text: str | None) -> dict[str, tuple[str, ...]]:
     """`[properties] native_file = ['a.ini']` as Meson records its setup command."""
+    recorded = _recorded(text)
+    return {} if recorded is None else _machine_paths(recorded)
+
+
+def setup_arguments(text: str | None) -> list[str]:
+    """What `meson setup` was given for the folder whose `meson-private/cmd_line.txt` is `text`: its options, then its machine files."""
+    recorded = _recorded(text)
+    if recorded is None:
+        return []
+    options = [f"-D{name}={value}" for name, value in recorded.items("options")] if recorded.has_section("options") else []
+    flags = {"native_file": "--native-file", "cross_file": "--cross-file"}
+    machines = [f"{flags[key]}={path}" for key, paths in _machine_paths(recorded).items() for path in paths]
+    return [*options, *machines]
+
+
+def _recorded(text: str | None) -> configparser.ConfigParser | None:
+    """`cmd_line.txt` as Meson wrote it: a name may hold ":" (`sub:opt`) and a value a "%"."""
     if text is None:
-        return {}
-    parser = configparser.ConfigParser(interpolation=None)
+        return None
+    parser = configparser.ConfigParser(delimiters=("=",), interpolation=None)
+    parser.optionxform = str
     try:
         parser.read_string(text)
     except configparser.Error:
-        return {}
+        return None
+    return parser
+
+
+def _machine_paths(recorded: configparser.ConfigParser) -> dict[str, tuple[str, ...]]:
+    """The machine files that a setup was given; a value that is no list is ignored."""
     found = {}
     for key in ("native_file", "cross_file"):
-        raw = parser.get("properties", key, fallback=None)
+        raw = recorded.get("properties", key, fallback=None) if recorded.has_section("properties") else None
         if raw is None:
             continue
         try:
@@ -176,6 +200,23 @@ def _said(item: dict) -> str:
 
 def _results(text: str | None) -> tuple[TestResult, ...]:
     """One JSON object a line, as `meson test` writes `testlog.json`; broken lines skipped."""
+    named: dict[str, list[TestResult]] = {}
+    for result in _runs(text):
+        named.setdefault(result.name, []).append(result)
+    return tuple(map(_as_one, named.values()))
+
+
+def answer_of_test(text: str | None, name: str) -> bool | None:
+    """What `meson test <name>` said at that commit: True when the test passed, False when it failed, None when the log tells nothing
+    of it. Its exit code is no help: 1 for all three."""
+    said = [result.result for result in _runs(text) if result.name == name]
+    if any(result in FAILED for result in said):
+        return False
+    return True if any(result in PASSED for result in said) else None
+
+
+def _runs(text: str | None) -> list[TestResult]:
+    """A line for each run of a test, the name without its suite."""
     results = []
     for line in (text or "").splitlines():
         try:
@@ -188,10 +229,7 @@ def _results(text: str | None) -> tuple[TestResult, ...]:
         results.append(
             TestResult(name, str(item.get("result", "")), float(item.get("duration", 0.0)), _said(item), started=float(item.get("startTime") or 0.0))
         )
-    named: dict[str, list[TestResult]] = {}
-    for result in results:
-        named.setdefault(result.name, []).append(result)
-    return tuple(map(_as_one, named.values()))
+    return results
 
 
 def _as_one(runs: list[TestResult]) -> TestResult:

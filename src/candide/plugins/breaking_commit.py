@@ -1,58 +1,52 @@
-"""The commit that broke a test: it is run, as it is written now, on each commit of a copy of the repository made elsewhere."""
+"""The commit that broke a test: it is run, as the commit writes it, on each commit of a copy of the repository made elsewhere."""
 
 from __future__ import annotations
 
-import os
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Sequence
+from typing import Protocol
 
 from candide.core.breaking_commit import Commit, Found, search
+from candide.core.build_system import NO_BUILD_FOLDER, SET_UP, build_system
 from candide.core.core import Core
 from candide.core.files import is_own_file
-from candide.core.python_folder import python_folder
 from candide.core.runner import RunHandle
+from candide.core.syntax_download import default_folder
 from candide.core.trust import Trust
-from candide.core.workspace import project_python
+from candide.plugins.breaking_build import CMakeTrier, MesonTrier
+from candide.plugins.breaking_pytest import PytestTrier
 from candide.plugins.git import Git
 from candide.plugins.git_model import log_records
-from candide.plugins.pytest_tests import CHANNEL, configured_below, refuse_option
-from candide.plugins.run import environment_of
+from candide.plugins.pytest_tests import CHANNEL, refuse_option
 
-_COUNTS = re.compile(r"^[= ]*(\d+ \w+(?:, \d+ \w+)*) in [\d.]+s\b")  # pytest's last words: "1 failed, 2 passed in 0.12s"
 _LOG = ("git", "log", "-z", "--first-parent", "-n", "1000", "--date=short", "--format=%H%x00%ad%x00%s")
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-_FINDER = "import sys; print(any('editable' in type(f).__module__ for f in sys.meta_path[:1]))"
-# Runs pytest with the copy in place of the folder it was made from, where an editable install says the sources are: a module that an
-# older commit does not have must be missing there, not today's.
-_START = """
-import os, runpy, sys
-root, copy = sys.argv[1:3]
-del sys.argv[1:3]
-prefix = os.path.realpath(sys.prefix) + os.sep
-def moved(path):
-    real = os.path.realpath(path)
-    inside = (real + os.sep).startswith(root + os.sep) and not (real + os.sep).startswith(prefix)
-    return copy + real[len(root):] if inside else path
-sys.path[:] = [moved(path) for path in sys.path]
-for finder in sys.meta_path:
-    places = getattr(sys.modules.get(getattr(finder, "__module__", None)), "MAPPING", None)
-    if isinstance(places, dict):
-        places.update({name: moved(place) for name, place in places.items()})
-runpy.run_module("pytest", run_name="__main__", alter_sys=True)
-"""
 _NO_HISTORY = "There is no history to look in"
 _NO_TRUST = "Trying older commits runs their code: trust the folder first"
-_MESON_PYTHON = "This project is installed by meson-python, which always runs the sources of this folder: an older commit cannot be tried"
 _STOPPED = "Stopped"
 _BUSY = "It looks for the commit that broke another test: stop that first"
 _ANSWERS = {True: "passes", False: "fails", None: "does not tell"}
 _LONG = 600.0  # seconds a copy or a checkout may take
-_LONGEST_RUN = 600.0  # and the test
-_MOST_WORD = 300  # letters of what pytest said, in a sentence
+_FOLDER = "candide-commits-"
+_LEFT_AFTER = 2 * 24 * 3600.0  # seconds: a folder of a search that old is of a Candide that was killed
+
+
+class Trier(Protocol):
+    """One way of trying a commit: pytest's test, or a test of a build. They all have these, and nothing else."""
+
+    source: str  # the folder of the project that is run there; "" for pytest's tests
+
+    def refusal(self, copy: pathlib.Path) -> str: ...
+
+    def try_commit(self, commit: Commit, folder: pathlib.Path, where: pathlib.Path) -> tuple[bool | None, list[str]]: ...
+
+    def why(self, lines: Sequence[str]) -> str: ...
 
 
 class Stopped(Exception):
@@ -81,19 +75,20 @@ class BreakingCommitPlugin:
         return self._found
 
     def find(self, name: str) -> str:
-        """Which commit broke the pytest test `name` (`file.py::test`, or a file): it is run on the commits before, in a
-        copy of the repository, so that neither the user's files nor `.git` are touched."""
+        """Which commit broke the test `name`: one of Meson's or CMake's, of the active build folder, else pytest's (`file.py::test`,
+        or a file). It is run on the commits before, in a copy of the repository, so that neither the user's files nor `.git` are
+        touched."""
         if not Trust().trusts(self._root):
             return _NO_TRUST
         refuse_option(name)
-        path = name.partition("::")[0]
-        if not is_own_file(self._root, path) or not (self._root / path).is_file():
-            return f"{name} is no test of the project"
+        trier = self._trier(name)
+        if isinstance(trier, str):
+            return trier
         if not self._one.acquire(blocking=False):
             return _BUSY
         try:
             self._stopped.clear()
-            return self._found_in(name, path)
+            return self._found_in(name, trier)
         finally:
             self._one.release()
 
@@ -106,22 +101,37 @@ class BreakingCommitPlugin:
             running.cancel()
         return True
 
-    def _found_in(self, name: str, path: str) -> str:
+    def _trier(self, name: str) -> Trier | str:
+        """What tries a commit for `name`; a sentence when it is no test of the project."""
+        system = build_system(self._core)
+        model = self._core.commands.run(f"{system}.model") if system in SET_UP else None
+        if model is not None and any(test.name == name for test in model.tests):
+            return self._build_trier(system, model, name)
+        path = name.partition("::")[0]
+        if is_own_file(self._root, path) and (self._root / path).is_file():
+            return PytestTrier(self._root, path, name, self._run)
+        return NO_BUILD_FOLDER if system in SET_UP and model is None else f"{name} is no test of the project"
+
+    def _build_trier(self, system: str, model, name: str) -> Trier:
+        """The test of `name` as the active build folder declares it: a build names its tests in its own files, commit by commit."""
+        return (MesonTrier if system == "meson" else CMakeTrier)(self._core, name, model, self._run)
+
+    def _found_in(self, name: str, trier: Trier) -> str:
         commits = self._commits()
         if not commits:
             return _NO_HISTORY
         output = self._core.output
         run, said = output.start(f"Looking for the commit that broke {name}", CHANNEL, self._root), _STOPPED
         try:
-            said = self._told(name, path, commits, lambda line: output.write(run, [line]))
+            said = self._told(name, trier, commits, lambda line: output.write(run, [line]))
         finally:
             output.finish(run, said)
         return said
 
-    def _told(self, name: str, path: str, commits: Sequence[Commit], say: Callable[[str], None]) -> str:
-        with tempfile.TemporaryDirectory(prefix="candide-commits-", ignore_cleanup_errors=True) as folder:
+    def _told(self, name: str, trier: Trier, commits: Sequence[Commit], say: Callable[[str], None]) -> str:
+        with tempfile.TemporaryDirectory(prefix=_FOLDER, dir=_place(), ignore_cleanup_errors=True) as folder:
             try:
-                found = self._search(name, path, commits, pathlib.Path(folder).resolve(), say)
+                found = self._search(name, trier, commits, pathlib.Path(folder).resolve(), say)
             except Stopped:
                 return _STOPPED
         self._keep(name, found)
@@ -132,50 +142,35 @@ class BreakingCommitPlugin:
         code, out, _err = self._git._run(list(_LOG), _LONG)
         return [Commit(*record) for record in log_records(out, 3) if _SHA.fullmatch(record[0])] if code == 0 else []
 
-    def _search(self, name: str, path: str, commits: Sequence[Commit], folder: pathlib.Path, say: Callable[[str], None]) -> Found:
+    def _search(self, name: str, trier: Trier, commits: Sequence[Commit], folder: pathlib.Path, say: Callable[[str], None]) -> Found:
         copy = folder / "copy"
         if not self._copied(copy):
             return Found((), None, 0, "The repository could not be copied")
-        if self._meson_python(copy):
-            return Found((), None, 0, _MESON_PYTHON)
-        in_copy, where = Git(copy), copy / self._git.prefix()
+        if why := trier.refusal(copy):
+            return Found((), None, 0, why)
+        in_copy, where = Git(copy), copy / self._git.prefix() / trier.source
         told: dict[str, tuple[bool | None, list[str]]] = {}
 
         def passes(commit: Commit) -> bool | None:
-            answer, _lines = told[commit.sha] = self._try(in_copy, commit, copy, where, path, name)
+            answer, _lines = told[commit.sha] = self._try(in_copy, trier, commit, folder, where)
             say(f"{commit.sha[:8]} of {commit.date} {_ANSWERS[answer]}: {commit.subject}")
             return answer
 
         found = search(commits, passes)
-        return found._replace(said=_with_why(told.get(commits[0].sha), found.said))
+        return found._replace(said=_with_why(told.get(commits[0].sha), found.said, trier.why))
 
     def _copied(self, copy: pathlib.Path) -> bool:
         """A copy of the repository, which borrows its objects, checks nothing out and brings no hook of the user's."""
         top = self._git._run(["git", "rev-parse", "--show-toplevel"])[1].strip() or str(self._root)
         return self._git._run(["git", "clone", "-q", "--shared", "--no-checkout", "--template=", top, str(copy)], _LONG)[0] == 0
 
-    def _meson_python(self, copy: pathlib.Path) -> bool:
-        """Whether a finder of the installed project runs the sources of the user's folder whatever PYTHONPATH says."""
-        return any(line.strip() == "True" for line in self._run([str(project_python(self._root)), "-c", _FINDER], copy, {})[1])
-
-    def _try(
-        self, in_copy: Git, commit: Commit, copy: pathlib.Path, where: pathlib.Path, path: str, name: str
-    ) -> tuple[bool | None, list[str]]:
-        """Whether the test passes at `commit`, in `where`, the copy of the project there; and what pytest printed."""
+    def _try(self, in_copy: Git, trier: Trier, commit: Commit, folder: pathlib.Path, where: pathlib.Path) -> tuple[bool | None, list[str]]:
+        """Whether the test passes at `commit`, in `where`, the copy of the project there; and what it printed."""
         if in_copy._run(["git", "checkout", "-q", "--force", "--detach", commit.sha], _LONG)[0] != 0:
             return None, []  # a commit that cannot be checked out tells nothing
-        if not is_own_file(copy, (where / path).relative_to(copy).as_posix()):
-            return None, []  # a link of that commit would lead the test's text out of the copy
-        try:
-            text = (self._root / path).read_bytes()
-            (where / path).parent.mkdir(parents=True, exist_ok=True)
-            (where / path).write_bytes(text)
-        except OSError:
-            return None, []
-        code, lines = self._run(_argv(self._root, where, name), where, _env(self._root, copy, where))
-        return _answer(code, lines), lines
+        return trier.try_commit(commit, folder, where)
 
-    def _run(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> tuple[int, list[str]]:
+    def _run(self, argv: list[str], cwd: pathlib.Path, env: dict[str, str], seconds: float) -> tuple[int, list[str]]:
         """Beside what the user runs, which goes on. One that does not end tells nothing."""
         if self._stopped.is_set():
             raise Stopped
@@ -184,7 +179,7 @@ class BreakingCommitPlugin:
         if self._stopped.is_set():  # pressed while it was started
             handle.cancel()
         try:
-            code = handle.wait(_LONGEST_RUN)
+            code = handle.wait(seconds)
         except subprocess.TimeoutExpired:
             handle.cancel()
             code = -1
@@ -200,44 +195,22 @@ class BreakingCommitPlugin:
             told(name, found)
 
 
-def _argv(root: pathlib.Path, where: pathlib.Path, name: str) -> list[str]:
-    """What runs the test alone, with the settings pytest has when the user runs it, those of that commit."""
-    settings = configured_below(root, where)
-    return [str(project_python(root)), "-c", _START, str(root.resolve()), str(where), "-p", "no:cacheprovider", "-q", "--color=no", "--rootdir=.", *settings, name]
+def _place() -> pathlib.Path:
+    """Where commits are built: Candide's cache, on the disk. The system's temporary folder is often in memory, and a build takes gigabytes."""
+    place = default_folder().parent / "commits"
+    place.mkdir(parents=True, exist_ok=True)
+    for left in place.glob(f"{_FOLDER}*"):
+        if time.time() - left.stat().st_mtime > _LEFT_AFTER:
+            shutil.rmtree(left, ignore_errors=True)
+    return place
 
 
-def _env(root: pathlib.Path, copy: pathlib.Path, where: pathlib.Path) -> dict[str, str]:
-    """The environment of the user's folder, with the copy's sources first."""
-    project = where / python_folder(root).relative_to(root)
-    folders = dict.fromkeys(place for each in (project, where, copy) for place in (each / "src", each))
-    paths = [str(folder) for folder in folders if folder.is_dir()]
-    return {**environment_of(root), "PYTHONPATH": os.pathsep.join(paths), "PYTHONDONTWRITEBYTECODE": "1"}
-
-
-def _answer(exit_code: int, lines: Sequence[str]) -> bool | None:
-    """What pytest said of one commit: True when the test passed, False when it failed, None when it tells nothing. Not by the exit code
-    alone: 1 is also a fixture the commit does not have, or a coverage too low."""
-    if exit_code not in (0, 1):
-        return None
-    counted = next((found[1] for line in reversed(lines) if (found := _COUNTS.match(line))), "")
-    if "failed" in counted:
-        return False
-    return True if "passed" in counted and "error" not in counted else None
-
-
-def _with_why(head: tuple[bool | None, list[str]] | None, said: str) -> str:
+def _with_why(head: tuple[bool | None, list[str]] | None, said: str, why_of: Callable[[Sequence[str]], str]) -> str:
     """`said`, and why the last commit could not run the test."""
     if head is None or head[0] is not None:
         return said
-    why = _last_word(head[1])
+    why = why_of(head[1])
     return f"{said}: {why}" if why else said
-
-
-def _last_word(lines: Sequence[str]) -> str:
-    """The last line of pytest's that begins with "E " or "ERROR", cut to 300 letters."""
-    said = [line.strip() for line in lines]
-    words = [line for line in said if line.startswith(("E ", "ERROR"))]
-    return words[-1][:_MOST_WORD] if words else ""
 
 
 def activate(core: Core) -> None:

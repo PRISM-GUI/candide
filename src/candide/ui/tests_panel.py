@@ -209,7 +209,7 @@ class TestsSide:
         place = ["Open"] if test is not None and test.path else []
         again = [UNTIL_IT_FAILS] if self._system in _REPEATED else []
         slow = [NO_LIMIT] if self._system == "meson" and test is not None and test.message.startswith(TIMED_OUT) else []
-        return ["Run", *slow, *again, *tools, *watched, *place, *BUILD_MENU[1:], *ask]
+        return ["Run", *slow, *again, *tools, *watched, *([BROKE] if self._can_find_broke(test) else []), *place, *BUILD_MENU[1:], *ask]
 
     def _selected_test(self) -> Test | None:
         """None on a row that groups several."""
@@ -218,8 +218,11 @@ class TestsSide:
         return test if test is not None and source.key_of(node) == test.id else None
 
     def _can_find_broke(self, test: Test | None) -> bool:
-        """One test of pytest's that failed, in a repository the user trusts: its older commits may be tried in a copy."""
-        return test is not None and test.bad and not self._by_build(test.id) and self.w._git.git is not None
+        """One test that failed, in a repository the user trusts: its older commits may be tried in a copy. A test of Meson's or
+        CMake's too, and then the one of each commit."""
+        if test is None or not test.bad or self.w._git.git is None:
+            return False
+        return not self._by_build(test.id) or self._system in SET_UP
 
     def _ask_about(self, test: Test) -> None:
         output = test.message
@@ -374,7 +377,9 @@ class TestsSide:
         if not found.broke:
             self.w._offers.withdraw(_BROKE_OFFER)
             return
-        sha, test = found.broke[0].sha, name.rpartition("::")[2]
+        sha = found.broke[0].sha
+        # A build names its test whole; pytest's name begins with the file it is in.
+        test = name if self._by_build(name) else name.rpartition("::")[2]
 
         def show() -> None:
             self.w._git.log.show_commit(sha)
