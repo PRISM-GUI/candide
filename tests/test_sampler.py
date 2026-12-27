@@ -257,6 +257,15 @@ def test_a_python_the_program_starts_is_noted_and_sees_little_of_it(tmp_path):
     assert _row(profile, "busy").function.path == str(tmp_path / "b.py") and _row(profile, "busy").own > 0.25
 
 
+def test_a_thread_that_begins_or_ends_is_no_thread_without_a_name(tmp_path):
+    sampler = candide.sampler.Sampler(str(tmp_path / "out"))
+    begins = sampler._name(threading.Thread._bootstrap.__code__)
+    sampler._add((begins, "run (threading.py:1)"), 1, 0.1)
+    assert sampler._stacks == {}
+    sampler._add(("work (a.py:1)",), 1, 0.1)  # of a thread the threading module does not know
+    assert list(sampler._stacks) == [("thread", "work (a.py:1)")]
+
+
 def test_the_oldest_python_here_runs_it(tmp_path):
     older = next(filter(None, (shutil.which(f"python3.{minor}") for minor in range(8, 12))), None)
     if older is None:

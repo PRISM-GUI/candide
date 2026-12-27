@@ -33,6 +33,7 @@ _CUT = "..."
 _OVER = ".over"  # after the name of OUT: a program that was joined is noted to the end
 _ANSWERS = 5.0  # seconds a program has to let us in
 _OWN = (lambda: 0).__code__.co_filename
+_BEGINS = threading.Thread._bootstrap.__code__
 _LIBRARIES = tuple({os.path.join(each, "") for each in (sys.prefix, sys.base_prefix, os.path.dirname(os.__file__))} - {os.sep})
 _PACKAGES = ("site-packages", "dist-packages")
 _FOLDER = "CANDIDE_PROFILE_PROCESSES"
@@ -103,6 +104,8 @@ class Sampler:
         if not stack:
             return
         known = threading._active.get(thread)  # not enumerate(): the program may hold its lock
+        if known is None and stack[0] == self._name(_BEGINS):  # it begins or ends, for an instant without a name
+            return
         key = (_clean(known.name if known is not None else "thread"),) + stack
         if key not in self._stacks and len(self._stacks) >= _MOST_STACKS:
             key = (key[0], "(other stacks)")
