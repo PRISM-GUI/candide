@@ -95,3 +95,32 @@ def test_once_the_user_knows_it_is_not_said_again(window):
 def test_the_build_file_to_open_is_the_nearest():
     files = ["CMakeLists.txt", "a/b/CMakeLists.txt", "a/b/c/x.cpp"]
     assert [nearest_above(path, "CMakeLists.txt", files) for path in ("a/b/c/x.cpp", "a/x.cpp", "x.cpp")] == ["a/b/CMakeLists.txt", "CMakeLists.txt", "CMakeLists.txt"]
+
+
+def test_a_file_of_another_folder_that_is_built_by_itself(tmp_path):
+    for name in ("pc", "board"):
+        (tmp_path / name / "b/meson-info").mkdir(parents=True)
+        (tmp_path / name / "meson.build").write_text(f"project('{name}', 'cpp')\n")
+        (tmp_path / name / "main.cpp").write_text("int a;\n")
+        (tmp_path / name / "b/meson-info/meson-info.json").write_text(json.dumps({"directories": {"source": str(tmp_path / name)}}))
+        said = [{"directory": str(tmp_path / name / "b"), "file": str(tmp_path / name / "main.cpp"), "command": "c++ -c ../main.cpp"}]
+        (tmp_path / name / "b/compile_commands.json").write_text(json.dumps(said))
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    ran = []
+    try:
+        with prism.headless(window, timeout=20) as app:
+            app.wait_until(lambda: window.core.workspace.active_build is not None and window.core.workspace.active_build.name == "board/b", 5)
+            window._run_command = lambda command, /, **given: ran.append((command, given))
+            _open(window, app, "pc/main.cpp")
+            _errors(window, "pc/main.cpp")
+            app.wait_until(lambda: _said(window) == "pc/main.cpp is part of pc, and board/b is what is built: some of the errors shown there may not be real.", 5)
+            offer = window._offers._waiting["build.unbuilt"]
+            assert offer.button == "Use pc/b"
+            offer.act()
+            assert ran == [("meson.select", {"name": "pc/b"})]
+            (tmp_path / "pc/b/meson-info/meson-info.json").unlink()
+            _on_logic_thread(window, app, window._unbuilt.build_changed)
+            app.wait_until(lambda: window._offers._waiting["build.unbuilt"].button == "Set up pc\u2026", 5)
+    finally:
+        window.close()

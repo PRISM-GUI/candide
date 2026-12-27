@@ -216,6 +216,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Builds and tests
 
+- A project whose builds are all below its top: only Meson or only CMake, not one of each; presets are those at the top; a project of ESP-IDF or of the Pico SDK
+  below the top is not set up with its tools; folders of Cargo, Go or Node below the top are not seen.
 - Projects with a Makefile were tried on Linux only, with GNU make: never with the make 3.81 of a Mac, nor on Windows. The checks of the compiler for memory errors
   are not offered for them, valgrind is. A program whose link command make does not print is not listed. "Wipe and Rebuild" needs a `clean` command in the Makefile.
 - A `rust-toolchain.toml` that names a folder of the project (`path = …`) has its `cargo` run as soon as a `Cargo.toml` changes, in a trusted folder: it should wait for a

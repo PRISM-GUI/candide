@@ -7,6 +7,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core.build_system import NO_BUILD
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from test_app_agents import _on_logic_thread
@@ -201,3 +202,43 @@ def test_what_to_install_is_asked_when_there_is_a_choice(window, monkeypatch, tm
     monkeypatch.setattr(window.core.workspace, "active_build", SimpleNamespace(name="b", path=tmp_path / "b"))
     window._meson.install()
     assert len(questions) == asked and ran == [("meson.install", {"into": "", "part": given})]
+
+
+def test_the_folder_to_set_up_is_chosen_when_there_are_several(tmp_path):
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "CMakeLists.txt").write_text(f"project({name} CXX)\noption(WITH_{name} \"\" ON)\n")
+        (tmp_path / name / "main.cpp").write_text("int main() {}\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    ran = []
+    window._run_command = lambda command, /, **given: ran.append((command, given["name"], given["source"])) or concurrent.futures.Future()
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _on_logic_thread(window, app, lambda: window._meson.show_setup())
+            app.wait_until(lambda: window.setup_has_sources.value and window.setup_name.value == "one/build-debug", 5)
+            assert window.setup_source.options == ["one", "two"]
+            _on_logic_thread(window, app, lambda: setattr(window.setup_source, "value", "two"))
+            app.wait_until(lambda: window.setup_name.value == "two/build-debug" and window.setup_said.value == "Options (1 of the project)", 5)
+            _on_logic_thread(window, app, lambda: setattr(window.setup_buildtype, "value", "release"))
+            app.wait_until(lambda: window.setup_name.value == "two/build-release", 5)
+            _on_logic_thread(window, app, lambda: window._meson.form.submit())
+            assert ran == [("cmake.setup", "two/build-release", "two")]
+            _on_logic_thread(window, app, lambda: window._meson.show_setup())
+            app.wait_until(lambda: window.setup_name.value == "one/build-debug", 5)
+            _on_logic_thread(window, app, lambda: (setattr(window.setup_popup, "open", False), window._open("two/main.cpp"), window._meson.show_setup()))
+            app.wait_until(lambda: window.setup_name.value == "two/build-debug", 5)  # that of the file one reads
+    finally:
+        window.close()
+
+
+def test_a_folder_with_nothing_to_build_says_so(tmp_path):
+    (tmp_path / "notes.txt").write_text("nothing\n")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            for asked in ("Build", "New Build Folder\u2026"):
+                _on_logic_thread(window, app, lambda: (setattr(window.status, "value", ""), window._build_chosen(asked)))
+                assert window.status.value == NO_BUILD and not window.setup_popup.open
+    finally:
+        window.close()

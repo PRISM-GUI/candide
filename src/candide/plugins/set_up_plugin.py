@@ -6,6 +6,7 @@ import pathlib
 import re
 import tempfile
 
+from candide.core.build_sources import TOP, named_in, sources_of
 from candide.core.files import project_text
 from candide.core.memory_checks import sanitizer
 from candide.plugins.build_model import BuildModel, option_text
@@ -38,6 +39,10 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
             "delete_folder": (self.delete_folder, True),
         })
 
+    def sources(self) -> tuple[str, ...]:
+        """The folders of the project that can be set up: its top, or several below."""
+        return sources_of(self._core.workspace.root, self._core.workspace.files(), self.file)
+
     def _clean_argv(self, folder: pathlib.Path) -> list[str]:
         raise NotImplementedError
 
@@ -48,7 +53,7 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
     def _package_argv(self, folder: pathlib.Path) -> list[str]:
         raise NotImplementedError
 
-    def setup_choices(self) -> SetupChoices:
+    def setup_choices(self, source: str = "") -> SetupChoices:
         """What the project offers whoever sets up a build folder: its options with their defaults, its files that
         describe a compiler or a machine, its presets."""
         raise NotImplementedError
@@ -132,10 +137,12 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
         one: `kind` is "memory" (memory used wrongly, leaks, undefined behaviour) or "threads" (data races). What they find is in
         Problems, at the project's line, with where the memory was freed and allocated. Set up as the active folder is."""
         sanitizer(kind)  # refuses the others
-        name = f"build-{kind}"
+        active = self._core.workspace.active_build
+        source = "" if active is None else self._build.made_from(active.path) or ""
+        name = named_in(source or TOP, f"build-{kind}")
         if name in (folder.name for folder in self._build.folders()):
             self.select(name)
-        elif (made := self.setup(name, "debug", options=self._checking_options(kind))).exit_code != 0:
+        elif (made := self.setup(name, "debug", options=self._checking_options(kind), source=source)).exit_code != 0:
             return made
         self._wait_until_active()
         return self._test([])

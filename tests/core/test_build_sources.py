@@ -1,0 +1,57 @@
+"""Which folders of a project can be set up."""
+
+import pytest
+
+from candide.core.build_sources import chosen, made_from, named_in, sources_of
+
+CMAKE = "cmake_minimum_required(VERSION 3.20)\nproject(it CXX)\n"
+
+
+def _made(root, **texts):
+    files = []
+    for path, text in texts.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+        files.append(path)
+    return files
+
+
+def _sources(root, texts, file="CMakeLists.txt"):
+    return sources_of(root, _made(root, **texts), file)
+
+
+BELOW = {
+    "pc/CMakeLists.txt": CMAKE, "stm32/CMakeLists.txt": CMAKE, "stm32/lib/CMakeLists.txt": CMAKE, "parts/CMakeLists.txt": "add_library(x x.c)\n",
+    "examples/one/CMakeLists.txt": CMAKE, "a/b/c/CMakeLists.txt": CMAKE, "third_party/fmt/CMakeLists.txt": CMAKE, "main.cpp": "",
+}
+
+
+def test_the_top_alone_when_it_has_the_file(tmp_path):
+    assert _sources(tmp_path, {**BELOW, "CMakeLists.txt": CMAKE}) == (".",)
+
+
+def test_those_below_that_are_projects_by_themselves(tmp_path):
+    assert _sources(tmp_path, BELOW) == ("pc", "stm32", "examples/one")
+    (tmp_path / "pc/.git").mkdir()  # a checkout of its own
+    assert sources_of(tmp_path, list(BELOW), "CMakeLists.txt") == ("stm32", "examples/one")
+
+
+@pytest.mark.parametrize("other", ["pyproject.toml", "meson.build", "Makefile", "top.vhd", "blink/blink.ino"])
+def test_none_when_the_project_is_something_else(tmp_path, other):
+    assert _sources(tmp_path, {**BELOW, other: ""}) == ()
+
+
+def test_what_a_build_folder_is_made_from(tmp_path):
+    (tmp_path / "it/pc").mkdir(parents=True)
+    assert made_from(tmp_path / "it", (".",), str(tmp_path / "it/pc/..")) == "."
+    assert made_from(tmp_path / "it", ("stm32", "pc"), str(tmp_path / "it/pc")) == "pc"
+    assert made_from(tmp_path / "it", ("stm32", "pc"), str(tmp_path)) is made_from(tmp_path / "it", ("pc",), None) is None
+
+
+def test_the_one_to_set_up():
+    assert chosen((".",), "") == "." and chosen(("pc",), "") == "pc" and chosen(("pc", "stm32"), "stm32") == "stm32"
+    with pytest.raises(ValueError, match="say which folder to set up, as source: pc, stm32"):
+        chosen(("pc", "stm32"), "")
+    with pytest.raises(ValueError, match="there are pc"):
+        chosen(("pc",), "../elsewhere")
+    assert named_in(".", "build-debug") == "build-debug" and named_in("pc", "build-debug") == "pc/build-debug"

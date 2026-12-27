@@ -10,9 +10,11 @@ import re
 import shutil
 import threading
 from collections import Counter
+from collections.abc import Callable, Sequence
 
 from candide.core import machine, memory_checks
 from candide.core.ansi import strip_ansi
+from candide.core.build_sources import TOP, chosen, made_from, sources_of
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, is_vendored
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
@@ -67,8 +69,8 @@ _COMPILERS = ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")
 
 
 def activate(core):
-    root = core.workspace.root
-    if not (root / _FILE).is_file() or (root / "meson.build").is_file():
+    root, files = core.workspace.root, core.workspace.files()
+    if (root / "meson.build").is_file() or sources_of(root, files, "meson.build") or not sources_of(root, files, _FILE):
         return None  # with both, Meson builds it
     return CMakePlugin(core).stop
 
@@ -80,23 +82,24 @@ def program(name: str) -> str:
 class CMakeBuild:
     name = "cmake"
 
-    def __init__(self, root: pathlib.Path, read_text: ReadText):
-        self.root = pathlib.Path(root)
+    def __init__(self, root: pathlib.Path, read_text: ReadText, sources: Callable[[], Sequence[str]] = lambda: (TOP,)):
+        """`sources`: the folders of the project that can be set up."""
+        self.root, self.sources = pathlib.Path(root), sources
         self._read_text = read_text
         self.configurations: dict[str, str] = {}  # folder name -> the one chosen, where the generator makes several
 
     def folders(self) -> list[BuildFolder]:
-        found = {cache.parent for place in _PLACES for cache in self.root.glob(f"{place}/{_CACHE}")}
-        folders = [self.folder(path) for path in found if self._is_ours(path)]
+        above = {self.root, *(self.root / source for source in self.sources())}
+        found = {cache.parent for folder in above for place in _PLACES for cache in folder.glob(f"{place}/{_CACHE}")}
+        # Not one a dependency has under it, nor one copied from another checkout.
+        folders = [self.folder(path) for path in found if self.made_from(path) is not None]
         return sorted(folders, key=lambda folder: (folder.name != _PREFERRED_BUILD, folder.name))
 
-    def _is_ours(self, path: pathlib.Path) -> bool:
-        """Not one a dependency has under it, nor one copied from another checkout."""
-        source = source_folder(self._read_text(path / _CACHE))
-        return source is not None and pathlib.Path(source).resolve() == self.root.resolve()
+    def made_from(self, path: pathlib.Path) -> str | None:
+        return made_from(self.root, self.sources(), source_folder(self._read_text(path / _CACHE)))
 
     def model(self, path: pathlib.Path) -> BuildModel:
-        return read_model(path, self.root, self._read_text, self._chosen(path))
+        return read_model(path, self.root, self._read_text, self._chosen(path), self.root / (self.made_from(path) or TOP))
 
     def configuration(self, path: pathlib.Path) -> list[str]:
         """The one to build, as a command line's end: nothing where there is a single one."""
@@ -121,7 +124,7 @@ class CMakePlugin(SetUpPlugin):
 
     def __init__(self, core):
         self._root = core.workspace.root
-        super().__init__(core, CMakeBuild(self._root, core.runner.read_text))
+        super().__init__(core, CMakeBuild(self._root, core.runner.read_text, self.sources))
         self._register({
             "presets": (self.presets, False), "setup_preset": (self.setup_preset, True),
             "dependencies": (self.dependencies, False),
@@ -230,18 +233,20 @@ class CMakePlugin(SetUpPlugin):
         native_files: list[str] | None = None,
         cross_files: list[str] | None = None,
         options: list[str] | None = None,
+        source: str = "",
     ) -> RunResult:
         """Set up a new build folder `name` with these -D options ("NAME=value"); `cross_files` holds
-        at most a toolchain file. It becomes the active one."""
+        at most a toolchain file. It becomes the active one. `source`: which of setup_choices' sources, when there are several."""
+        source = chosen(self.sources(), source)
         if native_files:
             raise ValueError("CMake has no native files: give a toolchain file as cross_files")
         folder = (self._root / name).resolve()
         if folder == self._root.resolve() or not folder.is_relative_to(self._root.resolve()):
             raise ValueError("a build folder goes in a folder of its own in the project")
         kind = _BUILD_TYPES.get(buildtype, buildtype)
-        argv = [program("cmake"), "-S", ".", "-B", name, *_ninja(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+        argv = [program("cmake"), "-S", source, "-B", name, *_ninja(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
         argv += [f"-DCMAKE_BUILD_TYPE={kind}"] if kind else []
-        argv += [f"-DCMAKE_TOOLCHAIN_FILE={path}" for path in (cross_files or [])[:1]]
+        argv += [f"-DCMAKE_TOOLCHAIN_FILE={path if source == TOP else self._root / path}" for path in (cross_files or [])[:1]]
         argv += [f"-D{option}" for option in options or []]
         self._ask(folder)
         finished = self._jobs.run(name, argv, self._root, cancellable=False)
@@ -312,10 +317,13 @@ class CMakePlugin(SetUpPlugin):
         ours = {name: value for name, value in (compilers | kept | flags).items() if name != "CMAKE_BUILD_TYPE"}
         return [f"{name}={value}" for name, value in ours.items()]
 
-    def setup_choices(self) -> SetupChoices:
-        """The options that the project's CMake files declare, its toolchain files and its presets."""
-        files = self._own_files()
-        return SetupChoices(cmake_options(files, self._own_text), (), toolchain_files(files, self._own_text), tuple(self.presets()))
+    def setup_choices(self, source: str = "") -> SetupChoices:
+        """The options that the project's CMake files declare, its toolchain files and its presets. `source`: only the options of that one
+        of its sources, the folders that can be set up."""
+        files, sources = self._own_files(), self.sources()
+        above = "" if source in ("", TOP) else f"{source}/"
+        options = cmake_options((path for path in files if path.startswith(above)), self._own_text)
+        return SetupChoices(options, (), toolchain_files(files, self._own_text), tuple(self.presets()), sources)
 
     def test(self, names: list[str] | None = None, repeat: int = 1) -> RunResult:
         """Build the active folder, then run its tests with ctest, or only those of `names`; their results become facts.
@@ -373,7 +381,8 @@ class CMakePlugin(SetUpPlugin):
         return [part for name in self._build.configuration(folder) for part in (flag, name)]
 
     def _changed_files(self, folder: pathlib.Path) -> list[str]:
-        return changed_since(self._root, input_files(folder, self._core.runner.read_text), last_reply(folder))
+        source = self._root / (self._build.made_from(folder) or TOP)
+        return changed_since(self._root, [str(source / file) for file in input_files(folder, self._core.runner.read_text)], last_reply(folder))
 
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
         jobs = [] if (folder / "build.ninja").is_file() else ["--parallel", str(self._most_at_once or machine.processors())]  # make builds one at a time else, and as many as it can without a number

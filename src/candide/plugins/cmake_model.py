@@ -9,6 +9,7 @@ import datetime
 import pathlib
 import re
 import xml.etree.ElementTree as ElementTree
+from typing import NamedTuple
 
 from candide.core.memory_reports import shortened
 from candide.core.workspace import vendored_part
@@ -57,14 +58,14 @@ _BUILD_TYPES = ("Debug", "Release", "RelWithDebInfo", "MinSizeRel")
 _HIDDEN = ("INTERNAL", "STATIC", "UNINITIALIZED")  # cache entries nobody sets
 
 
-def read_model(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText, configuration: str = "") -> BuildModel:
+def read_model(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText, configuration: str = "", source: pathlib.Path | None = None) -> BuildModel:
     """What can be read of `folder`; what CMake or ctest has not written yet counts as empty. `configuration`: the one
-    chosen, for a generator that makes several (Ninja Multi-Config, Visual Studio)."""
-    replies = _replies(folder, read_text)
+    chosen, for a generator that makes several (Ninja Multi-Config, Visual Studio). `source`: what the folder is made from, when it is not `root`."""
+    replies, places = _replies(folder, read_text), _Places(root, source or root)
     return BuildModel(
         folder=folder,
-        targets=tuple(_targets(folder, _configuration(replies.get("codemodel"), configuration), root, read_text)),
-        tests=tuple(_tests(json_of(read_text, folder / TESTS_FILE), root)),
+        targets=tuple(_targets(folder, _configuration(replies.get("codemodel"), configuration), places, read_text)),
+        tests=tuple(_tests(json_of(read_text, folder / TESTS_FILE), places)),
         results=tuple(_results(read_text(folder / RESULTS_FILE))),
         options=tuple(_made_options(replies.get("codemodel"), configuration) + _options(replies.get("cache"))),
         compilers=tuple(_compilers(replies.get("toolchains"))),
@@ -97,7 +98,7 @@ def has_reply(folder: pathlib.Path) -> bool:
 
 
 def input_files(folder: pathlib.Path, read_text: ReadText) -> list[str]:
-    """The files CMake read, but its own modules and those it wrote: absolute, or relative to the project."""
+    """The files CMake read, but its own modules and those it wrote: absolute, or relative to what the folder is made from."""
     said = _replies(folder, read_text).get("cmakeFiles") or {}
     inputs = [each for each in said.get("inputs", []) if isinstance(each, dict)]
     return [str(each.get("path", "")) for each in inputs if not each.get("isCMake") and not each.get("isGenerated")]
@@ -175,34 +176,39 @@ def _about(entry: dict) -> str:
     return next((str(each.get("value")) for each in entry.get("properties", []) if each.get("name") == "HELPSTRING"), "")
 
 
-def _place(graph: dict, node: object, root: pathlib.Path) -> tuple[pathlib.Path, int] | None:
+class _Places(NamedTuple):
+    root: pathlib.Path  # of the project, where the paths shown start
+    source: pathlib.Path  # where those CMake says do
+
+
+def _place(graph: dict, node: object, places: _Places) -> tuple[pathlib.Path, int] | None:
     """The call of CMake that made something: its file, and its line, 0-based."""
     files, nodes = graph.get("files", []), graph.get("nodes", [])
     if not isinstance(node, int) or node >= len(nodes) or nodes[node].get("file", len(files)) >= len(files):
         return None
-    return root / files[nodes[node]["file"]], max(0, nodes[node].get("line", 1) - 1)
+    return places.source / files[nodes[node]["file"]], max(0, nodes[node].get("line", 1) - 1)
 
 
-def _part(folder: str, root: pathlib.Path) -> str:
+def _part(folder: str, places: _Places) -> str:
     """Whose code the CMake folder has: a project fetched by CMake itself (FetchContent), or one kept in a folder for such. Not each
     project(): many projects have one for each of their tests."""
     fetched = _FETCHED.search(folder)
-    return fetched.group(1) if fetched else vendored_part(f"{shown_path(root / folder, root)}/CMakeLists.txt")
+    return fetched.group(1) if fetched else vendored_part(f"{shown_path(places.source / folder, places.root)}/CMakeLists.txt")
 
 
-def _targets(folder: pathlib.Path, configuration: dict, root: pathlib.Path, read_text: ReadText) -> list[Target]:
+def _targets(folder: pathlib.Path, configuration: dict, places: _Places, read_text: ReadText) -> list[Target]:
     targets, directories = [], configuration.get("directories", [])
     for entry in configuration.get("targets", []):
         said = json_of(read_text, folder / _REPLY / str(entry.get("jsonFile")))
         if isinstance(said, dict) and not said.get("isGeneratorProvided"):
             files = tuple(str(artifact["path"]) for artifact in said.get("artifacts", []))
-            path, line = _place(said.get("backtraceGraph", {}), said.get("backtrace"), root) or ("", None)
+            path, line = _place(said.get("backtraceGraph", {}), said.get("backtrace"), places) or ("", None)
             at = entry.get("directoryIndex", 0)
             made_in = str(directories[at].get("source", ".")) if at < len(directories) else "."
             targets.append(Target(
                 str(said["name"]), _TYPES.get(said.get("type"), "custom"), str(said.get("id", "")), files, declared=str(path), line=line,
-                sources=tuple(str(root / each["path"]) for each in said.get("sources", []) if not each.get("isGenerated")),
-                part=_part(made_in, root), uses=tuple(str(each.get("id", "")) for each in said.get("dependencies", [])),
+                sources=tuple(str(places.source / each["path"]) for each in said.get("sources", []) if not each.get("isGenerated")),
+                part=_part(made_in, places), uses=tuple(str(each.get("id", "")) for each in said.get("dependencies", [])),
             ))
     return targets
 
@@ -254,15 +260,15 @@ def _is_on(value: str) -> bool:
     return value.upper() in ("ON", "YES", "TRUE", "Y") or (value.isdigit() and int(value) != 0)
 
 
-def _tests(said: object, root: pathlib.Path) -> list[Test]:
+def _tests(said: object, places: _Places) -> list[Test]:
     if not isinstance(said, dict):
         return []
     graph = said.get("backtraceGraph", {})
 
     def place(node: object) -> tuple[str, int]:
         """The add_test() call, 0-based; ("", 0) outside the project (gtest_discover_tests)."""
-        found = _place(graph, node, root)
-        path = shown_path(found[0], root) if found else ""
+        found = _place(graph, node, places)
+        path = shown_path(found[0], places.root) if found else ""
         return (path, found[1]) if path and not pathlib.PurePath(path).is_absolute() else ("", 0)
 
     return [

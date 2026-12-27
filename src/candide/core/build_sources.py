@@ -1,0 +1,69 @@
+"""The folders of a project that Meson or CMake can set up: its top; or, when nothing builds the top, those below that are a
+project by themselves (`firmware/`, `simulator/`, `lessons/1/`)."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+from collections.abc import Collection
+
+from candide.core.files import project_text
+from candide.core.workspace import is_vendored
+
+# One of them at the top says how the project is built.
+PROJECT_FILES = (
+    "meson.build", "CMakeLists.txt", "Cargo.toml", "go.mod", "go.work", "package.json", "pyproject.toml", "setup.py", "sketch.yaml", "platformio.ini",
+    "fpga.toml", "Makefile", "makefile", "GNUmakefile", "configure",
+)
+TOP = "."
+_HARDWARE = (".v", ".sv", ".vhd", ".vhdl")  # a design; what is below simulates it
+_IS_A_PROJECT = re.compile(r"^[ \t]*project[ \t]*\(", re.MULTILINE | re.IGNORECASE)
+_DEEPEST = 2
+_MOST = 40
+
+
+def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[str, ...]:
+    """By their paths in the project; `file` is "meson.build" or "CMakeLists.txt". Not another repository's checkout."""
+    if (root / file).is_file():
+        return (TOP,)
+    if any((root / other).is_file() for other in PROJECT_FILES) or any(path.endswith((*_HARDWARE, ".ino")) for path in files):
+        return ()
+    found: list[str] = []
+    for folder in _folders_with(files, file):
+        if len(found) == _MOST:
+            break
+        if not any(folder.startswith(f"{above}/") for above in found) and _is_a_project(root, folder, file):
+            found.append(folder)
+    return tuple(found)
+
+
+def _folders_with(files: Collection[str], file: str) -> list[str]:
+    """The nearest to the top first."""
+    folders = (path.removesuffix(f"/{file}") for path in files if path.endswith(f"/{file}") and not is_vendored(path))
+    return sorted((folder for folder in folders if folder.count("/") < _DEEPEST), key=lambda folder: (folder.count("/"), folder))
+
+
+def _is_a_project(root: pathlib.Path, folder: str, file: str) -> bool:
+    return not (root / folder / ".git").exists() and _IS_A_PROJECT.search(project_text(root, {}, f"{folder}/{file}") or "") is not None
+
+
+def chosen(sources: Collection[str], asked: str) -> str:
+    """The one to set up; raises ValueError when it has to be said, or is none of them."""
+    if asked and asked not in sources:
+        raise ValueError(f"{asked!r} has no project to set up: there are {', '.join(sources) or 'none'}")
+    if not asked and len(sources) > 1:
+        raise ValueError(f"say which folder to set up, as source: {', '.join(sources)}")
+    return asked or next(iter(sources), TOP)
+
+
+def made_from(root: pathlib.Path, sources: Collection[str], said: str | None) -> str | None:
+    """Which of the sources a build folder says it is made from, by any path to it; None when it is none of them."""
+    if not said:
+        return None
+    there = pathlib.Path(said).resolve()
+    return next((source for source in sources if (root / source).resolve() == there), None)
+
+
+def named_in(source: str, name: str) -> str:
+    """A build folder beside the sources it is made from."""
+    return name if source == TOP else f"{source}/{name}"

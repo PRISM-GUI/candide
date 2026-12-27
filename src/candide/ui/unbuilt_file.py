@@ -7,10 +7,11 @@ import functools
 import pathlib
 from collections.abc import Collection
 
+from candide.core.build_sources import sources_of
 from candide.core.build_system import SET_UP
 from candide.core.core import Core
 from candide.core.trust import Trust
-from candide.core.workspace import is_vendored
+from candide.core.workspace import BuildFolder, is_vendored
 from candide.plugins.compile_commands import SOURCES, nearest_compiled, read_entries, users_of
 from candide.ui.offers import Offer
 
@@ -54,9 +55,36 @@ class UnbuiltFile:
         if not self._known[path]:
             self.w._offers.withdraw(_KEY)
             return
+        if (other := self._source_of(path)) is not None:
+            self._offer_its_own(path, other)
+            return
         text = f"The build does not compile {path}: some of the errors shown there may not be real."
         file = nearest_above(path, _FILES[self.w._meson.system], self.w.core.workspace.files())
         self.w._offers.make(Offer(_KEY, text, f"Open {file}", lambda: self.w._open(file), "Not now", kept=False, refuse=lambda: self._left.add(path)))
+
+
+    def _source_of(self, path: str) -> str | None:
+        """The folder with a build of its own that has the file, when the active build folder is made from another."""
+        core = self.w.core
+        sources = sources_of(core.workspace.root, core.workspace.files(), _FILES[self.w._meson.system])
+        source = next((each for each in sources if path.startswith(f"{each}/")), None)
+        active = core.workspace.active_build
+        return source if source is not None and active is not None and made_from(core, active) != source else None
+
+    def _offer_its_own(self, path: str, source: str) -> None:
+        w = self.w
+        active = w.core.workspace.active_build.name
+        folder = next((each.name for system in w.core.workspace.build_systems for each in system.folders() if made_from(w.core, each) == source), None)
+        text = f"{path} is part of {source}, and {active} is what is built: some of the errors shown there may not be real."
+        button = f"Set up {source}\u2026" if folder is None else f"Use {folder}"
+        act = w._meson.show_setup if folder is None else functools.partial(w._run_command, w._meson.command("select"), name=folder)
+        w._offers.make(Offer(_KEY, text, button, act, "Not now", kept=False, refuse=lambda: self._left.add(path)))
+
+
+def made_from(core: Core, folder: BuildFolder) -> str | None:
+    """Which folder of the project a build folder is made from."""
+    said = (system.made_from(folder.path) for system in core.workspace.build_systems if hasattr(system, "made_from"))
+    return next(filter(None, said), None)
 
 
 def left_out(core: Core, path: str) -> bool:

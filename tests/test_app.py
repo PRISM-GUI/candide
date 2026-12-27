@@ -2121,6 +2121,7 @@ def test_new_from_template_writes_a_machine_file_and_adds_it(tmp_path):
         return f".candide/{name}.ini"
 
     window.core.commands.command("meson.machine_template")(machine_template)
+    window.core.commands.command("meson.setup")(lambda name: name)
     try:
         with prism.headless(window, timeout=10) as app:
             window._build_chosen("New Build Folder…")

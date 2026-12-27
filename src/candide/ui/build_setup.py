@@ -9,6 +9,7 @@ from collections.abc import Callable
 import prism
 from prism import icons
 
+from candide.core.build_sources import TOP, named_in
 from candide.core.trust import Trust
 from candide.plugins.setup_choices import SetupChoices
 
@@ -29,6 +30,7 @@ class SetupForm:
     def __init__(self, window, side):
         self.w, self._side = window, side
         self._buildtype = BUILDTYPES[0]
+        self._source = ""  # the folder to set up, "" for the only one
         self._after: Callable[[], object] | None = None  # what waits for the folder of the open form
         self._rows: dict[str, tuple] = {}  # a machine file: its name, and the button that takes it out again
         self._shown = 0  # how many times: an answer asked for an earlier one is dropped
@@ -39,6 +41,7 @@ class SetupForm:
         window.setup_add_cross.observe(lambda _name: self._add(window.setup_add_cross, window.setup_cross))
         window.setup_template.observe(lambda _clicks: self._new_machine_file())
         window.setup_preset.observe(self._preset_changed)
+        window.setup_source.observe(self._source_changed)
         window.setup_go.observe(lambda _clicks: self.submit())
         for field in (window.setup_name, window.setup_options):
             field.on_submit(lambda _text: self.submit())
@@ -51,6 +54,7 @@ class SetupForm:
                 vb.widget(w.setup_title),
                 vb.visible_if(w.setup_has_presets, lambda: vb.widget(w.setup_preset)),
                 vb.visible_if(w.setup_by_hand, lambda: (
+                    vb.visible_if(w.setup_has_sources, lambda: vb.hstack(lambda: (vb.widget(w.setup_source), vb.spacer()))),
                     vb.hstack(w.setup_name, w.setup_buildtype),
                     vb.widget(w.setup_cross_title),
                     vb.hstack(lambda: (vb.widget(w.setup_add_cross), vb.spacer())),
@@ -94,6 +98,7 @@ class SetupForm:
         self._after = then
         self._shown += 1
         w.setup_buildtype.value = BUILDTYPES[0]
+        self._source = ""
         w.setup_name.value = f"build-{BUILDTYPES[0]}"
         for files in (w.setup_native, w.setup_cross):
             files.replace_all([])
@@ -112,7 +117,7 @@ class SetupForm:
         if name not in {info.name for info in self.w.core.commands.list()}:
             self.w.setup_said.value = ""
             return
-        future = self.w._runner.submit(self.w.core.commands.run, name)
+        future = self.w._runner.submit(self.w.core.commands.run, name, **({"source": self._source} if self._source else {}))
 
         def arrived() -> None:
             if asked != self._shown:
@@ -127,6 +132,7 @@ class SetupForm:
 
     def _offer(self, choices: SetupChoices) -> None:
         w = self.w
+        self._offer_sources(choices.sources)
         w.setup_add_native.options = [*choices.native_files, _ANOTHER]
         w.setup_add_cross.options = [*choices.cross_files, _ANOTHER]
         w.setup_has_presets.value = bool(choices.presets)
@@ -139,13 +145,36 @@ class SetupForm:
         own = sum(option.section == "user" and ":" not in option.name for option in options)
         w.setup_said.value = f"Options ({own} of the project)" if own else "Options" if options else "" if Trust().trusts(w.core.workspace.root) else _UNTRUSTED
 
+    def _offer_sources(self, sources: tuple[str, ...]) -> None:
+        w = self.w
+        w.setup_has_sources.value = len(sources) > 1
+        if sources and not self._source:
+            shown = next((source for source in sources if (w._path or "").startswith(f"{source}/")), sources[0])
+            w.setup_source.options = list(sources)
+            w.setup_source.value = shown
+            self._source_changed(shown)  # it may be the one of the last time
+
+    def _source_changed(self, source) -> None:
+        """Its options are asked for, but for the first, those just read."""
+        if not source or source == self._source:
+            return
+        w, before, self._source = self.w, self._source, source
+        name = f"build-{self._buildtype}"
+        if w.setup_name.value == named_in(before or TOP, name):  # else one the user chose
+            w.setup_name.value = named_in(source, name)
+        if before or w.setup_has_sources.value:
+            self._shown += 1
+            w.setup_said.value = _READING
+            self._ask()
+
     def _preset_changed(self, name) -> None:
         self.w.setup_by_hand.value = name in (None, _NO_PRESET)
 
     def _buildtype_changed(self, buildtype) -> None:
         # The name follows the build type until the user names the folder themselves.
-        if buildtype and self.w.setup_name.value == f"build-{self._buildtype}":
-            self.w.setup_name.value = f"build-{buildtype}"
+        source = self._source or TOP
+        if buildtype and self.w.setup_name.value == named_in(source, f"build-{self._buildtype}"):
+            self.w.setup_name.value = named_in(source, f"build-{buildtype}")
         self._buildtype = buildtype or self._buildtype
 
     def _add(self, choice, files) -> None:
@@ -207,4 +236,5 @@ class SetupForm:
             "native_files": w.setup_native.to_list(),
             "cross_files": w.setup_cross.to_list(),
             "options": [*changed, *w.setup_options.value.split()],
+            **({"source": self._source} if w.setup_has_sources.value else {}),
         }

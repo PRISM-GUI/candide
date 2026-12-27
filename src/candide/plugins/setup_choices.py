@@ -37,6 +37,7 @@ class SetupChoices:
     native_files: tuple[str, ...] = ()  # Meson's, for a compiler of this machine
     cross_files: tuple[str, ...] = ()  # Meson's, for another machine; CMake's toolchain files
     presets: tuple[str, ...] = ()  # CMake's
+    sources: tuple[str, ...] = ()  # the folders that can be set up, "." for the top
 
 
 def meson_options(introspected: str, build_file: str = "") -> tuple[Option, ...]:

@@ -18,6 +18,7 @@ from dataclasses import replace
 from candide.core import chip_files, download
 from candide.core.board import Board as ProjectsBoard
 from candide.core.board_addresses import BoardAddresses
+from candide.core.build_sources import TOP, sources_of
 from candide.core.build_system import build_command
 from candide.core.chip_registers import MOST_BYTES, Chip, RegistersError, file_for, read_chip
 from candide.core.files import is_own_file, read_regular, write_bytes_atomic
@@ -57,9 +58,19 @@ def activate(core):
     return plugin.start()
 
 
+def _built_from(core) -> tuple[str, tuple[str, ...]]:
+    """The command that builds the project, "" for none, and the folders it can be set up from."""
+    root, files = core.workspace.root, core.workspace.files()
+    for file, command in _BUILT_BY.items():
+        if sources := ((TOP,) if (root / file).is_file() else sources_of(root, files, file) if command != "make.build" else ()):
+            return command, sources
+    return "", ()
+
+
 class McuPlugin:
     def __init__(self, core):
         self._core, self._root = core, core.workspace.root
+        self._builder, self._sources = _built_from(core)
         self._jobs = Jobs(core.runner, core.output)
         self._idf_lock = threading.Lock()
         self._idf: tuple[esp_idf.Install, dict[str, str]] | None = None  # the last one found, and its environment
@@ -67,13 +78,14 @@ class McuPlugin:
         self._full: dict[pathlib.Path, str] = {}  # how full the chip is, by build folder, as last built
 
     def is_one(self) -> bool:
-        if not self._build_command():
+        if not self._builder:
             return False
+        if self._sources != (TOP,):
+            return any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.workspace.files())
         return (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or bool(self._own_boards()) or bool(_CUBE_CHIP.search(self._cube_text()) or self._chip_of_scripts())
 
     def start(self) -> Callable[[], None]:
         core = self._core
-        core.firmware = self
         core.serial.explained = BoardAddresses(self._root, self._loaded)
         for name, function in (("load", self.load), ("debug", self.debug), ("fetch_registers", self.fetch_registers)):
             core.commands.command(f"mcu.{name}", always_asks=True)(function)
@@ -92,17 +104,38 @@ class McuPlugin:
     # Which board
 
     def _look(self) -> None:
+        if self._is_for_this_computer():
+            self._core.firmware = None
+            self._core.board.show(None)
+            return
+        self._core.firmware = self
         debugged = self._debugged()
         self._core.board.show(
             ProjectsBoard(
-                self._title(), self._usb(), build=self._build_command(), load="mcu.load", debug="mcu.debug" if debugged else "",
+                self._title(), self._usb(), build=self._builder, load="mcu.load", debug="mcu.debug" if debugged else "",
                 note=self._full.get(self._folder(), ""),
             )
         )
 
-    def _build_command(self) -> str:
-        """Of the plugin that builds it, "" for none."""
-        return next((command for file, command in _BUILT_BY.items() if (self._root / file).is_file()), "")
+    def _is_for_this_computer(self) -> bool:
+        """What is built now, in a project where only some of the folders are for a board."""
+        try:
+            return self._sources != (TOP,) and (self._source() is None or self._board() is None)
+        except BoardError:
+            return False  # said when it is loaded
+
+    def _source(self) -> str | None:
+        """Of the folders that can be set up, the one the active build folder is made from; None when it is not known."""
+        if self._sources == (TOP,):
+            return TOP
+        active = self._core.workspace.active_build
+        made = (system.made_from(active.path) for system in self._core.workspace.build_systems if hasattr(system, "made_from")) if active else ()
+        return next(filter(None, made), None)
+
+    @property
+    def _top(self) -> pathlib.Path:
+        """Where the files that say the board are."""
+        return self._root / (self._source() or TOP)
 
     def _usb(self) -> tuple[str, ...]:
         """Nothing for a board that shows on USB only while it waits for a program, nor for an ESP32: their USB chips vary."""
@@ -158,23 +191,28 @@ class McuPlugin:
 
     def _cube_text(self) -> str:
         """What STM32CubeMX kept of the project, beside its build files."""
-        return next((self._read(path) or "" for path in sorted(self._root.glob("*.ioc")) if is_own_file(self._root, path.name)), "")
+        return next((self._read(path) or "" for path in sorted(self._top.glob("*.ioc")) if is_own_file(self._root, path.relative_to(self._root).as_posix())), "")
 
     def _chip_of_scripts(self) -> str:
-        chip = chip_of_scripts(path for path in self._core.workspace.files() if not is_vendored(path))
+        chip = chip_of_scripts(path for path in self._scripts() if not is_vendored(path))
         return chip if says_its_flash(chip) or linker_flash(self._script_of(chip)).size else ""
+
+    def _scripts(self) -> list[str]:
+        source = self._source()
+        above = "" if source == TOP else f"{source}/"
+        return [path for path in self._core.workspace.files() if path.lower().endswith(".ld") and path.startswith(above)]
 
     def _ram(self, chip: str) -> Memory:
         return linker_ram(self._script_of(chip))
 
     def _script_of(self, chip: str) -> str:
         """The text of the linker script named after the chip, or of the only one."""
-        there = [path for path in self._core.workspace.files() if path.lower().endswith(".ld") and is_own_file(self._root, path)]
+        there = [path for path in self._scripts() if is_own_file(self._root, path)]
         named = [path for path in there if short_name(chip).lower() in path.lower()] or (there if len(there) == 1 else [])
         return (self._read(self._root / named[0]) or "") if named else ""
 
     def _project(self) -> Project | None:
-        text = self._read(self._root / FILE)
+        text = self._read(self._top / FILE)
         return None if text is None else read_project(text)
 
     def _read(self, path: pathlib.Path) -> str | None:
@@ -183,7 +221,7 @@ class McuPlugin:
     def _folder(self) -> pathlib.Path:
         """Where it is built: with make, in the project itself."""
         active = self._core.workspace.active_build
-        return self._root if active is None or self._build_command() == "make.build" else active.path
+        return self._root if active is None or self._builder == "make.build" else active.path
 
     def _is_idf(self) -> bool:
         return is_idf(self._cmake_lists())
@@ -192,7 +230,7 @@ class McuPlugin:
         return pico_sdk.is_pico(self._cmake_lists())
 
     def _cmake_lists(self) -> str:
-        return self._read(self._root / "CMakeLists.txt") or ""
+        return self._read(self._top / "CMakeLists.txt") or ""
 
     def _cmake_cache(self) -> str:
         folder = self._core.workspace.active_build
@@ -200,12 +238,12 @@ class McuPlugin:
 
     def _idf_target(self) -> str:
         folder = self._core.workspace.active_build
-        places = [*([folder.path / "sdkconfig"] if folder else []), self._root / "sdkconfig", self._root / "sdkconfig.defaults"]
+        places = [*([folder.path / "sdkconfig"] if folder else []), self._top / "sdkconfig", self._top / "sdkconfig.defaults"]
         return idf_target(*(self._read(place) or "" for place in places))
 
     def _own_boards(self) -> list[str]:
         """The known boards a project has a folder for, as many that run on several do: boards/<name>."""
-        return [name for name in names() if (self._root / "boards" / name).is_dir()]
+        return [name for name in names() if (self._top / "boards" / name).is_dir()]
 
     def _board_option(self) -> str:
         """What the active build folder was set up for, where the project has an option `board` (Meson)."""

@@ -17,7 +17,7 @@ import prism
 from prism import icons
 
 from candide.core import markdown_tables, navigation, pasted_pictures, server_choice, setup, text_edits, tools
-from candide.core.build_system import NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS, build_system
+from candide.core.build_system import NO_BUILD, NO_TARGETS, TITLES, WITH_TARGETS, WITH_TESTS, build_system
 from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -1536,6 +1536,10 @@ class _Window(prism.Model):
         self._start.project.refresh()
 
     def _build_chosen(self, label: str) -> None:
+        asked = {**_BUILD_COMMANDS, "New Build Folder\u2026": "setup"}.get(label)
+        if asked and self._meson.command(asked) not in {info.name for info in self.core.commands.list()}:
+            self.status.value = NO_BUILD
+            return
         if label in _NEED_FOLDER and not self._meson.has_folder(lambda: self._build_chosen(label)):
             return
         if label in _BUILD_COMMANDS:
@@ -3487,6 +3491,8 @@ def build_window(core: Core, initial=None) -> prism.Model:
         setup_name = prism.text_field(
             f"build-{BUILDTYPES[0]}", placeholder="Folder name"
         )
+        setup_has_sources = prism.field(False)  # several folders of the project can be set up
+        setup_source = prism.choice([], tooltip="The folder to set up: each has a project of its own")
         setup_buildtype = prism.choice(BUILDTYPES, default=BUILDTYPES[0])
         setup_has_presets = prism.field(False)
         setup_by_hand = prism.field(True)  # no preset is chosen
