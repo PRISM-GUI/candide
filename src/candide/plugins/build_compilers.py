@@ -15,6 +15,8 @@ _CMAKE = re.compile(r"^CMAKE_C(?:XX)?_COMPILER:\w+=(.+)$", re.MULTILINE)
 _CMAKE_FOUND = re.compile(r'^set\(CMAKE_C(?:XX)?_COMPILER "(.+)"\)$', re.MULTILINE)  # a toolchain file's too
 _MACHINE = re.compile(r"(?P<cpu>\w+)-(?:[\w.]+-)*?(?:gcc|g\+\+|cc|c\+\+)(?:-[\d.]+)?(?:\.exe)?")  # sparc-rtems-gcc
 
+_COMMAND = re.compile(r'"command": ?"([^"\\\s]{1,500}) (?:([^"\\\s]{1,500}) )?')
+
 ReadFile = Callable[[pathlib.Path], str | None]
 
 
@@ -23,7 +25,14 @@ def compilers_said(folder: pathlib.Path, read: ReadFile) -> list[str]:
         *_CMAKE.findall(read(folder / "CMakeCache.txt") or ""),
         *(name for file in sorted(folder.glob("CMakeFiles/*/CMakeC*Compiler.cmake")) for name in _CMAKE_FOUND.findall(read(file) or "")),
         *_of_meson(read(folder / "meson-info" / "intro-compilers.json")),
+        *_of_commands(read(folder / "compile_commands.json") or ""),
     ]
+
+
+def _of_commands(text: str) -> list[str]:
+    """A project that names its compiler after CMake's project() has another one in the cache. It may come after ccache."""
+    begins = {" ".join(match.groups("")) for match in _COMMAND.finditer(text)}
+    return sorted({word for begin in begins for word in begin.split() if is_compiler(pathlib.PurePath(word).name)})
 
 
 def for_another_machine(folder: pathlib.Path, read: ReadFile) -> list[str]:

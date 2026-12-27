@@ -272,6 +272,26 @@ def test_clangd_may_ask_the_cross_compiler_of_a_trusted_folder(core, tmp_path):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the compiler is a script")
+def test_a_compiler_named_after_cmake_s_project_line_is_known_by_the_commands(core, tmp_path, monkeypatch):
+    """`project(p)` then `set(CMAKE_C_COMPILER arm-none-eabi-gcc)`: the cache still says this computer's."""
+    tools = tmp_path.parent / f"{tmp_path.name}-tools"
+    tools.mkdir()
+    for name in ("arm-none-eabi-gcc", "arm-none-eabi-g++"):
+        (tools / name).write_text("#!/bin/sh\n")
+        (tools / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    folder = tmp_path / "b"
+    folder.mkdir()
+    (folder / "CMakeCache.txt").write_text("CMAKE_C_COMPILER:FILEPATH=/usr/bin/cc\n")
+    commands = ["arm-none-eabi-gcc -c a.c", "/usr/bin/ccache arm-none-eabi-g++ -DN=1 -c b.cpp", "/usr/bin/c++ -c c.cpp"]
+    (folder / "compile_commands.json").write_text(json.dumps([{"directory": str(folder), "command": each, "file": each.split()[-1]} for each in commands], indent=2))
+    build = BuildFolder(folder, "b", folder / "compile_commands.json", ())
+    core.workspace.set_active_build(build)
+    Trust().trust(tmp_path)
+    assert _arguments(core, build)[1:] == [f"--query-driver={tools / 'arm-none-eabi-g++'},{tools / 'arm-none-eabi-gcc'}"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the compiler is a script")
 def test_a_project_for_an_espressif_chip_has_the_clangd_of_esp_idf(core, tmp_path, monkeypatch):
     from candide.plugins.lsp_language import LspLanguage, Spec
 

@@ -165,6 +165,10 @@ Not released yet. It needs prism-gui 0.1.18.
 - **The whole chip** is drawn behind the cells of View > Chip, with what each of its tiles holds: its memories, its multipliers, its pins and its
   clock lines, so that one sees what the design leaves empty. A click on an empty tile says what it is, and each row of "Used" takes the colour
   of its kind.
+- A package too old for the project's Python is named with the Python it was last made for, which one click takes.
+- A mistake in a C++ template is one problem, with how many times it was said and where each came from below it, not a hundred alike.
+- A cross compiler that a CMake project names after its `project()` line is known to the code help: its headers are no longer "not found".
+- A Zephyr program for an emulated board (`qemu_…`) is started in the emulator with Run.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

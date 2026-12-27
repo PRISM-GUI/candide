@@ -12,7 +12,7 @@ from collections.abc import Callable
 from prism import icons
 
 from candide.core.facts import Fact
-from candide.core.told_once import told_once
+from candide.core.told_once import times, told_once
 from candide.core.workspace import is_vendored
 
 # Nerd Font glyphs, like the file icons.
@@ -214,7 +214,8 @@ class ProblemsTree:
         fact = self._fact(node)
         if fact is None:
             return ""
-        return f"{_place(fact)}  {_one_line(fact.message)}"
+        again = f" ({times(fact)} times)" if times(fact) > 1 else ""
+        return f"{_place(fact)}  {_one_line(fact.message)}{again}"
 
     def note(self, node: int) -> str:
         path, index, _note = self._keys[node]

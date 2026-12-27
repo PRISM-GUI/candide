@@ -1,19 +1,44 @@
-"""The problems of a file, each once: a build and a language server that ask the same compiler say the same."""
+"""The problems of a file, each once: a build and a language server that ask the same compiler say the same, and a mistake in a template is said
+for each of the types it is used with."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from dataclasses import replace
 
 from candide.core.facts import Fact
 
 _CODE = re.compile(r" \[[^\[\]]+\]$")  # the warning's name, which a compiler adds and a server does not
+_DIRECTIVE = re.compile(r"^#(?:warning|error) ")  # a compiler says it, and clangd only what follows
+_TYPES = re.compile(r"(?<=['\u2018])([^'\u2018\u2019<\[]+)[<\[][^'\u2018\u2019]*(?=['\u2019])")  # of 'mask<int, 3>', what follows the name
+_MOST_NOTES = 200  # below one problem
 
 
 def told_once(facts: Iterable[Fact]) -> list[Fact]:
-    return list({_what(fact): fact for fact in reversed(list(facts))}.values())[::-1]
+    once = {_what(fact, _said(fact)): fact for fact in reversed(list(facts))}.values()
+    alike: dict[tuple, list[Fact]] = {}
+    for fact in reversed(once):
+        alike.setdefault((*_what(fact, _TYPES.sub(r"\1", _said(fact))), (fact.data or {}).get("severity")), []).append(fact)
+    return [_together(each) for each in alike.values()]
 
 
-def _what(fact: Fact) -> tuple:
-    said = (fact.message or "").partition("\n")[0]
-    return fact.location.path, (fact.data or {}).get("cell"), fact.location.range.start, _CODE.sub("", said)
+def times(fact: Fact) -> int:
+    """How many this one stands for."""
+    return (fact.data or {}).get("times", 1)
+
+
+def _together(facts: list[Fact]) -> Fact:
+    """The first, with the notes of all: where each of the types comes from."""
+    if len(facts) == 1:
+        return facts[0]
+    notes = dict.fromkeys(note for fact in facts for note in (fact.data or {}).get("notes") or ())
+    return replace(facts[0], data={**(facts[0].data or {}), "notes": list(notes)[:_MOST_NOTES], "times": len(facts)})
+
+
+def _said(fact: Fact) -> str:
+    return _DIRECTIVE.sub("", _CODE.sub("", (fact.message or "").partition("\n")[0]))
+
+
+def _what(fact: Fact, said: str) -> tuple:
+    return fact.location.path, (fact.data or {}).get("cell"), fact.location.range.start, said
