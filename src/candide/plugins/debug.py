@@ -526,7 +526,7 @@ class DebugPlugin:
             return _NOT_FOR_AGENTS
         # On a board, the debugger's own commands also write it, which an agent asks for each time.
         only_an_expression = self._on_board and CALLER.get() is not None
-        future = self._core.debugger.evaluate(expression, context="watch" if only_an_expression else "repl")
+        future = self._core.debugger.evaluate(expression, context="watch" if only_an_expression else "typed")
         try:
             return future.result(_EVALUATE_TIMEOUT).value
         except TimeoutError:

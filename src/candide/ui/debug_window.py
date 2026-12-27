@@ -629,7 +629,7 @@ class DebugSide:
         if self.w.core.debugger.state.status != "paused":
             self.console_log.write(["Not paused"], tone="warning")
             return
-        self.w.core.debugger.evaluate(expression, context="repl").add_done_callback(
+        self.w.core.debugger.evaluate(expression, context="typed").add_done_callback(
             lambda done: self.w._post(lambda: self._console_answered(done))
         )
 

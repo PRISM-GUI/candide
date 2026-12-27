@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from types import MappingProxyType
 
+from candide import debug_helper
 from candide.core.ansi import with_colours
 from candide.core.breakpoints import Breakpoint, Breakpoints
 from candide.core.debugger import MOST_LISTED, DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
@@ -21,7 +22,7 @@ from candide.core.debug_adapters import is_server
 from candide.dap import instructions
 from candide.dap.client import DapClient
 from candide.dap.connection import AdapterEnded, DapError
-from candide.dap import arm_fault, lock_waits, value_table
+from candide.dap import arm_fault, lock_waits, typed, value_table
 from candide.dap.memory import ProgramMemory
 from candide.dap.only_reads import WHY_NOT, breakpoint_only_reads, only_reads
 from candide.dap.server_client import ServerClient
@@ -66,6 +67,13 @@ _CLIENT = {
 }
 
 
+def _for_calls(helper: str) -> list[str]:
+    """What gdb is told for an expression that calls a function of the program: a call that crashes is taken back, and the session goes on."""
+    if helper != "gdb":
+        return []
+    return ["-iex", "set unwind-on-signal on", "-iex", f"source {pathlib.Path(debug_helper.__file__).with_name('gdb_calls.py')}"]
+
+
 class DebugSession:
     def __init__(
         self,
@@ -90,7 +98,7 @@ class DebugSession:
         at the breakpoints. `in_terminal`: starts the program for an adapter that was asked to have it there. `reads_only`: no expression but what
         the user types changes anything, whoever wrote it and when. `registers_at`: what of a board's chip has registers among these bytes. `stops`: the
         functions to stop in, by why the program is in them (see `Debugger.stops`)."""
-        self._argv, self._cwd, self._env = argv, cwd, env
+        self._argv, self._cwd, self._env = [*argv, *_for_calls(helper)], cwd, env
         self._request, self._arguments = _launch_request(launch)
         self._is_crash = "coreFile" in self._arguments  # what is left of a program that ended: nothing runs again
         self._breakpoints = breakpoints
@@ -273,7 +281,16 @@ class DebugSession:
         )
 
     def evaluate(self, expression: str, frame_id: int, context: str) -> Future:
-        """"repl" is what the user types: with `reads_only`, all else only reads, and "hover" has the adapter see to it too."""
+        """"typed" is what the user types: with `reads_only`, all else but a "repl" only reads, and "hover" has the adapter see to it too."""
+        if context == "typed":
+            if self._helper == "gdb":
+                return self.answering(typed.value_or_command, self, expression, frame_id)
+            context = "repl"
+        elif context == "print":  # for typed.py: a value as gdb's own console shows it, whole
+            return mapped(
+                self._ask("evaluate", {"expression": f"print -- {expression}", "frameId": frame_id, "context": "repl"}),
+                lambda body: EvalResult(typed.value_of(body.get("result", "")), "", 0),
+            )
         if self._reads_only and context != "repl":
             if not only_reads(expression):
                 return _failed(ValueError(WHY_NOT))
