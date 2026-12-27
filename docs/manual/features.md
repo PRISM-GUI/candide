@@ -247,6 +247,9 @@ JavaScript, "Coverage" in the Tests panel does.
 Run a file or a target from the Run menu. The menus only show what fits the project, and what the View menu shows or hides is ticked when it is shown.
 Building, running, testing and debugging save the files you edited first. The status bar says how many are not saved; a click saves them.
 
+When a program you run prints an address of this computer, and something answers there, one line above the files offers to open it in the browser:
+"Your program answers at localhost:5173". The line goes away when the program ends. It shows the host and the port only, for the rest may hold a token.
+
 Edits you did not save are kept every two seconds, outside the project, in a folder only you can read. After a crash or a power cut they are back in
 their tabs, still unsaved, and one line says so. Where the file changed meanwhile, that line asks before it brings your edits back.
 If Candide ended while it opened the files of last time, it asks before it opens them again.

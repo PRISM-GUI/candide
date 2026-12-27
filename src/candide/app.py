@@ -109,6 +109,7 @@ from candide.ui.news import NewsSide
 from candide.ui.notebook_tools import NotebookTools
 from candide.ui.notebook_window import NotebookSide
 from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
+from candide.ui.served_offer import ServedOffer
 from candide.ui.server_looks import ServerLooks
 from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, OWN_SHELL, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, is_light, keys_of
 from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
@@ -543,6 +544,7 @@ class _Window(prism.Model):
         self._failures = FailureSide(self, self._agents.start_for if core.agents is not None else None)
         self._offers = Offers(self)
         self._workflow_offer = WorkflowsOffer(self)
+        self._served_offer = ServedOffer(self)
         self._commit_checks = CommitChecksOffer(self)
         self._setup = SetupSide(self)
         self.gh_setup.observe(lambda _clicks: self._setup.show())
@@ -588,6 +590,7 @@ class _Window(prism.Model):
         self._unsubscribers.append(core.observe_status(self._server_status))
         self._unsubscribers.append(lambda: self._news_leaves.cancel())
         self._unsubscribers.append(core.output.observe(self._consoles.output_arrived, past=self._consoles.show_past))
+        self._unsubscribers.append(core.output.observe(self._served_offer.output_arrived))
         self._unsubscribers.append(
             core.workspace.observe_model(self._build_folder_changed)
         )
