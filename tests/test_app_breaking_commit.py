@@ -1,5 +1,7 @@
 """A failed test in the window: the right click that offers the commit which broke it, on a real repository."""
 
+import json
+
 import prism
 
 import git_help
@@ -121,5 +123,44 @@ def test_the_offer_shows_the_commit_that_broke_the_test(tmp_path, monkeypatch):
             window.of_yes.value += 1
             app.wait_until(lambda: window.log_query.value == sha[:12], 20)
             assert window.git_kind.value == 1 and ("git" in window.layout.shown or window.layout.auto_open == "git")
+    finally:
+        window.close()
+
+
+def _row_of(window, id: str):
+    """The row the panel shows for the test `id`, at whatever depth the files and the groups put it."""
+    source = window.tests_source
+    waiting = [source.root_at(index) for index in range(source.root_count())]
+    while waiting:
+        row = waiting.pop(0)
+        if source.key_of(row) == id:
+            return row
+        waiting += [source.child_at(row, index) for index in range(source.child_count(row))]
+    raise LookupError(f"no row for {id}")
+
+
+def _node_tests(root):
+    """What Node's plugin says of a package whose `test` is `node --test`: the script as a whole, and one test of it, both of
+    which failed."""
+    return BuildModel(
+        folder=root,
+        tests=(Test("package.json::test", path="package.json"), Test("test/a.test.mjs::one", path="test/a.test.mjs")),
+        results=(TestResult("package.json::test", "FAIL", 0.1), TestResult("test/a.test.mjs::one", "FAIL", 0.1)),
+    )
+
+
+def test_the_label_is_there_for_a_failed_test_of_node_and_not_for_the_script_as_a_whole(tmp_path):
+    root = git_help.made(tmp_path, package_json=json.dumps({"scripts": {"test": "node --test"}}))
+    window = build_window(_opened(root))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            app.wait_until(lambda: window._git.git is not None, 10)
+            app.wait_until(lambda: window.core.commands.run("node.model").targets, 10)  # Node was asked: it tells again no more
+            window._post(lambda: (setattr(window._tests, "_system", "node"), _as_a_build(window, _node_tests(root))))
+            app.wait_until(lambda: window.tests_source.root_count() == 2, 10)
+            window._post(lambda: setattr(window.tests_rows, "selected", _row_of(window, "test/a.test.mjs::one")))
+            app.wait_until(lambda: BROKE in window._tests._menu(), 10)
+            window._post(lambda: setattr(window.tests_rows, "selected", _row_of(window, "package.json::test")))
+            app.wait_until(lambda: BROKE not in window._tests._menu(), 10)
     finally:
         window.close()

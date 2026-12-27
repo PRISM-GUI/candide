@@ -180,7 +180,7 @@ Not released yet. It needs prism-gui 0.1.18.
   underlined as it is typed, and listed in the Problems panel, by actionlint, which Candide offers to install for itself.
 - **QML**: completion, mistakes, renaming and formatting by Qt's own language server, which Candide installs with PySide6; "Run File" shows the page.
 - **A failed test says which commit broke it**: right-click it in the Tests panel, "Find the Commit That Broke It". The test, as it is written now, runs
-  on the commits before, in a copy of the repository made elsewhere, and the commit opens in the Git panel; your files and `.git` are never touched. A test of Meson or CMake too, and then it is the test that each commit has, built in a folder of its own with the options of your build folder. A test of Cargo or Go too, and then `cargo test` or `go test` runs it, with what Rust compiled kept from one commit to the next. An agent has it as `tests.find_breaking_commit`.
+  on the commits before, in a copy of the repository made elsewhere, and the commit opens in the Git panel; your files and `.git` are never touched. A test of Meson or CMake too, and then it is the test that each commit has, built in a folder of its own with the options of your build folder. A test of Cargo or Go too, and then `cargo test` or `go test` runs it, with what Rust compiled kept from one commit to the next. A test of Node too, and then vitest, jest or `node --test` runs it with the packages you installed today. An agent has it as `tests.find_breaking_commit`.
 - A commit that the project's own hooks refuse shows all they said in the Run panel and what they found in the Problems, on their lines; a project that checks its commits with pre-commit but whose copy has no hook is offered to turn it on, and "Git > Check the Changes as a Commit" runs the same checks without a commit.
 - **clang-tidy's own fixes** for what "Build > Check the Code" found: Quick Fix at the caret, or a right click on a row of Problems, makes the change it proposes, and "Fix all 200 of performance-unnecessary-value-param" every one of that check in the project.
 - A design for an FPGA with no test bench and no board said "Build: done" though nothing was made: it says now what is missing, and where to choose it.
@@ -198,6 +198,8 @@ Not released yet. It needs prism-gui 0.1.18.
   a web site, and it shows itself again when you save it or a file it uses.
 - Profiling a program that closes all its files, as a daemon does, can no longer take what it writes in a pipe of its own.
 - Python projects with a `setup.py`: its extras can be chosen as the environment is made. Tests in files that pytest's settings name (`python_files = tests.py`) are found.
+- One test of a JavaScript project alone, run or debugged, gets the variables its `test` script gives (`NODE_OPTIONS=--experimental-vm-modules jest`): without them jest could
+  not read its files.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

@@ -12,7 +12,7 @@ import shlex
 import shutil
 import tempfile
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 from candide.core import npm, programs
 from candide.core.ansi import OWN_COLOURS
@@ -26,7 +26,7 @@ from candide.plugins.compiler_output import diagnostics
 from candide.plugins.below import folders_with, typed_in
 from candide.plugins.coverage_model import Counted, Lines, from_lcov, only_code, together
 from candide.plugins.meson_jobs import RunResult
-from candide.plugins.node_project import FILE, LOCKS, PNPM, NodeProject, folders_up, lacks_packages, packages_in, with_tests, words_run
+from candide.plugins.node_project import FILE, LOCKS, PNPM, NodeProject, folders_up, lacks_packages, packages_in, variables_of, with_tests, words_run
 from candide.plugins.node_scripts import manager_of, scripts_beside, scripts_of
 from candide.plugins.node_tests import JEST, NODE, REACT, VITEST, Framework, Written, of_script_in
 from candide.plugins.toolchain import ToolchainPlugin, ToolError, commands_of
@@ -93,7 +93,10 @@ class NodePlugin(ToolchainPlugin):
         super().__init__(core, NodeBuild(core.workspace.root))
 
     def _commands(self):
-        return {**super()._commands(), "install": (self.install, True), "lacks": (self.lacks, False), "test_command": (self.test_command, False)}
+        return {
+            **super()._commands(), "install": (self.install, True), "lacks": (self.lacks, False),
+            "test_command": (self.test_command, False), "test_reported": (self.test_reported, False),
+        }
 
     # The project
 
@@ -271,7 +274,7 @@ class NodePlugin(ToolchainPlugin):
         argv, env = self._manager(package)
         flags = [*_reporting(framework, report), *counting]
         between = ["--"] if package.manager == "npm" and flags else []
-        return [*argv, "run", "test", *between, *flags], env | _telling(framework, report)
+        return [*argv, "run", "test", *between, *flags], env | _telling(framework, report, {})
 
     def _these(
         self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str], report: pathlib.Path, counting: list[str]
@@ -279,7 +282,7 @@ class NodePlugin(ToolchainPlugin):
         """With what the script asks of the framework; none of what it runs before."""
         node, *rest = self._choosing(package, framework, words, chosen)
         before, after = (counting, []) if framework is NODE else ([], counting)
-        return [node, *before, *rest, *_reporting(framework, report), *after], _telling(framework, report)
+        return [node, *before, *rest, *_reporting(framework, report), *after], _telling(framework, report, variables_of(package, "test"))
 
     def _choosing(self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str]) -> list[str]:
         there = {test.name: test.path for test in self._all_tests()}
@@ -304,7 +307,17 @@ class NodePlugin(ToolchainPlugin):
             argv, env = self._manager(package)
             argv = [*argv, "run", "test"]
         else:
-            argv, env = [*self._choosing(package, framework, words, [name]), *_IN_DEBUGGER.get(framework, [])], {}
+            argv, env = [*self._choosing(package, framework, words, [name]), *_IN_DEBUGGER.get(framework, [])], variables_of(package, "test")
+        return Target(name, SCRIPT, name, (), folder=str(self._folder(package)), command=tuple(argv), environment=tuple(env.items()))
+
+    def test_reported(self, name: str, report: str) -> Target:
+        """What runs one test alone with its results in `report`, for the search of the commit that broke it."""
+        self._check_trusted()
+        [(package, _names)] = self._by_package([name])
+        framework, words = _framework(package)
+        if framework is None:
+            raise ToolError(f"only {FILE} knows how it runs them: Candide cannot run one of its package's tests alone")
+        argv, env = self._these(package, framework, words, [name], pathlib.Path(report), [])
         return Target(name, SCRIPT, name, (), folder=str(self._folder(package)), command=tuple(argv), environment=tuple(env.items()))
 
     def _program(self, package: NodeProject, framework: Framework) -> pathlib.Path:
@@ -370,12 +383,12 @@ def _counting(framework: Framework, folder: pathlib.Path) -> list[str]:
     }[framework]
 
 
-def _telling(framework: Framework, report: pathlib.Path) -> dict[str, str]:
-    """The same for `node --test`, which its script may start through others."""
+def _telling(framework: Framework, report: pathlib.Path, given: Mapping[str, str]) -> dict[str, str]:
+    """The same for `node --test`, which its script may start through others. `given`: the variables the script sets itself."""
     if framework is not NODE:
-        return {}
-    said = ("--test-reporter=spec", "--test-reporter-destination=stdout", f"--test-reporter={_REPORTER.as_uri()}", f'--test-reporter-destination="{report.as_posix()}"')
-    return {"NODE_OPTIONS": " ".join(said)}
+        return dict(given)
+    said = (*filter(None, [given.get("NODE_OPTIONS")]), "--test-reporter=spec", "--test-reporter-destination=stdout", f"--test-reporter={_REPORTER.as_uri()}", f'--test-reporter-destination="{report.as_posix()}"')
+    return {**given, "NODE_OPTIONS": " ".join(said)}
 
 
 def is_node_project(root: pathlib.Path) -> bool:

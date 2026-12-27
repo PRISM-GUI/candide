@@ -29,7 +29,8 @@ commits before, in a copy of the repository made elsewhere, and one line above t
 Git panel. A pytest test is the one written now; a test of Meson or CMake is the one that each commit has, built in a folder of its
 own with the options you chose for your build folder, so the first commit takes as long as a whole build. A test of Cargo or Go is the
 one that each commit has too, run by `cargo test`, with the profile and the features of your build folder, or by `go test`; what they
-compiled is kept from one commit to the next. An example of Rust's documentation cannot be tried: it is named by its line, which moves. Your files, your branch and your `.git` are not touched. It needs a folder you trust, for older commits run their
+compiled is kept from one commit to the next. A test of Node's too, run by vitest, jest or `node --test` in the copy, with the packages
+you installed today linked there; a package of the project's own workspace is the one that commit has. An example of Rust's documentation cannot be tried: it is named by its line, which moves. Your files, your branch and your `.git` are not touched. It needs a folder you trust, for older commits run their
 code. The Tests console has a line for each commit tried; what you run meanwhile goes on, and Stop ends the search. Agents have it as
 `tests.find_breaking_commit`.
 

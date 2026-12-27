@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import os
 import re
 import shlex
 from collections.abc import Callable, Collection, Iterable
@@ -22,6 +23,8 @@ LOCKS = {
 _WITHOUT_NODE_MODULES = (".pnp.cjs", ".pnp.js")  # Yarn's other way
 _CALLS_SCRIPT = re.compile(r"^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?P<name>[\w:.-]+)$")
 _NEXT_COMMAND = re.compile(r"&&|\|\||;|\|")
+_VARIABLE = re.compile(r"^\w+=")
+_USED = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
 _STARTERS = {"npx", "cross-env", "bunx", "dotenv", "--"}
 _MOST_CALLS = 5
 _MOST_PARTS = 8  # of a workspace's pattern
@@ -195,22 +198,32 @@ def _line_of(text: str, script: str) -> int:
 
 def words_run(project: NodeProject, script: str) -> list[str]:
     """The last command a script runs, through the other scripts it calls; what only starts it is left out."""
+    return _begun(project, script)[1]
+
+
+def variables_of(project: NodeProject, script: str) -> dict[str, str]:
+    """What the last command a script runs is given before it: `NODE_OPTIONS=--experimental-vm-modules jest`, with cross-env or not."""
+    given = (word.partition("=") for word in _begun(project, script)[0] if _VARIABLE.match(word))
+    return {name: _USED.sub(lambda used: os.environ.get(used[1] or used[2], ""), value) for name, _, value in given}
+
+
+def _begun(project: NodeProject, script: str) -> tuple[list[str], list[str]]:
+    """The last command a script runs, through the other scripts it calls: the words that only start it, and it."""
     said = project.command_of(script)
     for _call in range(_MOST_CALLS):
         last = _NEXT_COMMAND.split(said)[-1].strip()
         called = _CALLS_SCRIPT.match(last)
         name = {"t": "test"}.get(called["name"], called["name"]) if called else ""
         if not (following := project.command_of(name)) or following == said:
-            return _without_starters(last)
+            return _in_two(last)
         said = following
-    return []
+    return [], []
 
 
-def _without_starters(command: str) -> list[str]:
+def _in_two(command: str) -> tuple[list[str], list[str]]:
     try:
         words = shlex.split(command)
     except ValueError:
-        return []
-    while words and (words[0] in _STARTERS or re.match(r"^\w+=", words[0])):
-        words = words[1:]
-    return words
+        return [], []
+    start = next((at for at, word in enumerate(words) if word not in _STARTERS and not _VARIABLE.match(word)), len(words))
+    return words[:start], words[start:]

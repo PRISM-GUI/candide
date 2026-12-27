@@ -19,6 +19,7 @@ from candide.plugins import cargo_tests, go_tests, hdl_cocotb, node_tests
 from candide.plugins.cargo_tests import doc_place
 from candide.plugins.compiler_output import shown
 from candide.plugins.hdl_project import FILE as FPGA_FILE
+from candide.plugins.node_project import FILE as NODE_FILE
 from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, section_of, under, written_at
 from candide.plugins.pytest_tests import CHANNEL, is_configured
 from candide.plugins.run import language_of_build
@@ -219,9 +220,11 @@ class TestsSide:
 
     def _can_find_broke(self, test: Test | None) -> bool:
         """One test that failed, in a repository the user trusts: its older commits may be tried in a copy. A test of Meson's,
-        CMake's, Cargo's or Go's too, and then the one of each commit."""
+        CMake's, Cargo's, Go's or Node's too, and then the one of each commit."""
         if test is None or not test.bad or self.w._git.git is None or doc_place(test.id):
             return False
+        if self._system == "node" and (test.path == NODE_FILE or test.path.endswith(f"/{NODE_FILE}")):
+            return False  # a package whose `test` is a script Candide does not read: no one test of it to run
         return not self._by_build(test.id) or self._system in TRIED
 
     def _ask_about(self, test: Test) -> None:

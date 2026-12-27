@@ -244,10 +244,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   written examples, never from a real run of each).
 - MSVC's errors were read from written examples, never from a real build. A compiler's message is put together again from the rows of a narrow
   terminal by GCC's and clang's caret line: without one (`-fno-diagnostics-show-caret`), a column after a tab or a non-ASCII letter is read as clang's.
-- "Find the Commit That Broke It": never the tests of Node, Make, Arduino, PlatformIO or an FPGA, nor an example of Rust's documentation; a crate, a package or a test
+- "Find the Commit That Broke It": never the tests of Make, Arduino, PlatformIO or an FPGA, nor an example of Rust's documentation; a crate, a package or a test
   file that had another name in older commits stops the search there. The packages the project is installed with are those of today,
-  not those of the commit tried; submodules are not fetched; only the first parents are walked, so a merge is named and never the commit inside it;
-  of a longer history the last 1000 commits.
+  not those of the commit tried, a Node project's `node_modules` being linked into the copy; submodules are not fetched; only the first parents are walked,
+  so a merge is named and never the commit inside it; of a longer history the last 1000 commits.
 - A test of Meson or CMake is tried with a build folder of Ninja, made with the options chosen for today's build folder: a folder
   that a multi-config generator makes, or a preset of CMake, is not tried as it is. The archives Meson downloaded are used again when the project has
   a `subprojects/packagecache`; what CMake fetches is downloaded again in the copy.

@@ -60,8 +60,10 @@ def _matches(path: str, asked: str) -> bool:
     return fnmatch(path, asked) or fnmatch(path, asked.replace("**/", ""))
 
 
-VITEST = Framework("vitest", "vitest", (_NAMED_SO,), frozenset({"-c", "--config", "-r", "--root", "--dir", "--project", "--environment", "--pool", "--reporter"}))
-JEST = Framework("jest", "jest", (_NAMED_SO, _IN_TESTS), frozenset({"-c", "--config", "--rootDir", "--env", "--preset", "--selectProjects", "-w", "--maxWorkers"}))
+VITEST = Framework("vitest", "vitest", (_NAMED_SO,), frozenset({"-c", "--config", "-r", "--root", "--dir", "--project", "--environment", "--pool", "--reporter", "--exclude", "--testTimeout", "--maxWorkers"}))
+_JESTS = {"-c", "--config", "--rootDir", "--env", "--preset", "--selectProjects", "-w", "--maxWorkers", "--testMatch", "--testRegex", "--testEnvironment"}
+_JESTS |= {"--testPathPattern", "--testPathPatterns", "--testPathIgnorePatterns", "--testTimeout", "--setupFilesAfterEnv", "--coverageProvider", "--cacheDirectory"}
+JEST = Framework("jest", "jest", (_NAMED_SO, _IN_TESTS), frozenset(_JESTS))
 REACT = replace(JEST, name="react-scripts", package="react-scripts")  # jest behind `react-scripts test`, which takes its options
 NODE = Framework("node", "", (_NODES,), frozenset({"--import", "-r", "--require", "--loader", "--experimental-loader", "-C", "--conditions"}))
 

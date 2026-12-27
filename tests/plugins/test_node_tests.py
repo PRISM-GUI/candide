@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from candide.plugins.node_project import lacks_packages, packages_in, project_of, runs_the_tests_of_others, words_run
+from candide.plugins.node_project import lacks_packages, packages_in, project_of, runs_the_tests_of_others, variables_of, words_run
 from candide.plugins.node_tests import (
     JEST, NODE, REACT, VITEST, as_node, command_of, framework_of, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
 )
@@ -166,3 +166,20 @@ def test_where_the_packages_of_one_below_are(tmp_path):
 ])
 def test_a_script_that_has_other_packages_run_theirs(script, others):
     assert runs_the_tests_of_others(_project(script)) is others
+
+
+@pytest.mark.parametrize("script, given", [
+    ("NODE_OPTIONS=--experimental-vm-modules jest", {"NODE_OPTIONS": "--experimental-vm-modules"}),
+    ("npx cross-env TZ=UTC NODE_ENV=test vitest run", {"TZ": "UTC", "NODE_ENV": "test"}),
+    ('NODE_OPTIONS="$NODE_OPTIONS --a ${NOT_THERE}b" jest', {"NODE_OPTIONS": "--mine --a b"}),
+    ("tsc && npm run unit", {}),
+    ("jest --config=a.js", {}),
+])
+def test_the_variables_a_script_gives_its_tests(monkeypatch, script, given):
+    monkeypatch.setenv("NODE_OPTIONS", "--mine")
+    assert variables_of(_project(script, unit="vitest"), "test") == given
+
+
+def test_an_option_of_jest_keeps_its_value():
+    words = words_run(_project("jest --testMatch '**/m.test.mjs' --testTimeout 5000 a.test.js"), "test")
+    assert JEST.options_in(words) == ["--testMatch", "**/m.test.mjs", "--testTimeout", "5000"] and JEST.files_in(words) == ["a.test.js"]

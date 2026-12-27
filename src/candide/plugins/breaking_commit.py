@@ -20,6 +20,7 @@ from candide.core.runner import RunHandle
 from candide.core.syntax_download import default_folder
 from candide.core.trust import Trust
 from candide.plugins.breaking_build import CMakeTrier, MesonTrier
+from candide.plugins.breaking_node import NodeTrier
 from candide.plugins.breaking_pytest import PytestTrier
 from candide.plugins.breaking_toolchain import CargoTrier, GoTrier
 from candide.plugins.git import Git
@@ -33,7 +34,7 @@ _NO_TRUST = "Trying older commits runs their code: trust the folder first"
 _STOPPED = "Stopped"
 _BUSY = "It looks for the commit that broke another test: stop that first"
 _ANSWERS = {True: "passes", False: "fails", None: "does not tell"}
-_TOOLCHAIN_TRIERS = {"cargo": CargoTrier, "go": GoTrier}  # one tool runs their tests itself, as the project's plugin has it
+_TOOLCHAIN_TRIERS = {"cargo": CargoTrier, "go": GoTrier, "node": NodeTrier}  # one tool runs their tests itself, as the project's plugin has it
 _LONG = 600.0  # seconds a copy or a checkout may take
 _FOLDER = "candide-commits-"
 _LEFT_AFTER = 2 * 24 * 3600.0  # seconds: a folder of a search that old is of a Candide that was killed
@@ -77,9 +78,9 @@ class BreakingCommitPlugin:
         return self._found
 
     def find(self, name: str) -> str:
-        """Which commit broke the test `name`: one of Meson's or CMake's, of the active build folder, one of Cargo's or Go's, else
-        pytest's (`file.py::test`, or a file). It is run on the commits before, in a copy of the repository, so that neither the
-        user's files nor `.git` are touched."""
+        """Which commit broke the test `name`: one of Meson's or CMake's, of the active build folder, one of Cargo's, Go's or
+        Node's, else pytest's (`file.py::test`, or a file). It is run on the commits before, in a copy of the repository, so
+        that neither the user's files nor `.git` are touched."""
         if not Trust().trusts(self._root):
             return _NO_TRUST
         refuse_option(name)
