@@ -186,6 +186,7 @@ _PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
 _MAX_LAYOUT_BYTES = 1_000_000
 _MAX_LIBRARY_BYTES = 20_000_000
 _FACTS_AT_ONCE = 200  # files whose new problems and coverage are shown in one go
+NEWS_SECONDS = 20.0  # what a language server had to say stays in the status bar
 _STOP_SECONDS = 5  # for a busy window to say whether it would lose something
 _LAYOUT_VERSION = 7  # 7: the Agents panel on the right; 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
 # The panel standing in for the open files while none is open; each file is a panel of its own.
@@ -570,7 +571,9 @@ class _Window(prism.Model):
         self._facts_waiting: dict[str, None] = {}  # files with new facts, in the order they came
         self._facts_lock = threading.Lock()
         self._unsubscribers.append(core.facts.observe(self._facts_changed, kinds=("diagnostic", coverage_model.KIND)))
+        self._news_leaves = threading.Timer(0, lambda: None)
         self._unsubscribers.append(core.observe_status(self._server_status))
+        self._unsubscribers.append(lambda: self._news_leaves.cancel())
         self._unsubscribers.append(core.output.observe(self._consoles.output_arrived, past=self._consoles.show_past))
         self._unsubscribers.append(
             core.workspace.observe_model(self._build_folder_changed)
@@ -3012,7 +3015,12 @@ class _Window(prism.Model):
         self.status_events.send(message)
 
     def _apply_status(self, message: str) -> None:
+        """News, that goes by itself: what is still wrong is in Set Up Tools."""
         self.server.value = message
+        self._news_leaves.cancel()
+        self._news_leaves = threading.Timer(NEWS_SECONDS, lambda: self._post(lambda: setattr(self.server, "value", "")))
+        self._news_leaves.daemon = True
+        self._news_leaves.start()
 
     def _unsaved_changed(self, path: str) -> None:
         self._kept_edits.changed(path)

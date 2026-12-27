@@ -1737,6 +1737,20 @@ def _fake_install(monkeypatch, failure=None, gate=None):
     return calls
 
 
+def test_the_news_of_a_server_leaves_by_itself(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.app.NEWS_SECONDS", 0.6)
+    window = _window_with_commands(tmp_path, lambda commands: None)
+    try:
+        with prism.headless(window, timeout=10) as app:
+            window.core.set_status("gopls not found")
+            app.wait_until(lambda: window.server.value == "gopls not found", 5)
+            window.core.set_status("Python: ty")
+            app.wait_until(lambda: window.server.value == "Python: ty", 5)
+            app.wait_until(lambda: window.server.value == "", 5)
+    finally:
+        window.close()
+
+
 def test_picking_a_missing_server_installs_it_and_switches(tmp_path, monkeypatch):
     _fake_install(monkeypatch)
     window = _window_with_commands(tmp_path, lambda commands: None)

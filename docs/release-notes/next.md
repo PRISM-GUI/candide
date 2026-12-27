@@ -117,6 +117,7 @@ Not released yet. It needs prism-gui 0.1.18.
   the old name: rust-analyzer leaves out what is in `println!`, and what names a file that went to another folder.
 - **Go's race detector**: "Run > Find Memory Errors…" runs a Go project's tests with `go test -race`, and each race is a problem on your line, with what the other goroutine did and where each was started.
 - Trends: the tests run with memory or data race checks are no longer counted as ordinary runs, which looked like a sudden slowness.
+- What a language server has to say ("gopls not found") leaves the status bar after 20 seconds: it stayed there for ever, also once it was no longer true.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).
