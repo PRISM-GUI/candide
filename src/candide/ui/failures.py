@@ -14,10 +14,10 @@ import prism
 from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
 from candide.core.files import read_regular
-from candide.core.missing_library import command_for, missing_library, named_in
+from candide.core.missing_library import command_for, missing_library, named_in, placed_in
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
-from candide.core.workspace import is_network_path
+from candide.core.workspace import is_network_path, is_vendored
 from candide.plugins.configure_messages import says_where
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
 from candide.plugins.meson_jobs import NOT_INSTALLED
@@ -142,7 +142,7 @@ class FailureSide:
         self._old = fails_in(map(strip_ansi, lines), self.w._wraps.there()) if of_meson else None
         self.w.fl_build_old.value = self._old is not None
         no_compiler = library is not None and library.kind == "compiler"
-        self._names_it = named_in(command, library.name, self._read) if no_compiler else ""
+        self._names_it = self._naming(command, library.name) if no_compiler else ""
         self.w.fl_build_named.value = bool(self._names_it)
         if self._names_it:
             self.w.fl_build_file.text = f"Open {pathlib.PurePath(self._names_it).name}"
@@ -154,6 +154,11 @@ class FailureSide:
         if library:
             return f"{library.name} is not found: {self._gets or ('install it' if library.kind == 'program' else 'install its development files')}"
         return f"The build failed in {self._old.name} {self._old.version}, a library in subprojects/: a newer one may compile" if self._old else ""
+
+    def _naming(self, command: str, compiler: str) -> str:
+        """The file that says which compiler this is: the one given to the command, else one of the project's own."""
+        own = (path for path in self.w.core.workspace.files() if not is_vendored(path))
+        return named_in(command, compiler, self._read) or placed_in(own, compiler, self._read)
 
     def _read(self, path: str) -> str | None:
         """A machine file that the user gave, of the project or not."""

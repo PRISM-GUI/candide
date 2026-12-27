@@ -290,3 +290,9 @@ def test_what_the_compiler_says_of_its_command_is_told_once(tmp_path):
 def test_another_program_that_fails_is_no_compiler(tmp_path):
     lines = ["cc -o a.o -c ../a.c", "tar: error: no such file", "make: error: x"]
     assert diagnostics(lines, tmp_path / "build", tmp_path) == []
+
+
+def test_a_file_that_several_programs_compile_says_each_thing_once():
+    warning = ["../src/a.c:3:5: warning: unused variable 'x' [-Wunused-variable]", "../src/a.c:3:9: note: here"]
+    found = diagnostics([*warning, "../src/a.c:4:5: warning: unused variable 'x' [-Wunused-variable]", *warning], pathlib.Path("/p/b"), pathlib.Path("/p"))
+    assert [(fact.location.range.start.line, len(fact.data["notes"])) for fact in found] == [(2, 1), (3, 0)]

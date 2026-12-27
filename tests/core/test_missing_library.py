@@ -1,6 +1,6 @@
 import pytest
 
-from candide.core.missing_library import Missing, command_for, missing_library, named_in
+from candide.core.missing_library import Missing, command_for, missing_library, named_in, placed_in
 
 MESON = ["Run-time dependency fmt found: NO (tried pkg-config and cmake)", "", '\x1b[31mmeson.build:9:9: ERROR: Dependency "fmt" not found (tried pkg-config and cmake)\x1b[0m']
 CMAKE = """CMake Error at CMakeLists.txt:3 (find_package):
@@ -119,3 +119,14 @@ def test_the_part_of_qt_that_is_not_there_comes_from_its_package(manager, comman
 def test_no_package_adds_a_part_to_the_qt_of_its_own_installer():
     library = missing_library(_QT.format("/home/me/Qt/6.12.0/gcc_64/lib").splitlines())
     assert library.lacking_in == "/home/me/Qt/6.12.0/gcc_64" and command_for(library, "dnf") is None
+
+
+def test_a_program_that_goes_by_several_names_is_offered_by_the_first():
+    library = missing_library(["meson.build:6:6: ERROR: Program 'moc-qt5 moc' not found or not executable"])
+    assert library == Missing("moc-qt5", "program") and command_for(library, "dnf") == "sudo dnf install /usr/bin/moc-qt5"
+
+
+def test_the_file_of_the_project_that_says_a_folder_that_is_not_there():
+    texts = {"src/a.c": "/path/to/toolchain", "CMakeLists.txt": "# /path", "cmake/arm.cmake": "set(TOOLCHAIN_DIR /path/to/toolchain)\nset(BIN ${TOOLCHAIN_DIR}/bin)"}
+    assert placed_in(texts, "/path/to/toolchain/bin/arm-none-eabi-as", texts.get) == "cmake/arm.cmake"
+    assert placed_in(texts, "arm-none-eabi-as", texts.get) == placed_in(texts, "/path/gcc", texts.get) == ""

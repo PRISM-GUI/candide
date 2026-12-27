@@ -120,7 +120,7 @@ def diagnostics(
         _add_notes(fact, led_to)
         facts.append(_where_it_comes_from(fact, led_to))
         told = True
-    return [*facts, *command_facts(lines, build_folder, root, SOURCE), *link_facts(lines, build_folder, root, SOURCE)]
+    return [*_each_once(facts), *command_facts(lines, build_folder, root, SOURCE), *link_facts(lines, build_folder, root, SOURCE)]
 
 
 @dataclass(frozen=True)
@@ -132,6 +132,14 @@ class Note:
 
     def __str__(self) -> str:
         return f"{self.path}:{self.line + 1}:{self.column + 1}: {self.said}" if self.path else self.said
+
+
+def _each_once(facts: list[Fact]) -> list[Fact]:
+    """A file that several programs compile, or a header, says the same each time."""
+    first: dict[tuple, Fact] = {}
+    for fact in facts:
+        first.setdefault((fact.location, fact.data["severity"], fact.message), fact)
+    return list(first.values())
 
 
 def _add_notes(fact: Fact, notes: Iterable[Note]) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+import pathlib
 import re
 import shlex
 from collections.abc import Callable, Iterable
@@ -20,7 +22,7 @@ _SAID = (
     ("pkgconfig", re.compile(r"The following required packages were not found: - (\S+)")),
     ("compiler", re.compile(r"ERROR: Unknown compiler\(s\): \[\['([^']+)'\]\]")),
     ("compiler", re.compile(r"The CMAKE_\w+_COMPILER: (\S[^:]*?) is not a full path (?:to an existing compiler tool|and was not found)")),
-    ("program", re.compile(r"ERROR: Program '([^']+)' not found")),
+    ("program", re.compile(r"ERROR: Program '([^' ]+)[^']*' not found")),
     ("program", re.compile(r"Could not find \S+ using the following names: ([^\s,]+)")),
     ("static", re.compile(r"ERROR: \S+ static library '([^']+)' not found")),
     ("library", re.compile(r"ERROR: \S+ (?:shared (?:or static )?)?library '([^']+)' not found")),
@@ -105,6 +107,8 @@ _QT_LACKS = re.compile(r'Failed to find (?:required )?Qt component "\w+"\. Expec
 _OF_A_MANAGER = ("/usr", "/opt/homebrew", "/opt/local")  # the prefixes whose Qt comes from packages: another is Qt's own installer's
 
 
+_SAYS_TOOLS = re.compile(r"\.cmake$|(?:^|/)CMakeLists\.txt$|\.ini$")
+_MOST_FILES = 200
 _GIVEN = re.compile(r"(?:--(?:cross|native)-file=|-DCMAKE_TOOLCHAIN_FILE=)(.+)")
 
 
@@ -171,6 +175,13 @@ def named_in(command: str, compiler: str, read: Callable[[str], str | None]) -> 
         return ""
     family = last.rpartition("-")[0] or last  # the file may put the name together: a prefix, then -gcc
     return next((path for path in given if family in (read(path) or "")), "")
+
+
+def placed_in(files: Iterable[str], compiler: str, read: Callable[[str], str | None]) -> str:
+    """The build file of the project that says the folder in which the compiler is not: a toolchain file that waits for this computer's."""
+    folders = [str(folder) for folder in pathlib.PurePath(compiler).parents if len(folder.parts) > 2 and folder.parts[1] != "usr"]  # /usr/bin says nothing
+    asked = [(path, read(path) or "") for path in itertools.islice(filter(_SAYS_TOOLS.search, files), _MOST_FILES)]
+    return next((path for folder in folders for path, text in asked if folder in text), "")
 
 
 def _qt_packages(library: Missing, manager: str) -> list[str]:
