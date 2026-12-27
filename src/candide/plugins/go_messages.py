@@ -86,7 +86,7 @@ class GoMessages:
             elif found and line.startswith("\t"):
                 found[-1].data["notes"].append(line.strip())
         races = races_of(self._outside, functools.partial(own_place, folder=self._folder, root=self._root))
-        return found + [_error(path, line, said, notes) for (path, line), said, notes in races]
+        return found + [error_at(place, said, notes) for place, said, notes in races]
 
     def _problem(self, match: re.Match, sources: CompiledSources) -> Fact:
         path = shown(resolve(match["file"], self._folder), self._root)
@@ -95,6 +95,7 @@ class GoMessages:
         return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, match["message"], data={"severity": self._severity, "notes": [], "column": column})
 
 
-def _error(path: str, line: int, said: str, notes: list[str]) -> Fact:
-    at = Position(line, 0)
-    return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, said, data={"severity": "error", "notes": notes})
+def error_at(place: tuple[str, int], said: str, notes: list[str]) -> Fact:
+    """What was found as the program ran: a line (from 0) of the project."""
+    at = Position(place[1], 0)
+    return Fact("diagnostic", Location(place[0], Range(at, at)), SOURCE, None, said, data={"severity": "error", "notes": notes})

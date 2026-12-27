@@ -1,5 +1,6 @@
 """A small Rust project: a library, two programs, an example, tests that pass and fail; and a wait for cargo to be asked about it."""
 
+import os
 import shutil
 import subprocess
 import time
@@ -64,7 +65,16 @@ def _runs():
     return shutil.which("cargo") is not None and subprocess.run(["cargo", "--version"], capture_output=True).returncode == 0
 
 
+def _has_miri() -> bool:
+    """Miri is a component of a nightly toolchain; asked with RUSTUP_AUTO_INSTALL=0, which downloads nothing."""
+    if not _runs() or shutil.which("rustup") is None:
+        return False
+    asked = ["rustup", "which", "--toolchain", "nightly", "cargo-miri"]
+    return subprocess.run(asked, capture_output=True, env={**os.environ, "RUSTUP_AUTO_INSTALL": "0"}).returncode == 0
+
+
 needs_cargo = pytest.mark.skipif(not _runs(), reason="needs cargo")
+needs_miri = pytest.mark.skipif(not _has_miri(), reason="needs Miri, in a nightly toolchain")
 
 
 def gdb_works() -> bool:

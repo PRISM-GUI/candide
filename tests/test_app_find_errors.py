@@ -83,6 +83,35 @@ def test_a_go_project_watches_its_tests_for_races(go_window, monkeypatch):
         assert window._quick.choices is None
 
 
+@pytest.fixture
+def cargo_window(tmp_path, monkeypatch):
+    (tmp_path / "Cargo.toml").write_text("[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/lib.rs").write_text("pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    monkeypatch.setattr(window, "_executables", lambda: [])
+    yield window
+    window.close()
+
+
+def test_a_rust_project_runs_its_tests_in_miri(cargo_window, monkeypatch):
+    window, ran = cargo_window, []
+
+    def run(command, /, worker=None, **given):
+        ran.append((command, *given.values()))
+        done = concurrent.futures.Future()
+        done.set_result("done")
+        return done
+
+    monkeypatch.setattr(window, "_run_command", run)
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: window._menu_bar.needs()["find_errors"], 10)
+        _on_logic_thread(window, app, lambda: window._run_chosen("Find Memory Errors\u2026"))
+        app.wait_until(lambda: ran == [("cargo.find_errors",)], 10)
+        assert window._quick.choices is None
+
+
 def test_a_folder_that_is_not_trusted_is_asked_about_first(window, monkeypatch, tmp_path):
     asked = []
     Trust().distrust(tmp_path)

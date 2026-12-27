@@ -13,6 +13,7 @@ from urllib.request import url2pathname
 from candide.core.ansi import strip_ansi
 from candide.core.memory_reports import placed, reports
 from candide.core.workspace import is_library, names_a_project_file
+from candide.plugins import miri
 from candide.plugins.build_model import TestResult
 from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.go_races import races_of
@@ -57,12 +58,18 @@ def failing_place(output: str, folder: pathlib.Path, root: pathlib.Path) -> tupl
 
 
 def broken_memory(output: str, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str, list[str]]]:
-    """What the sanitizers, valgrind or go's race detector said of the program, with notes."""
+    """What the sanitizers, valgrind, Miri or go's race detector said of the program, with notes."""
     lines = [strip_ansi(line) for line in output.splitlines()]
+    if _is_miri(output):
+        return [(found.place, found.said, found.notes) for found in miri.errors_of(lines, functools.partial(own_place, folder=folder, root=root))]
     place_of = functools.partial(own_place, folder=folder, root=root)
     if "Sanitizer" not in output and "runtime error: " not in output and "==" not in output:
         return []
     return placed(lines, place_of) + races_of(lines, place_of)
+
+
+def _is_miri(output: str) -> bool:
+    return f"error: {miri.BEHAVIOUR}" in output or f"error: {miri.LEAKED}" in output
 
 
 def every_failure(result: TestResult, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str, list[str]]]:
@@ -85,6 +92,8 @@ def _every_failure(result: TestResult, folder: pathlib.Path, root: pathlib.Path)
 def what_failed(output: str) -> str:
     """The failure in a line; "" of what no framework listed here wrote."""
     lines = _lines(output)
+    if _is_miri(output) and (found := miri.errors_of(lines, lambda file, line: (file, line))):
+        return found[0].said
     if "Sanitizer" in output and (broken := reports(lines)):
         return broken[0].said
     found = next(((at, match) for at, line in enumerate(lines) if (match := _place_in(line.strip()))), None)

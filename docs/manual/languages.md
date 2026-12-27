@@ -65,6 +65,9 @@ install them when they are missing.
 "Build > Check the Code" runs clippy: what it says is in Problems, and stays there when you build. rust-analyzer reads the code with the
 features chosen in the Cargo panel.
 
+"Run > Find Memory Errors…" runs the tests in [Miri](https://github.com/rust-lang/miri), Rust's interpreter: see
+[Tests and runs](tests-and-runs.md).
+
 Cargo runs programs that a project brings (build scripts, macros). In a folder you do not trust nothing of it runs, not even to list what the
 project builds.
 

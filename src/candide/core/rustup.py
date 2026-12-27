@@ -8,13 +8,19 @@ import pathlib
 import subprocess
 
 _SECONDS = 10
+INSTALL_MIRI = "rustup toolchain install nightly --component miri --component rust-src"
+
+
+def beside(program: str) -> pathlib.Path:
+    """rustup, which is put beside cargo, rustfmt and rust-analyzer."""
+    path = pathlib.Path(program)
+    return path.with_name("rustup" + path.suffix)
 
 
 def is_proxy(program: str) -> bool:
     path = pathlib.Path(program)
-    rustup = path.with_name("rustup" + path.suffix)
     try:
-        return path.stem != "rustup" and rustup.samefile(path)
+        return path.stem != "rustup" and beside(program).samefile(path)
     except OSError:
         return False
 

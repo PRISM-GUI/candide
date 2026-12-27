@@ -106,7 +106,7 @@ class MenuBar:
             "targets": w._meson.system in COMPILED,
             "programs": w._meson.system in WITH_TARGETS,
             "of_c": w._meson.system in OF_C,
-            "find_errors": w._meson.system in (*OF_C, "go"),
+            "find_errors": w._meson.system in (*OF_C, "go", "cargo"),
             "checks": w._meson.system in CHECKED,
             "wipes": w._meson.system in WIPED,
             "boards": w._meson.system in ("arduino", "platformio", "fpga"),

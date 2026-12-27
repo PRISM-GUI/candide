@@ -33,7 +33,10 @@ HINTS = {
         "Configure, build and test with these, not by running cmake or ctest yourself: the results show in the "
         "user's Build panel."
     ),
-    "cargo": "Build and test with these, not by running cargo yourself: the results show in the user's Build panel.",
+    "cargo": (
+        "Build and test with these, not by running cargo yourself: the results show in the user's Build panel. "
+        "cargo.find_errors runs the tests in Miri, which finds undefined behaviour, data races and leaks."
+    ),
     "go": (
         "Build, vet and test with these, not by running go yourself: the results show in the user's Build panel. "
         "go.find_races runs the tests with go's detector of races between goroutines."

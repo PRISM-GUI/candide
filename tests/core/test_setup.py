@@ -164,6 +164,19 @@ def test_a_cargo_project_needs_cargo(machine):
     assert _found(build="cargo")["Cargo"].needed and "Cargo" not in _found(build="meson")
 
 
+def test_miri_is_offered_where_rustup_can_install_it(machine, monkeypatch, tmp_path):
+    monkeypatch.setattr(setup, "find", lambda name, **_how: f"/bin/{name}" if name == "cargo" else None)
+    monkeypatch.setattr(setup.rustup, "beside", lambda _program: tmp_path / "rustup")
+    assert "Miri" not in _found(build="cargo")  # a distribution's Rust has no nightly
+    (tmp_path / "rustup").write_text("")
+    asked = []
+    monkeypatch.setattr(setup, "_output", lambda argv, **how: asked.append((argv[1:], how)) or "")
+    miri = _found(build="cargo")["Miri"]
+    assert miri.missing and not miri.needed and miri.fix.command.startswith("rustup toolchain install nightly")
+    [how] = [how for argv, how in asked if "cargo-miri" in argv]
+    assert how["at_home"] and how["env"]["RUSTUP_AUTO_INSTALL"] == "0"  # asking installs nothing
+
+
 @pytest.mark.parametrize(("toolchain", "command"), [("toolchains/stable", "rustup component add rust-src"), ("usr", "sudo dnf install rust-src")])
 def test_a_rust_without_its_sources_is_told(machine, monkeypatch, tmp_path, toolchain, command):
     sysroot, folders = tmp_path / toolchain, []

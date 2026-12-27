@@ -9,12 +9,61 @@ import pytest
 from candide.core import debug_adapters
 from candide.core.build_system import build_system
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
+from candide.plugins import cargo
+from candide.plugins.cargo import CargoPlugin
 from candide.plugins.toolchain import ToolError
 from candide.plugins.debug import DebugPlugin
-from tests_helpers_cargo import FILES, LIB, MANIFEST, looked_at, make_project, needs_cargo
+from tests_helpers_cargo import FILES, LIB, MANIFEST, looked_at, make_project, needs_cargo, needs_miri
 
 WRITTEN = ["src/lib.rs::geo::tests::in_geo", "src/lib.rs::tests::adds", "src/lib.rs::tests::fails", "src/lib.rs::tests::later", "tests/whole.rs::adds"]
 EXAMPLE = "src/lib.rs::doc::add (line 3)"
+
+# A library whose second test reads past the end of what it allocated: Miri stops the whole program there.
+MIRI_LIB = '''\
+/// ```
+/// assert_eq!(demo::add(1, 1), 2);
+/// ```
+pub fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+
+pub fn past(n: usize) -> u8 {
+    let block = vec![0u8; n];
+    unsafe { *block.as_ptr().add(block.len()) }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_fine() {
+        assert_eq!(super::add(1, 1), 2);
+    }
+
+    #[test]
+    fn b_reads_past() {
+        assert_eq!(super::past(2), 0);
+    }
+
+    #[test]
+    fn c_later() {
+        assert_eq!(super::add(2, 2), 4);
+    }
+}
+'''
+
+
+def _a_miri_project(root):
+    """A library only: a program would be another crate whose tests Miri runs too."""
+    (root / "src").mkdir()
+    (root / "Cargo.toml").write_text(MANIFEST)
+    (root / "src/lib.rs").write_text(MIRI_LIB)
+    Trust().trust(root)
+    return root
+
+
+def _runs_kept(core):
+    return core.facts.query("select count(*) as n from runs where source = 'meson.test'")[0]["n"]
 
 
 @pytest.fixture
@@ -333,3 +382,37 @@ def test_the_lines_its_tests_run(opened, tmp_path):
     assert EXAMPLE in core.commands.run("cargo.tests") and whole.failed_tests == ("src/lib.rs::tests::fails",)
     [after] = [fact.data for fact in core.facts.all("coverage") if fact.location.path == "src/lib.rs"]
     assert len(after["missed"]) < len(lines["missed"])
+
+
+@needs_cargo
+def test_miri_that_is_not_there_says_what_to_type(opened, tmp_path, monkeypatch):
+    core = opened(_a_miri_project(tmp_path))
+    looked_at(core)
+    beside = tmp_path / "bin/rustup"
+    monkeypatch.setattr(cargo.rustup, "beside", lambda _program: beside)
+    with pytest.raises(ToolError, match="rustup.rs"):
+        core.commands.run("cargo.find_errors")
+    beside.parent.mkdir()
+    beside.write_text("")
+    asked = []
+    monkeypatch.setattr(CargoPlugin, "_answered", lambda _self, argv, env, folder=None: asked.append((argv[1:], env)) or (1, []))
+    with pytest.raises(ToolError, match="rustup toolchain install nightly --component miri --component rust-src"):
+        core.commands.run("cargo.find_errors")
+    assert asked == [(["which", "--toolchain", "nightly", "cargo-miri"], {"RUSTUP_AUTO_INSTALL": "0"})]
+
+
+@needs_miri
+def test_the_tests_run_in_miri_until_none_stops(opened, tmp_path):
+    core = opened(_a_miri_project(tmp_path))
+    looked_at(core)
+    said = core.commands.run("cargo.find_errors")
+    stopped = "src/lib.rs::tests::b_reads_past"
+    results = {result.name: result for result in core.commands.run("cargo.model").results}
+    assert said.failed_tests == (stopped,) and said.command == "cargo +nightly miri test"
+    assert "at or beyond the end of the allocation" in results[stopped].message
+    assert {name: result.result for name, result in results.items() if name != stopped} == {
+        "src/lib.rs::tests::a_fine": "OK", "src/lib.rs::tests::c_later": "OK", "src/lib.rs::doc::add (line 1)": "OK",
+    }
+    assert _runs_kept(core) == 0  # a time under Miri compares with nothing
+    line = MIRI_LIB.splitlines().index("    unsafe { *block.as_ptr().add(block.len()) }")
+    assert [(fact.location.path, fact.location.range.start.line) for fact in core.facts.all("diagnostic") if "allocation" in fact.message] == [("src/lib.rs", line)]

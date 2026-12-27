@@ -11,7 +11,7 @@ _KEPT_CLOSED = 50
 _READERS = frozenset(
     {
         "run.file", "run.target", "run.own", "run.again", "run.find_errors", "run.find_test_errors", "tests.run", "tests.run_failed",
-        "tests.find", "go.find_races",
+        "tests.find", "go.find_races", "cargo.find_errors",
         "debug.file", "debug.target", "debug.test", "debug.build_test", "debug.restart",
         "run.profile_file", "run.profile_target", "run.profile_test", "run.profile_build_test", "run.profile_compiling", "run.sizes",
         "run.window_picture", "run.time",

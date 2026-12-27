@@ -12,7 +12,7 @@ import sys
 from collections.abc import Collection
 from dataclasses import dataclass, replace
 
-from candide.core import debug_adapters, rust_coverage, server_choice
+from candide.core import debug_adapters, rust_coverage, rustup, server_choice
 from candide.core.agents import AgentMissing, AgentSpec, load_agents, logged_in, resolve_command
 from candide.core.languages import Language, Server
 from candide.core.programs import find
@@ -225,6 +225,7 @@ def checks(
     if build == "cargo":
         asked.append(program("cargo", "Cargo", "Builds this project", found=find("cargo"), needed=True))
         asked.append(_rust_coverage(manager))
+        asked += _miri(find("cargo"))
         asked += _rust_sources(manager, project if trusted else None, needed=any(server_choice.installed(server_choice.chosen(each)) for each in languages if each.name == "rust"))
     if build == "go":
         asked.append(program("go", "Go", "Builds this project", found=find("go"), needed=True))
@@ -304,6 +305,15 @@ def _rust_coverage(manager: str | None) -> Check:
             return Check(title, why, fix=fix, problem="LLVM's tools are not installed")
         case found:
             return Check(title, why, found.program)
+
+
+def _miri(cargo: str | None) -> list[Check]:
+    """Only a nightly toolchain has it, and only rustup installs one."""
+    title, why = "Miri", "Finds memory errors and data races in Rust: Run > Find Memory Errors…"
+    if not cargo or not rustup.beside(cargo).is_file():
+        return []
+    found = _output([str(rustup.beside(cargo)), "which", "--toolchain", "nightly", "cargo-miri"], at_home=True, env={**os.environ, "RUSTUP_AUTO_INSTALL": "0"})
+    return [Check(title, why, found, fix=Typed(rustup.INSTALL_MIRI), problem="it comes with a nightly toolchain")]
 
 
 def _rust_sources(manager: str | None, project: pathlib.Path | None, needed: bool) -> list[Check]:

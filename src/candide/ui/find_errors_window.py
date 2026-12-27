@@ -1,5 +1,6 @@
 """Run > Find Memory Errors: the tests built with the compiler's checks, in a build folder of their own, a Go project's tests with
-go's own detector of races, or one program under valgrind. What they find is in Problems. Held by the window, `w`. UI thread."""
+go's own detector of races, a Rust project's in Miri, or one program under valgrind. What they find is in Problems. Held by the
+window, `w`. UI thread."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from candide.ui.offers import Offer
 _BACK = "back from the checks"
 _MEMORY = "All tests: memory errors, leaks, undefined behaviour"
 _THREADS = "All tests: data races between threads"
+_FOUND_BY_ITS_OWN_TOOL = {"go": "go.find_races", "cargo": "cargo.find_errors"}  # there is nothing to choose
 
 
 class FindErrorsSide:
@@ -23,8 +25,8 @@ class FindErrorsSide:
         self.w = window
 
     def choose(self) -> None:
-        if self.w._meson.system == "go":  # there is nothing to choose
-            self._watch("go.find_races")
+        if (command := _FOUND_BY_ITS_OWN_TOOL.get(self.w._meson.system)) is not None:
+            self._watch(command)
             return
         if not self.w._meson.has_folder(self.choose):
             return

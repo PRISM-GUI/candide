@@ -45,7 +45,8 @@ Once the tests are listed, a saved test file is looked at again by itself, in a 
 
 ## Memory errors, leaks and data races
 
-"Run > Find Memory Errors…" is for C and C++ programs that Meson or CMake builds, and for Go projects. For C and C++ it asks what to watch:
+"Run > Find Memory Errors…" is for C and C++ programs that Meson or CMake builds, for Go projects, whose own detector of races looks, and
+for Rust projects, which run in Miri. For C and C++ it asks what to watch:
 
 - **All tests, for memory errors.** They are built once more with the compiler's checks (AddressSanitizer and UndefinedBehaviorSanitizer), in
   a folder of their own, `build-memory`, with the options and compilers of your build folder. Memory used after it was freed, access outside a
@@ -58,6 +59,12 @@ Once the tests are listed, a saved test file is looked at again by itself, in a 
 In a Go project it runs all the tests with go's own detector (`go test -race`), which finds data races between goroutines. Each race is a problem
 on the line of your code, and the arrow beside it says what the other goroutine did and where each of them was started. It needs a C compiler:
 "File > Set Up Tools" says how to get one.
+
+In a Rust project it runs all the tests in Miri, Rust's interpreter, which finds undefined behaviour and data races between threads. Such a test
+fails on your line, with where the memory was allocated, freed or used before. Once every test passes it also says which memory was never freed.
+Miri stops the whole run at the first thing it finds, so Candide runs the tests again without those that have a result. A test that it
+cannot run, as one that calls a function of a C library, is skipped. Only a nightly toolchain has Miri: "File > Set Up Tools…"
+installs it. It is slow, and its times do not count in Trends.
 
 The new folder becomes the active one: "Build", "Run" and "Debug" use it too until you go back, which one line offers. A program that you run or
 a test that fails there says its errors in Problems in the same way, and so does any build folder of yours made with `b_sanitize` or `-fsanitize`.

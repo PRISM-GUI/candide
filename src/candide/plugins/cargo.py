@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import os
 import pathlib
@@ -10,12 +11,12 @@ import tempfile
 import time
 import tomllib
 
-from candide.core import programs, rust_coverage
+from candide.core import programs, rust_coverage, rustup
 from candide.core.ansi import OWN_COLOURS
 from candide.core.rust_coverage import Counter
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
-from candide.plugins.build_model import BuildModel, Option, ReadText, Target, Test
+from candide.plugins.build_model import BuildModel, Option, ReadText, Target, Test, TestResult
 from candide.plugins.cargo_messages import FORMAT, PROGRESS, Messages
 from candide.plugins.cargo_project import (
     DEFAULT, CargoProject, Crate, feature_flags, feature_names, on_by_default, own_harness, profile_flags, profiles_of, project_of,
@@ -25,6 +26,7 @@ from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.coverage_model import Counted, from_lcov
 from candide.plugins.gcov_coverage import CHANNEL as COVERAGE_CHANNEL
 from candide.plugins.meson_jobs import Finished, RunResult
+from candide.plugins.miri_rounds import MiriMessages, in_rounds
 from candide.plugins.toolchain import CHECK_SOURCE, ToolchainPlugin, ToolError, is_in
 
 _FILE = "Cargo.toml"
@@ -33,6 +35,8 @@ _PROFILE = "profile"
 _ENV = {"CARGO_TERM_COLOR": "always", "CARGO_TERM_PROGRESS_WHEN": "never"}
 _LOOKING_ENV = {"RUSTUP_AUTO_INSTALL": "0"}  # to look at a project downloads no toolchain
 _SUFFIX = ".exe" if os.name == "nt" else ""
+_MIRI = ("+nightly", "miri")  # only a nightly toolchain has it
+_MIRI_FLAGS = "-Zmiri-disable-isolation"  # without it a test may not read a file nor the clock
 _LACKS = {
     rust_coverage.PROGRAM: "no coverage: cargo-llvm-cov is not installed (File > Set Up Tools)",
     rust_coverage.TOOLS: "no coverage: Rust's llvm-tools are not installed (File > Set Up Tools)",
@@ -98,6 +102,7 @@ class CargoPlugin(ToolchainPlugin):
             "select": (self.select, True),
             "build_test": (self.build_test, True),
             "check": (self.check, True),
+            "find_errors": (self.find_errors, True),
             "wipe_rebuild": (self.wipe_rebuild, True),
             "configure": (self.configure, True),
         }
@@ -269,9 +274,9 @@ class CargoPlugin(ToolchainPlugin):
     def _built(self, argv_of, whole: bool) -> RunResult:
         return self._cargo_run(argv_of, whole=whole)[0]
 
-    def _cargo_run(self, argv_of, **how) -> tuple[RunResult, Finished | None]:
+    def _cargo_run(self, argv_of, messages=None, **how) -> tuple[RunResult, Finished | None]:
         env = {**PROGRESS, **(how.pop("env", None) or {})}
-        return self._run(argv_of, Messages(self._build.project.root, self._root), env=env, **how)
+        return self._run(argv_of, messages or Messages(self._build.project.root, self._root), env=env, **how)
 
     def check(self) -> RunResult:
         """Read the project with clippy, cargo's linter; what it says shows in Problems, beside what the build says."""
@@ -315,6 +320,48 @@ class CargoPlugin(ToolchainPlugin):
         if crate is None:
             raise ToolError(f"no test named {name!r}")
         return self._built(lambda folder: [self._cargo(), "test", "--no-run", *self._asked(folder, crate), FORMAT], False)
+
+    def find_errors(self) -> RunResult:
+        """Run all the tests in Miri, Rust's interpreter: it stops at undefined behaviour and at a data race between threads, and says what was
+        never freed. What it cannot run, as a function of a C library, is skipped."""
+        self._check_trusted()
+        miri = self._miri()
+        project = self._build.project
+        messages = MiriMessages(project.root, self._root)
+
+        def ran(crates: list[Crate], words: list[str]) -> tuple[RunResult, list[str]]:
+            argv_of = lambda folder: [*miri, "test", *self._asked(folder, *crates), *words]  # noqa: E731
+            result, finished = self._cargo_run(argv_of, messages, env={**_LOOKING_ENV, "MIRIFLAGS": f"{os.environ.get('MIRIFLAGS', '')} {_MIRI_FLAGS}".strip()})
+            return result, list(finished.lines) if finished is not None else []
+
+        results: list[TestResult] = []
+        said: list[RunResult] = []
+        for crate in [crate for crate in project.crates if crate.tested and crate.harness]:
+            read = functools.partial(results_of, id_of=lambda _program, crate=crate: self._id(crate), shown=self._printed)
+            found, runs = in_rounds(functools.partial(ran, [crate]), read, self._id(crate))
+            results, said = results + found, said + runs
+            if runs[-1].cancelled:
+                return runs[-1]
+        if any(crate.kind == "lib" for crate in project.crates):
+            result, lines = ran([], ["--doc", "--no-fail-fast"])
+            results, said = results + results_of(lines, self._crate_run_by, self._printed), [*said, result]
+            if result.cancelled:
+                return result
+        if not said:
+            raise ToolError("no test here that cargo runs itself")
+        ended = next((run.exit_code for run in said if run.exit_code), 0)  # the last run counts the problems of all
+        whole = dataclasses.replace(said[-1], command=" ".join(["cargo", *_MIRI, "test"]), exit_code=ended, seconds=sum(run.seconds for run in said))
+        return self._keep_results(tuple(results), [whole], all(crate.harness for crate in project.crates if crate.tested), watched=True)
+
+    def _miri(self) -> list[str]:
+        """What runs it; ToolError when it is not there, for `cargo +nightly` would download a toolchain."""
+        rustup_ = rustup.beside(self._cargo())
+        if not rustup_.is_file():
+            raise ToolError("Miri, which finds memory errors, comes with Rust's own installer: https://rustup.rs")
+        code, _said = self._answered([str(rustup_), "which", "--toolchain", "nightly", "cargo-miri"], _LOOKING_ENV)
+        if code != 0:
+            raise ToolError(f"Miri, which finds memory errors, is not installed: File > Set Up Tools installs it ({rustup.INSTALL_MIRI})")
+        return [self._cargo(), *_MIRI]
 
     def _test(self, names: list[str], coverage: bool = False) -> RunResult:
         chosen = self._known(names)
