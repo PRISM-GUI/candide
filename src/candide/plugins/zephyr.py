@@ -18,6 +18,7 @@ PATH = "ZEPHYR_BASE"  # the variable that names Zephyr itself
 SDK = "ZEPHYR_SDK_INSTALL_DIR"
 VARIANT = "ZEPHYR_TOOLCHAIN_VARIANT"
 GNUARMEMB = "gnuarmemb"
+NATIVE = "native_sim"  # the board that is this computer
 _TOOLCHAIN = "GNUARMEMB_TOOLCHAIN_PATH"
 _GCC = "arm-none-eabi-gcc"
 _WEST = "west"

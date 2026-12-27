@@ -24,6 +24,7 @@ from candide.plugins.cpp_lang import _arguments
 from candide.plugins.fpga_boards import BoardError
 from candide.plugins.mcu import _help
 from candide.plugins.mcu_boards import read_board
+from candide.plugins.run import executable_path
 from conftest import write_program
 from plugins.test_debug import FAKE, _paused, _status, _wait, with_fake_debugger
 from plugins.test_esp_idf import make_idf, make_python
@@ -487,6 +488,9 @@ if(NOT BOARD)
   message(FATAL_ERROR "BOARD is not set")
 endif()
 set(CACHED_BOARD ${BOARD} CACHE STRING "the board Zephyr builds for")
+if(BOARD MATCHES "^native_sim")
+  return()
+endif()
 set(CMAKE_SYSTEM_NAME Generic)
 foreach(language C CXX ASM)
   set(CMAKE_${language}_COMPILER_ID_RUN 1)
@@ -499,6 +503,12 @@ cmake_minimum_required(VERSION 3.20)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(blink C)
 file(WRITE ${CMAKE_BINARY_DIR}/main.c "int main(void) { return 0; }\n")
+if(BOARD MATCHES "^native_sim")
+  add_executable(zephyr_pre0 ${CMAKE_BINARY_DIR}/main.c)
+  set_target_properties(zephyr_pre0 PROPERTIES OUTPUT_NAME zephyr SUFFIX .elf RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/zephyr)
+  add_custom_target(native_runner_executable ALL COMMAND ${CMAKE_COMMAND} -E copy zephyr/zephyr.elf zephyr/zephyr.exe DEPENDS zephyr_pre0)
+  return()
+endif()
 add_executable(zephyr_final ${CMAKE_BINARY_DIR}/main.c)
 set_target_properties(zephyr_final PROPERTIES OUTPUT_NAME zephyr SUFFIX .elf RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/zephyr)
 """
@@ -598,6 +608,18 @@ def test_the_board_that_was_chosen_is_built_when_the_window_is_slow_to_take_its_
         assert result.exit_code == 0 and result.command.endswith(f"/{folder}"), (board, result)
     window.shutdown()
     monkeypatch.setattr(core, "_poster", None)
+    core.close()
+
+
+@pytest.mark.skipif(not shutil.which("cmake") or not shutil.which("cc"), reason="no CMake, or no compiler")
+def test_a_zephyr_program_for_this_computer_is_run_as_any_other(tmp_path, zephyr_base):
+    core = opened(make_application(tmp_path / "blink"), cmake)
+    made = core.commands.run("mcu.build_for", board="native_sim/native/64")
+    assert made.exit_code == 0, made
+    model = core.commands.run("cmake.model")
+    assert [target.name for target in model.targets if target.type == "executable"] == ["native_runner_executable"]
+    assert executable_path(model, "native_runner_executable").is_file()
+    assert core.board.now is None and core.firmware.chooses_board()  # nothing to load; another board can still be chosen
     core.close()
 
 

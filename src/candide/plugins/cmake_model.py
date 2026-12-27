@@ -42,6 +42,7 @@ _PYTHON = re.compile(r"^(_Python3?_EXECUTABLE|PYTHON_EXECUTABLE):\w+=(.*)$", re.
 FORGET_PYTHON = ("-U", "_Python*", "-U", "Python*_EXECUTABLE", "-U", "PYTHON_EXECUTABLE")  # CMake looks for one once, then keeps it
 _REPLY = pathlib.PurePath(".cmake/api/v1/reply")
 
+_NATIVE_ZEPHYR = "native_runner_executable"
 # In Meson's words, which the window and the run commands know.
 _TYPES = {
     "EXECUTABLE": "executable",
@@ -210,7 +211,17 @@ def _targets(folder: pathlib.Path, configuration: dict, places: _Places, read_te
                 sources=tuple(str(places.source / each["path"]) for each in said.get("sources", []) if not each.get("isGenerated")),
                 part=_part(made_in, places), uses=tuple(str(each.get("id", "")) for each in said.get("dependencies", [])),
             ))
-    return targets
+    return _of_zephyr(targets)
+
+
+def _of_zephyr(targets: list[Target]) -> list[Target]:
+    """Zephyr makes its program for this computer (its board `native_sim`) with a command of its own, from one that does not start."""
+    if not any(target.name == _NATIVE_ZEPHYR for target in targets):
+        return targets
+    return [
+        dataclasses.replace(target, type="executable", filenames=("zephyr/zephyr.exe",)) if target.name == _NATIVE_ZEPHYR else target
+        for target in targets if target.type != "executable"
+    ]
 
 
 def parts_installed(folder: pathlib.Path, read_text: ReadText) -> set[str]:

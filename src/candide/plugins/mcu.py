@@ -118,6 +118,9 @@ class McuPlugin:
             self._core.board.show(None)
             return
         self._core.firmware = self
+        if self._is_zephyr() and zephyr.board_of(self._cmake_cache()) == zephyr.NATIVE:  # run and debugged as any program
+            self._core.board.show(None)
+            return
         debugged = self._debugged()
         self._core.board.show(
             ProjectsBoard(
