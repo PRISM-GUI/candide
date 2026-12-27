@@ -130,7 +130,7 @@ class _Reporter:
         entries = getattr(getattr(longrepr, "reprtraceback", None), "reprentries", ())
         spots = [entry.reprfileloc for entry in entries if getattr(entry, "reprfileloc", None)]
         places = [self._place(spot.path, spot.lineno) for spot in [*spots, crash]]
-        return str(crash.message)[:_MAX_MESSAGE], places
+        return "\n".join([str(crash.message), *_modules_behind(longrepr)])[:_MAX_MESSAGE], places
 
     def _from_text(self, text):
         errors = [line[1:].strip() for line in text.splitlines() if line.startswith("E ")]
@@ -149,6 +149,13 @@ class _Reporter:
     def note(self, **record):
         """One record that is not about a test: what the project lacks, say."""
         self._write(**record)
+
+
+def _modules_behind(longrepr):
+    """The modules not found that the project's own words stand for: `raise RuntimeError("install the extra") from error`."""
+    chain = getattr(longrepr, "chain", ())
+    said = [str(crash.message) for _entries, crash, then in chain[:-1] if crash is not None and "direct cause" in str(then)]
+    return [each for each in said if "No module named" in each]
 
 
 def _matches(pattern, text):

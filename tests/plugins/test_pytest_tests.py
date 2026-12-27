@@ -250,6 +250,17 @@ def test_modules_that_are_not_installed_are_named(make):
     assert "Not installed" not in str(core.commands.run("tests.run", ids=["test_b.py::test_ok"]))
 
 
+@pytest.mark.parametrize("how", ["long", "short"])
+def test_a_module_that_the_projects_own_words_hide_is_named(make, how):
+    wrapped = "try:\n    import not_there\nexcept ImportError as e:\n    raise RuntimeError('Please install the extra') from e\n"
+    core = make({
+        "test_a.py": wrapped, "test_b.py": "def test_x():\n    " + wrapped.replace("\n", "\n    ").replace("not_there", "nor_there"),
+        "test_c.py": "def test_y():\n    try:\n        import optional_one\n    except ImportError:\n        assert 1 == 2\n", "pytest.ini": f"[pytest]\naddopts = --tb={how}\n",
+    })
+    answer = core.commands.run("tests.run")
+    assert {"not_there", "nor_there"} <= set(answer.not_found) and "optional_one" not in answer.not_found
+
+
 def test_a_file_that_ends_pytest_as_it_is_read_is_named(make):
     core = make({"test_a.py": "def test_x(): pass\n", "tools/test_probe.py": "import argparse\n\nparser = argparse.ArgumentParser()\nparser.add_argument('board')\nparser.parse_args([])\n"})
     assert core.commands.run("tests.find").problem == "pytest could not run: tools/test_probe.py stops it, at line 5 (SystemExit: 2)"
