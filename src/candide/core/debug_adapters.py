@@ -60,6 +60,12 @@ def refusal(language: Language) -> str:
     return f"{language.display_name}: {whys[0]}" if whys and all(whys) else ""
 
 
+def with_views(debugger: Debugger, launch: dict) -> dict:
+    """With what shows the types of the language, when its compiler brings it."""
+    views = rustup.lldb_views() if debugger.views == "rustc" else []
+    return {**launch, "initCommands": [*views, *launch.get("initCommands", [])]} if views else launch
+
+
 def first_available(language: Language) -> Debugger | None:
     return next((debugger for debugger in language.debuggers if resolve(debugger)), None)
 

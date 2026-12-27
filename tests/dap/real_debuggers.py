@@ -1,0 +1,38 @@
+"""A small program stopped in the real gdb or lldb."""
+
+import contextlib
+import shutil
+import subprocess
+
+import pytest
+
+from candide.core.breakpoints import Breakpoints
+from candide.core.debugger import DebugState
+from candide.dap.session import DebugSession
+from test_dap_session import wait_for
+
+_COMMANDS = {"gdb": ["gdb", "--quiet", "-nx", "--interpreter=dap"], "lldb": ["lldb-dap"]}
+_COMPILERS = {"a.cpp": ["g++", "-std=c++20"], "a.f90": ["gfortran"]}
+
+
+@contextlib.contextmanager
+def stopped_in(folder, source, line, debugger="gdb", optimized="-O0", name="a.cpp"):
+    """Its session and what it said, stopped at a line (from 0)."""
+    argv, compiler = _COMMANDS[debugger], _COMPILERS[name]
+    for needed in (argv[0], compiler[0]):
+        if not shutil.which(needed):
+            pytest.skip(f"needs {needed}")
+    (folder / name).write_text(source)
+    subprocess.run([*compiler, "-g", optimized, name, "-o", "a"], cwd=folder, check=True)
+    breakpoints, states, output = Breakpoints(), [DebugState()], []
+    breakpoints.toggle(name, line)
+    launch = {"request": "launch", "program": str(folder / "a"), **({"disableASLR": False} if debugger == "lldb" else {})}
+    session = DebugSession(argv, folder, None, launch, breakpoints, folder, states.append, output.extend, helper=debugger)
+    session.start()
+    try:
+        wait_for(lambda: states[-1].status in ("paused", "ended"), 60)
+        if states[-1].status == "ended":
+            pytest.skip(f"no program can be debugged here: {states[-1].text}")
+        yield session, states
+    finally:
+        session.stop()

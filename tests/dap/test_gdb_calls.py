@@ -1,14 +1,9 @@
 """With a real gdb: expressions that call functions of the program."""
 
-import shutil
-import subprocess
-
 import pytest
 
-from candide.core.breakpoints import Breakpoints
-from candide.core.debugger import DebugState
 from candide.dap.connection import DapError
-from candide.dap.session import DebugSession
+from real_debuggers import stopped_in
 from test_dap_session import wait_for
 
 _SOURCE = """
@@ -26,24 +21,8 @@ int main() {
 
 @pytest.fixture
 def paused(tmp_path):
-    if not shutil.which("gdb") or not shutil.which("g++"):
-        pytest.skip("needs gdb and g++")
-    (tmp_path / "a.cpp").write_text(_SOURCE)
-    subprocess.run(["g++", "-g", "-O0", "a.cpp", "-o", "a"], cwd=tmp_path, check=True)
-    breakpoints, states, output = Breakpoints(), [DebugState()], []
-    breakpoints.toggle("a.cpp", 7)
-    launch = {"request": "launch", "program": str(tmp_path / "a")}
-    session = DebugSession(
-        ["gdb", "--quiet", "-nx", "--interpreter=dap"], tmp_path, None, launch, breakpoints, tmp_path, states.append, output.extend, helper="gdb"
-    )
-    session.start()
-    try:
-        wait_for(lambda: states[-1].status in ("paused", "ended"), 60)
-        if states[-1].status == "ended":
-            pytest.skip(f"no program can be debugged here: {states[-1].text}")
-        yield session, states
-    finally:
-        session.stop()
+    with stopped_in(tmp_path, _SOURCE, 7) as stopped:
+        yield stopped
 
 
 def test_calls_leave_the_program_where_it_is(paused):

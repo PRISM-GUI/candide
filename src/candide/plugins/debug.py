@@ -649,7 +649,7 @@ class DebugPlugin:
             argv,
             cwd,
             env,
-            {**launch, **adapter.in_terminal} if tab else launch,
+            debug_adapters.with_views(adapter, {**launch, **adapter.in_terminal} if tab else launch),
             self._core.breakpoints,
             self._core.workspace.root,
             lambda state: self._changed(run, session, state),

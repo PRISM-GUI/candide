@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import pathlib
+import shutil
 import subprocess
 
 _SECONDS = 10
@@ -45,3 +46,13 @@ def _real(program: str) -> str:
     if done.returncode != 0:
         raise LookupError(program)
     return done.stdout.strip()
+
+
+def lldb_views() -> list[str]:
+    """The commands with which lldb shows a String, a Vec or an enum as Rust has them, not the parts they are made of: what `rust-lldb` gives it. They
+    come with rustc."""
+    if (found := shutil.which("rustc")) is None:
+        return []
+    folder = pathlib.Path(real(found) if is_proxy(found) else found).resolve().parent.parent / "lib/rustlib/etc"
+    views = (("lldb_lookup.py", "command script import"), ("lldb_commands", "command source -s true"))  # the second one until Rust 1.90
+    return [f'{command} "{folder / name}"' for name, command in views if (folder / name).is_file()]

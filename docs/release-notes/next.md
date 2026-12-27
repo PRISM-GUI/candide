@@ -148,6 +148,12 @@ Not released yet. It needs prism-gui 0.1.18.
 - **How long each thread of a compiled program waited, and for what**: "By thread", over the table of the Profile tab, lists the
   threads with the time each ran, the time it was ready to run while every processor was taken, and the time it waited, and what for: a
   lock, a pause, data, the disk...
+- **Debugging C, C++ and Rust, a struct or a container says what is in it**, with gdb and with lldb: `sides = {1, 2, 4.5}` instead of `std::vector of length 3, capacity 3`,
+  and `{name = "a", next = 0x0}` instead of `geo::Shape`. A map has its keys as the names of its rows, types come without the arguments nobody wrote, and
+  "Add watch" works on every row: the values of a map too, and those of Fortran (`grid(:,2)`, `p%x`).
+- **A stop where a C++ exception is thrown or caught says which one**: "std::runtime_error: a mistake" instead of "breakpoint" or "C++ Throw".
+- **Debugging Rust with lldb, as on a Mac**: a `String`, a `Vec` or an enum shows as Rust has it (`"text"`, `{1, 2, 3}`, `Some(4)`), not the parts it is made of.
+- With lldb, a watch with a cast to a const type (`*(const double*)p`) no longer makes the whole session answer no more.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

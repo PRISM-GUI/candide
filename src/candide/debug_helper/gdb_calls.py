@@ -7,7 +7,8 @@ import contextlib
 
 import gdb
 
-PRINT = "print -- "  # what Candide sends of a text the user typed that may be an expression
+# What Candide sends of a text the user typed that may be an expression, and to ask our own functions.
+FOR_AN_ANSWER = ("print -- ", "python candide_")
 
 
 @contextlib.contextmanager
@@ -42,7 +43,7 @@ def _keep_quiet():
             return value_of(*given, **named)
 
     def command(text, *given, **named):
-        with _unheard(listeners, forget) if text.startswith(PRINT) else contextlib.nullcontext():
+        with _unheard(listeners, forget) if text.startswith(FOR_AN_ANSWER) else contextlib.nullcontext():
             return run(text, *given, **named)
 
     evaluate._evaluate, evaluate._repl = value, command

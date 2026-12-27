@@ -69,6 +69,7 @@ class Debugger:
     needs: str = ""  # another program, which `command` only starts
     # What the adapter does not know the language calls as a program goes wrong: its reason to stop, to the `label` of the box and the `function`.
     stops: dict[str, dict[str, str]] = field(default_factory=dict)
+    views: str = ""  # "rustc": the compiler that brings what shows its types in lldb
 
     @property
     def installable(self) -> bool:

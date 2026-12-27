@@ -13,7 +13,6 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from types import MappingProxyType
 
-from candide import debug_helper
 from candide.core.ansi import with_colours
 from candide.core.breakpoints import Breakpoint, Breakpoints
 from candide.core.debugger import MOST_LISTED, DebugState, EvalResult, Frame, Scope, ThreadInfo, Variable
@@ -22,7 +21,7 @@ from candide.core.debug_adapters import is_server
 from candide.dap import instructions
 from candide.dap.client import DapClient
 from candide.dap.connection import AdapterEnded, DapError
-from candide.dap import arm_fault, lock_waits, typed, value_table
+from candide.dap import arm_fault, lock_waits, looks, typed, value_table
 from candide.dap.memory import ProgramMemory
 from candide.dap.only_reads import WHY_NOT, breakpoint_only_reads, only_reads
 from candide.dap.server_client import ServerClient
@@ -33,6 +32,7 @@ _MOST_WAITING = 200  # threads whose stack is read to find one worth showing
 _TIMEOUT = 30.0  # a first launch loads a lot
 _CONNECTED_IN = 60.0  # a kernel is ready before it is asked to
 _STOP_GRACE = 2.0
+_THROWN_TIMEOUT = 5.0  # it calls `what()` of the program, before the stop is said
 _TOLD_GRACE = 3.0  # between the answer to the launch and the program's events
 _LEAVE_GRACE = 6.0  # gdb waits 5 s for what it started, as the server of a board, to end
 _FRAMES = 50
@@ -67,13 +67,6 @@ _CLIENT = {
 }
 
 
-def _for_calls(helper: str) -> list[str]:
-    """What gdb is told for an expression that calls a function of the program: a call that crashes is taken back, and the session goes on."""
-    if helper != "gdb":
-        return []
-    return ["-iex", "set unwind-on-signal on", "-iex", f"source {pathlib.Path(debug_helper.__file__).with_name('gdb_calls.py')}"]
-
-
 class DebugSession:
     def __init__(
         self,
@@ -98,8 +91,9 @@ class DebugSession:
         at the breakpoints. `in_terminal`: starts the program for an adapter that was asked to have it there. `reads_only`: no expression but what
         the user types changes anything, whoever wrote it and when. `registers_at`: what of a board's chip has registers among these bytes. `stops`: the
         functions to stop in, by why the program is in them (see `Debugger.stops`)."""
-        self._argv, self._cwd, self._env = [*argv, *_for_calls(helper)], cwd, env
-        self._request, self._arguments = _launch_request(launch)
+        self._argv, self._cwd, self._env = looks.command(argv, helper, reads_only), cwd, env
+        self._request, given = _launch_request(launch)
+        self._arguments = looks.arguments(given, helper, reads_only)
         self._is_crash = "coreFile" in self._arguments  # what is left of a program that ended: nothing runs again
         self._breakpoints = breakpoints
         self._filters = exception_filters or ExceptionFilters()
@@ -261,7 +255,8 @@ class DebugSession:
 
     def _variable(self, said: dict) -> Variable:
         value = said.get("value") or said.get("type", "")  # gdb gives none for a struct
-        return Variable(said["name"], value, said.get("type", ""), said.get("variablesReference", 0), said.get("evaluateName", ""), self._size(said))
+        path = looks.path(said.get("evaluateName", ""), self._helper)
+        return Variable(said["name"], value, looks.kind(said.get("type", "")), said.get("variablesReference", 0), path, self._size(said))
 
     def _size(self, said: dict) -> int:
         if ref := said.get("variablesReference", 0):
@@ -296,7 +291,7 @@ class DebugSession:
                 return _failed(ValueError(WHY_NOT))
             context = "hover"
         return mapped(
-            self._ask("evaluate", {"expression": expression, "frameId": frame_id, "context": context}),
+            self._ask("evaluate", {"expression": looks.asked(expression, self._helper), "frameId": frame_id, "context": context}),
             lambda body: EvalResult(body.get("result", ""), body.get("type", ""), body.get("variablesReference", 0), self._size(body)),
         )
 
@@ -653,7 +648,7 @@ class DebugSession:
         except Exception as error:  # the stop still shows, and can be stepped from
             _LOGGER.debug("the stack could not be read", exc_info=True)
             frames, trouble = (), f": the stack could not be read: {error or type(error).__name__}"
-        fault = self._fault_text(frames)
+        fault = self._fault_text(frames) or self._thrown_text(frames)
         failed = self._is_crash or reason in ("exception", "signal") or bool(fault or why)
         first = self._first_to_look_at(frames, failed, failed or reason == "pause")
         where = f"{frames[first].path}:{frames[first].line + 1}" if frames and frames[first].path else ""
@@ -708,6 +703,20 @@ class DebugSession:
             _LOGGER.debug("the fault could not be read", exc_info=True)
             return ""
         return arm_fault.fault_text(*read)
+
+    def _thrown_text(self, frames: tuple[Frame, ...]) -> str:
+        """gdb stops where a C++ exception is thrown or caught as at a breakpoint, lldb says "C++ Throw": which one it is, as our helper says it."""
+        command = looks.thrown(frames[0].name, self._helper) if frames and not self._reads_only and not self._is_crash else ""
+        if not command:
+            return ""
+        try:
+            said = self.evaluate(command, frames[0].id, "repl").result(_THROWN_TIMEOUT).value
+        except AdapterEnded:
+            raise
+        except Exception:
+            _LOGGER.debug("the exception could not be read", exc_info=True)
+            return ""
+        return _one_line(said, _EXCEPTION_CHARS)
 
     def _signal_text(self, frame: int) -> str:
         """gdb does not say which signal it was, but knows."""
