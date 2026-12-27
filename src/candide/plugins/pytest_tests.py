@@ -4,8 +4,6 @@ facts: the Tests panel, the Problems panel and the Trends tab read them."""
 
 from __future__ import annotations
 
-import configparser
-import fnmatch
 import os
 import pathlib
 import re
@@ -20,7 +18,6 @@ from candide.core.ansi import OWN_COLOURS, strip_ansi
 from candide.core.build_system import TOOLCHAINS, WITH_TESTS, build_system
 from candide.core.core import Core
 from candide.core.facts import Fact
-from candide.core.files import read_regular
 from candide.core import packages_named
 from candide.core.python_env import pyproject_of, read_project
 from candide.core.python_folder import python_folder
@@ -35,6 +32,7 @@ from candide.plugins.maturin import rust_modules
 from candide.plugins.pytest_model import (
     FAILURES, SOURCE, Test, counts, fact_of, file_of, from_facts, modules_not_found, problems, records, reported, without_gone,
 )
+from candide.plugins.pytest_settings import django_env, named_as_tests, python_files_option, text_of
 from candide.plugins.run import built_first, python_env
 
 CHANNEL = "tests"
@@ -43,20 +41,20 @@ _TEST_FOLDERS = ("tests", "test")
 COVERAGE_SOURCE = "pytest.coverage"
 FIND_CHANNEL = "tests.find"  # in no panel: thousands of names
 _PYTEST_SECTION = re.compile(r"^\[(?:tool:)?pytest\]", re.MULTILINE)
-_MOST_BYTES = 1_000_000
 _REPORTER = pathlib.Path(__file__).parent.parent / "pytest_reporter"
-_TEST_FILE = re.compile(r"(test_.*|.*_test|conftest)\.py")
-_HOLDS_TESTS = re.compile(r"(test_.*|.*_test)\.py")
+_USUAL_NAME = re.compile(r"(test_.*|.*_test|conftest)\.py")
 _POLL_SECONDS = 0.25
 _ENDS_SECONDS = 3.0  # a search that was cancelled
 _SETTLE_SECONDS = 1.0  # a save, or an agent's edits, before the changed files are looked at
 _MAX_IDS_CHARS = 20_000  # Windows refuses a command line over 32 767 characters
 _TOLD = 20  # failures described in a command's answer
 _NEWER = "pytest>=7"  # which gets the newest that this Python takes
+_DJANGO_ERRORS = ("ImproperlyConfigured", "AppRegistryNotReady")  # what Django's tests fail with, without pytest-django
 _NEEDS = {
     _NEWER: "The pytest of {} is too old for this Python",
     "pytest": "pytest is not installed for {}",
     "pytest-cov": "Coverage needs pytest-cov, which is not installed for {}",
+    "pytest-django": "The tests of a Django project need pytest-django, which is not installed for {}",
 }
 _INTERNAL = re.compile(r"INTERNALERROR> (.*)")
 _FRAME = re.compile(r'\s*File "([^"\n]+)", line (\d+)')
@@ -149,8 +147,10 @@ class PytestPlugin:
     def _files_changed(self, paths: set[str]) -> None:
         """Test files changed: their tests are looked for again, once the user has asked for the
         tests here, in a folder they trust (pytest imports the files)."""
-        changed = {path for path in paths if _HOLDS_TESTS.fullmatch(pathlib.PurePosixPath(path).name)}
+        changed = {path for path in paths if path.endswith(".py")}
         if not changed or not self.known() or not Trust().trusts(self._core.workspace.root):
+            return
+        if not (changed := set(filter(named_as_tests(self._core.workspace.root), changed))):
             return
         with self._lock:
             self._stale |= changed
@@ -222,6 +222,7 @@ class PytestPlugin:
         going_on = ["--continue-on-collection-errors"]  # one broken file must not hide the others
         argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", "--color=yes", *going_on, *options]
         argv += configured_below(root)
+        argv += python_files_option(root, self._core.workspace.files())
         if not chosen:
             argv += [f"--ignore={path}" for path in (*vendored_folders(root), *_of_a_simulator(root, self._core.workspace.files()))]
         with tempfile.TemporaryDirectory(prefix="candide-tests-") as folder:
@@ -363,13 +364,13 @@ def _worktree_sources(root: pathlib.Path) -> list[str]:
 
 
 def reporter_env(core: Core) -> dict[str, str]:
-    """What lets the project's pytest load `candide_pytest`, beside the project's own paths."""
+    """What lets the project's pytest load `candide_pytest`, beside the project's own paths, and Django's settings."""
     paths = [
         *_worktree_sources(core.workspace.root),
         python_env(core).get("PYTHONPATH") or os.environ.get("PYTHONPATH", ""),
         str(_REPORTER),
     ]
-    return {"PYTHONPATH": os.pathsep.join(filter(None, paths)), **built_first(core)}
+    return {"PYTHONPATH": os.pathsep.join(filter(None, paths)), **built_first(core), **django_env(core.workspace.root, core.workspace.files())}
 
 
 def _env(core: Core, report: pathlib.Path) -> dict[str, str | None]:
@@ -404,7 +405,20 @@ def _missing(finished: Finished, told: list[dict]) -> str:
         return "pytest-cov"
     if not told and _is_too_old(finished.lines):
         return _NEWER
+    if _lacks_pytest_django(told) and _failed_without_django_settings(told):
+        return "pytest-django"
     return ""
+
+
+def _lacks_pytest_django(told: list[dict]) -> bool:
+    """The project's pytest said it, in a record of its own: it has the variable and no pytest-django."""
+    return any(record.get("kind") == "lacks" and record.get("package") == "pytest-django" for record in told)
+
+
+def _failed_without_django_settings(told: list[dict]) -> bool:
+    """A test, or a file that does not load, failed for want of Django's settings."""
+    said = (record.get("message") or "" for record in told if record.get("kind") in ("result", "broken"))
+    return any(word in message for message in said for word in _DJANGO_ERRORS)
 
 
 def _is_too_old(lines: Iterable[str]) -> bool:
@@ -447,49 +461,23 @@ def is_configured(root: pathlib.Path) -> bool:
     folder = python_folder(root)
     if (folder / "pytest.ini").is_file() or "pytest" in pyproject_of(folder).get("tool", {}):
         return True
-    return any(_PYTEST_SECTION.search(_text(folder / name)) for name in ("setup.cfg", "tox.ini"))
-
-
-def _text(path: pathlib.Path) -> str:
-    try:
-        return read_regular(path, _MOST_BYTES, allow_symlink=False).decode("utf-8", errors="replace")
-    except OSError:
-        return ""
+    return any(_PYTEST_SECTION.search(text_of(folder / name)) for name in ("setup.cfg", "tox.ini"))
 
 
 def has_tests(root: pathlib.Path, files: list[str], system: str | None = None) -> bool:
     """`system`: what builds the project. Beside Cargo, Go, Node or Make, scripts with tests of their own deep in the folder are not its tests."""
     if system in TOOLCHAINS and not is_configured(root) and read_project(python_folder(root)) is None:
         files = [file for file in files if pathlib.PurePosixPath(file).parts[0] in _TEST_FOLDERS or "/" not in file]
-    named = _named_as_tests(python_folder(root))
-    ours = {file for file in files if (_TEST_FILE.fullmatch(pathlib.PurePosixPath(file).name) or named(file)) and not is_vendored(file)}
+    named = named_as_tests(root)
+    ours = {file for file in files if (named(file) or _USUAL_NAME.fullmatch(pathlib.PurePosixPath(file).name)) and not is_vendored(file)}
     return bool(ours.difference(_of_a_simulator(root, files)))
-
-
-def _named_as_tests(folder: pathlib.Path) -> Callable[[str], bool]:
-    """What the project calls its files of tests, for one that sets `python_files`: `tests.py` in many a Django project."""
-    said = pyproject_of(folder).get("tool", {}).get("pytest", {})
-    given = (said.get("ini_options") or said).get("python_files", "") if isinstance(said, dict) else ""
-    patterns = given if isinstance(given, list) else str(given or _in_sections(folder)).split()
-    return lambda file: file.endswith(".py") and any(isinstance(each, str) and fnmatch.fnmatchcase(pathlib.PurePosixPath(file).name, each) for each in patterns)
-
-
-def _in_sections(folder: pathlib.Path) -> str:
-    for name, section in (("pytest.ini", "pytest"), ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):
-        settings = configparser.ConfigParser(interpolation=None, strict=False)
-        try:
-            settings.read_string(_text(folder / name))
-        except configparser.Error:
-            continue
-        if settings.has_section(section):
-            return settings.get(section, "python_files", fallback="")
-    return ""
 
 
 def _of_a_simulator(root: pathlib.Path, files: list[str]) -> list[str]:
     if not any(language_of(file) in (VHDL, VERILOG) for file in files):
         return []
-    return are_tests(root, [file for file in files if _HOLDS_TESTS.fullmatch(pathlib.PurePosixPath(file).name)])
+    named = named_as_tests(root)
+    return are_tests(root, [file for file in files if named(file)])
 
 
 def activate(core: Core):

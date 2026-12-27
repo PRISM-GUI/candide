@@ -25,6 +25,7 @@ from candide.plugins.breaking_pytest import PytestTrier
 from candide.plugins.breaking_toolchain import CargoTrier, GoTrier
 from candide.plugins.git import Git
 from candide.plugins.git_model import log_records
+from candide.plugins.pytest_settings import django_env
 from candide.plugins.pytest_tests import CHANNEL, refuse_option
 
 _LOG = ("git", "log", "-z", "--first-parent", "-n", "1000", "--date=short", "--format=%H%x00%ad%x00%s")
@@ -115,7 +116,7 @@ class BreakingCommitPlugin:
                 return str(refused)
         path = name.partition("::")[0]
         if is_own_file(self._root, path) and (self._root / path).is_file():
-            return PytestTrier(self._root, path, name, self._run)
+            return PytestTrier(self._root, path, name, self._run, django_env(self._root, self._core.workspace.files()))
         return NO_BUILD_FOLDER if system in SET_UP and model is None else f"{name} is no test of the project"
 
     def _build_trier(self, system: str, model, name: str) -> Trier:

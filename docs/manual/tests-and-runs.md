@@ -7,6 +7,8 @@ A project with pytest files has a Tests panel; so has one of Meson, CMake, Make,
 A Meson or CMake project that says how its pytest runs (`[tool.pytest.ini_options]`, `pytest.ini`) shows both kinds, unless the build runs pytest itself.
 Its Python tests import the modules the build just made: the project is built before they run, and is not to be installed.
 In a Cargo, Go, Node or Make project, pytest runs when the project is a Python one too, or has test files at its top or in `tests/`: not for a helper script's.
+Files named `tests.py` or `*_tests.py` hold the project's tests too, as many a Django application writes them: the panel offers them, one click runs them.
+A Django project's tests run with pytest-django, which Candide offers to install when it is missing, and with the settings module that its `manage.py` names.
 "Find" lists the tests without running them. The arrow on a row runs a file, a class or one test;
 a double-click goes to the line that failed; a right-click debugs it. "Run > Run Test at Cursor"
 (Ctrl+Alt+T) runs the one you are writing. The failures are in the Problems panel too, and agents

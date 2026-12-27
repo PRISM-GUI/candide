@@ -4,6 +4,7 @@ result, one JSON object a line, to the file CANDIDE_PYTEST_REPORT names.
 Runs in the project's Python, whatever it has: only the standard library and pytest here.
 """
 
+import importlib.util
 import json
 import os
 import re
@@ -15,6 +16,7 @@ REPORT = "CANDIDE_PYTEST_REPORT"
 ONE_PROCESS = "CANDIDE_PYTEST_ONE_PROCESS"  # a debugger follows this process only
 REPEAT = "CANDIDE_PYTEST_REPEAT"  # as many times at most, until a test fails
 BUILT = "CANDIDE_BUILT"  # what the build makes: before the sources of the same package, in the folder pytest runs in
+DJANGO_SETTINGS = "DJANGO_SETTINGS_MODULE"  # set by Candide when the project is a Django one
 _MAX_MESSAGE = 2000
 _COLOURS = re.compile(r"\x1b\[[0-9;]*m")
 _PLACES = (
@@ -42,9 +44,19 @@ def pytest_configure(config):
     path = os.environ.get(REPORT)
     # An xdist worker says nothing: the process that started it hears every result.
     if path and not hasattr(config, "workerinput"):
-        config.pluginmanager.register(_Reporter(config, path), "candide-reporter")
+        reporter = _Reporter(config, path)
+        config.pluginmanager.register(reporter, "candide-reporter")
         if os.environ.get(REPEAT) and not config.option.collectonly:
             config.pluginmanager.register(_Repeater(int(os.environ[REPEAT])), "candide-repeater")
+        if _lacks_django(config):
+            reporter.note(kind="lacks", package="pytest-django")
+
+
+def _lacks_django(config):
+    """Django's tests are run by pytest-django: this says when the project has Django and not that."""
+    if not os.environ.get(DJANGO_SETTINGS) or config.pluginmanager.hasplugin("django"):
+        return False
+    return importlib.util.find_spec("django") is not None
 
 
 class _Repeater:
@@ -133,6 +145,10 @@ class _Reporter:
     def _write(self, **record):
         self._file.write(json.dumps(record) + "\n")
         self._file.flush()
+
+    def note(self, **record):
+        """One record that is not about a test: what the project lacks, say."""
+        self._write(**record)
 
 
 def _matches(pattern, text):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import pathlib
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from candide.core.files import is_own_file
 from candide.core.python_folder import python_folder
@@ -45,8 +45,9 @@ class PytestTrier:
 
     source = ""  # pytest's names are the project's own, whatever it builds
 
-    def __init__(self, root: pathlib.Path, path: str, name: str, run: Run):
-        self._root, self._path, self._name, self._run = root, path, name, run
+    def __init__(self, root: pathlib.Path, path: str, name: str, run: Run, settings: Mapping[str, str] | None = None):
+        """`settings`: the variables that the project's pytest needs besides."""
+        self._root, self._path, self._name, self._run, self._settings = root, path, name, run, dict(settings or {})
 
     def refusal(self, copy: pathlib.Path) -> str:
         """Why no commit can be tried, "" when they all can."""
@@ -64,7 +65,7 @@ class PytestTrier:
             (where / self._path).write_bytes(text)
         except OSError:
             return None, []
-        code, lines = self._run(_argv(self._root, where, self._name), where, _env(self._root, copy, where), LONGEST_RUN)
+        code, lines = self._run(_argv(self._root, where, self._name), where, {**_env(self._root, copy, where), **self._settings}, LONGEST_RUN)
         return _answer(code, lines), lines
 
     def why(self, lines: Sequence[str]) -> str:

@@ -206,6 +206,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - When a Python package has to be compiled and the library it wraps is not on the computer (psycopg2, mysqlclient, lxml, python-ldap, PyAudio…), the line under the
   toolbar names it and types the command that installs it in a terminal.
 - With CMake, the tests of a library are no longer offered as the project's own.
+- **The tests of a Django project, and of one whose tests are in `tests.py`**, are found and run: the Tests panel no longer says the project has none. A Django project's tests use pytest-django, which Candide offers to install, and the settings module its `manage.py` names.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

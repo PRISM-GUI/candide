@@ -31,6 +31,12 @@ def test_broken_lines_are_skipped():
     assert records(['{"kind": "end"}', '{"kind": "re', "", "3"]) == [{"kind": "end"}]
 
 
+def test_a_record_of_a_kind_nobody_knows_is_passed_over():
+    said = records(['{"kind": "lacks", "package": "pytest-django"}', '{"kind": "end"}'])
+    assert said == [{"kind": "lacks", "package": "pytest-django"}, {"kind": "end"}]
+    assert reported({}, said[0], ROOT) == {}
+
+
 def test_a_test_found_again_keeps_its_result_at_its_new_line():
     known = {"a.py::test_b": _test("a.py::test_b", "FAIL", line=3)}
     found = reported(known, {"kind": "found", "tests": [["a.py::test_b", "/project/a.py", 8]]}, ROOT)

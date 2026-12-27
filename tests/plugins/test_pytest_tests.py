@@ -1,5 +1,6 @@
 """The plugin on real pytest runs, with the Python these tests run on."""
 
+import importlib.util
 import json
 import os
 import threading
@@ -408,10 +409,10 @@ def test_tests_that_xdist_shares_out_run_again_in_one_process(make, tmp_path):
     ("tox.ini", "[pytest]\npython_files=tests.py", True),
     ("pyproject.toml", '[tool.pytest.ini_options]\npython_files = ["tests.py"]\n', True),
     ("pyproject.toml", '[tool.pytest.ini_options]\npython_files = "tests.py"\n', True),
-    ("pyproject.toml", "[tool]\npytest = 3\n", False),
+    ("pyproject.toml", "[tool]\npytest = 3\n", True),
     ("pytest.ini", "[pytest]\npython_files = check_*.py\n", False),
-    ("pytest.ini", "[pytest]\n", False),
-    ("pytest.ini", "python_files = tests.py", False),
+    ("pytest.ini", "[pytest]\n", True),
+    ("pytest.ini", "python_files = tests.py", True),
 ])
 def test_the_files_of_tests_have_the_names_the_project_says(tmp_path, name, text, there):
     (tmp_path / name).write_text(text)
@@ -431,3 +432,96 @@ def test_the_tests_of_helper_scripts_are_not_the_projects(tmp_path, files, syste
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text('[project]\nname = "demo"\n' if name.endswith(".toml") else "")
     assert pytest_tests.has_tests(tmp_path, files, system) is there
+
+
+TESTS_PY = "def test_x(): pass\ndef test_y(): pass\n"
+MANAGE = """#!/usr/bin/env python
+import os
+import sys
+
+
+def main():
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "mysite.settings")
+    from django.core.management import execute_from_command_line
+    execute_from_command_line(sys.argv)
+
+
+if __name__ == "__main__":
+    main()
+"""
+TINY_DJANGO = {
+    "django/__init__.py": "",
+    "django/core/__init__.py": "",
+    "django/core/exceptions.py": (
+        "class ImproperlyConfigured(Exception):\n    pass\n\n\nclass AppRegistryNotReady(Exception):\n    pass\n"
+    ),
+}
+DJANGO_TEST = (
+    "from django.core.exceptions import ImproperlyConfigured\n\n\n"
+    "def test_settings():\n"
+    "    raise ImproperlyConfigured('Requested setting DATABASES, but settings are not configured')\n"
+)
+
+
+def test_the_tests_of_a_project_that_writes_them_in_tests_py_run(make):
+    core = make({"tests.py": TESTS_PY, "app/__init__.py": "", "app/tests.py": TESTS_PY, "tools/tests.py": "raise SystemExit('a script')\n"})
+    assert core.commands.run("tests.run").summary == "4 passed"
+
+
+def test_a_changed_tests_py_is_looked_at_again(make, tmp_path):
+    core = make({"tests.py": "def test_x(): pass\n"})
+    Trust().trust(tmp_path)
+    core.commands.run("tests.run")
+    (tmp_path / "tests.py").write_text("def test_x(): pass\ndef test_new(): pass\n", encoding="utf-8")
+    core.tests._files_changed({"tests.py"})
+    _until(lambda: _results(core) == {"tests.py::test_x": "OK", "tests.py::test_new": ""})
+
+
+def test_the_settings_that_manage_py_names_are_given_to_pytest(make):
+    core = make({"manage.py": MANAGE, "test_a.py": "def test_x(): pass\n"})
+    assert pytest_tests.reporter_env(core)["DJANGO_SETTINGS_MODULE"] == "mysite.settings"
+
+
+@pytest.fixture(autouse=True)
+def no_django_of_the_user(monkeypatch):
+    monkeypatch.delenv("DJANGO_SETTINGS_MODULE", raising=False)
+
+
+def test_no_settings_are_given_without_a_manage_py(make):
+    assert "DJANGO_SETTINGS_MODULE" not in pytest_tests.reporter_env(make())
+
+
+@pytest.mark.parametrize(("name", "text"), [
+    ("pytest.ini", "[pytest]\nDJANGO_SETTINGS_MODULE = mysite.settings\n"),
+    ("setup.cfg", "[tool:pytest]\nDJANGO_SETTINGS_MODULE = mysite.settings\n"),
+    ("pyproject.toml", '[tool.pytest.ini_options]\nDJANGO_SETTINGS_MODULE = "mysite.settings"\n'),
+])
+def test_no_settings_are_given_when_the_project_says_them(make, name, text):
+    core = make({"manage.py": MANAGE, "test_a.py": "def test_x(): pass\n", name: text})
+    assert "DJANGO_SETTINGS_MODULE" not in pytest_tests.reporter_env(core)
+
+
+def test_no_settings_are_given_when_the_user_has_them(make, monkeypatch):
+    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "elsewhere.settings")
+    core = make({"manage.py": MANAGE, "test_a.py": "def test_x(): pass\n"})
+    assert "DJANGO_SETTINGS_MODULE" not in pytest_tests.reporter_env(core)
+
+
+def _without_pytest_django():
+    if importlib.util.find_spec("pytest_django") is not None:
+        pytest.skip("pytest-django is installed here")
+
+
+def test_a_django_project_is_told_that_it_needs_pytest_django(make):
+    _without_pytest_django()
+    core = make({**TINY_DJANGO, "manage.py": MANAGE, "test_a.py": DJANGO_TEST})
+    answer = core.commands.run("tests.run")
+    assert answer.missing == "pytest-django"
+    assert str(answer).startswith("The tests of a Django project need pytest-django, which is not installed for ")
+
+
+def test_a_django_project_whose_tests_pass_needs_nothing(make):
+    _without_pytest_django()
+    core = make({**TINY_DJANGO, "manage.py": MANAGE, "test_a.py": "def test_x(): pass\n"})
+    answer = core.commands.run("tests.run")
+    assert (answer.missing, answer.summary) == ("", "1 passed")

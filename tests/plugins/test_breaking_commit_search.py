@@ -228,6 +228,17 @@ def test_what_pytest_said_is_more_than_its_exit_code(code, last, answer):
     assert breaking_pytest._answer(code, ["E  1 failed in 0.1s of another", last, ""]) is answer
 
 
+def test_the_settings_of_django_are_given_to_the_older_commits_too(opened, tmp_path, monkeypatch):
+    monkeypatch.delenv("DJANGO_SETTINGS_MODULE", raising=False)
+    root = _committed(tmp_path / "repo", tmp_path / "repo", (1, 2))
+    test = "import os\nfrom thing import value\n\n\ndef test_value():\n    assert (value(), os.environ['DJANGO_SETTINGS_MODULE']) == (1, 'mysite.settings')\n"
+    (root / "test_thing.py").write_text(test)
+    (root / "manage.py").write_text("import os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'mysite.settings')\n")
+    core = opened(root)
+    core.commands.run("tests.find_breaking_commit", name=NAME)
+    assert [commit.subject for commit in core.breaking.found[1].broke] == ["return 2"]
+
+
 def test_stop_ends_the_search_between_two_runs_too(opened, tmp_path):
     root = _committed(tmp_path / "repo", tmp_path / "repo", (1, 1, 1, 2, 3))
     core = opened(root)
