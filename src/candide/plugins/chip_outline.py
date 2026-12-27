@@ -170,12 +170,12 @@ class ChipOutlines:
         made()
 
     def _written(self, argv: tuple[str, ...], where: pathlib.Path, path: pathlib.Path) -> str:
-        """What nextpnr wrote, in at most MOST_SECONDS."""
+        """What nextpnr wrote, in at most MOST_SECONDS. It runs in the empty folder of `path`: its Python reads modules from where it is."""
         lines: list[str] = []
         with self._lock:
             if self._stopped:
                 raise OSError("the project was closed")
-            handle = self._runner.run(list(argv), self._root, lines.append, {**fpga_tools.environment(), VARIABLE: str(path)})
+            handle = self._runner.run(list(argv), path.parent, lines.append, {**fpga_tools.environment(), VARIABLE: str(path)})
             self._running[where] = handle
         try:
             code = handle.wait(MOST_SECONDS)

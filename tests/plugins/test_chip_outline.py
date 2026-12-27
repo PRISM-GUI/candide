@@ -108,7 +108,9 @@ def test_the_rows_of_what_a_chip_has_are_of_the_kinds_of_the_outline():
 
 TOOL = """
 import json, os, pathlib, sys, time
-with open("asked", "a") as asked:
+if os.listdir():
+    sys.exit("not run in a folder of its own")
+with open(os.environ["ASKED"], "a") as asked:
     print(*sys.argv[1:], file=asked)
 if os.environ.get("FAILS"):
     print("ERROR: nothing is placed on this chip")
@@ -128,6 +130,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
     root = tmp_path / "project"
     root.mkdir()
+    monkeypatch.setenv("ASKED", str(root / "asked"))
     return SimpleNamespace(root=root, board=read_board("icebreaker"), tool=str(tool), cache=default_folder().parent / chip_outline.FOLDER)
 
 
