@@ -16,6 +16,7 @@ from candide.core.files import read_regular, save_text
 from candide.core.python_env import PIP, PythonProject, installation, pyproject_of, version_of
 from candide.core.python_choice import python_in
 from candide.core.python_needs import Installed
+from candide.core.python_setup import needs_in_setup
 
 PROJECT = "project"  # asked by its own dependencies, not by an extra or a group
 _MOST_BYTES = 1_000_000
@@ -96,8 +97,8 @@ def lacking(root: pathlib.Path, project: PythonProject, environment: pathlib.Pat
     places = packages_of(environment)
     if not places or _sees_another(environment):
         return ()
-    own = PROJECT if project.declared else "requirements.txt"
-    asked = [re.split(r"\s#", need)[0].strip() for place, need in needs_named(root, project) if place == own]
+    own = (PROJECT,) if project.declared else (PROJECT, "requirements.txt")
+    asked = [re.split(r"\s#", need)[0].strip() for place, need in needs_named(root, project) if place in own]
     return _not_in(environment, asked)
 
 
@@ -136,12 +137,12 @@ def wanted_as(root: pathlib.Path, project: PythonProject, name: str) -> list[str
 
 
 def needs_named(root: pathlib.Path, project: PythonProject) -> list[tuple[str, str]]:
-    """Each line that names a package, after what asks for it: PROJECT, an extra, a group, a requirements file."""
+    """Each line that names a package, after what asks for it: PROJECT, an extra, a group, a requirements file. A setup.py is read too, never run."""
     said = pyproject_of(root)
     table = said.get("project")
     table = table if isinstance(table, dict) else {}
     places = [
-        (PROJECT, table.get("dependencies")),
+        *([(PROJECT, table.get("dependencies"))] if project.declared else [(place or PROJECT, needs) for place, needs in needs_in_setup(root)]),
         *_items(table.get("optional-dependencies")),
         *_items(said.get("dependency-groups")),
         *((name, _read(root / name).splitlines()) for name in project.files),
