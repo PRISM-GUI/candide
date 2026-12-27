@@ -2130,6 +2130,9 @@ def test_new_from_template_writes_a_machine_file_and_adds_it(tmp_path):
                 lambda: window.setup_native.to_list() == [".candide/build-debug.ini"], 5
             )
             app.wait_until(lambda: window.current_path == ".candide/build-debug.ini", 5)
+            _said, out = window._meson.form._row(window.setup_native, ".candide/build-debug.ini")
+            out.value += 1
+            app.wait_until(lambda: window.setup_native.to_list() == [] and not window.setup_has_native.value, 5)
     finally:
         window.close()
 

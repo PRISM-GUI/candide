@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+import shlex
+from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 from candide.core.ansi import strip_ansi
-from candide.core.setup import INSTALLS
+from candide.core.setup import INSTALLS, install
 
 # The name goes into a command: only one that a shell takes as it is.
 _PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*")
@@ -17,6 +18,8 @@ _SAID = (
     ("cmake", re.compile(r'package configuration file provided by "([^"]+)"')),
     ("cmake", re.compile(r"CMake Error at \S*FindPackageHandleStandardArgs\.cmake:\d+ \(message\): Could NOT find (\S+)")),
     ("pkgconfig", re.compile(r"The following required packages were not found: - (\S+)")),
+    ("compiler", re.compile(r"ERROR: Unknown compiler\(s\): \[\['([^']+)'\]\]")),
+    ("compiler", re.compile(r"The CMAKE_\w+_COMPILER: (\S[^:]*?) is not a full path (?:to an existing compiler tool|and was not found)")),
     ("program", re.compile(r"ERROR: Program '([^']+)' not found")),
     ("program", re.compile(r"Could not find \S+ using the following names: ([^\s,]+)")),
     ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|\bld: library ')([\w.+-]+)")),
@@ -94,9 +97,12 @@ _QT_PARTS = {
 }
 
 
+_GIVEN = re.compile(r"(?:--(?:cross|native)-file=|-DCMAKE_TOOLCHAIN_FILE=)(.+)")
+
+
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "header" or "program" when it is the one not found
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "header", "program" or "compiler" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so
 
 
@@ -106,6 +112,8 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
     if found is not None and found[0] == "header":  # the project's own may be missing too: only one that is known
         known = _HEADERS.get(found[1].partition("/")[0])
         return Missing(known, "header") if known else None
+    if found is not None and found[0] == "compiler":
+        return Missing(found[1], "compiler")
     if found is None or not _PLAIN.fullmatch(found[1]):
         return None
     parts = next((each[2] for each in _PARTS.finditer(said) if each[1] == found[1]), "")
@@ -117,6 +125,8 @@ def command_for(library: Missing, manager: str | None) -> str | None:
     name = library.name.lower()
     if manager not in _MANAGERS:
         return None
+    if library.kind == "compiler":  # one whose folder is said must be there: a package puts it elsewhere
+        return _compiler_command(library.name, manager)
     if library.kind == "program":
         package = library.name if name in _PROGRAMS else f"/usr/bin/{library.name}" if manager == "dnf" else None
         return INSTALLS[manager].format(package) if package else None
@@ -126,6 +136,25 @@ def command_for(library: Missing, manager: str | None) -> str | None:
     if package is None and manager == "dnf":  # Fedora's packages say which of these files they bring
         package = f"/usr/lib64/lib{library.name}.so" if library.kind == "library" else f"'{library.kind}({library.name})'"
     return INSTALLS[manager].format(" ".join([package, *_qt_packages(library, manager)])) if package else None
+
+
+def _compiler_command(name: str, manager: str) -> str | None:
+    if not _PLAIN.fullmatch(name):
+        return None
+    if name in ("arm-none-eabi-gcc", "arm-none-eabi-g++"):
+        return getattr(install("arm-none-eabi-gcc", manager), "command", None)
+    return INSTALLS[manager].format(f"/usr/bin/{name}") if manager == "dnf" else None
+
+
+def named_in(command: str, compiler: str, read: Callable[[str], str | None]) -> str:
+    """The machine file or toolchain file given to `command` that names the compiler, whole or by its last part."""
+    last = re.split(r"[/\\]", compiler)[-1]
+    try:
+        given = [each[1] for word in shlex.split(command) if (each := _GIVEN.fullmatch(word))]
+    except ValueError:  # an open quote
+        return ""
+    family = last.rpartition("-")[0] or last  # the file may put the name together: a prefix, then -gcc
+    return next((path for path in given if family in (read(path) or "")), "")
 
 
 def _qt_packages(library: Missing, manager: str) -> list[str]:

@@ -1,6 +1,6 @@
 import pytest
 
-from candide.core.missing_library import Missing, command_for, missing_library
+from candide.core.missing_library import Missing, command_for, missing_library, named_in
 
 MESON = ["Run-time dependency fmt found: NO (tried pkg-config and cmake)", "", '\x1b[31mmeson.build:9:9: ERROR: Dependency "fmt" not found (tried pkg-config and cmake)\x1b[0m']
 CMAKE = """CMake Error at CMakeLists.txt:3 (find_package):
@@ -35,6 +35,12 @@ CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:233 
         (["meson.build:4:0: ERROR: Program 'swig' not found or not executable"], Missing("swig", "program"), "brew", "brew install swig"),
         (["CMake Error at CMakeLists.txt:5 (find_program):", "  Could not find FLEX using the following names: flex, flex++"], Missing("flex", "program"), "apt", "sudo apt install flex"),
         (["meson.build:4:0: ERROR: Program 'tools/gen.py' not found or not executable"], None, "dnf", None),
+        (["meson.build:1:0: ERROR: Unknown compiler(s): [['/opt/rtems/bin/sparc-rtems-gcc']]"], Missing("/opt/rtems/bin/sparc-rtems-gcc", "compiler"), "dnf", None),
+        (["meson.build:1:0: ERROR: Unknown compiler(s): [['arm-none-eabi-g++']]"], Missing("arm-none-eabi-g++", "compiler"), "brew", "brew install --cask gcc-arm-embedded"),
+        (["meson.build:1:0: ERROR: Unknown compiler(s): [['x; true']]"], Missing("x; true", "compiler"), "dnf", None),
+        (["meson.build:1:0: ERROR: Unknown compiler(s): [['cc'], ['gcc'], ['clang']]"], None, "dnf", None),
+        (["  The CMAKE_C_COMPILER:", "", "    aarch64-linux-gnu-gcc", "", "  is not a full path and was not found in the PATH."], Missing("aarch64-linux-gnu-gcc", "compiler"), "dnf", "sudo dnf install /usr/bin/aarch64-linux-gnu-gcc"),
+        (["  The CMAKE_CXX_COMPILER:", "", "    /opt/my tools/x-g++", "", "  is not a full path to an existing compiler tool."], Missing("/opt/my tools/x-g++", "compiler"), "dnf", None),
         (["The following required packages were not found:", "", "   - gtk4", ""], Missing("gtk4", "pkgconfig"), "pacman", "sudo pacman -S gtk4"),
     ],
 )
@@ -76,3 +82,10 @@ def test_nothing_of_a_linkers_line_reaches_a_shell(name):
 
 def test_a_build_that_fails_otherwise_lacks_no_library():
     assert missing_library(["a.cpp:3: error: expected ;", "-- Could NOT find Doxygen (missing: DOXYGEN_EXECUTABLE)"]) is None
+
+
+def test_the_file_that_names_a_compiler_that_is_not_there():
+    files = {"cross/sparc.ini": "prefix = 'sparc-rtems'\nc = prefix + '-gcc'", "a b.cmake": "set(CMAKE_C_COMPILER /opt/x-gcc)", "other.ini": "[binaries]"}
+    assert named_in("meson setup b --cross-file=other.ini --cross-file=cross/sparc.ini", "/opt/bin/sparc-rtems-gcc", files.get) == "cross/sparc.ini"
+    assert named_in("cmake -S . '-DCMAKE_TOOLCHAIN_FILE=a b.cmake'", "/opt/x-gcc", files.get) == "a b.cmake"
+    assert named_in("meson setup b --cross-file=gone.ini", "x-gcc", files.get) == "" and named_in("meson setup b", "gcc", files.get) == ""

@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable
 
 import prism
+from prism import icons
 
 from candide.core.trust import Trust
 from candide.plugins.setup_choices import SetupChoices
@@ -29,6 +30,7 @@ class SetupForm:
         self.w, self._side = window, side
         self._buildtype = BUILDTYPES[0]
         self._after: Callable[[], object] | None = None  # what waits for the folder of the open form
+        self._rows: dict[str, tuple] = {}  # a machine file: its name, and the button that takes it out again
         self._shown = 0  # how many times: an answer asked for an earlier one is dropped
         window.setup_by_meson.value = side.system != "cmake"
         window.setup_cross_title.value = "Toolchain file" if side.system == "cmake" else "Machine it builds for (cross files)"
@@ -52,11 +54,11 @@ class SetupForm:
                     vb.hstack(w.setup_name, w.setup_buildtype),
                     vb.widget(w.setup_cross_title),
                     vb.hstack(lambda: (vb.widget(w.setup_add_cross), vb.spacer())),
-                    vb.visible_if(w.setup_has_cross, lambda: vb.list(w.setup_cross)),
+                    vb.visible_if(w.setup_has_cross, lambda: self._build_files(vb, w.setup_cross)),
                     vb.visible_if(w.setup_by_meson, lambda: (
                         vb.widget(w.setup_native_title),
                         vb.hstack(lambda: (vb.widget(w.setup_add_native), vb.widget(w.setup_template), vb.spacer())),
-                        vb.visible_if(w.setup_has_native, lambda: vb.list(w.setup_native)),
+                        vb.visible_if(w.setup_has_native, lambda: self._build_files(vb, w.setup_native)),
                     )),
                     vb.widget(w.setup_said),
                     vb.visible_if(w.setup_has_options, lambda: vb.table(w.setup_table, filter=True, stretch=0)),
@@ -65,6 +67,27 @@ class SetupForm:
                 vb.hstack(lambda: (vb.spacer(), vb.widget(w.setup_cancel), vb.widget(w.setup_go))),
             )
         )
+
+    def _build_files(self, vb, files) -> None:
+        def row(part, name: str) -> None:
+            said, out = self._row(files, name)
+            part.hstack(lambda: (part.widget(said), part.widget(out), part.spacer()))
+
+        vb.each(files, row)
+
+    def _row(self, files, name: str) -> tuple:
+        which = "native" if files is self.w.setup_native else "cross"
+        if (made := self._rows.get(f"{which}:{name}")) is None:
+            at = len(self._rows)
+            said = self.w.new_field(prism.label(name), f"setup_file_{at}")
+            out = self.w.new_field(prism.button(icons.close, flat=True, tooltip="Without this file"), f"setup_file_{at}_out")
+            out.observe(lambda _clicks: self._take_out(files, name))
+            made = self._rows[f"{which}:{name}"] = (said, out)
+        return made
+
+    def _take_out(self, files, name: str) -> None:
+        files.replace_all([each for each in files.to_list() if each != name])
+        self._files_changed()
 
     def show(self, then: Callable[[], object] | None = None) -> None:
         w = self.w

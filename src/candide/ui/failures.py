@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import pathlib
 import re
 from concurrent.futures import Future
 
@@ -12,9 +13,11 @@ import prism
 
 from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
-from candide.core.missing_library import command_for, missing_library
+from candide.core.files import read_regular
+from candide.core.missing_library import command_for, missing_library, named_in
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
+from candide.core.workspace import is_network_path
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
 from candide.plugins.meson_jobs import NOT_INSTALLED
 from candide.plugins.meson_wraps import Wrap, fails_in, read_wraps
@@ -23,6 +26,7 @@ from candide.plugins.run import RUN_CHANNEL
 
 _LOGGER = logging.getLogger(__name__)
 _LAST = 200  # lines of a failed build in which the missing library is named
+_MACHINE_FILE = 1_000_000  # bytes
 _TEST = "test"  # where one test alone passed, whatever ran it
 _PANELS = {"build": "build", RUN_CHANNEL: "run", TESTS_CHANNEL: "run"}  # where a channel shows
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|ctest(\.exe)?)\b")
@@ -60,6 +64,8 @@ class FailureSide:
         window.fl_build_get.observe(lambda _clicks: window._setup.do(Typed(self._gets)))
         self._old: Wrap | None = None  # the library of the project in which the last build failed
         window.fl_build_update.observe(lambda _clicks: self._old and window._wraps.update_and_build(self._old))
+        self._names_it = ""  # the file that names the compiler the last set-up did not find
+        window.fl_build_file.observe(lambda _clicks: self._names_it and window._open(self._names_it))
         self._unsubscribe = window.core.output.observe(self._arrived, past=self._seen_late)
 
     def close(self) -> None:
@@ -68,7 +74,7 @@ class FailureSide:
     def line(self, vb, panel: str) -> None:
         w = self.w
         text, ask = getattr(w, f"fl_{panel}_text"), getattr(w, f"fl_{panel}_ask")
-        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), panel == "run" and vb.visible_if(w.fl_run_program, lambda: vb.widget(w.fl_run_debug)), panel == "build" and vb.visible_if(w.fl_build_lacks, lambda: vb.widget(w.fl_build_get)), panel == "build" and vb.visible_if(w.fl_build_old, lambda: vb.widget(w.fl_build_update)), self.can_ask and vb.widget(ask))))
+        vb.visible_if(getattr(w, f"fl_{panel}"), lambda: vb.hstack(lambda: (vb.widget(text), vb.spacer(), panel == "run" and vb.visible_if(w.fl_run_program, lambda: vb.widget(w.fl_run_debug)), panel == "build" and vb.visible_if(w.fl_build_lacks, lambda: vb.widget(w.fl_build_get)), panel == "build" and vb.visible_if(w.fl_build_old, lambda: vb.widget(w.fl_build_update)), panel == "build" and vb.visible_if(w.fl_build_named, lambda: vb.widget(w.fl_build_file)), self.can_ask and vb.widget(ask))))
 
     def _arrived(self, event: OutputEvent) -> None:
         if event.kind == "start" and event.channel in _PANELS:
@@ -119,12 +125,12 @@ class FailureSide:
         what = what_failed(channel, start.title)
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
-            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or (panel == "build" and self._lacks(lines)) or self._said(what)
+            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or (panel == "build" and self._lacks(start.title, lines)) or self._said(what)
             getattr(self.w, f"fl_{panel}").value = failed
         if _PANELS[channel] == "run":
             self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug
 
-    def _lacks(self, lines: list[str]) -> str:
+    def _lacks(self, command: str, lines: list[str]) -> str:
         """The library that the build looked for or did not compile, if that is why it failed."""
         library = missing_library(lines[-_LAST:])
         python = self.w._python
@@ -134,9 +140,26 @@ class FailureSide:
         of_meson = library is None and self.w._meson.system == "meson"
         self._old = fails_in(map(strip_ansi, lines), read_wraps(self.w.core.workspace.root)) if of_meson else None
         self.w.fl_build_old.value = self._old is not None
+        no_compiler = library is not None and library.kind == "compiler"
+        self._names_it = named_in(command, library.name, self._read) if no_compiler else ""
+        self.w.fl_build_named.value = bool(self._names_it)
+        if self._names_it:
+            self.w.fl_build_file.text = f"Open {pathlib.PurePath(self._names_it).name}"
+        if no_compiler:
+            named = f", which {pathlib.PurePath(self._names_it).name} names," if self._names_it else ""
+            return f"The compiler {library.name}{named} is not there" + (f": {self._gets}" if self._gets else "")
         if library:
             return f"{library.name} is not found: {self._gets or ('install it' if library.kind == 'program' else 'install its development files')}"
         return f"The build failed in {self._old.name} {self._old.version}, a library in subprojects/: a newer one may compile" if self._old else ""
+
+    def _read(self, path: str) -> str | None:
+        """A machine file that the user gave, of the project or not."""
+        if is_network_path(path):
+            return None
+        try:
+            return read_regular(self.w.core.workspace.root / path, _MACHINE_FILE, allow_symlink=True).decode("utf-8", "replace")
+        except (OSError, ValueError):
+            return None
 
     def _said(self, what: str) -> str:
         """The tool's last lines hide the error above them."""

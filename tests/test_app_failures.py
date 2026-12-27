@@ -109,6 +109,20 @@ def test_the_library_that_a_build_lacks_is_offered_as_a_command_to_read(window, 
         assert window.fl_build_text.value.startswith("The build failed")
 
 
+def test_the_file_that_names_a_compiler_that_is_not_there_opens(window):  # noqa: F811
+    root = window.core.workspace.root
+    (root / "sparc.ini").write_text("[binaries]\nc = '/opt/none/sparc-rtems-gcc'\n")
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "meson setup build --cross-file=sparc.ini", "build", "error", "meson.build:1:0: ERROR: Unknown compiler(s): [['/opt/none/sparc-rtems-gcc']]")
+        app.wait_until(lambda: window.fl_build.value and window.fl_build_named.value, 5)
+        assert window.fl_build_text.value == "The compiler /opt/none/sparc-rtems-gcc, which sparc.ini names, is not there"
+        assert window.fl_build_file.text == "Open sparc.ini" and not window.fl_build_lacks.value
+        window.fl_build_file.value += 1
+        app.wait_until(lambda: window.current_path == "sparc.ini", 5)
+        _run(window, "ninja -C b", "build", "error")
+        app.wait_until(lambda: not window.fl_build_named.value, 5)
+
+
 def test_a_build_that_fails_in_an_old_library_updates_it_then_builds(meson_window, monkeypatch):  # noqa: F811
     window = meson_window
     wrap = window.core.workspace.root / "subprojects" / "catch2.wrap"
