@@ -231,12 +231,16 @@ def _comparable(text: str) -> list[str]:
     return [" ".join(re.sub(r"\.?\bL\w*\d+\b", "L", line).split()) for line in text.split("\n")]
 
 
+def _alike(one: list[str], other: list[str]) -> int:
+    """How many lines they begin with alike."""
+    return next((at for at, (a, b) in enumerate(zip(one, other)) if a != b), min(len(one), len(other)))
+
+
 def moved(lines: tuple[int, int], before: str, after: str) -> tuple[int, int]:
     """Where the lines `lines` of the text `before`, from 1, are in the text `after`: an edit within them is theirs."""
     old, new = before.split("\n"), after.split("\n")
-    same = os.path.commonprefix([old, new])
-    head = len(same)
-    tail = len(os.path.commonprefix([old[head:][::-1], new[head:][::-1]]))
+    head = _alike(old, new)
+    tail = _alike(old[head:][::-1], new[head:][::-1])
     changed_until, longer = len(old) - tail, len(new) - len(old)  # the lines old[head:changed_until] changed
     first, last = lines
     if head >= last:

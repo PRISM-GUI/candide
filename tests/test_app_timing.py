@@ -18,7 +18,7 @@ print("BenchmarkSum-8 \\t 1000\\t 250 ns/op")
 @pytest.fixture
 def window(tmp_path):
     (tmp_path / "app.py").write_text(APP)
-    (tmp_path / "wait").write_text("0.05")
+    (tmp_path / "wait").write_text("0.3")  # seen on a loaded machine too
     (tmp_path / "notes.md").write_text("# Notes\n")
     Trust().trust(tmp_path)
     window = build_window(open_workspace(tmp_path))

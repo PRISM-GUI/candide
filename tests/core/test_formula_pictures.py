@@ -10,7 +10,8 @@ Image = pytest.importorskip("PIL.Image")
 
 def _colours(data):
     picture = Image.open(io.BytesIO(data)).convert("RGBA")
-    return {pixel[:3] for pixel in picture.getdata() if pixel[3] == 255}
+    data = picture.tobytes()
+    return {tuple(data[at:at + 3]) for at in range(0, len(data), 4) if data[at + 3] == 255}
 
 
 @pytest.mark.parametrize("latex", [
