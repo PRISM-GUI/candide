@@ -409,6 +409,8 @@ def test_what_goes_in_a_page_is_bounded_however_it_gets_there():
     assert markdown_of(".. include:: wide.rst\n", path="a.rst", read=read) == "`.. include:: wide.rst`\n"
     words = ".. |a| replace:: " + "word " * 1800 + "\n\n"
     assert markdown_of(words + "|a| " * 1000).startswith("```\n.. |a| replace::")
+    picture = ".. |a| image:: " + "a" * 9000 + ".png\n\n"
+    assert markdown_of(picture + "|a| " * 1000).startswith("```\n.. |a| image::")
 
 
 def test_the_lines_asked_for_come_once_and_in_their_order():

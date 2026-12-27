@@ -78,7 +78,7 @@ class _Bounded(Transform):
 
         @functools.cache
         def length(node) -> int:
-            return _A_NODE + len(node.astext())
+            return _A_NODE + len(node.pformat())  # an address and other words that are no text count too
 
         def whole(node) -> int:
             return length(node) + size(node)
@@ -682,13 +682,15 @@ def _before(lines: list[str], marker: str) -> list[str]:
 
 def _select(lines: list[str], spec: str) -> list[str]:
     """The 1-based lines of `spec`, like '1,3-5'."""
-    wanted = bytearray(len(lines))
+    begun = [0] * (len(lines) + 1)  # how many ranges begin at each line, less those that end before it
     for part in spec.split(","):
         first, is_range, last = part.partition("-")
         low = max(_int(first, 1), 1)
         high = min(_int(last, len(lines)) if is_range else low, len(lines))
-        wanted[low - 1 : high] = b"\1" * max(high - low + 1, 0)
-    return list(itertools.compress(lines, wanted))
+        if low <= high:
+            begun[low - 1] += 1
+            begun[high] -= 1
+    return list(itertools.compress(lines, itertools.accumulate(begun)))
 
 
 def _toctree(ctx: Context) -> type:
