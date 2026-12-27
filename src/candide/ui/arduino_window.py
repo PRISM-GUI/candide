@@ -1,8 +1,10 @@
-"""What a sketch asks of the user: its board, and the libraries and the compiler it lacks, one click each."""
+"""What a sketch asks of the user: its board, the example of a library that is built, and the libraries and the compiler it
+lacks, one click each."""
 
 from __future__ import annotations
 
 import functools
+import pathlib
 from collections.abc import Callable
 
 from candide.plugins.arduino_catalog import Lack, Library
@@ -14,8 +16,10 @@ SYSTEM = "arduino"
 _WHICH = {
     SYSTEM: "Which board is the sketch for?", "fpga": "Which board is the design for?", "platformio": "Which environment is built from now on?",
 }
+_WHICH_SKETCH = "Which example is built and loaded from now on?"
 _BUILDS = ("arduino.build", "arduino.load")
 _NO_LIBRARY = "Arduino's catalogue has no library for it"
+
 
 
 class ArduinoSide:
@@ -53,6 +57,20 @@ class ArduinoSide:
     def choose_library(self) -> None:
         self.w.status.value = "Reading Arduino's catalogue of libraries\u2026"
         self._ask("arduino.libraries", lambda libraries: self._pick(libraries, "Install a library for your sketches"))
+
+    def choose_sketch(self) -> None:
+        """A library's examples are its sketches: which one is built and loaded from now on."""
+        def offer(found: list[str]) -> None:
+            paths = {str(pathlib.PurePosixPath(path).parent.relative_to("examples")): path for path in found}
+            self.w._choose(list(paths), lambda name: self._choose_at(paths[name]), _WHICH_SKETCH)
+
+        self._ask("arduino.sketches", offer)
+
+    def _choose_at(self, path: str) -> None:
+        self._then("arduino.use_sketch", functools.partial(self._said, path), path=path)
+
+    def _said(self, path: str) -> None:
+        self.w.status.value = f"{pathlib.PurePosixPath(path).stem} is what is built and loaded from now on"
 
     def choose_example(self) -> None:
         def offer(found: list) -> None:

@@ -1,5 +1,5 @@
-"""How the C++ files beside a sketch are compiled, told to clangd: without it, it finds no Arduino.h. arduino-cli says it, of the
-copies of them it makes. The .ino files are for the Arduino language server (arduino_lang)."""
+"""How the C++ files beside a sketch, or of a library of Arduino, are compiled, told to clangd: without it, it finds no Arduino.h.
+arduino-cli says it, of the copies of them it makes. The .ino files are for the Arduino language server (arduino_lang)."""
 
 from __future__ import annotations
 
@@ -27,9 +27,12 @@ _SECONDS = 180  # it looks for the libraries first, which is slow for the large 
 
 
 class SketchCode:
-    def __init__(self, core: Core, sketch: Callable[[], AbstractContextManager[pathlib.Path]], program: Callable[[], str]):
-        """`program` is arduino-cli when it may be asked, else ""; `sketch` is the folder to give it."""
-        self._core, self._sketch, self._program = core, sketch, program
+    def __init__(
+        self, core: Core, sketch: Callable[[], AbstractContextManager[pathlib.Path]], program: Callable[[], str], words: Callable[[], list[str]] = list
+    ):
+        """`program` is arduino-cli when it may be asked, else ""; `sketch` is the folder to give it; `words` are what else it
+        needs for the example of a library: the board and the library itself."""
+        self._core, self._sketch, self._program, self._words = core, sketch, program, words
         self._root = core.workspace.root
         self._lock = threading.Lock()
         self._wanted = self._stopped = False
@@ -64,7 +67,7 @@ class SketchCode:
                 self._thread.start()
 
     def _files_changed(self, paths: set[str]) -> None:
-        if any(path == FILE or (path.endswith((".ino", *_CODE)) and not path.startswith("build/")) for path in paths):
+        if any(path == FILE or path.endswith(f"/{FILE}") or (path.endswith((".ino", *_CODE)) and not path.startswith("build/")) for path in paths):
             self.look()
 
     def _run(self) -> None:
@@ -91,9 +94,10 @@ class SketchCode:
         built = pathlib.Path(self._made.name).resolve() / "built"
         (built / _FILE).unlink(missing_ok=True)
         with self._sketch() as sketch:
-            self._ask([program, "compile", "--only-compilation-database", "--no-color", "--build-path", str(built), str(sketch)])
+            self._ask([program, "compile", "--only-compilation-database", "--no-color", *self._words(), "--build-path", str(built), str(sketch)])
         with contextlib.suppress(OSError, UnicodeDecodeError):  # it writes none for a board it does not have
-            return own_commands((built / _FILE).read_text(encoding="utf-8"), built / "sketch", self._root)
+            home = sketch if sketch.is_relative_to(self._root) else self._root  # the example of a library, or the project's copy
+            return own_commands((built / _FILE).read_text(encoding="utf-8"), built / "sketch", self._root, home)
         return []
 
     def _what_matters(self, path: str) -> list[str]:
@@ -131,19 +135,20 @@ class SketchCode:
         self._core.workspace.set_active_build(self._core.workspace.active_build)
 
 
-def own_commands(text: str, copied: pathlib.Path, root: pathlib.Path) -> list[dict]:
-    """Those of the project's own files, by their real paths; `copied` is where arduino-cli has put its copies."""
+def own_commands(text: str, copied: pathlib.Path, root: pathlib.Path, home: pathlib.Path) -> list[dict]:
+    """Those of the project's own files, by their real paths; `copied` is where arduino-cli has put its copies of the sketch, whose folder is `home`."""
     try:
         said = json.loads(text)
-        found = [_own_command(each["file"], each["arguments"], copied, root) for each in said]
+        found = [_own_command(each["file"], each["arguments"], copied, root, home) for each in said]
     except (ValueError, KeyError, TypeError, RecursionError):
         return []
     return [each for each in found if each is not None]
 
 
-def _own_command(file: str, arguments: list[str], copied: pathlib.Path, root: pathlib.Path) -> dict | None:
+def _own_command(file: str, arguments: list[str], copied: pathlib.Path, root: pathlib.Path, home: pathlib.Path) -> dict | None:
     with contextlib.suppress(ValueError):
-        path = pathlib.Path(file).relative_to(copied).as_posix()
+        real = pathlib.Path(file)  # what a library compiles has its own path; what a sketch does, that of a copy
+        path = (home / real.relative_to(copied) if real.is_relative_to(copied) else real).relative_to(root).as_posix()
         if is_own_file(root, path) and (root / path).is_file() and isinstance(arguments, list) and arguments:
             own = str(root / path)
             words = [own if word == file else word for before, word in zip(["", *arguments], arguments) if "-o" not in (before, word)]

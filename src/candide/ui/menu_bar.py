@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from candide.core.build_system import CHECKED, COMPILED, OF_C, SET_UP, WIPED, WITH_TARGETS
 from candide.core.commit_checks import CONFIG
 from candide.core.new_project import ANSWERS
+from candide.plugins.arduino_sketch import example_sketches, is_library
 from candide.ui import menus
 from candide.ui.window_commands import window_action
 
@@ -60,6 +61,7 @@ class MenuBar:
         languages = (core.languages.for_path(f"a.{suffix}") for suffix in suffixes)
         self._has_presets = bool({"CMakePresets.json", "CMakeUserPresets.json"} & set(core.workspace.files()))
         self._has_commit_checks = CONFIG in set(core.workspace.files())
+        self._has_examples = is_library(core.workspace.root) and bool(example_sketches(core.workspace.files()))
         self._has_cpp = any(language is not None and language.name == "cpp" for language in languages)
         self._has_python = bool({"py", "ipynb"} & set(suffixes))
         self.w._window_tab.files_changed()
@@ -115,6 +117,7 @@ class MenuBar:
             "boards": w._meson.system in ("arduino", "platformio", "fpga"),
             "zephyr": w.core.firmware is not None and w.core.firmware.chooses_board(),
             "sketch": w._meson.system == "arduino",
+            "examples": w._meson.system == "arduino" and self._has_examples,
             "profiles": w._meson.system == "cargo",
             "modules": w._meson.system == "go" and len(w._meson.call("folders") or []) > 1,
             "perf": sys.platform == "linux" and w._meson.system in COMPILED,

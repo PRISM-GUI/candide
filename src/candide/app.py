@@ -1628,6 +1628,8 @@ class _Window(prism.Model):
             self._arduino.choose_library()
         elif label == "Arduino Examples\u2026":
             self._arduino.choose_example()
+        elif label == "Sketch\u2026":
+            self._arduino.choose_sketch()
         elif label == "Build Profile\u2026":
             self._choose(
                 self._meson.call("folders") or [],

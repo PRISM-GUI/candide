@@ -58,6 +58,11 @@ elif args[0] == "compile":
     main = folder / (folder.name + ".ino")
     if not main.is_file():
         sys.exit(f"Can't open sketch: main file missing from sketch: {main}")
+    if "--library" in args:
+        library = pathlib.Path(args[args.index("--library") + 1])
+        for source in sorted(library.glob("src/*.cpp")):
+            print(f"{source.resolve()}:3:1: warning: '{source.stem}' says one")
+        print("/core/Arduino.h:3:1: warning: not yours")
     if "bad" in main.read_text():
         for _ in range(2):
             print(f"{main}:2:3: error: 'bad' was not declared in this scope")

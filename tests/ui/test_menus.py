@@ -86,9 +86,15 @@ def test_no_separator_is_left_alone():
 
 
 def test_every_need_is_known():
-    known = menus.GREYED | {"", "builds", "build_folders", "build_terminal", "targets", "programs", "checks", "of_c", "find_errors", "wipes", "profiles", "modules", "boards", "zephyr", "sketch", "board_debug", "perf", "prism", "simulates", "proofs", "board", "flash", "runs", "no_build", "cube", "presets", "cpp", "latex", "python", "review", "git", "commit_checks", "pull", "diff", "file_diff", "github", "template", "file_changes", "notebook", "script", "cells", "pieces", "kept", "memory", "instructions", "requests"}
+    known = menus.GREYED | {"", "builds", "build_folders", "build_terminal", "targets", "programs", "checks", "of_c", "find_errors", "wipes", "profiles", "modules", "boards", "zephyr", "sketch", "examples", "board_debug", "perf", "prism", "simulates", "proofs", "board", "flash", "runs", "no_build", "cube", "presets", "cpp", "latex", "python", "review", "git", "commit_checks", "pull", "diff", "file_diff", "github", "template", "file_changes", "notebook", "script", "cells", "pieces", "kept", "memory", "instructions", "requests"}
     needs = {item.needs for menu in menus.BAR.values() for item in menus.flat(menu)}
     assert {need for need in needs - known if not need.startswith("panel.")} == set()
+
+
+def test_only_a_library_of_arduino_with_examples_chooses_a_sketch():
+    assert "Sketch\u2026" not in _texts(menus.BUILD_MENU, "builds", "sketch")
+    assert "Sketch\u2026" in _texts(menus.BUILD_MENU, "builds", "sketch", "examples")
+    assert menus.said("arduino.use_sketch") == "Choosing the sketch"
 
 
 def test_the_instructions_are_offered_only_for_a_debugger_that_shows_them():

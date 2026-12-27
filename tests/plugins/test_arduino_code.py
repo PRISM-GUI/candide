@@ -164,6 +164,6 @@ def test_what_is_not_the_projects_is_left_out(tmp_path):
     (tmp_path / "other.cpp").write_text("")
     (root / "link.cpp").symlink_to(tmp_path / "other.cpp")
     entries = [{"file": str(copied / name), "directory": "/", "arguments": ["g++", str(copied / name)]} for name in ("lamp.cpp", "link.cpp", "gone.cpp", "../other.cpp")]
-    assert [each["file"] for each in own_commands(json.dumps(entries), copied, root)] == [str(root / "lamp.cpp")]
+    assert [each["file"] for each in own_commands(json.dumps(entries), copied, root, root)] == [str(root / "lamp.cpp")]
     for wrong in ("", "{}", "[1]", '[{"file": 3}]', '[{"file": "a", "arguments": "b"}]', "[" * 100_000):
-        assert own_commands(wrong, copied, root) == []
+        assert own_commands(wrong, copied, root, root) == []

@@ -210,7 +210,8 @@ Board panel. They are those of the program as last built: load it again after a 
   [arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/). The first build asks for the board, those plugged in first;
   `sketch.yaml` keeps it, and "Build > Board…" changes it. When the board's compiler or a library (`DHT.h`) is missing, one line offers to install it and
   to build again. "Build > Arduino Library…" lists all those of Arduino's catalogue, the most used first, and "Arduino Examples…" opens those of the
-  libraries you have, to copy from. The
+  libraries you have, to copy from. A folder with a `library.properties` is a library: its example sketches are what is built, against the
+  library's own files, and "Build > Sketch…" says which one. Its board and what is built are kept in Candide's own `.candide` folder: no file of the library changes. The
   Board panel listens to the serial port at the speed of the sketch's `Serial.begin`. With several boards plugged in, open the port of the one to load there.
   With [arduino-language-server](https://github.com/arduino/arduino-language-server/releases) and `clangd` on your `PATH`, a sketch has
   completion, errors while you type and jumps to definitions, for the board the sketch names, once the folder is trusted. The `.cpp` and `.h` files

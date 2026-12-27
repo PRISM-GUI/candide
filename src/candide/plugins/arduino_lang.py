@@ -15,7 +15,7 @@ from candide.core.documents import Document
 from candide.core.programs import find
 from candide.core.tools import tools_dir
 from candide.core.workspace import BuildFolder
-from candide.plugins.arduino_sketch import FILE, ArduinoError, main_file, said_board
+from candide.plugins.arduino_sketch import FILE, ArduinoError, is_library, main_file, said_board
 from candide.plugins.lsp_language import CannotStart, LspLanguage, Spec
 
 _CONFIGURATION = "arduino-cli.yaml"
@@ -35,6 +35,8 @@ def activate(core: Core):
 def _arguments(core: Core, _folder: BuildFolder | None) -> list[str]:
     root = core.workspace.root
     main = main_file(root)
+    if main is None and is_library(root):
+        raise CannotStart("Candide has no completion yet in the examples of a library")
     if main is None or main.stem != root.name:
         raise CannotStart("The Arduino language server needs the folder of the sketch, named as its .ino file")
     if not (board := _board(core)):

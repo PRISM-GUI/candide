@@ -33,7 +33,7 @@ def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[s
     if _is_a_module_of_zephyr(root, file):
         below = _projects_below(root, files, file)
         return tuple(folder for folder in below if not folder.startswith(_TRIALS)) or below or (TOP,)
-    part = _is_a_part_of_esp_idf(root, file)
+    part = is_a_part_of_esp_idf(root, file)
     if (root / file).is_file() and not part:
         return (TOP,)
     if any((root / other).is_file() for other in PROJECT_FILES if not (part and other == file)) or any(path.endswith((*_HARDWARE, ".ino")) for path in files):
@@ -46,7 +46,7 @@ def _is_a_module_of_zephyr(root: pathlib.Path, file: str) -> bool:
     return file == "CMakeLists.txt" and (root / "zephyr" / "module.yml").is_file() and (root / file).is_file() and not _is_a_project(root, TOP, file)
 
 
-def _is_a_part_of_esp_idf(root: pathlib.Path, file: str) -> bool:
+def is_a_part_of_esp_idf(root: pathlib.Path, file: str) -> bool:
     """A component, which the projects that use it build: its own are its examples. Many an Arduino library is one too."""
     return file == "CMakeLists.txt" and "idf_component_register(" in _without_spaces(project_text(root, {}, file) or "")
 

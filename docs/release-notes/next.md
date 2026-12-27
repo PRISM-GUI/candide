@@ -218,6 +218,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - When CMake looks for a library with a module of the project's own, as curl does for libpsl, the command that installs it names a package that exists.
 - When the first set-up of a CMake project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.
 - **Projects of STM32CubeIDE** (a `.cproject`, with no Makefile nor CMake): one click writes the CMake files that build them, with the project's own sources, flags, definitions and linker script. They are built, loaded and debugged as any other project for a board. ST's own examples for the STM32F4 build this way.
+- **An Arduino library's examples** are built and loaded against the library's own files: "Build > Sketch…" picks the one, and its board is kept outside the library.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

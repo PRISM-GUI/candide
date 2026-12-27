@@ -1,5 +1,5 @@
-"""An Arduino sketch: a folder with a .ino file of its name, and sketch.yaml, where arduino-cli reads its board. Pure, but for
-reading them."""
+"""An Arduino sketch: a folder with a .ino file of its name, and sketch.yaml, where arduino-cli reads its board. A library of
+Arduino is a folder with library.properties, whose sketches are its examples. Pure, but for reading them."""
 
 from __future__ import annotations
 
@@ -13,7 +13,10 @@ from functools import cache
 
 import yaml
 
+from candide.core.files import read_regular
+
 FILE = "sketch.yaml"
+LIBRARY = "library.properties"  # of a library of Arduino
 _BOARDS = pathlib.Path(__file__).parent.parent / "boards" / "arduino" / "usual.toml"
 _SKETCH = re.compile(r"\w[\w.-]*\.ino", re.ASCII)  # https://docs.arduino.cc/arduino-cli/sketch-specification/
 _FQBN = re.compile(r"[\w.-]+:[\w.-]+:[\w.-]+(?::[\w.-]+=[\w.-]+(?:,[\w.-]+=[\w.-]+)*)?", re.ASCII)
@@ -21,6 +24,9 @@ _DEFAULT = re.compile(r"^default_fqbn:.*$", re.MULTILINE)
 _ONLY_NAMES = {"default_fqbn", "default_port", "default_port_config", "default_programmer", "default_protocol"}
 _SPEED = re.compile(r"^[^/\n]*\bSerial\.begin\s*\(\s*(\d+)", re.MULTILINE)
 _NUMBER = re.compile(r"\d+")
+_EXAMPLES = "examples"
+_DEPTHS = (3, 4)  # of the parts of an example's sketch: examples, a name, its .ino file; or a group between them
+_MOST_BYTES = 1 << 20  # of library.properties
 
 
 class ArduinoError(ValueError):
@@ -47,6 +53,27 @@ def main_file(root: pathlib.Path) -> pathlib.Path | None:
     found = sorted(path for path in root.glob("*.ino") if _SKETCH.fullmatch(path.name))
     own = root / f"{root.name}.ino"
     return own if own in found else found[0] if len(found) == 1 else None
+
+
+def is_library(root: pathlib.Path) -> bool:
+    """Whether the folder is a library of Arduino: a regular library.properties that names it."""
+    try:
+        said = read_regular(root / LIBRARY, _MOST_BYTES, allow_symlink=False).decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False  # none, a link, or not text
+    return any(line.startswith("name=") and line.partition("=")[2].strip() for line in said.splitlines())
+
+
+def example_sketches(files: Iterable[str]) -> tuple[str, ...]:
+    """The sketches of a library's examples, by their paths in the project: `examples/a/a.ino`, or one group deeper
+    (`examples/GROUP/a/a.ino`). From the files the workspace listed: the disk is not walked."""
+    return tuple(sorted(path for path in files if _is_an_example(path)))
+
+
+def _is_an_example(path: str) -> bool:
+    """Whether it is `examples/a/a.ino`, or `examples/GROUP/a/a.ino`: a sketch named as the folder of its name."""
+    parts = path.split("/")
+    return parts[0] == _EXAMPLES and len(parts) in _DEPTHS and bool(_SKETCH.fullmatch(parts[-1])) and parts[-1].removesuffix(".ino") == parts[-2]
 
 
 @cache

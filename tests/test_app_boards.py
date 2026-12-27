@@ -1,6 +1,7 @@
 """The Build menu of a project with a board. Nothing is plugged in: the tools are fake ones."""
 
 import concurrent.futures
+import os
 import shutil
 import sys
 
@@ -9,8 +10,10 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.trust import Trust
 from candide.plugins.meson_jobs import RunResult
-from conftest import menu_items
+from conftest import menu_items, write_program
+from plugins.test_arduino import CLI as ARDUINO_CLI
 from plugins.test_fpga_load import _asked, _write, project  # noqa: F401  (a fixture)
 from plugins.test_mcu import make_application, tools, zephyr_base  # noqa: F401  (fixtures)
 
@@ -103,4 +106,40 @@ def test_a_zephyr_project_chooses_its_board_before_anything_is_built(zephyr_wind
     quick.rows, quick.title = [], ""
     window._post(lambda: window._build_chosen("Build"))
     window.app.wait_until(lambda: quick.title == "Build for which board?", 20)  # building with no folder asks for a board
+
+
+@pytest.fixture
+def library_window(tmp_path, monkeypatch):
+    """An Arduino library, whose example sketches are what is built: arduino-cli is a fake one."""
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    write_program(bin, "arduino-cli", ARDUINO_CLI)
+    monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
+    root = tmp_path / "Adafruit_SSD1306"
+    (root / "src").mkdir(parents=True)
+    (root / "src/SSD1306.cpp").write_text("")
+    (root / "library.properties").write_text("name=Adafruit SSD1306\nversion=2.5.7\n")
+    for example in ("clock", "ssd1306"):
+        (root / "examples" / example).mkdir(parents=True)
+        (root / "examples" / example / f"{example}.ino").write_text("void setup() {}\n")
+    Trust().trust(root)
+    window = build_window(open_workspace(root))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window.app = app
+            yield window
+    finally:
+        window.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake arduino-cli is a script")
+def test_a_library_of_arduino_builds_the_example_that_is_chosen(library_window):
+    window, app = library_window, library_window.app
+    assert "examples" in window._menu_bar._there()
+    assert "Sketch\u2026" in [item["text"] for item in menu_items(window, "build_menu")]
+    window._post(lambda: window._build_chosen("Sketch\u2026"))
+    app.wait_until(lambda: window.quick_open.open, 20)
+    assert [label for label, _act in window._quick.choices] == ["clock", "ssd1306"]
+    window._post(dict(window._quick.choices)["ssd1306"])
+    app.wait_until(lambda: window.status.value == "ssd1306 is what is built and loaded from now on", 20)
 
