@@ -5,6 +5,7 @@ from __future__ import annotations
 import pathlib
 import re
 import tempfile
+import threading
 
 from candide.core.build_sources import TOP, named_in, source_of, sources_of
 from candide.core.files import project_text
@@ -23,6 +24,7 @@ _MADE = re.compile(r"^(?:Created |CPack: - package: )(.+?)(?: generated\.)?$")
 
 class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
     def __init__(self, core, system):
+        self._questioned = threading.Lock()  # a build folder is: a tool that is asked about one makes it again when it is deleted meanwhile
         super().__init__(core, system)
         self._register({
             "setup_choices": (self.setup_choices, False),
@@ -168,7 +170,7 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
             self._jobs.cancel_all()
         there = self._inside(name)
         # Aside first: ctest, a language server or a build that stops may still write in it, by its name.
-        with tempfile.TemporaryDirectory(prefix=f"{there.name}.deleted-", dir=there.parent, ignore_cleanup_errors=True) as aside:
+        with tempfile.TemporaryDirectory(prefix=f"{there.name}.deleted-", dir=there.parent, ignore_cleanup_errors=True) as aside, self._questioned:
             there.rename(pathlib.Path(aside) / there.name)
         if self._activate(None if active is None or active.name == name else active.name) is None:
             self._core.post(lambda: self._core.workspace.set_active_build(None))

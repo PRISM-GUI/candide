@@ -43,6 +43,15 @@ def test_extras_and_groups_are_read_and_no_name_can_be_an_option(tmp_path):
     assert _project(tmp_path, PACKAGE.replace("hatchling.build", "mesonpy")).compiles
 
 
+def test_the_group_that_has_pytest_is_suggested_whatever_its_name(tmp_path):
+    groups = '[project]\nname = "demo"\nversion = "1"\n[dependency-groups]\ndocs = ["pytest-sphinx"]\nci = ["ruff", "PyTest>=8.2"]\nmaintain = [{include-group = "ci"}, "twine"]\n'
+    assert _project(tmp_path, groups).suggested == ("ci",)
+    assert _project(tmp_path, groups + 'test = ["pytest"]\n').suggested == ("test",)
+    assert _project(tmp_path, groups + 'dev = ["ruff"]\n').suggested == ("ci", "dev")
+    assert _project(tmp_path, groups + 'dev = [{include-group = "ci"}]\n').suggested == ("dev",)
+    assert _project(tmp_path, groups + 'dev = [{include-group = "dev"}, 3]\n').suggested == ("ci", "dev")
+
+
 def test_the_commands_for_a_package(tmp_path):
     found = _project(tmp_path, PACKAGE)
     assert creation(tmp_path, found, uv="uv", version="3.13", with_=("dev", "test")) == [

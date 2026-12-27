@@ -49,6 +49,7 @@ class PythonProject:
     extras: tuple[str, ...] = ()
     groups: tuple[str, ...] = ()
     files: tuple[str, ...] = ()  # requirements files, without a [project] table
+    with_pytest: tuple[str, ...] = ()  # the extras and groups that name it
 
     @property
     def choices(self) -> tuple[str, ...]:
@@ -61,7 +62,9 @@ class PythonProject:
             stem = name.removesuffix(".txt").removeprefix("requirements").strip("-_.")
             return stem.lower() in _FOR_WORK or name == "requirements.txt"
 
-        return tuple(filter(for_work, self.choices))
+        named = set(filter(for_work, self.choices))
+        tested = {*named, *self.with_pytest[:1]} if named.isdisjoint(self.with_pytest) else named
+        return tuple(name for name in self.choices if name in tested)
 
 
 def read_project(root: pathlib.Path) -> PythonProject | None:
@@ -88,6 +91,7 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
     declared = isinstance(table, dict)
     system = said.get("build-system")
     backend = str(system.get("build-backend", "")) if isinstance(system, dict) else ""
+    extras, groups = (table.get("optional-dependencies") if declared else None), said.get("dependency-groups")
     builders = _builders(system.get("requires"), backend == _REBUILDS) if backend.startswith(_BUILD_FOLDERS) else ()
     if _taken_elsewhere(root, builders):  # uv follows these sources only when it builds the project by itself
         builders = ()
@@ -99,8 +103,9 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
         builders=builders,
         rebuilds=backend == _REBUILDS and bool(builders),
         name=_name(table) if declared else "",
-        extras=_names(table.get("optional-dependencies")) if declared else (),
-        groups=_names(said.get("dependency-groups")),
+        extras=_names(extras),
+        groups=_names(groups),
+        with_pytest=tuple(name for table in (extras, groups) for name in _names(table) if _has_pytest(table, name)),
         files=() if declared else files,
     )
 
@@ -141,6 +146,16 @@ def pyproject_of(root: pathlib.Path) -> dict:
 
 def _names(table: object) -> tuple[str, ...]:
     return tuple(name for name in table if _NAME.fullmatch(name)) if isinstance(table, dict) else ()
+
+
+def _has_pytest(table: dict, name: str, seen: frozenset[str] = frozenset()) -> bool:
+    """Whether this extra or group asks for pytest, itself or by a group it includes (PEP 735)."""
+    needs = table.get(name)
+    if name in seen or not isinstance(needs, list):
+        return False
+    included = [str(need.get("include-group", "")) for need in needs if isinstance(need, dict)]
+    asked = [_plain_name(match[0]) for need in needs if isinstance(need, str) and (match := _NAME.match(need))]
+    return "pytest" in asked or any(_has_pytest(table, group, seen | {name}) for group in included)
 
 
 def names_its_needs(script: pathlib.Path) -> bool:

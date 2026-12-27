@@ -19,6 +19,7 @@ from candide.core.python_packages import canonical, name_in, needs_named, requir
 
 NO_MODULE = "ModuleNotFoundError"
 _NOT_FOUND = re.compile(r"No module named '([^'\n]{1,200})'")
+_MESON_LACKS = re.compile(r"ERROR: \S+ is missing modules: ([\w., ]{1,500})")
 _INSTALLS = re.compile(r"\bpip3?[ \t]+install[ \t]+(?P<words>[^\n]{1,2000})")
 _ENDS = re.compile(r"\s(?:&&|\|\|?|;|#)\s|;\s")  # what follows is another command
 _WITH_A_FILE = ("-r", "--requirement", "-c", "--constraint", "-e", "--editable", "-t", "--target")
@@ -48,8 +49,14 @@ _WELL_KNOWN = frozenset(
 def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tuple[str, ...]:
     """The modules whose absence made a test fail, from what each said. A part of a module that is there counts only when it
     is one the project has to build, one of `built`."""
-    names = itertools.chain.from_iterable(map(_NOT_FOUND.findall, outputs))
+    names = itertools.chain.from_iterable(map(_lacking_in, outputs))
     return tuple(dict.fromkeys(name for name in names if "." not in name or name in built))
+
+
+def _lacking_in(output: str) -> Iterator[str]:
+    yield from _NOT_FOUND.findall(output)
+    for modules in _MESON_LACKS.findall(output):
+        yield from filter(None, re.split(r"[, ]+", modules))
 
 
 def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProject, modules: Iterable[str]) -> dict[str, str]:

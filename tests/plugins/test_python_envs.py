@@ -68,6 +68,15 @@ def test_the_old_environment_comes_back_when_the_new_one_fails(envs):
     assert not envs.current.incomplete
 
 
+@pytest.mark.parametrize("said", [
+    ["error: No solution found when resolving dependencies", "  cause: Because tabipy==0.1 has inconsistent metadata, we can conclude that", "         nothing works.", "hint: Metadata"],
+    ["  \u00d7 No solution found when resolving dependencies:", "  \u2570\u2500\u25b6 Because tabipy==0.1 has", "      inconsistent metadata, we can conclude that it fails."],
+], ids=["new", "old"])
+def test_why_the_packages_do_not_go_together_is_said(envs, said):
+    envs.commands_are(MAKE, f"print({chr(10).join(said)!r}); raise SystemExit(1)")
+    assert "No solution found when resolving dependencies: tabipy==0.1 has inconsistent metadata." in envs.create()
+
+
 def test_making_one_can_be_stopped(envs):
     envs.commands_are(MAKE, "import pathlib, time; pathlib.Path('begun').touch(); time.sleep(60)")
     answers = []

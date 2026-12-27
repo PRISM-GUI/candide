@@ -1,6 +1,6 @@
 import pytest
 
-from candide.core.build_progress import how_far
+from candide.core.build_progress import how_far, how_far_tests
 
 
 @pytest.mark.parametrize(("lines", "said"), [
@@ -11,3 +11,12 @@ from candide.core.build_progress import how_far
 ])
 def test_the_last_line_that_counts_says_how_far(lines, said):
     assert how_far(lines) == said
+
+
+@pytest.mark.parametrize(("lines", "said"), [
+    (["tests/test_a.py \x1b[32m.\x1b[0m\x1b[33m      [ 31%]\x1b[0m", "tests/test_b.py ..F  [ 40%]", "more"], "40 %"),
+    (["tests/test_a.py::test_x PASSED                    [100%]"], "100 %"),
+    (["a[12%] of", "==== 3 passed ===="], ""),
+])
+def test_pytest_says_how_far_at_the_end_of_its_lines(lines, said):
+    assert how_far_tests(lines) == said

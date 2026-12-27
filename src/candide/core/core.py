@@ -217,7 +217,9 @@ class Core:
                 _LOGGER.exception("plugin teardown failed")
         self.serial.close()
         self.workspace.stop()
-        self.facts.close()
+        with self._alone:
+            self._poster = lambda _call: None  # a thread that answers late has nobody to tell
+            self.facts.close()
 
     def _board_came(self) -> None:
         if self.board.now is not None and "board.serial" not in {info.name for info in self.commands.list()}:

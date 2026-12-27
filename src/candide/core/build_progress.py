@@ -1,11 +1,14 @@
-"""How far a build is, from what it prints: ninja counts its steps, CMake's makefiles say a percentage. Pure."""
+"""How far a build or a run of tests is, from what it prints: ninja counts its steps, CMake's makefiles and pytest say a percentage. Pure."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Sequence
 
+from candide.core.ansi import strip_ansi
+
 _SAID = re.compile(r"\[\s*(\d{1,7})(?:/(\d{1,7})|%)\] ")
+_OF_PYTEST = re.compile(r"\s\[\s*(\d{1,3})%\]\s*$")
 
 
 def how_far(lines: Sequence[str]) -> str:
@@ -14,3 +17,9 @@ def how_far(lines: Sequence[str]) -> str:
     if said is None:
         return ""
     return f"{said[1]} of {said[2]}" if said[2] else f"{said[1]} %"
+
+
+def how_far_tests(lines: Sequence[str]) -> str:
+    """The same of pytest, that ends its lines with it."""
+    said = next((match for line in reversed(lines) if (match := _OF_PYTEST.search(strip_ansi(line)))), None)
+    return f"{said[1]} %" if said else ""

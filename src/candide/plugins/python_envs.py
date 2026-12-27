@@ -78,11 +78,16 @@ def _end(finished: Finished) -> str:
     return "cancelled" if finished.cancelled else "done" if finished.exit_code == 0 else f"failed with code {finished.exit_code}"
 
 
+_WHY_NO_SOLUTION = re.compile(r"Because (.{1,300}?),? we can conclude")  # uv's own words, newer and older
+
+
 def _reason(finished: Finished) -> str:
     """The error itself: pip and uv end on a hint, or a frame of the build's traceback."""
     said = [strip_ansi(line).strip() for line in finished.lines]
     errors = [line for line in said if re.match(r"(\w*Error|error|ERROR|[×x] .*)\b", line)]
-    return next(reversed(errors or [line for line in said if line]), "it failed")
+    reason = next(reversed(errors or [line for line in said if line]), "it failed")
+    why = _WHY_NO_SOLUTION.search(" ".join(said)) if "No solution found" in reason else None
+    return f"{reason.rstrip(':')}: {why[1]}" if why else reason
 
 
 class PythonEnvs:

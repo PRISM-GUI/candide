@@ -213,7 +213,7 @@ _SETS_OWN_STATUS = (_CHOOSE_SERVER, _WINDOW_PICTURE, _TIME)
 _INSTALLED = {_INSTALL_SERVER: "The language server is installed", "debug.install_adapter": "The debugger is installed"}
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
-_BUILDS = (".build", ".build_target", ".wipe_rebuild")
+_BUILDS = (".build", ".build_target", ".wipe_rebuild", ".setup", ".setup_preset", ".reconfigure")
 _RUN_COMMANDS = (
     "run.file", "run.target", "run.own", "run.again", "run.profile_file", "run.profile_target", "run.profile_compiling", "run.sizes", "run.open_profile", "python.create_environment", "window.stop",
     "tests.run", "tests.run_failed", "tests.find", "tests.stop",

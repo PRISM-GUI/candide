@@ -13,6 +13,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins import gcov_coverage
 from candide.plugins.meson_jobs import Finished, RunResult
+from candide.plugins.build_plugin import result_of
 from candide.plugins.build_model import BuildModel, ReadText, json_list, json_of, python_paths
 from candide.plugins.set_up_plugin import SetUpPlugin
 from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, machine_files, meson_options, options_given
@@ -184,7 +185,7 @@ class MesonPlugin(SetUpPlugin):
         self._say_configured(self._core.workspace.root / name, finished, source)
         if finished.exit_code == 0:
             self.select(name)
-        return RunResult(" ".join(argv), finished.exit_code, finished.cancelled, finished.seconds)
+        return result_of(finished, command=" ".join(argv))
 
     def machine_template(self, name: str) -> str:
         """Write a machine file naming the compilers found on PATH (kept if it exists); returns

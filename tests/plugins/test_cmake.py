@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -38,6 +39,27 @@ def opened(project):
     yield open_it
     for core in cores:
         core.close()
+
+
+def test_a_folder_deleted_while_ctest_is_asked_about_it_does_not_come_back(opened, project, monkeypatch):
+    Trust().trust(project)
+    core = opened()
+    core.commands.run("cmake.setup", name="c")
+    asked, plugin = threading.Event(), cmake.CMakePlugin
+    list_tests = plugin._list_tests
+
+    def late(self, folder):
+        asked.set()
+        list_tests(self, folder)
+        time.sleep(0.3)
+        (folder / "Testing" / "Temporary").mkdir(parents=True, exist_ok=True)  # by its full path, as ctest does
+
+    monkeypatch.setattr(plugin, "_list_tests", late)
+    core.commands.run("cmake.select", name="c")
+    assert asked.wait(5)
+    core.commands.run("cmake.delete_folder", name="c")
+    time.sleep(0.6)
+    assert not (project / "c").exists()
 
 
 def _reopened(opened, core):

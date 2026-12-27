@@ -1,6 +1,7 @@
 """Building before there is a build folder: the form that makes one opens, and Enter is enough."""
 
 import concurrent.futures
+import shutil
 from types import SimpleNamespace
 
 import prism
@@ -228,6 +229,20 @@ def test_the_folder_to_set_up_is_chosen_when_there_are_several(tmp_path):
             app.wait_until(lambda: window.setup_name.value == "one/build-debug", 5)
             _on_logic_thread(window, app, lambda: (setattr(window.setup_popup, "open", False), window._open("two/main.cpp"), window._meson.show_setup()))
             app.wait_until(lambda: window.setup_name.value == "two/build-debug", 5)  # that of the file one reads
+    finally:
+        window.close()
+
+
+@pytest.mark.skipif(shutil.which("meson") is None, reason="needs meson")
+def test_python_modules_that_the_build_asks_for_are_offered(tmp_path):
+    (tmp_path / "meson.build").write_text("project('demo')\nimport('python').find_installation('python3', modules: ['nowhere_at_all'])\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=40) as app:
+            _on_logic_thread(window, app, lambda: window._run_command("meson.setup", worker=window.core.builder, name="build-debug", buildtype="debug"))
+            app.wait_until(lambda: window.of_text.value.startswith("The build needs nowhere_at_all, and the project has no Python environment"), 30)
+            assert window.of_yes.text == "Create it\u2026"
     finally:
         window.close()
 
