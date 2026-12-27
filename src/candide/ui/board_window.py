@@ -116,9 +116,9 @@ class BoardSide:
         self._run("load")
 
     def choose_board(self, then: Callable[[], object] | None = None) -> None:
-        """Which board to build for: Zephyr's own, read on a worker since there are a thousand of them. `then` goes on with what was asked, once
+        """Which board to build for: Zephyr's own, listed on a worker since that takes a second. `then` goes on with what was asked, once
         it is built."""
-        self.w.status.value = "Reading the boards Zephyr has\u2026"
+        self.w.status.value = "Listing the boards Zephyr has\u2026"
         asked = self.w._runner.submit(self.w.core.commands.run, "mcu.boards")
         asked.add_done_callback(lambda done: self.w._post(lambda: self._boards_read(done, then)))
 

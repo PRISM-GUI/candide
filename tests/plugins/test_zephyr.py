@@ -127,25 +127,61 @@ def test_the_board_of_a_folder_is_the_name_before_the_first_slash():
     assert zephyr.board_of("CMAKE_BUILD_TYPE:STRING=Debug\n") == ""
 
 
-def test_a_board_is_named_and_titled_by_its_file(tmp_path):
-    make_board(tmp_path / "boards", "nucleo_f446re", "Nucleo F446RE")
-    assert zephyr.boards([tmp_path / "boards"]) == [Known("nucleo_f446re", "Nucleo F446RE")]
+LISTED = """\
+nucleo_f446re\tNucleo F446RE\tstm32f446xx\tNone\tNone
+nrf5340dk\tnRF5340 DK\tnrf5340/cpuapp,nrf5340/cpuapp/ns,nrf5340/cpunet\tNone\tNone
+native_sim\tNative simulator - native_sim\tnative,native/64\tNone\tNone
+arduino_uno_r4\tArduino UNO R4 Minima/WiFi\tr7fa4m1ab3cfm\tminima,wifi\tminima
+"""  # some lines of the real one's, Zephyr 4.5
 
 
-def test_a_file_that_names_several_boards(tmp_path):
-    there = tmp_path / "boards" / "st" / "nucleo"
-    there.mkdir(parents=True)
-    (there / "board.yml").write_text(
-        "boards:\n  - name: nucleo_f446re\n    full_name: Nucleo F446RE\n    vendor: st\n  - name: nucleo_f411re\n    full_name: Nucleo F411RE\n"
-    )
-    assert [known.name for known in zephyr.boards([tmp_path / "boards"])] == ["nucleo_f411re", "nucleo_f446re"]
+def test_a_board_is_listed_as_cmake_takes_it_with_its_processors_and_revisions():
+    assert [(known.name, known.title) for known in zephyr.boards(LISTED)] == [
+        ("arduino_uno_r4", "Arduino UNO R4 Minima/WiFi"),
+        ("arduino_uno_r4@wifi", "Arduino UNO R4 Minima/WiFi"),
+        ("native_sim", "Native simulator - native_sim"),
+        ("native_sim/native/64", "Native simulator - native_sim"),
+        ("nrf5340dk/nrf5340/cpuapp", "nRF5340 DK"),
+        ("nrf5340dk/nrf5340/cpuapp/ns", "nRF5340 DK"),
+        ("nrf5340dk/nrf5340/cpunet", "nRF5340 DK"),
+        ("nucleo_f446re", "Nucleo F446RE"),
+    ]
+    assert all(zephyr.is_board(known.name) for known in zephyr.boards(LISTED))
+
+
+def test_an_older_zephyr_lists_the_names_alone():
+    assert zephyr.boards("nucleo_f446re\nqemu_x86\n") == [Known("nucleo_f446re", "nucleo_f446re"), Known("qemu_x86", "qemu_x86")]
+
+
+def test_what_is_no_boards_name():
+    assert not any(map(zephyr.is_board, ("", "-DX=1", "a b", "a;b", "a/", "$(id)", "a\nb")))
+
+
+def test_the_projects_own_boards_are_asked_for_too(tmp_path):
+    assert [argv[1:3] for argv in zephyr.boards_argvs("west", tmp_path)] == [["boards", "-f"]] * 2
+    (tmp_path / "boards").mkdir()
+    assert [argv[1:4] for argv in zephyr.boards_argvs("west", tmp_path)] == [["boards", "--board-root", str(tmp_path)]] * 2
 
 
 def test_a_title_is_read_from_the_file_of_that_board_alone(tmp_path):
     make_board(tmp_path / "boards", "nrf5340dk", "nRF5340 DK", "nordic")
     make_board(tmp_path / "boards" / "st", "nucleo_f446re", "Nucleo F446RE", "nucleo")  # one folder deeper
+    several = tmp_path / "boards" / "native" / "native_sim"
+    several.mkdir(parents=True)
+    (several / "board.yml").write_text("boards:\n- name: other\n  full_name: Another\n- name: native_sim\n  full_name: Native simulator\n  socs:\n  - name: native\n")
     folders = [tmp_path / "nowhere", tmp_path / "boards"]
-    assert [zephyr.title_of(folders, name) for name in ("nrf5340dk", "nucleo_f446re", "mine")] == ["nRF5340 DK", "Nucleo F446RE", "mine"]
+    names = ("nrf5340dk", "nucleo_f446re", "native_sim", "mine")
+    assert [zephyr.title_of(folders, name) for name in names] == ["nRF5340 DK", "Nucleo F446RE", "Native simulator", "mine"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not say who writes where")
+def test_a_workspace_that_anybody_writes_in_is_not_used(tmp_path):
+    shared = make_workspace(tmp_path / "shared")
+    make_zephyr(shared / "zephyr")
+    (shared / "app").mkdir()
+    assert zephyr.find(shared / "app", {}, tmp_path / "home") is not None
+    shared.chmod(0o777)  # as /tmp: another user can put a workspace there
+    assert zephyr.find(shared / "app", {}, tmp_path / "home") is None
 
 
 def test_a_workspace_names_nothing_outside_itself(tmp_path):
@@ -153,42 +189,6 @@ def test_a_workspace_names_nothing_outside_itself(tmp_path):
     for base in (str(other), "../other"):
         workspace = make_workspace(tmp_path / f"workspace{len(base)}", base)
         assert zephyr.find(workspace, {}, tmp_path / "home") is None
-
-
-def test_a_board_one_folder_deeper_is_known_too(tmp_path):
-    there = tmp_path / "boards" / "st" / "nucleo" / "nucleo_f446re"
-    there.mkdir(parents=True)
-    (there / "board.yml").write_text("board:\n  name: nucleo_f446re\n  full_name: Nucleo F446RE\n")
-    assert zephyr.boards([tmp_path / "boards"]) == [Known("nucleo_f446re", "Nucleo F446RE")]
-
-
-def test_a_board_of_several_processors_is_named_by_its_identifier(tmp_path):
-    there = make_board(tmp_path / "boards", "nrf5340dk", "nRF5340 DK")
-    for processor in ("cpuapp", "cpunet"):
-        (there / f"nrf5340dk_nrf5340_{processor}.yaml").write_text(f"identifier: nrf5340dk/nrf5340/{processor}\nname: NRF5340-DK-{processor}\n")
-    assert zephyr.boards([tmp_path / "boards"]) == [Known(f"nrf5340dk/nrf5340/{processor}", "nRF5340 DK") for processor in ("cpuapp", "cpunet")]
-
-
-def test_the_projects_own_boards_are_listed_with_zephyrs(tmp_path):
-    make_board(tmp_path / "zephyr" / "boards", "nucleo_f446re", "Nucleo F446RE")
-    make_board(tmp_path / "project" / "boards", "my_board", "My Board")
-    known = zephyr.boards([tmp_path / "zephyr" / "boards", tmp_path / "project" / "boards"])
-    assert [each.name for each in known] == ["my_board", "nucleo_f446re"]
-
-
-def test_a_file_that_cannot_be_read_or_is_huge_is_skipped(tmp_path):
-    boards = tmp_path / "boards"
-    make_board(boards, "good", "Good Board")
-    unreadable = boards / "st" / "unreadable"
-    unreadable.mkdir()
-    (unreadable / "board.yml").mkdir()  # a folder where a file should be
-    huge = make_board(boards, "huge", "Huge Board")
-    (huge / "board.yml").write_text("board:\n  name: huge\n  full_name: Huge Board\ndescription: " + "x" * 200_000 + "\n")
-    assert zephyr.boards([boards]) == [Known("good", "Good Board")]
-
-
-def test_a_folder_that_is_not_there_is_passed_over(tmp_path):
-    assert zephyr.boards([tmp_path / "nowhere"]) == []
 
 
 def test_wests_program_is_the_one_of_the_python_environment(tmp_path):

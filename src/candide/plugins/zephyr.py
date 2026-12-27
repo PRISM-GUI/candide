@@ -7,8 +7,11 @@ import os
 import pathlib
 import re
 import shutil
-from collections.abc import Iterable, Mapping
+import stat
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+
+from candide.core.files import read_regular
 
 PAGE = "https://docs.zephyrproject.org/latest/develop/getting_started/index.html"
 PATH = "ZEPHYR_BASE"  # the variable that names Zephyr itself
@@ -26,7 +29,8 @@ _SDK_CMAKE = "cmake/Zephyr-sdkConfig.cmake"
 _USUAL_SDK = ("/usr", "/usr/local", "/opt", "", ".local", ".local/opt", "bin")  # where CMake finds a Zephyr SDK alone
 _FIND = re.compile(r"^[^#\n]*find_package\s*\(\s*Zephyr\b", re.MULTILINE)
 _CACHED_BOARD = re.compile(r"^CACHED_BOARD:\w+=(\S+)$", re.MULTILINE)
-_NAMED = re.compile(r"^(\s*)(?:-\s+)?(name|full_name):\s*(.+?)\s*$")
+_BOARD = re.compile(r"\w[\w.-]*(?:@[\w.-]+)?(?:/[\w.-]+)*")
+_LISTED = "\t".join(("{name}", "{full_name}", "{qualifiers}", "{revisions}", "{revision_default}"))
 _BIG = 100_000  # bytes: a board's file is a few lines, and these are read before anyone asked
 
 
@@ -60,10 +64,19 @@ def find(root: str | pathlib.Path, environment: Mapping[str, str] = os.environ, 
 
 
 def workspace_of(root: str | pathlib.Path) -> pathlib.Path | None:
-    """The west workspace `root` is in, looking up from it; None when it is in none."""
+    """The west workspace `root` is in, looking up from it; None when it is in none, or in one that is not the user's: programs of it are run."""
     folder = pathlib.Path(root)
     folder = folder if folder.is_dir() else folder.parent
-    return next((found for found in (folder, *folder.parents) if (found / _WORKSPACE).is_dir()), None)
+    found = next((found for found in (folder, *folder.parents) if (found / _WORKSPACE).is_dir()), None)
+    return found if found is not None and _is_the_users(found) and _is_the_users(found / _WORKSPACE) else None
+
+
+def _is_the_users(folder: pathlib.Path) -> bool:
+    """Not another user's, nor one that anybody writes in, as /tmp. Windows says neither."""
+    if os.name == "nt":
+        return True
+    said = folder.stat()
+    return said.st_uid == os.getuid() and not said.st_mode & stat.S_IWOTH
 
 
 def _install(place: pathlib.Path) -> Install | None:
@@ -144,69 +157,47 @@ def target_of(cache: str) -> str:
 
 def board_of(cache: str) -> str:
     """The board alone: `nrf5340dk`."""
-    return target_of(cache).partition("/")[0]
+    return re.split("[/@]", target_of(cache))[0]
 
 
-def boards(folders: Iterable[str | pathlib.Path]) -> list[Known]:
-    """The boards these folders have (`<folder>/VENDOR/NAME/board.yml`), by title: Zephyr's own, and the project's."""
-    found: dict[str, Known] = {}
-    for folder in folders:
-        if (path := pathlib.Path(folder)).is_dir():
-            found.update({known.name: known for known in _known_in(path)})
-    return sorted(found.values(), key=lambda known: known.title)
+def boards_argvs(west_program: str, own: pathlib.Path) -> list[list[str]]:
+    """What lists the boards Zephyr and the project have (`own`: its folder); the next one when a Zephyr older than 3.7 refuses the first."""
+    argv = [west_program, "boards", *(["--board-root", str(own)] if (own / "boards").is_dir() else [])]
+    return [[*argv, "-f", _LISTED], [*argv, "-f", "{name}"]]
+
+
+def boards(listed: str) -> list[Known]:
+    """The boards of this listing, by title: each as CMake takes it, with its processor and its revision where there are several."""
+    lines = (line.split("\t") for line in listed.splitlines() if line.strip())
+    found = [Known(name, title) for said in lines for name, title in _targets(*said, *[""] * (5 - len(said)))]
+    return sorted(found, key=lambda known: (known.title.lower(), known.name))
+
+
+def _targets(name: str, title: str, qualifiers: str, revisions: str, usual: str, *_more: str) -> Iterator[tuple[str, str]]:
+    parts = _several(qualifiers)
+    whole = [part for part in parts if "/" not in part]
+    if len(whole) == 1 and all(part.startswith(f"{whole[0]}/") for part in parts if part not in whole):
+        parts = ["" if part in whole else part for part in parts]  # its only processor needs no name
+    for revision in ("", *(each for each in _several(revisions) if each != usual)):
+        for part in parts or [""]:
+            yield f"{name}{revision and '@'}{revision}{part and '/'}{part}", title or name
+
+
+def _several(said: str) -> list[str]:
+    return [each for each in said.split(",") if each and each != "None"]
+
+
+def is_board(name: str) -> bool:
+    """Whether it can be one: `nucleo_f446re`, `arduino_uno_r4@wifi`, `nrf5340dk/nrf5340/cpuapp`. CMake knows which ones there are."""
+    return _BOARD.fullmatch(name) is not None
 
 
 def title_of(folders: Iterable[str | pathlib.Path], name: str) -> str:
-    """What the file of the board `name` calls it, without reading those of the others; `name` when none is found."""
+    """What the file of the board `name` calls it; `name` when none is found."""
     files = (file for folder in folders for depth in ("*", "*/*") for file in pathlib.Path(folder).glob(f"{depth}/{name}/board.yml"))
     text = next((text for file in files if (text := _read(file)) is not None), "")
-    return next((known.title for known in _boards_in(text) if known.name == name), name)
-
-
-def _known_in(folder: pathlib.Path) -> list[Known]:
-    """Each board a file of the folder names; a few boards are a folder deeper."""
-    files = [*folder.glob("*/*/board.yml"), *folder.glob("*/*/*/board.yml")]
-    return [known for file in sorted(files) for known in _known_at(file)]
-
-
-def _known_at(file: pathlib.Path) -> list[Known]:
-    """The boards of a board.yml: the long names of its own files when a board runs on several processors."""
-    text = _read(file)
-    if text is None:
-        return []
-    named = _boards_in(text)
-    titles = {known.name: known.title for known in named}
-    return [Known(known.name, titles.get(known.name.partition("/")[0], known.title)) for known in _identifiers(file.parent)] or named
-
-
-def _identifiers(folder: pathlib.Path) -> list[Known]:
-    """The names of a board that runs on several processors, from the `*.yaml` files beside board.yml: `nrf5340dk/nrf5340/cpuapp`."""
-    found = [known for file in sorted(folder.glob("*.yaml")) if (known := _identified(_read(file) or "")) is not None]
-    return found if any("/" in known.name for known in found) else []
-
-
-def _identified(text: str) -> Known | None:
-    name = _said(text, "identifier")
-    return None if not name else Known(name, _said(text, "name") or name)
-
-
-def _boards_in(text: str) -> list[Known]:
-    """Each board a board.yml names: alone under `board:`, or in a `boards:` list, with the `full_name` under it."""
-    found: list[tuple[str, str]] = []
-    for line in text.splitlines():
-        if (named := _NAMED.match(line)) is None:
-            continue
-        key, value, depth = named.group(2), named.group(3).strip("\"'"), len(named.group(1))
-        if key == "name" and depth == 2:
-            found.append((value, value))
-        elif key == "full_name" and 2 <= depth <= 4 and found and found[-1][0] == found[-1][1]:
-            found[-1] = (found[-1][0], value)
-    return [Known(name, title) for name, title in found]
-
-
-def _said(text: str, key: str) -> str:
-    found = re.search(rf"^\s*{key}:\s*(.+?)\s*$", text, re.MULTILINE)
-    return found.group(1).strip("\"'") if found else ""
+    said = re.search(rf"^\s*(?:-\s+)?name:\s*{re.escape(name)}\s*\n(?:.*\n)*?\s*full_name:\s*(.+?)\s*$", text, re.MULTILINE)
+    return said.group(1).strip("\"'") if said else name
 
 
 def _said_in(text: str, section: str, key: str) -> str:
@@ -231,8 +222,6 @@ def west(path: str) -> str:
 def _read(path: pathlib.Path) -> str | None:
     """Its text; None for one that cannot be read, or that is not a small text file."""
     try:
-        if path.stat().st_size > _BIG:
-            return None
-        return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+        return read_regular(path, _BIG, allow_symlink=True).decode("utf-8", errors="replace")
+    except (OSError, ValueError):
         return None

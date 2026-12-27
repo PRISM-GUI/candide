@@ -48,6 +48,11 @@ elif "-o" in args:
 """
 LOADER = """
 import os, pathlib, sys
+if sys.argv[1:2] == ["boards"]:
+    if "\\t" in sys.argv[-1] and pathlib.Path(__file__).with_name("older").exists():
+        sys.exit("KeyError: 'qualifiers'")
+    print(pathlib.Path(__file__).with_name("boards").read_text())
+    sys.exit()
 with open("asked", "a") as asked:
     print(pathlib.Path(sys.argv[0]).name, *sys.argv[1:], *filter(None, [os.environ.get("ESPPORT")]), file=asked)
 said, listed = pathlib.Path("said_loader"), pathlib.Path(__file__).with_name("listed")
@@ -516,6 +521,10 @@ def zephyr_base(tmp_path, tools, monkeypatch):
     for said in ("ZEPHYR_SDK_INSTALL_DIR", "ZEPHYR_TOOLCHAIN_VARIANT", "GNUARMEMB_TOOLCHAIN_PATH"):
         monkeypatch.delenv(said, raising=False)
     write_program(tools, "west", LOADER)
+    (tools / "boards").write_text(
+        "esp32c3_devkitm\tESP32C3 DevKitM\tesp32c3\tNone\tNone\nnucleo_f446re\tNucleo F446RE\tstm32f446xx\tNone\tNone\n"
+        "nrf5340dk\tnRF5340 DK\tnrf5340\tNone\tNone\n"
+    )
     return folder
 
 
@@ -536,7 +545,7 @@ def _cache(core, name="build"):
 @pytest.mark.skipif(not shutil.which("cmake"), reason="no CMake")
 def test_a_zephyr_project_is_built_for_a_board_and_loaded(tmp_path, zephyr_base, tools):
     core = opened(make_application(tmp_path / "blink"), cmake)
-    assert [each["name"] for each in core.commands.run("mcu.boards")] == ["esp32c3_devkitm", "nucleo_f446re", "nrf5340dk"]
+    assert [each["name"] for each in core.commands.run("mcu.boards")] == ["esp32c3_devkitm", "nrf5340dk", "nucleo_f446re"]
     assert core.board.now.title == "Zephyr"  # no build folder says which board yet
     result = core.commands.run("mcu.build_for", board="nucleo_f446re")
     assert result.exit_code == 0, result
@@ -574,8 +583,8 @@ def test_a_folder_that_is_there_for_the_board_is_made_active_and_built(tmp_path,
     assert result.exit_code == 0, result
     assert core.workspace.active_build.name == "build"
     assert sorted(path.name for path in core.workspace.root.glob("build*")) == ["build", "build-nrf5340dk"]
-    with pytest.raises(BoardError, match="no board named nowhere"):
-        core.commands.run("mcu.build_for", board="nowhere")
+    with pytest.raises(BoardError, match="no board named a b"):
+        core.commands.run("mcu.build_for", board="a b")
     core.close()
 
 
@@ -589,6 +598,20 @@ def test_the_board_that_was_chosen_is_built_when_the_window_is_slow_to_take_its_
         assert result.exit_code == 0 and result.command.endswith(f"/{folder}"), (board, result)
     window.shutdown()
     monkeypatch.setattr(core, "_poster", None)
+    core.close()
+
+
+def test_the_boards_are_listed_by_an_older_west_and_by_none(tmp_path, zephyr_base, tools):
+    core = opened(make_application(tmp_path / "blink"), cmake)
+    (tools / "older").touch()
+    (tools / "boards").write_text("nucleo_f446re\nnrf5340dk\n")
+    assert [each["name"] for each in core.commands.run("mcu.boards")] == ["nrf5340dk", "nucleo_f446re"]
+    (tools / "boards").unlink()
+    with pytest.raises(BoardError, match="west did not list the boards: .*"):
+        core.commands.run("mcu.boards")
+    Trust().distrust(core.workspace.root)
+    with pytest.raises(BoardError, match="trust"):
+        core.commands.run("mcu.boards")
     core.close()
 
 
@@ -626,7 +649,7 @@ def test_the_tools_a_zephyr_project_needs_are_looked_for(tmp_path, zephyr_base, 
     checks = {check.title: check for each in core.tool_checks for check in each()}
     assert (checks["Zephyr"].found, checks["Zephyr"].missing) == (str(zephyr_base), False)
     assert "Zephyr SDK" not in checks  # an ARM GCC does, and is there
-    assert "west" not in checks  # no board is chosen yet, so nothing is loaded
+    assert not checks["west"].missing
     (tools / "arm-none-eabi-gcc").unlink()
     checks = {check.title: check for each in core.tool_checks for check in each()}
     assert checks["Zephyr SDK"].missing and checks["Zephyr SDK"].needed and isinstance(checks["Zephyr SDK"].fix, Page)

@@ -198,7 +198,7 @@ Board panel. They are those of the program as last built: load it again after a 
   to the drive the board shows with BOOTSEL held.
 - **Zephyr**: an application, a `CMakeLists.txt` that asks for Zephyr with `find_package(Zephyr ...)`, built once Zephyr is found: by
   `ZEPHYR_BASE`, in the west workspace the project is in, or in `~/zephyrproject` as the documentation makes it. "Build > Build for a
-  Board…" lists the boards Zephyr has, and the project's own in its `boards/` folder, and sets a build folder up for the one you pick:
+  Board…" lists the boards that `west boards` knows, with their processors and revisions and the project's own in its `boards/` folder, and sets a build folder up for the one you pick:
   `build`, or `build-<board>` when `build` is there for another board. The Python environment beside `.west` gives the build its
   programs. The Zephyr SDK builds the programs, else an `arm-none-eabi-gcc` with `ZEPHYR_TOOLCHAIN_VARIANT=gnuarmemb` and
   `GNUARMEMB_TOOLCHAIN_PATH`. "Build > Load into the Board" writes the program with `west flash`, which asks the board's maker how,

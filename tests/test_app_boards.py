@@ -89,18 +89,18 @@ def test_a_zephyr_project_chooses_its_board_before_anything_is_built(zephyr_wind
     monkeypatch.setattr(window, "_quick", quick)
     window._post(lambda: window._menu_bar._choose("build_menu", "Build for a Board\u2026"))
     window.app.wait_until(lambda: quick.title == "Build for which board?", 20)
-    assert [label for label, _choose in quick.rows] == ["ESP32C3 DevKitM  esp32c3_devkitm", "Nucleo F446RE  nucleo_f446re", "nRF5340 DK  nrf5340dk"]
-    quick.rows, quick.title = [], ""
-    window._post(lambda: window._build_chosen("Build"))
-    window.app.wait_until(lambda: quick.title == "Build for which board?", 20)  # building with no folder asks for a board
+    assert [label for label, _choose in quick.rows] == ["ESP32C3 DevKitM  esp32c3_devkitm", "nRF5340 DK  nrf5340dk", "Nucleo F446RE  nucleo_f446re"]
 
     asked = []
     monkeypatch.setattr(window, "_run_command", lambda name, /, worker=None, **given: asked.append((name, given)) or _done(RunResult(name, 0, False, 0.1)))
-    window._post(lambda: quick.rows[1][1]())
+    window._post(lambda: quick.rows[2][1]())
     window.app.wait_until(lambda: asked[:1] == [("mcu.build_for", {"board": "nucleo_f446re"})], 5)
     quick.title = ""
     window._post(lambda: window._board.choose_board(lambda: asked.append("goes on")))
     window.app.wait_until(lambda: quick.title, 20)
     window._post(lambda: quick.rows[0][1]())
     window.app.wait_until(lambda: asked[-1:] == ["goes on"], 5)  # with what was asked before the board was
+    quick.rows, quick.title = [], ""
+    window._post(lambda: window._build_chosen("Build"))
+    window.app.wait_until(lambda: quick.title == "Build for which board?", 20)  # building with no folder asks for a board
 

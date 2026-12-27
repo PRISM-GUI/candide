@@ -49,6 +49,7 @@ _SAID_BY = {FILE, "CMakeLists.txt", "sdkconfig", "sdkconfig.defaults"}  # the fi
 _BUILT_BY = {"meson.build": "meson.build", "CMakeLists.txt": "cmake.build", "Makefile": "make.build"}
 _CUBE_CHIP = re.compile(r"^Mcu\.\w+=STM32", re.MULTILINE)
 _NO_IDF = "ESP-IDF is not installed: File > Set Up Tools says how to get it"
+_NO_ZEPHYR = "Zephyr is not installed: File > Set Up Tools says how to get it"
 _NO_SDK = "the Pico SDK is not installed: File > Set Up Tools says how to get it"
 # Zephyr's name of a board that Candide has a file for.
 _ZEPHYR_NAMES = {"rpi_pico": "pico", "rpi_pico2": "pico2", "blackpill_f411ce": "blackpill_f411"}
@@ -248,12 +249,12 @@ class McuPlugin:
         return self._is_zephyr()
 
     def boards(self) -> list[dict[str, str]]:
-        """The boards Zephyr and the project have; [] for another kind of project. Not on the window's thread: it is a thousand files."""
+        """The boards Zephyr and the project have; [] for another kind of project. Not on the window's thread: `west` takes a second."""
         return [] if not self._is_zephyr() else [{"name": known.name, "title": known.title} for known in self._zephyr_boards()]
 
     def build_for(self, board: str) -> RunResult:
         """Set a build folder up for `board` and build it: the one that is there for it, else `build`, else `build-<board>`."""
-        if board not in {known.name for known in self._zephyr_boards()}:
+        if not (self._is_zephyr() and zephyr.is_board(board)):
             raise BoardError(f"no board named {board}: Build > Build for a Board\u2026 lists those there are")
         self._check_trusted()
         folders = self._build_folders()
@@ -274,11 +275,25 @@ class McuPlugin:
 
     def _folder_for(self, board: str, folders: dict[str, str]) -> str:
         """`build` when nothing is there, else one of its own for the board."""
-        return _FIRST_FOLDER if _FIRST_FOLDER not in folders else f"{_FIRST_FOLDER}-{board.replace('/', '-')}"
+        return _FIRST_FOLDER if _FIRST_FOLDER not in folders else f"{_FIRST_FOLDER}-{re.sub('[/@]', '-', board)}"
 
     def _zephyr_boards(self) -> list[zephyr.Known]:
-        """What Zephyr has, and the project itself. Not on the window's thread: two thousand files, a fifth of a second."""
-        return zephyr.boards(self._zephyr_folders())
+        """What Zephyr's own command lists. It runs what the west workspace holds."""
+        self._check_trusted()
+        environment, refused = self.environment(), ""
+        if self._zephyr_install() is None:
+            raise BoardError(_NO_ZEPHYR)
+        for argv in zephyr.boards_argvs(zephyr.west(environment.get("PATH", "")), self._top):
+            try:
+                said = subprocess.run(argv, cwd=self._root, env={**os.environ, **environment}, stdin=subprocess.DEVNULL, capture_output=True, timeout=_SECONDS)
+            except FileNotFoundError:
+                raise BoardError("west is not installed: File > Set Up Tools says how to get it") from None
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise BoardError(f"west did not list the boards: {error}") from error
+            if said.returncode == 0:
+                return zephyr.boards(said.stdout.decode(errors="replace"))
+            refused = refused or said.stderr.decode(errors="replace").strip()
+        raise BoardError(f"west did not list the boards: {refused.splitlines()[-1] if refused else 'it said nothing'}")
 
     def _zephyr_folders(self) -> list[pathlib.Path]:
         """Those with a folder for each board, by maker."""
@@ -664,13 +679,13 @@ class McuPlugin:
         return [*self._arm_compiler(), *self._board_checks(board)]
 
     def _zephyr_checks(self, board: Board | None) -> list[Check]:
-        """Zephyr itself, what builds its programs, and west when it is west that loads the board."""
+        """Zephyr itself, what builds its programs, and west, which lists its boards and loads most of them."""
         why, install, path = f"Builds for the {self._title()}", self._zephyr_install(), self.environment().get("PATH", os.defpath)
         checks = [Check("Zephyr", why, "" if install is None else str(install.base), needed=True, fix=Page(zephyr.PAGE))]
         if zephyr.has_sdk() is None and shutil.which(_ARM_COMPILER, path=path) is None:
             checks.append(Check("Zephyr SDK", why, needed=True, fix=Page(zephyr.PAGE)))
-        if board is not None and board.family == ZEPHYR:
-            checks.append(Check("west", f"Loads the {board.title}", shutil.which("west", path=path) or "", needed=True, fix=Page(zephyr.PAGE)))
+        if install is not None:
+            checks.append(Check("west", "Lists Zephyr's boards and loads them", shutil.which("west", path=path) or "", needed=True, fix=Page(zephyr.PAGE)))
         return checks
 
     def _board_checks(self, board: Board | None) -> list[Check]:
