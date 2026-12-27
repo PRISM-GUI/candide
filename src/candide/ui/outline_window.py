@@ -7,10 +7,11 @@ from concurrent.futures import Future
 
 from prism import icons
 
-from candide.core.outline import HEADING, Entry, at_line, headings, outline, sections
+from candide.core.outline import HEADING, Entry, at_line, headings, outline, sections, titles
 from candide.core.xml_outline import elements, is_xml
 from candide.ui import panel_icons
 from candide.ui.editor_lsp import answer_of
+from candide.ui.rst_pages import is_rst
 
 PANEL = "outline"
 _PAUSE = 0.6  # after the last letter typed
@@ -144,6 +145,9 @@ class OutlineSide:
             return
         if path.lower().endswith((".md", ".markdown")):
             self._show(outline(headings(path, w._documents[path].text)))
+            return
+        if is_rst(path):
+            self._show(outline(titles(path, w._documents[path].text)))
             return
         if is_xml(path):
             self._show(outline(elements(path, w._documents[path].text)))

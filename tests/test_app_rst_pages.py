@@ -61,3 +61,9 @@ def test_a_page_that_cannot_be_read_says_so_in_the_log_and_leaves_the_file(windo
         window._documents["docs/index.rst"].set_text("Other\n")
         app.wait_until(lambda: "cannot show docs/index.rst as a page" in caplog.text, 10)
     assert window._documents["docs/index.rst"].text == "Other\n"
+
+
+def test_the_outline_has_its_titles(window):
+    with prism.headless(window, timeout=20) as app:
+        window._post(lambda: (window._open("docs/user/first.rst"), window._reveal_panel("outline")))
+        app.wait_until(lambda: [entry.symbol.name for entry in window.ol_source.entries] == ["First steps", "Getting data"], 10)

@@ -2,7 +2,7 @@ import time
 
 from candide.core.code_model import Symbol
 from candide.core.location import Location, Position, Range
-from candide.core.outline import at_line, headings, outline, sections
+from candide.core.outline import at_line, headings, outline, sections, titles
 
 
 def _symbol(name, kind, first, last, column=0):
@@ -53,3 +53,14 @@ def test_the_sections_of_a_paper():
         (r"The \emph{solar} wind", None), ("A long title", r"The \emph{solar} wind"), (r"A brace \} in it", None), ("subsection", r"A brace \} in it"), ("Last", None)
     ]
     assert entries[at_line(entries, 6)].symbol.name == "A long title"
+
+
+def test_the_titles_of_a_restructuredtext_page():
+    text = (
+        "====\nTop\n====\n\nOne\n===\n\nwords\nmore\n\nA\n-\n\n::\n\n  Not\n  ---\n\n----\n\nB\n---\n"
+        "\n=====  ==\nname   x\n=====  ==\n\nTwo words\n=========\n"
+    )
+    entries = outline(titles("a.rst", text))
+    assert _tree(entries) == [("Top", None), ("One", "Top"), ("A", "One"), ("B", "One"), ("Two words", "Top")]
+    assert [entry.symbol.location.range.start.line for entry in entries] == [1, 4, 10, 20, 27]
+    assert titles("a.rst", "") == [] == titles("a.rst", "---\n---\n")

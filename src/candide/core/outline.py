@@ -18,6 +18,7 @@ _LEVELS = ("part", "chapter", "section", "subsection", "subsubsection", "paragra
 _SECTION = re.compile(r"[ \t]*\\(%s)\*?[ \t]*(?:\[[^\]]*\][ \t]*)?\{" % "|".join(_LEVELS))
 _AS_TYPED = re.compile(r"[ \t]*\\begin\{(verbatim\*?|lstlisting|minted|comment)\}")
 _BRACE = re.compile(r"\\.|[{}]")
+_RULE = re.compile(r"""([!-/:-@\[-`{-~])\1*[ \t]*$""")  # one sign, repeated
 _MOST = 5000
 
 
@@ -80,6 +81,12 @@ def sections(path: str, text: str) -> list[Symbol]:
     return _with_what_is_under(path, lines, list(_section_lines(lines)))
 
 
+def titles(path: str, text: str) -> list[Symbol]:
+    """Of a reStructuredText page, as headings."""
+    lines = text.split("\n")
+    return _with_what_is_under(path, lines, list(_title_lines(lines)))
+
+
 def _with_what_is_under(path: str, lines: list[str], found: list[tuple[int, int, str]]) -> list[Symbol]:
     symbols = []
     for number, (line, level, title) in enumerate(found):
@@ -100,6 +107,23 @@ def _heading_lines(lines: list[str]) -> Iterable[tuple[int, int, str]]:
                 fence = ""
         elif not fence and (heading := _HEADING.match(line)) and (title := _title(heading[2])):
             yield number, len(heading[1]), title
+
+
+def _title_lines(lines: list[str]) -> Iterable[tuple[int, int, str]]:
+    """A title has a line of one sign below it, and may have the same above; which sign counts for more is the order they come in."""
+    levels: list[tuple[str, bool]] = []
+    after = 0  # what is before belongs to the title found last
+    for number in range(len(lines) - 1):
+        title, below = lines[number].strip(), lines[number + 1].rstrip()
+        if number < after or not title or not _RULE.match(below) or _RULE.match(title) or len(below) < min(len(title), 4):
+            continue
+        is_boxed = number > after and lines[number - 1].rstrip() == below
+        if not is_boxed and (lines[number][0].isspace() or (number and lines[number - 1].strip())):
+            continue
+        if (look := (below[0], is_boxed)) not in levels:
+            levels.append(look)
+        yield number, levels.index(look), title
+        after = number + 2
 
 
 def _section_lines(lines: list[str]) -> Iterable[tuple[int, int, str]]:
