@@ -321,6 +321,27 @@ def test_pause_inside_a_library_shows_the_line_of_the_project_that_called_it(rig
     assert r.last().first == 1 and r.last().text.startswith("Paused at a.py:99")
 
 
+def test_pause_shows_a_thread_that_waits_when_none_ran(rig, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_ALL_WAIT", "1")
+    monkeypatch.setenv("FAKE_DAP_THREADS", "2")
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+    r.session.pause()
+    wait_for(lambda: "(pause)" in r.last().text)
+    assert r.last().thread == 2 and [frame.name for frame in r.last().frames] == ["work", "run"]
+
+
+def test_a_long_value_is_listed_to_its_end_by_an_adapter_that_gives_a_part(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+    many = r.session.evaluate("many", 1000, "watch").result(10)
+    assert many.size == 5000
+    assert [each.value for each in r.session.variables(many.ref).result(10)] == [str(n) for n in range(2000)]  # as of any value
+    assert len(r.session.variables(many.ref, 100_000).result(10)) == 5000
+
+
 def test_pause_asks_the_last_stopped_thread(rig):
     r = rig()
     r.session.start()

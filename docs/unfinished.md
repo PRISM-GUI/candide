@@ -23,7 +23,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Debugging a program that runs already
 
-- Tried with gdb 18, lldb-dap 22 and debugpy on Linux; never on macOS or on Windows. Go and JavaScript programs are not joined.
+- Tried with gdb 18, lldb-dap 22 and debugpy on Linux; never on macOS or on Windows. JavaScript programs are not joined; Go ones are, by delve (tried on Linux).
 - gdb stops the program where it is, debugpy lets it go on until a breakpoint or Pause.
 
 ## What the threads wait for
@@ -34,6 +34,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Values that stop the program, memory and crashes
 
+- Go: neither (delve can: an address is `uintptr(&x)`, and it watches a name in a frame); no core file.
 - Tried with gdb 18 and lldb-dap 22 on Linux, on small programs; never on macOS, where a crash leaves no core file by default, nor on Windows.
 - The processor's four places are counted for x86; another processor may have fewer, and the debugger then says so when the program goes on.
 - A variable of a function that ended is still watched, though its place holds something else by then: lldb stops there.
@@ -41,7 +42,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Show Value as Table
 
-- Tried with gdb 18, lldb-dap 22 and debugpy, on Linux. What delve (Go) and js-debug list was only read about, and is at most 2,000 values. An array of more than two axes is shown one part at a time (`name[0]`).
+- Tried with gdb 18, lldb-dap 22 and debugpy, on Linux. delve (Go) too: 300 rows of structs, 100,000 plain values. What js-debug lists was only read about, and is at most 2,000 values. An array of more than two axes is shown one part at a time (`name[0]`).
 
 ## Profiles
 

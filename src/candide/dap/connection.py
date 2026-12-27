@@ -72,6 +72,8 @@ class Connection:
             self._reachable.set()
             while (message := _read_message(stream)) is not None:
                 self._dispatch_safely(message)
+        except ConnectionError:  # delve ends without closing it
+            _LOGGER.debug("the debug adapter left", exc_info=True)
         except (OSError, ValueError):
             _LOGGER.exception("debug adapter stream broke")
         self._reachable.set()

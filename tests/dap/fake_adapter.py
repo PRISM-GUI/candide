@@ -28,7 +28,8 @@ bytes further at each stop; without it the frames say nothing of it), FAKE_DAP_D
 instructions are said to come from, the program by default), FAKE_DAP_START (where the function starts: the
 instructions asked for before it are the padding of hint "invalid").
 
-FAKE_DAP_SOURCE: the file of the frames ("none": they say none); FAKE_DAP_CALLED_BY_IT: the outer one stays in the program."""
+FAKE_DAP_SOURCE: the file of the frames ("none": they say none); FAKE_DAP_CALLED_BY_IT: the outer one stays in the program.
+FAKE_DAP_ALL_WAIT: from the second stop on, the first thread has no stack, as delve's when no goroutine runs."""
 
 import base64
 import json
@@ -38,6 +39,7 @@ import sys
 import threading
 import time
 
+LONG = 40  # the reference of a value of 5000
 _INSTRUCTION = 4  # bytes: of the machine this adapter stands for
 _LINE = 12  # of the code, as a debugger says it: 1-based
 
@@ -247,6 +249,9 @@ class Adapter:
         respond(request, {"threads": threads})
 
     def on_stackTrace(self, request):
+        if request["arguments"].get("threadId") == 1 and os.environ.get("FAKE_DAP_ALL_WAIT") and self.stops > 1:
+            respond(request, {"stackFrames": []})
+            return
         if request["arguments"].get("threadId") == 2:
             source = {"path": self.program}
             respond(request, {"stackFrames": [
@@ -312,6 +317,11 @@ class Adapter:
         if os.environ.get("FAKE_DAP_COUNTS") and "count" in request["arguments"]:
             respond(request, success=False, message="list index out of range")
             return
+        if request["arguments"]["variablesReference"] == LONG:  # as delve: 64 at first, the others by their numbers
+            asked = request["arguments"]
+            start, count = (asked["start"], asked["count"]) if asked.get("filter") == "indexed" else (0, 64)
+            respond(request, {"variables": [{"name": f"[{n}]", "value": str(n), "variablesReference": 0} for n in range(start, min(start + count, 5000))]})
+            return
         respond(request, {"variables": tables.get(request["arguments"]["variablesReference"], [])})
 
     def on_readMemory(self, request):
@@ -333,13 +343,14 @@ class Adapter:
             "x + 1": ("2", "int", 0),
             "point": ("Point", "Point", 11),
             "point.y": ("2", "int", 0),
+            "many": ("[]int len: 5000", "[]int", LONG),
             "counter": (str(self.stops), "int", 0),
         }
         if expression not in values:
             respond(request, success=False, message=f"NameError: name '{expression}' is not defined")
             return
         result, kind, ref = values[expression]
-        respond(request, {"result": result, "type": kind, "variablesReference": ref})
+        respond(request, {"result": result, "type": kind, "variablesReference": ref, **({"indexedVariables": 5000} if ref == LONG else {})})
 
     def on_continue(self, request):
         respond(request, {"allThreadsContinued": True})

@@ -47,6 +47,7 @@ class Variable:
     type: str
     ref: int  # 0: nothing to expand
     expression: str = ""  # what gives it in the whole frame, when the debugger says
+    size: int = 0  # how many values it has by number or by key, when the debugger says
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ class EvalResult:
     value: str
     type: str
     ref: int  # 0: nothing to expand
+    size: int = 0  # as a Variable's
 
 
 @dataclass(frozen=True)

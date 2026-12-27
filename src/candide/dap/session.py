@@ -27,6 +27,7 @@ from candide.dap.server_client import ServerClient
 
 _LOGGER = logging.getLogger(__name__)
 
+_MOST_WAITING = 200  # threads whose stack is read to find one worth showing
 _TIMEOUT = 30.0  # a first launch loads a lot
 _CONNECTED_IN = 60.0  # a kernel is ready before it is asked to
 _STOP_GRACE = 2.0
@@ -114,6 +115,7 @@ class DebugSession:
         self._capabilities: dict = {}
         self._unsupported_said: set[str] = set()
         self._held_notes: list[str] = []  # said once the status stops saying "Starting"
+        self._sizes: dict[int, tuple[int, int]] = {}  # of the values one can expand, by reference: named and numbered ones in each
         self._stopped_threads: set[int] = set()  # the threads known to be stopped, whichever stop said so
         self._sent: dict[str, dict] = {}  # the last request of each file, to send none twice
         self._asked: dict[int, tuple[str, int]] = {}  # an adapter's breakpoint id -> (file, line)
@@ -227,23 +229,29 @@ class DebugSession:
             lambda body: [Scope(scope["name"], scope.get("variablesReference", 0)) for scope in body["scopes"]],
         )
 
-    def variables(self, ref: int) -> Future:
-        """At most MOST_LISTED: lldb-dap reads a long array one value at a time, for minutes. gdb up to 17.1 fails when it is asked
-        for more than there are."""
+    def variables(self, ref: int, most: int = MOST_LISTED) -> Future:
+        """The first MOST_LISTED: lldb-dap reads a long array one value at a time, for minutes. gdb up to 17.1 fails when it is asked
+        for more than there are. delve lists 64 of any value, and up to `most` when it is asked for them by their numbers."""
         asked = {"variablesReference": ref}
-        return mapped(
-            _or_else(self._ask("variables", {**asked, "start": 0, "count": MOST_LISTED}), lambda: self._ask("variables", asked)),
-            lambda body: [
-                Variable(
-                    variable["name"],
-                    variable.get("value") or variable.get("type", ""),  # gdb gives none for a struct
-                    variable.get("type", ""),
-                    variable.get("variablesReference", 0),
-                    variable.get("evaluateName", ""),
-                )
-                for variable in body["variables"][:MOST_LISTED]
-            ],
-        )
+        first = _or_else(self._ask("variables", {**asked, "start": 0, "count": MOST_LISTED}), lambda: self._ask("variables", asked))
+        return mapped(_then(first, lambda body: self._the_rest(ref, body["variables"][:MOST_LISTED], most)), lambda listed: [*map(self._variable, listed)])
+
+    def _the_rest(self, ref: int, listed: list[dict], most: int) -> Future | list[dict]:
+        named, indexed = self._sizes.get(ref, (0, 0))
+        start, wanted = len(listed) - named, min(indexed, most)
+        if len(listed) >= MOST_LISTED or not 0 < start < wanted or any(value_table.is_part(each["name"]) for each in listed):
+            return listed
+        asked = self._ask("variables", {"variablesReference": ref, "filter": "indexed", "start": start, "count": wanted - start})
+        return _or_else(mapped(asked, lambda body: [*listed, *body["variables"]]), lambda: _done(listed))
+
+    def _variable(self, said: dict) -> Variable:
+        value = said.get("value") or said.get("type", "")  # gdb gives none for a struct
+        return Variable(said["name"], value, said.get("type", ""), said.get("variablesReference", 0), said.get("evaluateName", ""), self._size(said))
+
+    def _size(self, said: dict) -> int:
+        if ref := said.get("variablesReference", 0):
+            self._sizes[ref] = said.get("namedVariables") or 0, said.get("indexedVariables") or 0
+        return said.get("indexedVariables") or 0
 
     def frames(self, thread: int) -> Future:
         return mapped(
@@ -265,9 +273,7 @@ class DebugSession:
             context = "hover"
         return mapped(
             self._ask("evaluate", {"expression": expression, "frameId": frame_id, "context": context}),
-            lambda body: EvalResult(
-                body.get("result", ""), body.get("type", ""), body.get("variablesReference", 0)
-            ),
+            lambda body: EvalResult(body.get("result", ""), body.get("type", ""), body.get("variablesReference", 0), self._size(body)),
         )
 
     @property
@@ -592,12 +598,15 @@ class DebugSession:
     def _stopped(self, body: dict) -> None:
         if self._ended.is_set():
             return
+        self._sizes.clear()
         self._thread = body.get("threadId", self._thread)
         reason = body.get("reason", "")
         threads = self._threads(self._thread, body.get("allThreadsStopped", True))
         self._stopped_threads = {each.id for each in threads if each.stopped}
         try:
             frames, trouble = self._frames(self._thread), ""
+            if not frames and reason == "pause":
+                self._thread, frames = self._one_that_waits(threads)
         except AdapterEnded:
             raise
         except Exception as error:  # the stop still shows, and can be stepped from
@@ -640,7 +649,7 @@ class DebugSession:
         it called the library that fails or waits."""
         interrupted = next((at for at, each in enumerate(frames) if each.name == _INTERRUPTED), 0) if failed else 0
         there = [at for at, each in enumerate(frames) if at >= interrupted and each.path and (self._root / each.path).is_file()]
-        own = [at for at in there if anywhere and not pathlib.PurePath(frames[at].path).is_absolute()]
+        own = [at for at in there if anywhere and _is_own(frames[at])]
         return next(iter(own or there), 0)
 
     def _fault_text(self, frames: tuple[Frame, ...]) -> str:
@@ -683,6 +692,11 @@ class DebugSession:
             ThreadInfo(each["id"], each.get("name", ""), all_stopped or each["id"] == stopped or each["id"] in self._stopped_threads)
             for each in listed
         )
+
+    def _one_that_waits(self, threads: tuple[ThreadInfo, ...]) -> tuple[int | None, tuple[Frame, ...]]:
+        """When nothing ran, delve names no goroutine: the first one that is in the project's code."""
+        stacks = ((each.id, self._frames(each.id)) for each in threads[:_MOST_WAITING])
+        return next((found for found in stacks if any(_is_own(frame) for frame in found[1])), (self._thread, ()))
 
     def _frames(self, thread: int | None) -> tuple[Frame, ...]:
         return () if thread is None else self.frames(thread).result(_TIMEOUT)
@@ -848,6 +862,37 @@ def _result(line: int, answer: dict) -> tuple[bool, int | None, str]:
     """(verified, the line the adapter put it on when not `line`, its message)."""
     moved_to = answer["line"] - 1 if "line" in answer else line
     return answer.get("verified", True), None if moved_to == line else moved_to, answer.get("message", "")
+
+
+def _is_own(frame: Frame) -> bool:
+    """In a file of the project."""
+    return bool(frame.path) and not pathlib.PurePath(frame.path).is_absolute()
+
+
+def _done(value: object) -> Future:
+    done: Future = Future()
+    done.set_result(value)
+    return done
+
+
+def _then(future: Future, following: Callable[[object], object]) -> Future:
+    """What `following` makes of the answer: a value, or another future whose answer is waited for."""
+    last: Future = Future()
+
+    def pass_on(source: Future) -> None:
+        try:
+            value = source.result()
+            following_it = following(value) if source is future else value
+        except Exception as error:
+            last.set_exception(error)
+            return
+        if isinstance(following_it, Future):
+            following_it.add_done_callback(pass_on)
+        else:
+            last.set_result(following_it)
+
+    future.add_done_callback(pass_on)
+    return last
 
 
 def _or_else(future: Future, again: Callable[[], Future]) -> Future:
