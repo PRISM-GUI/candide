@@ -402,8 +402,12 @@ class McuPlugin:
 
     def _zephyr_environment(self) -> dict[str, str]:
         """Zephyr's, with the Python environment's programs first on the PATH; {} when it is not to be found, since CMake may
-        know it by its own registry."""
-        install = self._zephyr_install()
+        know it by its own registry. Every build asks for it: none runs what a workspace of another user says."""
+        self._check_workspace()
+        return self._found_environment(self._zephyr_install())
+
+    @staticmethod
+    def _found_environment(install: zephyr.Install | None) -> dict[str, str]:
         return {} if install is None else zephyr.environment(install, os.environ.get("PATH", os.defpath))
 
     def compilers(self, folder: pathlib.Path) -> list[str]:
@@ -600,7 +604,11 @@ class McuPlugin:
     def _check_trusted(self) -> None:
         if not Trust().trusts(self._root):
             raise BoardError("trust this folder first: building it runs its files")
-        if self._is_zephyr() and (other := zephyr.not_the_users(self._root)) is not None:
+        if self._is_zephyr():
+            self._check_workspace()
+
+    def _check_workspace(self) -> None:
+        if (other := zephyr.not_the_users(self._root)) is not None:
             raise BoardError(f"{other} holds a west workspace of another user, or that anybody can write in: what it says would be run")
 
     def _check_loader(self, board: Board | None) -> None:
@@ -685,7 +693,8 @@ class McuPlugin:
 
     def _zephyr_checks(self, board: Board | None) -> list[Check]:
         """Zephyr itself, what builds its programs, and west, which lists its boards and loads most of them."""
-        why, install, path = f"Builds for the {self._title()}", self._zephyr_install(), self.environment().get("PATH", os.defpath)
+        why, install = f"Builds for the {self._title()}", self._zephyr_install()
+        path = self._found_environment(install).get("PATH", os.defpath)
         checks = [Check("Zephyr", why, "" if install is None else str(install.base), needed=True, fix=Page(zephyr.PAGE))]
         if zephyr.has_sdk() is None and shutil.which(_ARM_COMPILER, path=path) is None:
             checks.append(Check("Zephyr SDK", why, needed=True, fix=Page(zephyr.PAGE)))

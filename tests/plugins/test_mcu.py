@@ -620,6 +620,11 @@ def test_a_zephyr_program_for_this_computer_is_run_as_any_other(tmp_path, zephyr
     assert [target.name for target in model.targets if target.type == "executable"] == ["native_runner_executable"]
     assert executable_path(model, "native_runner_executable").is_file()
     assert core.board.now is None and core.firmware.chooses_board()  # nothing to load; another board can still be chosen
+    (tmp_path / ".west").mkdir()
+    tmp_path.chmod(0o777)
+    for command, given in (("cmake.build", {}), ("cmake.setup", {"name": "other", "options": ["BOARD=native_sim"]})):
+        with pytest.raises(BoardError, match="of another user"):
+            core.commands.run(command, **given)
     core.close()
 
 
