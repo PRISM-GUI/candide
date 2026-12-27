@@ -25,6 +25,10 @@ class Gone(NamedTuple):
     since: str
     last: str  # Python that has it
 
+    def is_in(self, version: str) -> bool:
+        """Whether the Python of `version`, as "3.11.18", still has it."""
+        return tuple(map(int, re.findall(r"\d+", version)[:2])) <= tuple(map(int, self.last.split(".")))
+
 
 def gone_module(modules: Iterable[str]) -> Gone | None:
     """The first of `modules` to go. None when Python still has them, or never had."""

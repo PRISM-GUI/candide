@@ -463,6 +463,48 @@ def test_a_build_with_another_python_is_offered_the_environment(tmp_path, monkey
         window.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
+def test_a_build_that_needs_an_older_python_goes_on_with_it(tmp_path, monkeypatch):
+    """CMake keeps the Python it found first: once the older environment is there, the build is told to use it, not offered it again."""
+    (tmp_path / "CMakeLists.txt").write_text("project(demo NONE)\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    ran, used = [], ["/usr/bin/python3.15"]
+    run = window.core.commands.run
+
+    def stand_in(name, /, **given):
+        if name == "cmake.python":
+            return used[0]
+        if name in ("cmake.build", "cmake.use_environment", "python.create_environment"):
+            ran.append((name, given.get("version", "")))
+        if name == "cmake.build":
+            return RunResult("cmake", 0, False, 1.0) if ".venv" in used[0] else RunResult("cmake", 1, False, 1.0, not_found=("distutils",))
+        if name == "cmake.use_environment":
+            used[0] = str(tmp_path / ".venv/bin/python3")
+            return RunResult("cmake", 0, False, 1.0)
+        if name == "python.create_environment":
+            _fake_environment(tmp_path, _NO_PYTEST)
+            (tmp_path / ".venv/pyvenv.cfg").write_text("version = 3.11.18\n")
+            window._python._envs.look()
+            return "made"
+        return run(name, **given)
+
+    monkeypatch.setattr(window.core.commands, "run", stand_in)
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._run_command("cmake.build", worker=window.core.builder))
+            app.wait_until(lambda: window.of_there.value and "distutils, which Python no longer has since 3.12" in window.of_text.value, 10)
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.py_popup.open and window.py_version.value == "3.11", 10)
+            window._post(window._python._create)
+            app.wait_until(lambda: len(ran) == 4, 10)
+            assert ran == [("cmake.build", ""), ("python.create_environment", "3.11"), ("cmake.use_environment", ""), ("cmake.build", "")]
+            app.wait_until(lambda: window.status.value.startswith("Build: done"), 10)
+            assert not window.of_there.value or "distutils" not in window.of_text.value
+    finally:
+        window.close()
+
+
 def test_a_folder_of_notebooks_gets_an_environment_when_one_is_needed_then_goes_on(tmp_path, monkeypatch):
     (tmp_path / "a.ipynb").write_text('{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}')
     Trust().trust(tmp_path)

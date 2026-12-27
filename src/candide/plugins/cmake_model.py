@@ -77,6 +77,13 @@ def read_model(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText, co
     )
 
 
+def python_given(cache: str | None, python: pathlib.Path) -> list[str]:
+    """What has CMake use `python` in a folder where it found another. The finder of old projects looks for python3.15 before python,
+    so it would find the system's newest again: it is told the path."""
+    by_the_old_way = any(name == "PYTHON_EXECUTABLE" for name, _value in _PYTHON.findall(cache or ""))
+    return [*FORGET_PYTHON, *([f"-DPYTHON_EXECUTABLE={python}"] if by_the_old_way else [])]
+
+
 def python_of(cache: str | None) -> str:
     """The Python that the project's CMake files found, or were given; "" when they look for none."""
     found = {name: value for name, value in _PYTHON.findall(cache or "") if value and not value.endswith("-NOTFOUND")}

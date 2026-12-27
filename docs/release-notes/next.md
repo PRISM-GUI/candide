@@ -186,6 +186,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A design for an FPGA with no test bench and no board said "Build: done" though nothing was made: it says now what is missing, and where to choose it.
 - The tests of a React app made with `create-react-app` (`react-scripts test`) run once and end, instead of waiting for ever for a file to change;
   each has its row, runs or is debugged alone, and tells which lines it runs.
+- A CMake project that needs an older Python: once Candide has made the environment, the build uses it and goes on by itself. A project that looks
+  for Python the old way (an old pybind11 does) took the newest one of the system whatever was offered.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

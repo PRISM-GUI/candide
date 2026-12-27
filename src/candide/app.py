@@ -958,7 +958,7 @@ class _Window(prism.Model):
         if getattr(result, "out_of_memory", False):
             self._meson.lacked_memory(again)
         if self._python is not None and name.endswith(_BUILDS) and (modules := getattr(result, "not_found", ())):
-            self._python.lacks("The build needs", modules, again)
+            self._python.lacks("The build needs", modules, again, lambda: self._python.build_again(again))
         if name in _RUN_COMMANDS:
             self.status.value = summary(result)
         elif name == "project.update":

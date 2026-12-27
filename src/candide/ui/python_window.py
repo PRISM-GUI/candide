@@ -138,6 +138,14 @@ class PythonSide:
     def _other_python(self, used: str) -> str:
         return f"The build uses {used}, not the project's Python environment ({self._envs.current.folder})."
 
+    def build_again(self, build: Callable[[], None]) -> None:
+        """With the environment that was just made: a build folder keeps the Python it found before."""
+        if not self._python_of_build():
+            build()
+            return
+        self.w._offers.withdraw(_OF_BUILD)
+        self._switch_build(build)
+
     def _switch_build(self, then: Callable[[], None] = lambda: None) -> None:
         self._build_switched = True  # a project may name its Python itself: not offered again and again
 
@@ -177,7 +185,8 @@ class PythonSide:
         module does not tell which package to install, unless the project says it. `imports`: all it will ask for, the next ones too."""
         now, project = self._envs.current, self._envs.project() or PythonProject()
         named = ", ".join(modules[:_NAMED])
-        if gone := gone_module(module for module in modules if not _holds(self._envs.folder, module)):
+        gone = gone_module(module for module in modules if not _holds(self._envs.folder, module))
+        if gone and not (now.python and gone.is_in(now.version)):
             self._offer_older(who_needs, gone, afresh or again)
         elif now.python is None:
             text = f"{who_needs} {named}, and the project has no Python environment: Candide can make one and install what it needs."

@@ -16,14 +16,14 @@ from candide.core import machine, memory_checks
 from candide.core.ansi import strip_ansi
 from candide.core.build_sources import TOP, chosen, made_from, sources_of
 from candide.core.trust import Trust
-from candide.core.workspace import BuildFolder, is_vendored
+from candide.core.workspace import BuildFolder, environment_python, is_vendored
 from candide.plugins import zephyr
 from candide.plugins.build_model import BuildModel, ReadText, python_paths
 from candide.plugins.build_plugin import result_of
 from candide.plugins.cmake_model import (
-    FORGET_PYTHON,
     input_files,
     parts_installed,
+    python_given,
     python_of,
     last_reply,
     CONFIGURATION,
@@ -256,6 +256,7 @@ class CMakePlugin(SetUpPlugin):
         argv = [program("cmake"), "-S", source, "-B", name, *ninja(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
         argv += [f"-DCMAKE_BUILD_TYPE={kind}"] if kind else []
         argv += [f"-DCMAKE_TOOLCHAIN_FILE={path if source == TOP else self._root / path}" for path in (cross_files or [])[:1]]
+        argv += self._environment_s_python(folder)
         argv += [f"-D{option}" for option in options or []]
         self._ask(folder)
         finished = self._jobs.run(name, argv, self._root, cancellable=False)
@@ -273,11 +274,19 @@ class CMakePlugin(SetUpPlugin):
     def python(self) -> str:
         """The Python the active folder was set up with, "" when the project asks CMake for none."""
         folder = self._core.workspace.active_build
-        return "" if folder is None else python_of(self._core.runner.read_text(folder.path / "CMakeCache.txt"))
+        return "" if folder is None else python_of(self._cache(folder.path))
+
+    def _cache(self, folder: pathlib.Path) -> str | None:
+        return self._core.runner.read_text(folder / "CMakeCache.txt")
+
+    def _environment_s_python(self, folder: pathlib.Path) -> list[str]:
+        """For a folder that found another one, before there was an environment say."""
+        python, used = environment_python(self._root) if Trust().trusts(self._root) else None, python_of(self._cache(folder))
+        return python_given(self._cache(folder), python) if python and used and pathlib.Path(used).parent != python.parent else []
 
     def use_environment(self) -> RunResult:
         """Run CMake again on the active folder, to use the project's Python environment instead of the Python it found first."""
-        return self._configured(lambda folder: [program("cmake"), *FORGET_PYTHON, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", str(folder)])
+        return self._configured(lambda folder: [program("cmake"), *self._environment_s_python(folder), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", str(folder)])
 
     def wipe_rebuild(self) -> RunResult:
         """Set the active folder up again from nothing (`cmake --fresh`, which forgets the options

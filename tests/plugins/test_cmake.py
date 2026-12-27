@@ -1,6 +1,7 @@
 """CMake projects, with the real cmake and ctest."""
 
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -497,6 +498,30 @@ def test_the_project_s_environment_takes_the_place_of_the_python_found_first(ope
     assert run("cmake.python") == first  # CMake keeps it
     assert run("cmake.use_environment").exit_code == 0
     assert pathlib.Path(run("cmake.python")).parent == project / ".venv/bin"
+
+
+# As FindPythonInterp, which old projects and an old pybind11 use, once it looks for python3.15 before python: another than the environment's.
+OLD_FINDER = 'find_program(PYTHON_EXECUTABLE NAMES candide-python3.99 python3)\nif(NOT PYTHON_EXECUTABLE MATCHES "venv")\n  message(FATAL_ERROR "no distutils")\nendif()\n'
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="an environment's folders are named otherwise")
+def test_a_project_that_finds_python_the_old_way_is_given_the_environment_s(opened, project, tmp_path, monkeypatch):
+    Trust().trust(project)
+    bin = tmp_path / "newer"
+    bin.mkdir()
+    (bin / "candide-python3.99").symlink_to(sys.executable)
+    monkeypatch.setenv("PATH", str(bin), prepend=os.pathsep)
+    file = project / "CMakeLists.txt"
+    before = file.read_text()
+    run = opened().commands.run
+    run("cmake.setup", name="build")
+    file.write_text(before + OLD_FINDER)
+    assert run("cmake.reconfigure").exit_code != 0 and "candide-python3.99" in run("cmake.python")
+    assert run("cmake.setup", name="other").exit_code != 0
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", project / ".venv"], check=True)
+    assert run("cmake.use_environment").exit_code == 0
+    assert pathlib.Path(run("cmake.python")).parent == project / ".venv/bin"
+    assert run("cmake.setup", name="other").exit_code == 0  # the folder that could not be set up
 
 
 def test_the_python_of_a_build_is_read_in_the_cache():
