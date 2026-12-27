@@ -54,6 +54,7 @@ class BuildPlugin:
         self._restore(saved)
         self._activate(saved.get("active"))
         self._register(self._commands())
+        core.build_environments[self._build.name] = self._environment
 
     def _commands(self) -> dict[str, tuple[Callable, bool]]:
         """Each with whether it changes something."""

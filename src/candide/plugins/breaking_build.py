@@ -14,7 +14,6 @@ from candide.plugins.build_model import BuildModel, ReadText
 from candide.plugins.cmake import keep_listing, kept, listing, ninja, program, quoted, write_query
 from candide.plugins.cmake_test_programs import targets_of_tests
 from candide.plugins.meson import meson_program
-from candide.plugins.run import environment_of
 
 Run = Callable[[list[str], pathlib.Path, dict[str, str], float], tuple[int, list[str]]]
 
@@ -27,14 +26,6 @@ _PREFIX = "-DCMAKE_INSTALL_PREFIX="
 _ALWAYS = ("-DCMAKE_", "-DBOARD=")  # what the project cannot be configured without: a toolchain, a build type
 _OPTION_FILES = ("meson.options", "meson_options.txt")
 _DEFAULTS = re.compile(r"default_options\s*:\s*(\[[^\]]*\]|'[^'\n]*')")
-
-
-def build_environment(core) -> dict[str, str]:
-    """What the user's own builds run with: the project's Python, as many files compiled at once as the user chose, and what a board
-    asks of its build. `BuildPlugin._environment` puts the same three together."""
-    most = build_limit.files_at_once(core.settings.current.build_jobs)
-    board = {} if core.firmware is None else core.firmware.environment()
-    return {**build_limit.environment(most), **environment_of(core.workspace.root), **board}
 
 
 def borrowed(archives: pathlib.Path, folder: pathlib.Path) -> pathlib.Path:
@@ -52,12 +43,12 @@ def borrowed(archives: pathlib.Path, folder: pathlib.Path) -> pathlib.Path:
 class BuildTrier:
     """What trying a commit of a build has, whatever makes it: one folder for them all, the options of the user's own, a long run."""
 
-    def __init__(self, core, name: str, model: BuildModel, run: Run):
+    def __init__(self, core, system: str, name: str, model: BuildModel, run: Run):
         self._name, self._model, self._run = name, model, run
         self._read_text: ReadText = core.runner.read_text
         self._root = core.workspace.root
         self.source = source_of(core.workspace, core.workspace.active_build) or ""  # the folder its build is made from
-        self._env = build_environment(core)
+        self._env = core.build_environments[system]()  # it refuses what the user's own builds refuse
         self._most_at_once = build_limit.files_at_once(core.settings.current.build_jobs) or machine.processors()
 
     def refusal(self, _copy: pathlib.Path) -> str:
@@ -77,8 +68,8 @@ class MesonTrier(BuildTrier):
     """`meson setup`, then `meson test`: it builds what the test needs, and configures again by itself. It keeps an option as it was
     when the project's default changes, so the folder is made again for a commit with other defaults."""
 
-    def __init__(self, core, name: str, model: BuildModel, run: Run):
-        super().__init__(core, name, model, run)
+    def __init__(self, core, system: str, name: str, model: BuildModel, run: Run):
+        super().__init__(core, system, name, model, run)
         folder = core.workspace.active_build
         recorded = None if folder is None else self._read_text(folder.path / "meson-private" / "cmd_line.txt")
         self._options = [option for option in meson_model.setup_arguments(recorded) if not option.startswith("-Dprefix=")]

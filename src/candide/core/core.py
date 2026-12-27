@@ -102,6 +102,7 @@ class Core:
         # What reads more facts when a chart needs them (its `reads`), called on a worker; True: there is more to read.
         self.fact_readers: dict[str, Callable[[], bool]] = {}
         self.local_history = None  # what the files were before; None when it cannot be kept
+        self.build_environments: dict[str, Callable[[], dict[str, str]]] = {}  # by build system: what its programs run with; ValueError when none may run
         self.makers: dict[str, Callable[[str], str]] = {}  # by language: what Run File does with a file that is no program
         self.papers = None  # makes the PDF of LaTeX papers
         self.breaking = None  # finds the commit that broke a test, in a copy of the repository made elsewhere

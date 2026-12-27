@@ -1,5 +1,6 @@
 """Finding the commit that broke a test of Meson or CMake, with the real tools, on small C projects."""
 
+import os
 import pathlib
 import shutil
 import time
@@ -309,6 +310,25 @@ def test_what_a_test_installs_goes_in_a_folder_of_the_search(opened, tmp_path, s
     answer = core.commands.run("tests.find_breaking_commit", name=NAME)
 
     assert "passes" in answer and not theirs.exists()
+
+
+@NEEDS_TOOLS
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not say who may write in a folder")
+def test_what_a_build_refuses_is_refused_here_too(opened, tmp_path):
+    """A program of Zephyr below a folder where anybody can put a west workspace: `west` would run what that one says."""
+    shared = tmp_path / "shared"
+    root = _repository(shared / "app", "cmake", [PASSES, FAILS])
+    Trust().trust(root)
+    core = opened(root)
+    _set_up(core, "cmake")
+    _commit(root, {"CMakeLists.txt": _build_file("cmake", True) + "# find_package(Zephyr)\nfind_package(Zephyr QUIET)\n"}, "zephyr")
+    (shared / ".west").mkdir()
+    shared.chmod(0o777)
+
+    with pytest.raises(ValueError, match="west workspace of another user"):
+        core.commands.run("cmake.build")
+    assert "west workspace of another user" in core.commands.run("tests.find_breaking_commit", name=NAME)
+    assert core.output.last("tests") is None
 
 
 def test_the_archives_meson_downloaded_are_linked_not_written_to(tmp_path):

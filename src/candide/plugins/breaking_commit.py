@@ -106,7 +106,10 @@ class BreakingCommitPlugin:
         system = build_system(self._core)
         model = self._core.commands.run(f"{system}.model") if system in SET_UP else None
         if model is not None and any(test.name == name for test in model.tests):
-            return self._build_trier(system, model, name)
+            try:
+                return self._build_trier(system, model, name)
+            except ValueError as refused:
+                return str(refused)
         path = name.partition("::")[0]
         if is_own_file(self._root, path) and (self._root / path).is_file():
             return PytestTrier(self._root, path, name, self._run)
@@ -114,7 +117,7 @@ class BreakingCommitPlugin:
 
     def _build_trier(self, system: str, model, name: str) -> Trier:
         """The test of `name` as the active build folder declares it: a build names its tests in its own files, commit by commit."""
-        return (MesonTrier if system == "meson" else CMakeTrier)(self._core, name, model, self._run)
+        return (MesonTrier if system == "meson" else CMakeTrier)(self._core, system, name, model, self._run)
 
     def _found_in(self, name: str, trier: Trier) -> str:
         commits = self._commits()
