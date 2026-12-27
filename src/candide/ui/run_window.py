@@ -10,8 +10,10 @@ from concurrent.futures import Future
 import prism
 
 from candide.core.build_system import NO_TARGETS, WITH_TARGETS
+from candide.core.packages_named import NO_MODULE, modules_not_found
+from candide.core.python_env import names_its_needs
 from candide.core.run_options import OptionsError, RunOptions, of_target
-from candide.plugins.run import Program
+from candide.plugins.run import RUN_CHANNEL, Program
 
 _BEFORE = "Used before\u2026"
 _NOTHING = "Nothing here runs: open a file that does, or configure a build that makes a program"
@@ -102,7 +104,19 @@ class RunSide:
         self.not_in_terminal()
         self.in_panel = program
         command, about = ("run.file", {"path": program}) if target is None else ("run.target", {"target": target})
-        w._run_command(command, worker=w.core.builder, **about)
+        ran = w._run_command(command, worker=w.core.builder, **about)
+        if target is None and w._python is not None:
+            ran.add_done_callback(lambda _done: w._post(lambda: self._offer_modules(program)))
+
+    def _offer_modules(self, path: str) -> None:
+        """What a Python file failed without, when it says so last. One that names what it needs has uv install it."""
+        w = self.w
+        said = w.core.output.last(RUN_CHANNEL) if path == self.in_panel and w.core.output.failed(RUN_CHANNEL) else None
+        if said is None or not path.endswith(".py") or names_its_needs(w.core.workspace.root / path):
+            return
+        end = next((line for line in reversed(said[1]) if line.strip()), "")
+        if NO_MODULE in end and (modules := modules_not_found([end])):
+            w._python.lacks("The program needs", modules, lambda: self._run(path))
 
     def start_in_terminal(self, label: str, make: Callable[[], Program | str]) -> None:
         """`make`, on a worker: what runs, or why nothing does. Run Again makes it again."""

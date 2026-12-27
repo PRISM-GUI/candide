@@ -3439,7 +3439,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         ti_rows = prism.table_field(times_taken)
         wn_title = prism.label("", tooltip="Click a widget: its code. Wheel: zoom, drag: move, double click: real size")
         wn_each_save = prism.checkbox(True, "After each save", tooltip="Builds and draws it again when a file of the project is saved")
-        wn_again = prism.button("Draw Again", primary=False)
+        wn_again = prism.button("Redraw", primary=False)
         wn_size = prism.choice(list(_WINDOW_SIZES), next(iter(_WINDOW_SIZES)), tooltip="As the window would be that large; its program is not changed")
         wn_theme = prism.choice(list(_WINDOW_THEMES), next(iter(_WINDOW_THEMES)), tooltip="With PRISM's light or dark theme in place of its own")
         wn_said = prism.label("", wrap=True)

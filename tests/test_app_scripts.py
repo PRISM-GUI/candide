@@ -110,6 +110,25 @@ def test_the_words_above_a_cell_run_it(tmp_path):
         shown.until(lambda: shown.results()[-1] == ("[3]", "Show", "6"))
 
 
+def test_a_package_a_cell_lacks_is_offered_and_the_cell_runs_again(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\n')
+    asked = []
+    with Shown(tmp_path, "# %%\nimport sys\nsys.path.insert(0, '')\nimport late_one\nprint(late_one.x)\n") as shown:
+        monkeypatch.setattr(shown.window._python, "lacks", lambda *told: asked.append(told))
+        shown.choose("Run Cell", line=0)
+        shown.until(lambda: len(asked) == 1)
+        who, modules, again, afresh = asked[0]
+        assert (who, modules) == ("This needs", ("late_one",))
+        (tmp_path / "late_one.py").write_text("x = 7\n")
+        turn = shown.script.session.turn
+        shown.window._post(again)
+        shown.until(lambda: shown.results()[0][2] == "7")
+        assert shown.script.session.turn == turn
+        shown.window._post(afresh)
+        shown.until(lambda: shown.script.session.turn > turn and not shown.script.session.busy and shown.results()[0][2] == "7")
+        assert len(asked) == 1
+
+
 def test_run_and_go_down(tmp_path):
     with Shown(tmp_path) as shown:
         shown.choose("Run Cell and Go Down", line=0)

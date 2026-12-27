@@ -99,7 +99,7 @@ class WindowSide:
             return
         self._drawing, self._again, program = True, False, self._program
         w, name = self.w, name_of_target(program) or program
-        w.wn_title.value = f"{name}: drawing\u2026"
+        w.wn_title.value = f"{_short(name)}: drawing\u2026"
         width, height = SIZES[w.wn_size.value]
         done = w._run_command(COMMAND, worker=w.core.builder, program=program, width=width, height=height, theme=THEMES[w.wn_theme.value])
         done.add_done_callback(lambda done: self._arrived(program, done))
@@ -125,7 +125,7 @@ class WindowSide:
                 w.wn_picture.set_spots([(each["x"], each["y"], each["width"], each["height"], each["code"]) for each in widgets])
                 w.wn_there.value = True
             old = ", as it was before" if image is None and w.wn_there.value else ""
-            w.wn_title.value = name + old
+            w.wn_title.value = _short(name) + old
             w.status.value = f"The window of {name}" if image is not None else f"No picture of the window of {name}"
         if self._again and self._is_open():
             self._draw()
@@ -150,6 +150,11 @@ class WindowSide:
             return
         at = Position(place.line, place.column)
         self.w._jump_to(self.w._here(), Location(place.path, Range(at, at)), "")
+
+
+def _short(name: str) -> str:
+    """The row has the size, the theme and two more beside it: the status bar says the whole path."""
+    return name.rpartition("/")[2]
 
 
 def _read(picture: str) -> page_pictures.PageImage:

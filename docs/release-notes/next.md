@@ -78,7 +78,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - The compiler's warnings about libraries kept in the project (`subprojects/`, `third_party/`…) are under one row at the end of Problems, and counted apart: your own
   are no longer lost among them.
 - When tests fail because Python packages are missing, one click installs them, if the project names them somewhere: in an extra, a group, a requirements file or the
-  `pip install` lines of its CI. This works for the Python tests of Meson and CMake projects too.
+  `pip install` lines of its CI. This works for the Python tests of Meson and CMake projects too, for a file you run, and for a cell of a notebook, a script or
+  the Console. When it is the project itself that is not installed, it says so and installs it.
 - The Python part of a library in another language is found: when the opened folder is no Python project and one folder below it is (`python/`, `crates/demo-py`), its
   environment, packages and pytest settings are the project's.
 - Running one CMake test builds only the program it runs, not the whole project; also when `mpirun`, `valgrind` or a script starts it.

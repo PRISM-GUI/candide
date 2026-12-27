@@ -6,6 +6,7 @@ import json
 
 from candide.core.drawn_text import DrawnText
 from candide.core.notebook import lines_of, text_of
+from candide.core.packages_named import NO_MODULE, modules_not_found
 
 MOST_TEXT = 1_000_000  # characters of a cell
 MOST_DATA = 20_000_000  # characters of a cell's pictures and tables
@@ -34,6 +35,11 @@ class Results:
     @property
     def failed(self) -> bool:
         return any(output["output_type"] == "error" for output in self.outputs)
+
+    @property
+    def modules_not_found(self) -> tuple[str, ...]:
+        """Those the cell failed without."""
+        return modules_not_found(output["evalue"] for output in self.outputs if output.get("ename") == NO_MODULE)
 
     def add(self, output: dict) -> dict | None:
         """The output as it is kept, when it is one of its own that can be drawn again."""

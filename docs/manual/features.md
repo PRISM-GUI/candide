@@ -91,7 +91,7 @@ installs what the project asks for; it shows the commands first. When the depend
 The Python project may be a folder below the one you opened, as the bindings of a C++ or Rust library are (`python/`, `crates/demo-py`): its `.venv` is made there.
 When there are several, open the one you want.
 
-When tests fail because packages are missing, Candide offers to install those the project names in an extra, a group, a requirements file or the `pip install`
+When tests, a program, a notebook's cell or the Console fail because packages are missing, Candide offers to install those the project names in an extra, a group, a requirements file or the `pip install`
 lines of its CI. It never guesses a package from the name of a module, and offers nothing in a project that uses another index than PyPI.
 
 ## Search

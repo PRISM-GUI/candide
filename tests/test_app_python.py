@@ -165,6 +165,28 @@ def test_failing_tests_without_an_environment_offer_to_make_one(window):
         assert _offers_for(window, app, ("numpy",)) == "Create it\u2026"
 
 
+def _run(window, app, path):
+    window._post(lambda: window._open(path))
+    app.wait_until(lambda: window.current_path == path, 10)
+    window._post(window._runs.file)
+
+
+def test_a_program_without_a_package_it_imports_offers_it(window, tmp_path, monkeypatch):
+    (tmp_path / "app.py").write_text("import nowhere_at_all\n")
+    (tmp_path / "wrong.py").write_text("raise ValueError(\"No module named 'x'\")\n")
+    (tmp_path / "alone.py").write_text("# /// script\n# dependencies = []\n# ///\nimport nowhere_at_all\n")
+    asked = []
+    with prism.headless(window, timeout=30) as app:
+        app.wait_until(lambda: window.of_there.value)
+        lacks = window._python.lacks
+        monkeypatch.setattr(window._python, "lacks", lambda *told: asked.append(told[:2]) or lacks(*told))
+        for path in ("wrong.py", "alone.py", "app.py"):
+            _run(window, app, path)
+            app.wait_until(lambda: window.core.output.failed("run") or window.status.value.startswith(path), 20)
+        app.wait_until(lambda: window.of_text.value.startswith("The program needs nowhere_at_all, and the project has no Python environment"), 20)
+        assert asked == [("The program needs", ("nowhere_at_all",))]
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands for Python")
 def test_tests_that_do_not_find_the_project_offer_to_install_it(tmp_path, monkeypatch):
     monkeypatch.setattr("candide.plugins.python_envs.uv_program", lambda: None)

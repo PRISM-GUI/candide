@@ -1100,6 +1100,9 @@ class NotebookSide:
             wanted, tab.wanted = tab.wanted, []
             package = "ipykernel" if self._kernel_of(tab) is None else "jupyter_client"
             self.w._python.offer_package(package, lambda: self.run(tab, wanted))
+        elif tab.session.not_found and tab.wanted and self.w._python is not None and self._kernel_of(tab) is None:
+            modules, tab.session.not_found, cells = tab.session.not_found, (), tab.wanted
+            self.w._python.lacks("This needs", modules, lambda: self.run(tab, cells), lambda: (self._restart(tab), self.run(tab, cells)))
         self._tell(tab)
         if tab.session.question is not tab.asked:
             self._ask(tab)

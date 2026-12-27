@@ -710,6 +710,26 @@ def test_a_python_without_ipykernel_is_said_and_offered(tmp_path, monkeypatch):
         shown.until(lambda: asked == ["ipykernel"] * (shown.window._python is not None))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no Python side without a project there")
+def test_a_package_a_cell_lacks_is_offered_and_the_cell_runs_again(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\n')
+    asked = []
+    with Shown(tmp_path, ("code", "import sys; sys.path.insert(0, '')\nimport late_one\nlate_one.x")) as shown:
+        monkeypatch.setattr(shown.window._python, "lacks", lambda *told: asked.append(told))
+        shown.act("Run Cell")
+        shown.until(lambda: len(asked) == 1)
+        who, modules, again, afresh = asked[0]
+        assert (who, modules) == ("This needs", ("late_one",))
+        (tmp_path / "late_one.py").write_text("x = 7\n")
+        ran, turn = shown.tab.session.ran, shown.tab.session.turn
+        shown.window._post(again)
+        shown.until(lambda: shown.tab.session.ran > ran)
+        assert shown.tab.session.turn == turn
+        shown.window._post(afresh)
+        shown.until(lambda: shown.tab.session.turn > turn and not shown.tab.session.busy and shown.tab.session.ready)
+        assert shown.tab.book.cells[0]["outputs"][0]["output_type"] != "error" and len(asked) == 1
+
+
 def test_what_is_no_notebook_opens_as_text_and_says_why(tmp_path):
     (tmp_path / "bad.ipynb").write_text("<<<<<<< HEAD\n")
     window = build_window(open_workspace(tmp_path), tmp_path / "bad.ipynb")

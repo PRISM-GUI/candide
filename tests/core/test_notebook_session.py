@@ -79,6 +79,14 @@ def test_an_error_leaves_the_cells_that_waited(window):
     assert _text(never) == "1\n"
 
 
+def test_the_module_a_cell_does_not_find_is_told_until_another_ran(window):
+    lacking, good = _cells("import nowhere_at_all", "print(1)")
+    window.run(lacking)
+    assert window.session.not_found == ("nowhere_at_all",)
+    window.run(good)
+    assert window.session.not_found == ()
+
+
 def test_a_cell_waits_once_and_markdown_never(window):
     (cell,) = _cells("1")
     window.session.run([cell, nb.new_cell(nb.empty(), "markdown", "# T")])

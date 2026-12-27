@@ -82,6 +82,7 @@ class Session:
         self.undebugged = ""  # why the cell to debug did not run
         self.missing = ""  # the package the project's Python has not
         self.trouble = ""  # why there is no kernel any more
+        self.not_found: tuple[str, ...] = ()  # the modules the last cell that ended failed without
 
     @property
     def busy(self) -> bool:
@@ -286,6 +287,7 @@ class Session:
     def _done(self) -> None:
         self.ran += 1
         self.running = self.question = None
+        self.not_found = self._results.modules_not_found
         if self._results.failed:
             self.waiting = []
         self._next()

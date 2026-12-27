@@ -163,8 +163,9 @@ class PythonSide:
         text = f"This needs {package}, which is not in the project's Python environment: {self._command(package)}"
         self.w._offers.make(Offer(key, text, "Install it", lambda: self._install(package, then=then), first=True))
 
-    def lacks(self, who_needs: str, modules: tuple[str, ...], again: Callable[[], object]) -> None:
-        """`who_needs`: "The tests need" or "The build needs"; it failed without `modules`. What the project declares and lacks has its own offer; the name of a
+    def lacks(self, who_needs: str, modules: tuple[str, ...], again: Callable[[], object], afresh: Callable[[], object] | None = None) -> None:
+        """`who_needs`: "The tests need" or "The build needs"; it failed without `modules`. `afresh`: again in a new Python, since one that runs does not see
+        a project installed where its sources are. What the project declares and lacks has its own offer; the name of a
         module does not tell which package to install, unless the project says it."""
         now, project = self._envs.current, self._envs.project()
         named = ", ".join(modules[:_NAMED])
@@ -179,10 +180,10 @@ class PythonSide:
         elif rust := rust_modules(self._envs.folder).intersection(modules):
             how = "maturin develop" if building(now.python)[-1] == "develop" else "pip install -e ."
             text = f"{who_needs} {', '.join(rust)}, which this project writes in Rust and has not built: {how}"
-            self.w._offers.make(Offer(_RUST, text, "Build it", lambda: self._build_module(again), first=True))
+            self.w._offers.make(Offer(_RUST, text, "Build it", lambda: self._build_module(afresh or again), first=True))
         elif project.package and any(_holds(self._envs.folder, module) for module in modules):
             text = f"{who_needs} {named}: the project itself is not installed in its Python environment ({now.folder})."
-            self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(again), first=True))
+            self.w._offers.make(Offer(_ITSELF, text, "Install it", lambda: self._install_itself(afresh or again), first=True))
         elif packages := packages_for(self._envs.root, self._envs.folder, project, modules):
             text = f"{who_needs} {', '.join(packages)}, not in the project's Python environment: {self._command(*packages.values())}"
             self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*packages.values(), then=again), first=True))

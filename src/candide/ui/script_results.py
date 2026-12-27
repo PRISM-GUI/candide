@@ -573,6 +573,9 @@ class ScriptResults:
         if script.session.missing and script.wanted is not None and self.w._python is not None:
             again, script.wanted = script.wanted, None
             self.w._python.offer_package("ipykernel", again)
+        elif script.session.not_found and script.wanted is not None and self.w._python is not None:
+            modules, script.session.not_found, run = script.session.not_found, (), script.wanted
+            self.w._python.lacks("This needs", modules, run, lambda: (self._restart(script), run()))
         if script.session.question is not script.asked:
             script.asked = script.session.question
             self._draw(script)

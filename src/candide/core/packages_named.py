@@ -16,6 +16,7 @@ from candide.core.files import read_regular
 from candide.core.python_env import PythonProject, pyproject_of
 from candide.core.python_packages import canonical, name_in, needs_named, requirement
 
+NO_MODULE = "ModuleNotFoundError"
 _NOT_FOUND = re.compile(r"No module named '([^'\n]{1,200})'")
 _INSTALLS = re.compile(r"\bpip3?[ \t]+install[ \t]+(?P<words>[^\n]{1,2000})")
 _ENDS = re.compile(r"\s(?:&&|\|\|?|;|#)\s|;\s")  # what follows is another command
