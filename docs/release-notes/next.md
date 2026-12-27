@@ -225,6 +225,11 @@ Not released yet. It needs prism-gui 0.1.18.
 - The Rust language server starts for a crate in a folder below the opened one. Before, it never did.
 - The name of a group in the `pip install --group …` of a project's CI is no longer offered as a package of that name.
 - **Several Rust crates side by side** (`embassy`, with none at the top): one line above the files, or "Build > Crate…", says which one is built, and cargo then runs in the folder of that crate, so its own `.cargo/config.toml` (`target`, `runner`) and its `rust-toolchain.toml` are used.
+- A project whose board talks at an unusual speed opens: the 250000 of Marlin's 3D printers kept the window from appearing. The serial port opens at any
+  speed a sketch or `platformio.ini` names, as the 74880 of an ESP8266.
+- The boards of a PlatformIO project that keeps them in other files, named by `extra_configs`, are listed: 311 for Marlin.
+- When `make` stops with a reason of its own, "arm-none-eabi-gcc not found" say, the Build panel shows it.
+- A `requirements.txt` with what one works on the project with (it installs the project itself, or pytest) is offered beside its `pyproject.toml`, as in httpx.
 - When the first set-up of a CMake project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.
 - **Projects of STM32CubeIDE** (a `.cproject`, with no Makefile nor CMake): one click writes the CMake files that build them, with the project's own sources, flags, definitions and linker script. They are built, loaded and debugged as any other project for a board. ST's own examples for the STM32F4 build this way.
 - **An Arduino library's examples** are built and loaded against the library's own files: "Build > Sketch…" picks the one, and its board is kept outside the library.

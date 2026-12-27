@@ -131,6 +131,18 @@ def test_configure_says_itself_why_it_stops(window):  # noqa: F811
         assert window.fl_build_text.value == 'configure says: "yacc not found"'
 
 
+@pytest.mark.parametrize(("line", "shown"), [
+    ("mk/check.mk:25: *** Run 'make sdk' to install the toolchain.  Stop.", "make says: Run 'make sdk' to install the toolchain"),
+    ("make[1]: *** No rule to make target 'nope.c', needed by 'all'.  Stop.", "make says: No rule to make target 'nope.c', needed by 'all'"),
+    ("make: *** [Makefile:2: all] Error 1", "The command failed"),
+])
+def test_make_says_itself_why_it_stops(window, line, shown):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "make -j8", "build", "error", line)
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == shown
+
+
 def test_the_browsers_that_tests_lack_are_offered(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         said = "to download new browsers: \u2551 \u2551 \u2551     pnpm exec playwright install    \u2551"

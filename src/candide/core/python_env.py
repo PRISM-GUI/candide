@@ -28,6 +28,7 @@ PIP = ("-I", "-m", "pip")  # isolated: a pip.py in the project's folder is not t
 _MOST_BYTES = 1_000_000
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")  # of an extra or a group: never an option of the command
 _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
+_ITSELF = re.compile(r"(?:(?:-e|--editable)[ =]\s*)?\.(?:\[[^\]]*\])?\s*(?:#.*)?$")
 _FOR_WORK = ("dev", "development", "local", "test", "tests", "testing")
 _RUNTIME = re.compile(r"python-3\.(\d{1,2})(?:\.\d+)?")  # as Heroku names it
 _MOST_RUNTIME, _OLDEST = 1000, 8  # uv has none older than 3.8
@@ -53,7 +54,7 @@ class PythonProject:
     name: str = ""
     extras: tuple[str, ...] = ()
     groups: tuple[str, ...] = ()
-    files: tuple[str, ...] = ()  # requirements files; beside a [project] table, not requirements.txt, which says the same, nor those uv does not read
+    files: tuple[str, ...] = ()  # requirements files; beside a [project] table, requirements.txt only when it is what one works on the project with, nor those uv does not read
     with_pytest: tuple[str, ...] = ()  # the extras and groups that name it
 
     workspace: bool = False  # its folder has several packages that go together
@@ -84,7 +85,7 @@ class PythonProject:
 
 def read_project(root: pathlib.Path) -> PythonProject | None:
     """None for a folder that is not a Python project: a pyproject.toml that only configures tools makes none."""
-    return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"), *(_written_at(root / name) for name in ("setup.py", "setup.cfg", _REQUIREMENTS)))
+    return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"), *(_written_at(root / name) for name in ("setup.py", "setup.cfg", "requirements.txt", _REQUIREMENTS)))
 
 
 def python_named(root: pathlib.Path) -> str:
@@ -135,7 +136,7 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
         extras=_names(extras),
         groups=_names(groups),
         with_pytest=tuple(name for table in (extras, groups) for name in _names(table) if _has_pytest(table, name)),
-        files=() if by_uv else tuple(name for name in files if name != "requirements.txt") if declared else files,
+        files=() if by_uv else tuple(name for name in files if name != "requirements.txt" or _is_for_work(root / name)) if declared else files,
         workspace=workspace,
     )
 
@@ -143,6 +144,15 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
 def _requirements_files(root: pathlib.Path) -> tuple[str, ...]:
     beside = [*root.glob("requirements*.txt"), *([] if (root / _REQUIREMENTS).is_symlink() else (root / _REQUIREMENTS).glob("*.txt"))]
     return tuple(sorted(path.relative_to(root).as_posix() for path in beside if path.is_file() and _NAME.fullmatch(path.name)))
+
+
+def _is_for_work(file: pathlib.Path) -> bool:
+    """Whether it installs the project itself, or what tests it: others say again what the [project] table does."""
+    try:
+        lines = read_regular(file, _MOST_BYTES, allow_symlink=False).decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    return any(_ITSELF.match(line) or (found := _NAME.match(line)) and _plain_name(found[0]) == "pytest" for line in lines)
 
 
 def _backends_below(root: pathlib.Path, said: dict) -> list[str]:

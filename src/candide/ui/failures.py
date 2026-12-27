@@ -41,6 +41,7 @@ _BUTTONS = {  # of each panel's line: what it is shown for, and the button
 }
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|ctest(\.exe)?)\b")
 _BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|arduino-cli(\.exe)? compile|(npm|pnpm|yarn|bun) run)(\.exe)?\b")
+_MAKE_STOPPED = re.compile(r"(?:[^\s:]+:\d+|g?make(?:\[\d+\])?): \*\*\* (?!missing separator)(.+?)\.?  Stop\.$")
 _SETS_UP = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? (setup|configure)|cmake(\.exe)?['\"]? (-S|--preset|--fresh|-[DU]))\b")
 
 
@@ -243,6 +244,8 @@ class FailureSide:
         of_configure = next((line.partition("configure: error: ")[2].strip() for line in map(strip_ansi, reversed(lines[-_LAST:])) if line.startswith("configure: error: ")), "")
         if of_configure:
             return f"configure says: {of_configure[:_LONGEST]}"
+        if of_make := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _MAKE_STOPPED.match(line))), ""):
+            return f"make says: {of_make[:_LONGEST]}"
         if what == _NOT_SET_UP and (reason := first_reason(lines)):
             return f"{what}: {reason[:_LONGEST]}"
         key = self.w._keys.get("window.next_problem", "")

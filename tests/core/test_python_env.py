@@ -211,6 +211,18 @@ def test_a_refused_offer_stays_refused_in_its_project(tmp_path):
     assert not refused.is_refused(other, "a") and not refused.is_refused(tmp_path, "c")
 
 
+@pytest.mark.parametrize(("said", "there"), [
+    ("numpy\n", False), ("numpy  # -e .\n", False), ("-r requirements/base.txt\n", False), ("./vendored\n", False), ("pytest-cov\n", False),
+    ("-e .[brotli,cli]\n", True), ("--editable=.\n", True), (". # itself\n", True), ("numpy\npytest==8.4.1\n", True),
+])
+def test_the_requirements_file_one_works_with_is_a_choice_beside_a_project_table(tmp_path, said, there):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "a"\n[project.optional-dependencies]\nbrotli = ["brotli"]\n')
+    (tmp_path / "requirements.txt").write_text(said)
+    assert read_project(tmp_path).suggested == (("requirements.txt",) if there else ())
+    (tmp_path / "requirements.txt").write_text("numpy\n\n\n")
+    assert read_project(tmp_path).choices == ("brotli",)
+
+
 def test_a_project_is_read_again_only_when_it_changes(tmp_path, monkeypatch):
     from candide.core import python_env
 
