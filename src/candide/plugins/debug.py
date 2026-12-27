@@ -26,6 +26,7 @@ from candide.core.run_options import of_target
 from candide.core.script_env import script_python
 from candide.core.trust import Trust, user_state
 from candide.core.workspace import is_network_path, project_python
+from candide.dap.only_reads import WHY_NOT
 from candide.dap.registers import WithBoard
 from candide.dap.session import DebugSession
 from candide.plugins.pytest_tests import refuse_option, reporter_env
@@ -556,6 +557,8 @@ class DebugPlugin:
         it is; without them the expression itself is set."""
         if self._is_closed_to_the_caller():
             return _NOT_FOR_AGENTS
+        if self._on_board and CALLER.get() is not None:
+            raise ValueError(f"cannot change {expression}: {WHY_NOT}")
         try:
             now = self._core.debugger.set_value(expression, value, holder, name).result(_EVALUATE_TIMEOUT)
         except Exception as error:

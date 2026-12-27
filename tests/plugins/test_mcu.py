@@ -584,6 +584,18 @@ def test_on_a_board_an_agent_only_reads(debugged, log, as_agent):
     assert _evaluated(log)[-1] == ("x = 10", "repl")
 
 
+def test_on_a_board_the_user_changes_a_value_without_a_call_and_an_agent_none(debugged, log, as_agent, monkeypatch):
+    monkeypatch.setenv("FAKE_DAP_CAPS", "supportsSetExpression")
+    debugged.commands.run("mcu.debug")
+    _paused(debugged)
+    with pytest.raises(ValueError, match="only reads"):
+        as_agent(debugged, "debug.set_value", expression="x", value="5")
+    assert debugged.commands.run("debug.set_value", expression="x", value="5") == "x is now 5"
+    for given in ({"expression": "x", "value": '$_shell("true")'}, {"expression": '$_shell("true")', "value": "5"}, {"expression": "x", "value": "f(1)"}):
+        assert "without a call" in debugged.commands.run("debug.set_value", **given)
+    assert [said["arguments"]["value"] for said in log() if said.get("command") == "setExpression"] == ["5"]
+
+
 def test_on_a_board_what_was_kept_before_only_reads_too(debugged, log, as_agent, monkeypatch):
     monkeypatch.setenv("FAKE_DAP_CAPS", "supportsConditionalBreakpoints,supportsLogPoints")
     as_agent(debugged, "debug.edit_breakpoint", path="src/main.cpp", line=1, condition='$_shell("true")')

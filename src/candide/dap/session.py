@@ -582,6 +582,8 @@ class DebugSession:
             paused = self._state.status == "paused"
         if not paused:
             raise ValueError("the program is not paused")
+        if self._reads_only and not (only_reads(expression) and only_reads(value)):  # what they say is evaluated: a call could do anything
+            raise ValueError("on a board, a value is set to names, numbers and operators, without a call")
         ways = [*self._ways_to_set(expression, value, frame_id, holder, name)]
         if not ways:
             raise ValueError("this debugger only changes the values listed in Variables")
