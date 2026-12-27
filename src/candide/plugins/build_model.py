@@ -15,6 +15,7 @@ MAX_OUTPUT_CHARS = 4_000  # kept of what a failed test said
 ReadText = Callable[[pathlib.Path], str | None]
 
 
+EMULATED = "emulated program"  # the type of a target that runs in an emulator, by a command
 SCRIPT = "script"  # the type of a target that is a script of package.json
 GOAL = "goal"  # of what a Makefile does that is no program nor library: clean, install
 

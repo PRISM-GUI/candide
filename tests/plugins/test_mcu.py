@@ -19,7 +19,7 @@ from candide.core.setup import Page, Typed
 from candide.core.templates import own_templates
 from candide.core.tools import tools_dir
 from candide.core.trust import Trust
-from candide.plugins import cmake, debug, esp_idf, mcu, mcu_boards, mcu_debug, meson, pico_sdk
+from candide.plugins import cmake, debug, esp_idf, mcu, mcu_boards, mcu_debug, meson, pico_sdk, run
 from candide.plugins.cpp_lang import _arguments
 from candide.plugins.fpga_boards import BoardError
 from candide.plugins.mcu import _help
@@ -517,6 +517,9 @@ if(BOARD MATCHES "^native_sim")
 endif()
 add_executable(zephyr_final ${CMAKE_BINARY_DIR}/main.c)
 set_target_properties(zephyr_final PROPERTIES OUTPUT_NAME zephyr SUFFIX .elf RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/zephyr)
+if(BOARD MATCHES "^qemu_")
+  add_custom_target(run_qemu COMMAND ${CMAKE_COMMAND} -E echo "Hello from the emulator" DEPENDS zephyr_final USES_TERMINAL)
+endif()
 """
 
 
@@ -652,6 +655,18 @@ def test_a_zephyr_program_for_this_computer_is_run_as_any_other(tmp_path, zephyr
     for command, given in (("cmake.build", {}), ("cmake.setup", {"name": "other", "options": ["BOARD=native_sim"]})):
         with pytest.raises(ValueError, match="of another user"):
             core.commands.run(command, **given)
+    core.close()
+
+
+@pytest.mark.skipif(not shutil.which("cmake"), reason="no CMake")
+def test_a_zephyr_program_for_an_emulated_board_runs_in_the_emulator(tmp_path, zephyr_base):
+    core = opened(make_application(tmp_path / "blink"), cmake)
+    core.add_teardown(run.activate(core) or (lambda: None))
+    core.commands.run("mcu.build_for", board="qemu_cortex_m3")
+    (target,) = (each for each in core.commands.run("cmake.model").targets if each.name == "run_qemu")
+    assert target.runs and target.type == "emulated program"
+    core.commands.run("run.target", target="run_qemu")
+    assert "Hello from the emulator" in "\n".join(core.output.last("run")[1])
     core.close()
 
 

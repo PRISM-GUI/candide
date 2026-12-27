@@ -202,7 +202,7 @@ Board panel. They are those of the program as last built: load it again after a 
   `ZEPHYR_BASE`, in the west workspace the project is in, or in `~/zephyrproject` as the documentation makes it. "Build > Build for a
   Board…" lists the boards that `west boards` knows, with their processors and revisions and the project's own in its `boards/` folder, and sets a build folder up for the one you pick:
   `build`, or `build-<board>` when `build` is there for another board. For `native_sim`, Zephyr's board that is this computer, "Run" and "Debug"
-  start the program as any other. The Python environment beside `.west` gives the build its
+  start the program as any other; for a `qemu_…` board, running the target `run_qemu` starts it in the emulator. The Python environment beside `.west` gives the build its
   programs. The Zephyr SDK builds the programs, else an `arm-none-eabi-gcc` with `ZEPHYR_TOOLCHAIN_VARIANT=gnuarmemb` and
   `GNUARMEMB_TOOLCHAIN_PATH`. "Build > Load into the Board" writes the program with `west flash`, which asks the board's maker how,
   and a board Candide has a file for, as a Nucleo or a Pico, is loaded and debugged as the others are.

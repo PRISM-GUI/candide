@@ -14,6 +14,7 @@ from typing import NamedTuple
 from candide.core.memory_reports import shortened
 from candide.core.workspace import vendored_part
 from candide.plugins.build_model import (
+    EMULATED,
     LANGUAGES,
     MAX_OUTPUT_CHARS,
     BuildModel,
@@ -43,6 +44,8 @@ FORGET_PYTHON = ("-U", "_Python*", "-U", "Python*_EXECUTABLE", "-U", "PYTHON_EXE
 _REPLY = pathlib.PurePath(".cmake/api/v1/reply")
 
 _NATIVE_ZEPHYR = "native_runner_executable"
+_IN_QEMU = "run_qemu"
+_EMULATED_ZEPHYR = {"zephyr_final", _IN_QEMU}
 # In Meson's words, which the window and the run commands know.
 _TYPES = {
     "EXECUTABLE": "executable",
@@ -211,12 +214,17 @@ def _targets(folder: pathlib.Path, configuration: dict, places: _Places, read_te
                 sources=tuple(str(places.source / each["path"]) for each in said.get("sources", []) if not each.get("isGenerated")),
                 part=_part(made_in, places), uses=tuple(str(each.get("id", "")) for each in said.get("dependencies", [])),
             ))
-    return _of_zephyr(targets)
+    return _of_zephyr(targets, folder)
 
 
-def _of_zephyr(targets: list[Target]) -> list[Target]:
-    """Zephyr makes its program for this computer (its board `native_sim`) with a command of its own, from one that does not start."""
-    if not any(target.name == _NATIVE_ZEPHYR for target in targets):
+def _of_zephyr(targets: list[Target], folder: pathlib.Path) -> list[Target]:
+    """Zephyr makes its program for this computer (its board `native_sim`) with a command of its own, from one that does not start. That of
+    a board there is an emulator for runs in it, by a target of the build."""
+    names = {target.name for target in targets}
+    if _EMULATED_ZEPHYR <= names:
+        starts = ("cmake", "--build", str(folder), "--target", _IN_QEMU)
+        return [dataclasses.replace(target, type=EMULATED, command=starts) if target.name == _IN_QEMU else target for target in targets]
+    if _NATIVE_ZEPHYR not in names:
         return targets
     return [
         dataclasses.replace(target, type="executable", filenames=("zephyr/zephyr.exe",)) if target.name == _NATIVE_ZEPHYR else target
