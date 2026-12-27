@@ -164,7 +164,7 @@ def adding(
     """The commands that install `wanted` and write it in the project's pyproject.toml; a requirements file is
     `noted`'s. `place`: PROJECT, an extra or a group (a new name makes a group)."""
     installed = installation(python, wanted, uv=uv)
-    if project is None or not project.declared or uv is None:
+    if project is None or not project.declared or uv is None or place in project.files:
         return [installed]
     if project.by_uv:
         return [[uv, "add", *_place(project, place), wanted]]
@@ -176,6 +176,7 @@ def removing(
     kept: Installed | None = None,
 ) -> list[list[str]]:
     """`kept`: what the environment was made with. `uv remove` alone would take the extras out too."""
+    asked = tuple(place for place in asked if project is None or place not in project.files)
     gone = [uv, "pip", "uninstall", "--python", str(python), name] if uv else [str(python), *PIP, "uninstall", "-y", name]
     if project is None or not project.declared or uv is None:
         return [gone]

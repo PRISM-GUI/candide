@@ -60,7 +60,7 @@ def _asked_by(package: Package) -> str:
 
 def _places(project: PythonProject | None) -> list[str]:
     """Where a package can be written, the usual place first."""
-    if project is None or not project.files:
+    if project is None or project.declared or not project.files:
         return [THE_PROJECT, *(project.choices if project else ())]
     return sorted(project.files, key=lambda name: (name != "requirements.txt", name))
 

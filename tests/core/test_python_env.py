@@ -190,3 +190,17 @@ def test_a_project_is_read_again_only_when_it_changes(tmp_path, monkeypatch):
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "a"\n[project.optional-dependencies]\ntest = []\n')
     assert read_project(tmp_path).extras == ("test",)
     assert len(reads) == 4
+
+
+def test_the_requirements_files_beside_a_project_table_are_choices(tmp_path):
+    for name in ("requirements.txt", "requirements_dev.txt", "requirements-docs.txt"):
+        (tmp_path / name).write_text("ddt\n")
+    said = '[project]\nname = "a"\n[build-system]\nbuild-backend = "flit_core.buildapi"\n'
+    (tmp_path / "pyproject.toml").write_text(said)
+    project = read_project(tmp_path)
+    assert project.choices == ("requirements-docs.txt", "requirements_dev.txt") and project.suggested == ("requirements_dev.txt",)
+    assert creation(tmp_path, project, uv="uv", with_=project.suggested)[1][5:] == ["-e", ".", "-r", "requirements_dev.txt"]
+    (tmp_path / "pyproject.toml").write_text(f'{said}[dependency-groups]\ndev = ["ddt"]\n')
+    assert read_project(tmp_path).suggested == ("dev",)
+    (tmp_path / "uv.lock").touch()
+    assert read_project(tmp_path).choices == ("dev",)

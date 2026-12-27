@@ -224,6 +224,18 @@ def test_without_pytest_the_answer_says_so(make, monkeypatch, tmp_path):
     assert str(answer).startswith("pytest is not installed for ") and answer.missing == "pytest"
 
 
+@pytest.mark.parametrize("error", ['TypeError: required field "lineno" missing from alias', "AttributeError: module 'ast' has no attribute 'Str'"], ids=["3.10", "3.12"])
+def test_a_pytest_too_old_for_its_python_is_said_so(make, monkeypatch, tmp_path, error):
+    from conftest import write_program
+
+    core = make()
+    said = f"  File \"/p/site-packages/_pytest/assertion/rewrite.py\", line 406, in _rewrite_test\n{error}"
+    python = write_program(tmp_path, "python-new", f"print({said!r})\nraise SystemExit(1)\n")
+    monkeypatch.setattr(pytest_tests, "project_python", lambda _root: python)
+    answer = core.commands.run("tests.run")
+    assert answer.missing == "pytest>=7" and str(answer).startswith("The pytest of ") and "is too old for this Python" in str(answer)
+
+
 def test_modules_that_are_not_installed_are_named(make):
     core = make({
         "test_a.py": "import not_there_a\ndef test_x(): pass\n",

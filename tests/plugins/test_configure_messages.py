@@ -70,3 +70,47 @@ def test_nothing_at_a_file_that_is_not_the_projects(tmp_path):
     said = 'subprojects/s/meson.build:2:0: ERROR: no\n//server/share/meson.build:1:0: ERROR: no\n../../meson.build:1:0: ERROR: no\nmeson.build:1:0: ERROR: no'
     assert _said(tmp_path, said) == _said(tmp_path, MODULE) == []
     assert says_where(PACKAGE.splitlines()) and says_where(said.splitlines()) and not says_where(["CMake Error: CMAKE_C_COMPILER not set"])
+
+
+LINKS = """\
+CMake Error at cmake/Api.cmake:322 (target_link_libraries):
+  Target "Insight" links to:
+
+    Qt6::QmlPrivate
+
+  but the target was not found.  Possible reasons include:
+
+    * There is a typo in the target name.
+
+Call Stack (most recent call first):
+  cmake/Api.cmake:500 (add_depends)
+  src/insight/CMakeLists.txt:1 (add_plugin)
+
+
+-- Generating done (4.0s)"""
+REASON = """\
+CMake Error at cmake/deps.cmake:7 (find_package):
+  Found package configuration file:
+
+    /opt/Qt/lib/cmake/Qt6/Qt6Config.cmake
+
+  but it set Qt6_FOUND to FALSE so package "Qt6" is considered to be NOT
+  FOUND.  Reason given by package:
+
+  Failed to find required Qt component "Core5Compat".
+
+  Expected Config file at
+
+Call Stack (most recent call first):
+  CMakeLists.txt:3 (include)
+
+"""
+
+
+def test_what_a_function_of_the_project_was_given_is_told_where_it_is_called(tmp_path):
+    _files(tmp_path, "cmake/Api.cmake", "cmake/deps.cmake", "src/insight/CMakeLists.txt", "CMakeLists.txt")
+    assert _said(tmp_path, LINKS) == [("src/insight/CMakeLists.txt", 1, 0, 'Target "Insight" links to: Qt6::QmlPrivate but the target was not found.')]
+    ((path, line, _column, said),) = _said(tmp_path, REASON)
+    assert (path, line) == ("cmake/deps.cmake", 7) and said.endswith('Reason given by package: Failed to find required Qt component "Core5Compat".')
+    own_mistake = LINKS.replace("(target_link_libraries)", "(set_target_properties)")
+    assert _said(tmp_path, own_mistake)[0][:2] == ("cmake/Api.cmake", 322)

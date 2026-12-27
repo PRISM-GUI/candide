@@ -101,6 +101,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - In a folder with several Python packages side by side, the form of a new environment names them and proposes the one of the file you work on.
 - In a project of Node, Cargo, Go or make, the tests of helper scripts deep in the folder are no longer run with the project's.
 - A part of Qt that CMake does not find is named, with the package that has it, or Qt's Maintenance Tool when Qt came from its own installer.
+- An error of CMake in a function of the project is told at the line that calls the function, with the name of the target or package it is about.
+- The `requirements_dev.txt` beside a `pyproject.toml` is proposed for a new environment too, and a package named there is offered when a test lacks it.
+- A pytest that the project pins and that is too old for its Python is said so, and a newer one is a click away.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

@@ -100,7 +100,7 @@ class PythonPackages:
         return asked_by(self._envs.folder, project) if project else {}
 
     def _requirements(self, project, place: str) -> pathlib.Path | None:
-        if project is None or not project.files:
+        if project is None or not project.files or (project.declared and place not in project.files):
             return None
         if place not in ("", PROJECT, *project.files):
             raise ValueError(f"the project has no {place!r}: it has {', '.join(project.files)}")

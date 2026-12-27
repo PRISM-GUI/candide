@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import pathlib
 import re
 from collections.abc import Iterable, Iterator, Sequence
@@ -13,9 +14,13 @@ from candide.plugins.compiler_output import resolve, shown
 
 SOURCE = "configure"
 _MESON = re.compile(r"(?P<file>(?:[A-Za-z]:)?[^:]*meson(?:\.build|\.options|_options\.txt)):(?P<line>\d+):(?P<column>\d+): ERROR: (?P<said>.+)")
-_CMAKE = re.compile(r"CMake Error at (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+)(?: \([^)]*\))?:$")
-_CALLED = re.compile(r"  (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+) \([^)]*\)$")
+_CMAKE = re.compile(r"CMake Error at (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+)(?: \((?P<command>[^)]*)\))?:$")
+_CALLED = re.compile(r"  (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+) \((?P<command>[^)]*)\)$")
 _CALLS = "Call Stack (most recent call first):"
+# What a function of the project does for the one who calls it: the mistake is in what it was given. And the commands that read a file, not a function.
+_FOR_ITS_CALLER = re.compile(r"message|find_package|target_\w+", re.IGNORECASE)
+_READS_A_FILE = re.compile(r"include|find_package|add_subdirectory", re.IGNORECASE)
+_HINTS = "Possible reasons include:"
 
 
 def says_where(lines: Iterable[str]) -> bool:
@@ -42,20 +47,33 @@ def _of_cmake(lines: list[str], root: pathlib.Path, source: pathlib.Path) -> Ite
             continue
         said, calls = _paragraphs(lines[at + 1:])
         places = [match, *filter(None, map(_CALLED.match, calls))]
-        own = ((path, int(each["line"])) for each in places if (path := _own(each["file"], source, root)) is not None)
-        if (place := next(own, None)) is not None:
-            yield _error(*place, 0, said)
+        own = [(path, int(each["line"]), each["command"] or "") for each in places if (path := _own(each["file"], source, root)) is not None]
+        if own:
+            path, number, _command = _asked_at(own)
+            yield _error(path, number, 0, said)
+
+
+def _asked_at(places: list[tuple[str, int, str]]) -> tuple[str, int, str]:
+    """Where the project asked for what failed, `places` being the last call first: not in the function that all its parts go through."""
+    if not _FOR_ITS_CALLER.fullmatch(places[0][2]):
+        return places[0]
+    return next((place for place, caller in itertools.pairwise(places) if _READS_A_FILE.fullmatch(caller[2])), places[-1])
 
 
 def _paragraphs(lines: list[str]) -> tuple[str, list[str]]:
-    """The first one of an error of CMake, and the lines of who called whom."""
+    """What an error of CMake says first, and the lines of who called whom."""
     end = next((at for at, line in enumerate(lines) if line and not line.startswith("  ") and line != _CALLS), len(lines))
     body = lines[:end]
     calls = body.index(_CALLS) if _CALLS in body else len(body)
-    texts = body[:calls]
-    first = next((at for at, line in enumerate(texts) if line.strip()), 0)
-    last = next((at for at, line in enumerate(texts) if at > first and not line.strip()), len(texts))
-    return " ".join(line.strip() for line in texts[first:last]), body[calls + 1:]
+    texts = [" ".join(map(str.strip, group)) for filled, group in itertools.groupby(body[:calls], lambda line: bool(line.strip())) if filled]
+    said = texts[0] if texts else ""
+    for before, text in itertools.pairwise(texts):
+        if not before.endswith(":") and not text[:1].islower():
+            break
+        said += f" {text}"
+        if text.endswith(_HINTS):
+            break
+    return said.removesuffix(_HINTS).rstrip(), body[calls + 1:]
 
 
 def _own(file: str, base: pathlib.Path, root: pathlib.Path) -> str | None:

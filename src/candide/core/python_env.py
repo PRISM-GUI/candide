@@ -49,7 +49,7 @@ class PythonProject:
     name: str = ""
     extras: tuple[str, ...] = ()
     groups: tuple[str, ...] = ()
-    files: tuple[str, ...] = ()  # requirements files, without a [project] table
+    files: tuple[str, ...] = ()  # requirements files; beside a [project] table, not requirements.txt, which says the same, nor those uv does not read
     with_pytest: tuple[str, ...] = ()  # the extras and groups that name it
 
     workspace: bool = False  # its folder has several packages that go together
@@ -72,6 +72,8 @@ class PythonProject:
             return stem.lower() in _FOR_WORK or name == "requirements.txt"
 
         named = set(filter(for_work, self.choices))
+        if self.declared and named.difference(self.files):  # its pyproject.toml has them already
+            named.difference_update(self.files)
         tested = {*named, *self.with_pytest[:1]} if named.isdisjoint(self.with_pytest) else named
         return tuple(name for name in self.choices if name in tested)
 
@@ -99,6 +101,7 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
     if not isinstance(table, dict) and not setup and not files and not workspace:
         return None
     declared = isinstance(table, dict)
+    by_uv = (declared or workspace) and (root / "uv.lock").is_file()
     system = said.get("build-system")
     backend = str(system.get("build-backend", "")) if isinstance(system, dict) else ""
     extras, groups = (table.get("optional-dependencies") if declared else None), said.get("dependency-groups")
@@ -106,7 +109,7 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
     if _taken_elsewhere(root, builders):  # uv follows these sources only when it builds the project by itself
         builders = ()
     return PythonProject(
-        by_uv=(declared or workspace) and (root / "uv.lock").is_file(),
+        by_uv=by_uv,
         package=setup or bool(backend),
         declared=declared,
         compiles=any(each.startswith(_COMPILES) for each in (backend, *_backends_below(root, said))),
@@ -116,7 +119,7 @@ def _read_project(root: pathlib.Path, _folder: object, _said: object) -> PythonP
         extras=_names(extras),
         groups=_names(groups),
         with_pytest=tuple(name for table in (extras, groups) for name in _names(table) if _has_pytest(table, name)),
-        files=() if declared else files,
+        files=() if by_uv else tuple(name for name in files if name != "requirements.txt") if declared else files,
         workspace=workspace,
     )
 

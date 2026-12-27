@@ -151,3 +151,9 @@ def test_a_requirements_file_says_what_is_lacking(tmp_path):
     (tmp_path / "requirements-dev.txt").write_text("pytest\n")
     _install(tmp_path / "env", "scipy", "1")
     assert lacking(tmp_path, read_project(tmp_path), tmp_path / "env") == ("numpy>=2",)
+
+
+def test_a_requirements_file_beside_a_project_table_is_not_a_group():
+    project = PythonProject(declared=True, files=("requirements_dev.txt",))
+    assert adding(project, PY, "a", "requirements_dev.txt", uv="uv") == [["uv", "pip", "install", "--python", str(PY), "a"]]
+    assert removing(project, PY, "a", ("requirements_dev.txt",), uv="uv") == [["uv", "pip", "uninstall", "--python", str(PY), "a"]]

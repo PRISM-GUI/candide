@@ -36,6 +36,7 @@ from candide.plugins.pytest_model import (
 from candide.plugins.run import built_first, python_env
 
 CHANNEL = "tests"
+_OTHER_AST = re.compile(r"required field \"\w+\" missing from \w+|module 'ast' has no attribute|No module named 'imp'")
 _TEST_FOLDERS = ("tests", "test")
 COVERAGE_SOURCE = "pytest.coverage"
 FIND_CHANNEL = "tests.find"  # in no panel: thousands of names
@@ -49,7 +50,9 @@ _ENDS_SECONDS = 3.0  # a search that was cancelled
 _SETTLE_SECONDS = 1.0  # a save, or an agent's edits, before the changed files are looked at
 _MAX_IDS_CHARS = 20_000  # Windows refuses a command line over 32 767 characters
 _TOLD = 20  # failures described in a command's answer
+_NEWER = "pytest>=7"  # which gets the newest that this Python takes
 _NEEDS = {
+    _NEWER: "The pytest of {} is too old for this Python",
     "pytest": "pytest is not installed for {}",
     "pytest-cov": "Coverage needs pytest-cov, which is not installed for {}",
 }
@@ -395,7 +398,14 @@ def _missing(finished: Finished, told: list[dict]) -> str:
         return "pytest"
     if any("unrecognized arguments:" in line and "--cov" in line for line in finished.lines):
         return "pytest-cov"
+    if not told and _is_too_old(finished.lines):
+        return _NEWER
     return ""
+
+
+def _is_too_old(lines: Iterable[str]) -> bool:
+    """A pytest that the project pins, older than the Python it is run with: it cannot make its asserts for it."""
+    return any(f"_pytest{sep}assertion{sep}" in line for line in lines for sep in "/\\") and any(_OTHER_AST.search(line) for line in lines)
 
 
 def _problem(finished: Finished, told: list[dict], root: pathlib.Path) -> str:
