@@ -1,0 +1,13 @@
+name = "dockerfile"
+display = "Dockerfile"
+patterns = ["Dockerfile", "Dockerfile.*", "Dockerfile-*", "Containerfile", "Containerfile.*", "*.Dockerfile", "*.dockerfile", "*.containerfile"]
+aside = true
+
+[[servers]]
+name = "docker-langserver"
+command = ["docker-langserver", "--stdio"]
+npm = ["dockerfile-language-server-nodejs"]
+trusted_only = true  # it asks Docker Hub for the versions of an image a file names
+
+[[formatters]]
+name = "language server"
