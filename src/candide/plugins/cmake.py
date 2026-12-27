@@ -321,7 +321,7 @@ class CMakePlugin(SetUpPlugin):
         """The options that the project's CMake files declare, its toolchain files and its presets. `source`: only the options of that one
         of its sources, the folders that can be set up."""
         files, sources = self._own_files(), self.sources()
-        above = "" if source in ("", TOP) else f"{source}/"
+        above = "" if source in ("", TOP) else f"{chosen(sources, source)}/"
         options = cmake_options((path for path in files if path.startswith(above)), self._own_text)
         return SetupChoices(options, (), toolchain_files(files, self._own_text), tuple(self.presets()), sources)
 

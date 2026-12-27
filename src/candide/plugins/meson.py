@@ -249,10 +249,11 @@ class MesonPlugin(SetUpPlugin):
         sources = self.sources()
         if not sources:
             return SetupChoices()
+        source = chosen(sources, source or sources[0])
         native, cross = machine_files(self._core.workspace.files(), self._own_text)
         if not Trust().trusts(self._core.workspace.root):
             return SetupChoices((), native, cross, sources=sources)
-        file = named_in(source or sources[0], "meson.build")
+        file = named_in(source, "meson.build")
         argv = [*meson_program(), "introspect", "--buildoptions", file]
         said = self._jobs.run("choices", argv, self._core.workspace.root, cancellable=False, channel=WRAPS_CHANNEL)
         options = meson_options(next((line for line in said.lines if line.startswith("[")), ""), self._own_text(file) or "")

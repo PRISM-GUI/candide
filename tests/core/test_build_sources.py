@@ -1,5 +1,7 @@
 """Which folders of a project can be set up."""
 
+import pathlib
+
 import pytest
 
 from candide.core.build_sources import chosen, made_from, named_in, sources_of
@@ -23,6 +25,7 @@ def _sources(root, texts, file="CMakeLists.txt"):
 BELOW = {
     "pc/CMakeLists.txt": CMAKE, "stm32/CMakeLists.txt": CMAKE, "stm32/lib/CMakeLists.txt": CMAKE, "parts/CMakeLists.txt": "add_library(x x.c)\n",
     "examples/one/CMakeLists.txt": CMAKE, "a/b/c/CMakeLists.txt": CMAKE, "third_party/fmt/CMakeLists.txt": CMAKE, "main.cpp": "",
+    "-x/CMakeLists.txt": CMAKE,
 }
 
 
@@ -46,6 +49,12 @@ def test_what_a_build_folder_is_made_from(tmp_path):
     assert made_from(tmp_path / "it", (".",), str(tmp_path / "it/pc/..")) == "."
     assert made_from(tmp_path / "it", ("stm32", "pc"), str(tmp_path / "it/pc")) == "pc"
     assert made_from(tmp_path / "it", ("stm32", "pc"), str(tmp_path)) is made_from(tmp_path / "it", ("pc",), None) is None
+
+
+def test_a_build_folder_that_names_another_computer_is_not_looked_for_there(tmp_path, monkeypatch):
+    monkeypatch.setattr(pathlib.Path, "resolve", lambda *_: pytest.fail("the disk was asked"))
+    assert made_from(tmp_path, (".", "pc"), r"\\server\share\pc") is None
+    assert made_from(pathlib.PureWindowsPath(r"\\server\share"), (".", "pc"), "//server/share/pc") == "pc"  # the project is there
 
 
 def test_the_one_to_set_up():

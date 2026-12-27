@@ -84,6 +84,8 @@ def test_each_folder_with_a_meson_project_is_set_up_and_built(opened, tmp_path):
     (tmp_path / "common/shared.hpp").write_text(SHARED)
     core = opened()
     run = core.commands.run
+    with pytest.raises(ValueError, match="there are"):
+        run("meson.setup_choices", source="../elsewhere")
     choices = run("meson.setup_choices", source="two")
     assert choices.sources == ("one", "two") and "two_x" in [option.name for option in choices.options]
     assert run("meson.wraps") == []
@@ -104,6 +106,11 @@ def test_the_board_is_that_of_the_folder_that_is_built(opened, cmake_project):
     assert (core.board.now.title, core.board.now.build, core.board.now.load) == ("STM32F746NG", "cmake.build", "mcu.load")
     run("cmake.select", name="pc/build")
     assert core.board.now is None and core.firmware is None
+
+
+def test_the_options_of_a_folder_that_is_no_source_are_not_asked(opened, cmake_project):
+    with pytest.raises(ValueError, match="there are"):
+        opened().commands.run("cmake.setup_choices", source="../elsewhere")
 
 
 def test_a_design_with_a_simulator_is_no_cmake_project(opened, cmake_project):

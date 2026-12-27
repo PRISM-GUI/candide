@@ -8,7 +8,7 @@ import re
 from collections.abc import Collection
 
 from candide.core.files import project_text
-from candide.core.workspace import is_vendored
+from candide.core.workspace import is_network_path, is_vendored
 
 # One of them at the top says how the project is built.
 PROJECT_FILES = (
@@ -38,9 +38,9 @@ def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[s
 
 
 def _folders_with(files: Collection[str], file: str) -> list[str]:
-    """The nearest to the top first."""
+    """The nearest to the top first. None that a program would read as an option."""
     folders = (path.removesuffix(f"/{file}") for path in files if path.endswith(f"/{file}") and not is_vendored(path))
-    return sorted((folder for folder in folders if folder.count("/") < _DEEPEST), key=lambda folder: (folder.count("/"), folder))
+    return sorted((folder for folder in folders if folder.count("/") < _DEEPEST and not folder.startswith("-")), key=lambda folder: (folder.count("/"), folder))
 
 
 def _is_a_project(root: pathlib.Path, folder: str, file: str) -> bool:
@@ -60,6 +60,9 @@ def made_from(root: pathlib.Path, sources: Collection[str], said: str | None) ->
     """Which of the sources a build folder says it is made from, by any path to it; None when it is none of them."""
     if not said:
         return None
+    if is_network_path(said):  # not asked of the disk: a build folder may name any computer
+        there = pathlib.PureWindowsPath(said)
+        return next((source for source in sources if pathlib.PureWindowsPath(root / source) == there), None)
     there = pathlib.Path(said).resolve()
     return next((source for source in sources if (root / source).resolve() == there), None)
 
