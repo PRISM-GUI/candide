@@ -16,6 +16,7 @@ from typing import NamedTuple
 from candide.core import build_limit, python_workspace, ready_made
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
+from candide.core.missing_library import command_for, wrapped_library
 from candide.core.packages_named import of_pypi
 from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
@@ -25,6 +26,7 @@ from candide.core.python_env import (
 from candide.core.python_folder import packages_side_by_side, python_folder
 from candide.core.python_needs import Installed, changed_at, is_noted, is_outdated, needs_of, read_note, write_note
 from candide.core.python_packages import lacking
+from candide.core.setup import package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
 from candide.plugins.lsp_language import LspLanguage
@@ -36,6 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 _SECONDS = 2.0  # between two looks at the project's folder
 _LAST_SECONDS = 5.0  # what is being made has to stop when the project closes
 _KEY = "python"
+_LAST = 400  # lines of a failed installation in which the missing library is named
 _INSTALLED = "The project's dependencies are installed"
 
 
@@ -90,9 +93,23 @@ def _reason(finished: Finished) -> str:
     return f"{reason.rstrip(':')}: {why[1]}" if why else reason
 
 
+def _lacks(finished: Finished) -> Lacks | None:
+    """The library of this computer without which a package is not compiled, when the command that installs it is known."""
+    library = wrapped_library(finished.lines[-_LAST:])
+    command = command_for(library, package_manager()) if library else None
+    package = ready_made.not_built(map(strip_ansi, finished.lines))
+    return Lacks(package[0] if package else "", library.name, command) if command else None
+
+
 class TooOld(NamedTuple):
     package: str  # and its version
     python: str  # the last it was made for
+
+
+class Lacks(NamedTuple):
+    package: str  # the one that is compiled, "" when it is not known
+    library: str
+    command: str  # that installs it
 
 
 class PythonEnvs:
@@ -105,6 +122,7 @@ class PythonEnvs:
         self._wake, self._stopped = threading.Event(), False
         self._cancelled = False  # what runs under _making
         self.too_old: TooOld | None = None  # what the last environment could not be made with
+        self.lacks: Lacks | None = None  # what the last installation did not find on this computer
         self.current = environment_of(self.root)
         self._packages_seen = self._packages_served = self._packages_at()
         core.commands.command("python.environment")(self.environment)
@@ -293,11 +311,13 @@ class PythonEnvs:
         # One that is active around Candide, or named by the user's shell, is not this project's.
         env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **build_limit.environment(self._most_at_once), **(more or {})}
         env["PATH"] = os.pathsep.join([str(programs or python_of(self.folder / FOLDER).parent), os.environ.get("PATH", "")])
+        self.lacks = None
         for argv in commands:
             if self._cancelled or self._stopped:
                 return Finished(-1, True, 0.0, ())
             finished = self._jobs.run(_KEY, argv, self.folder, cancellable=True, env=env)
             if finished.exit_code != 0:
+                self.lacks = None if finished.cancelled else _lacks(finished)
                 break
         return finished
 

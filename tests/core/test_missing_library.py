@@ -1,6 +1,6 @@
 import pytest
 
-from candide.core.missing_library import Missing, command_for, missing_library, named_in, placed_in
+from candide.core.missing_library import Missing, command_for, missing_library, named_in, placed_in, wrapped_library
 
 MESON = ["Run-time dependency fmt found: NO (tried pkg-config and cmake)", "", '\x1b[31mmeson.build:9:9: ERROR: Dependency "fmt" not found (tried pkg-config and cmake)\x1b[0m']
 CMAKE = """CMake Error at CMakeLists.txt:3 (find_package):
@@ -68,6 +68,22 @@ def test_the_parts_of_qt_that_have_packages_of_their_own_come_with_it(manager, c
         'meson.build:9:9: ERROR: Dependency "qt6" not found (tried pkg-config and config-tool)',
     ])
     assert command_for(library, manager) == command
+
+
+@pytest.mark.parametrize(("said", "library", "command"), [
+    ("Error: pg_config executable not found.", "libpq", "sudo apt install libpq-dev"),
+    ("Exception: Can not find valid pkg-config name.", "mysqlclient", "sudo apt install default-libmysqlclient-dev pkg-config"),
+    ("Error: Please make sure the libxml2 and libxslt development packages are installed.", "libxslt", "sudo apt install libxml2-dev libxslt1-dev"),
+    ("The headers or library files could not be found for jpeg,\na required dependency", "libjpeg", "sudo apt install libjpeg-dev"),
+    ("Modules/common.h:15:10: fatal error: lber.h: No such file or directory", "openldap", "sudo apt install libldap-dev libsasl2-dev"),
+    ("error: command 'gcc' failed: No such file or directory", "gcc", "sudo apt install gcc"),
+    ("error: command '/usr/bin/x86_64-linux-gnu-g++' failed: No such file or directory", "gcc-c++", "sudo apt install g++"),
+    ("error: command 'gcc' failed with exit code 1", None, None),
+    ("error: [Errno 2] No such file or directory: 'data.json'", None, None),
+])
+def test_the_library_that_a_package_of_python_is_compiled_with(said, library, command):
+    found = wrapped_library([f"         {line}" for line in said.splitlines()])
+    assert (found and found.name) == library and (found and command_for(found, "apt")) == command
 
 
 @pytest.mark.parametrize("name", ["x; rm -rf ~", "$(id)", "a b", "-y", "x'"])

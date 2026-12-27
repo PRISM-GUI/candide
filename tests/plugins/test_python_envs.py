@@ -175,6 +175,17 @@ def test_a_package_too_old_for_this_python_is_said_with_the_one_it_was_made_for(
     assert envs.too_old is None
 
 
+def test_the_library_a_package_is_compiled_with_is_said_with_its_command(envs, monkeypatch):
+    monkeypatch.setattr(python_envs, "package_manager", lambda: "dnf")
+    monkeypatch.setattr(python_envs.ready_made, "last_python", lambda *_package: "")
+    envs.commands_are(MAKE, "print('error: Failed to build `psycopg2==2.9.10`'); print('  Error: pg_config executable not found.'); raise SystemExit(1)")
+    envs.create()
+    assert envs.lacks == ("psycopg2", "libpq", "sudo dnf install libpq-devel")
+    envs.commands_are(MAKE, "pass")
+    envs.create()
+    assert envs.lacks is None
+
+
 def test_pypi_is_not_asked_about_a_package_of_another_index(envs, monkeypatch):
     monkeypatch.setattr(python_envs.ready_made, "last_python", lambda *_package: pytest.fail("asked"))
     (envs.root / "requirements.txt").write_text("--index-url https://packages.example.org/simple\nmatplotlib==3.2.2\n")

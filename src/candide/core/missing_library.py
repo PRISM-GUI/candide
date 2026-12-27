@@ -29,6 +29,15 @@ _SAID = (
     ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|\bld: library ')([\w.+-]+)")),
     ("header", re.compile(r"fatal error: '?([\w./+-]+)'?(?:: No such file or directory| file not found)")),
 )
+# What the packages of Python say when they are compiled and the library they wrap is not there: the library, by its name below.
+_WRAPPED = (
+    ("libpq", re.compile(r"pg_config executable not found")),
+    ("mysqlclient", re.compile(r"Can not find valid pkg-config name|mysql_config: (?:command )?not found")),
+    ("libxslt", re.compile(r"libxml2 and libxslt development packages")),
+    ("libjpeg", re.compile(r"library files could not be found for jpeg,")),
+    ("gcc", re.compile(r"command '(?:\S*/)?(?:\S+-)?gcc' failed: No such file or directory|No such file or directory: '(?:\S+-)?gcc'")),
+    ("gcc-c++", re.compile(r"command '(?:\S*/)?(?:\S+-)?g\+\+' failed: No such file or directory|No such file or directory: '(?:\S+-)?g\+\+'")),
+)
 _MANAGERS = ("dnf", "apt", "pacman", "brew")
 _PACKAGES = {
     "qt6": ("qt6-qtbase-devel", "qt6-base-dev", "qt6-base", "qt"),
@@ -71,6 +80,18 @@ _PACKAGES = {
     "bzip2": ("bzip2-devel", "libbz2-dev", "bzip2", "bzip2"),
     "libusb-1.0": ("libusb1-devel", "libusb-1.0-0-dev", "libusb", "libusb"),
     "python3": ("python3-devel", "python3-dev", "python", None),
+    "libpq": ("libpq-devel", "libpq-dev", "postgresql-libs", None),  # Homebrew's is not on the PATH, where pg_config is looked for
+    "mysqlclient": ("mariadb-connector-c-devel pkgconf-pkg-config", "default-libmysqlclient-dev pkg-config", "mariadb-libs pkgconf", "mysql pkgconf"),
+    "libxslt": ("libxml2-devel libxslt-devel", "libxml2-dev libxslt1-dev", "libxml2 libxslt", None),
+    "libjpeg": ("libjpeg-turbo-devel", "libjpeg-dev", "libjpeg-turbo", "jpeg-turbo"),
+    "libffi": ("libffi-devel", "libffi-dev", "libffi", "libffi"),
+    "openldap": ("openldap-devel cyrus-sasl-devel", "libldap-dev libsasl2-dev", "libldap libsasl", None),
+    "portaudio": ("portaudio-devel", "portaudio19-dev", "portaudio", "portaudio"),
+    "cairo": ("cairo-devel", "libcairo2-dev", "cairo", "cairo"),
+    "graphviz": ("graphviz-devel", "libgraphviz-dev", "graphviz", "graphviz"),
+    "geos": ("geos-devel", "libgeos-dev", "geos", "geos"),
+    "gcc": ("gcc", "gcc", "gcc", None),
+    "gcc-c++": ("gcc-c++", "g++", "gcc", None),
 }
 _ALSO = {
     "png": "libpng", "opengl": "gl", "libcurl": "curl", "libssl": "openssl", "libcrypto": "openssl", "lapack": "blas", "openblas": "blas",
@@ -89,7 +110,9 @@ _HEADERS = {
     "gmock": "gmock", "catch2": "catch2", "doctest": "doctest", "fmt": "fmt", "spdlog": "spdlog", "nlohmann": "nlohmann_json", "yaml-cpp": "yaml-cpp",
     "tbb": "tbb", "oneapi": "tbb", "pybind11": "pybind11", "glib.h": "glib-2.0", "gtk": "gtk4", "ft2build.h": "freetype2", "sqlite3.h": "sqlite3",
     "google": "protobuf", "zstd.h": "libzstd", "lz4.h": "liblz4", "lzma.h": "liblzma", "bzlib.h": "bzip2", "libusb-1.0": "libusb-1.0", "Python.h": "python3",
-    "cblas.h": "blas",
+    "cblas.h": "blas", "libpq-fe.h": "libpq", "mysql.h": "mysqlclient", "mysql": "mysqlclient", "libxml": "libxslt", "libxslt": "libxslt",
+    "jpeglib.h": "libjpeg", "ffi.h": "libffi", "lber.h": "openldap", "ldap.h": "openldap", "portaudio.h": "portaudio", "cairo.h": "cairo",
+    "graphviz": "graphviz", "geos_c.h": "geos",
 }
 # The programs whose package has their name everywhere.
 _PROGRAMS = frozenset(("doxygen", "bison", "flex", "nasm", "yasm", "gperf", "swig", "patchelf", "valgrind", "graphviz", "gettext", "cmake"))
@@ -117,6 +140,13 @@ class Missing(NamedTuple):
     kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program" or "compiler" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so
     lacking_in: str = ""  # the folder of the Qt that has not this part of it, when no package can add it there
+
+
+def wrapped_library(lines: Iterable[str]) -> Missing | None:
+    """What a package of Python that is compiled here lacks."""
+    said = " ".join(" ".join(map(strip_ansi, lines)).split())
+    known = next((name for name, words in _WRAPPED if words.search(said)), None)
+    return Missing(known, "header") if known else missing_library([said])
 
 
 def missing_library(lines: Iterable[str]) -> Missing | None:

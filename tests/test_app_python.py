@@ -11,7 +11,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.refused import is_refused
 from candide.core.trust import Trust
-from candide.plugins.python_envs import TooOld
+from candide.plugins.python_envs import Lacks, TooOld
 from candide.plugins.meson_jobs import RunResult
 from candide.ui.offers import Offer
 from candide.core.workspace import project_python
@@ -218,6 +218,15 @@ def test_an_older_python_is_proposed_for_a_module_python_no_longer_has(window, t
         app.wait_until(lambda: window.py_popup.open)
         window.py_go.value += 1
         app.wait_until(lambda: window.of_yes.text == "Use 3.8\u2026" and window.of_text.value.startswith("matplotlib 3.2.2, which the project asks for"), 10)
+        window.core.python_envs.too_old, window.core.python_envs.lacks = None, Lacks("psycopg2", "libpq", "sudo dnf install libpq-devel")
+        said, typed = "The environment is not ready: Error: pg_config executable not found.", []
+        monkeypatch.setattr(window._terminals, "type", lambda command: typed.append(command))
+        window._post(window._python.show)
+        app.wait_until(lambda: window.py_popup.open)
+        window.py_go.value += 1
+        app.wait_until(lambda: window.of_text.value == "psycopg2 is compiled here, and needs libpq: sudo dnf install libpq-devel", 10)
+        window.of_yes.value += 1
+        app.wait_until(lambda: typed == ["sudo dnf install libpq-devel"], 10)
 
 
 def _done(result):

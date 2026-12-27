@@ -94,7 +94,8 @@ When no file says what the code needs, Candide then offers to install what it im
 A repository of several packages (a uv workspace) gets all of them, as they are in the folder.
 An old project may import a module that Python itself no longer has (`imp`, `distutils`, `cgi`…): one line says since which version, and offers to make the environment
 with the last Python that has it. The same when it asks for a package too old for your Python (`matplotlib==3.2.2` cannot be built with Python 3.14): PyPI is asked
-for which Python that version was last made. uv downloads that Python when it is not there.
+for which Python that version was last made. uv downloads that Python when it is not there. And when a package has to be compiled and the library it wraps is not on
+your computer (`psycopg2` needs PostgreSQL's), the line names the library, and *In a terminal* types the command that installs it.
 
 The Python project may be a folder below the one you opened, as the bindings of a C++ or Rust library are (`python/`, `crates/demo-py`): its `.venv` is made there.
 When there are several, the form lists them: name those to install, that of the file you work on is proposed.

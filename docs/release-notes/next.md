@@ -203,6 +203,8 @@ Not released yet. It needs prism-gui 0.1.18.
   not read its files.
 - ESP-IDF and Pico SDK projects in folders below the top, as the examples of a driver, are set up with their SDK. When the compiler of a chip is missing, the line offers
   ESP-IDF's own command for that chip.
+- When a Python package has to be compiled and the library it wraps is not on the computer (psycopg2, mysqlclient, lxml, python-ldap, PyAudio…), the line under the
+  toolbar names it and types the command that installs it in a terminal.
 - With CMake, the tests of a library are no longer offered as the project's own.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.

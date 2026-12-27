@@ -19,6 +19,7 @@ from candide.core.imports_read import imported, text_of
 from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
 from candide.core.python_env import PythonProject, installation, uv_program, version_of
 from candide.core.python_packages import absent, lacking_builders, name_in
+from candide.core.setup import Typed
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
 from candide.plugins.maturin import building, rust_modules
@@ -27,6 +28,7 @@ from candide.ui.packages_window import PANEL, PackagesSide
 
 _OFFER = "python.environment"
 _OLDER = "python.older"
+_LIBRARY = "python.library"
 _NAMED = 4  # packages in one line
 _MOST_READ = 100  # files of the project, for what they import
 _CREATE = "python.create_environment"
@@ -169,6 +171,8 @@ class PythonSide:
 
     def _updated(self, done: Future) -> None:
         self.w.status.value = str(done.exception() or done.result())
+        if done.exception() is not None:
+            self._offer_library()
 
     def offer_package(self, package: str, then: Callable[[], None]) -> None:
         """What the user asked for needs a package. `then` does it again, once the package is there."""
@@ -243,6 +247,14 @@ class PythonSide:
         future = self._worker.submit(self._envs.build_module)
         future.add_done_callback(lambda done: self.w._post(lambda: self._installed("The Rust module", done, then)))
 
+    def _offer_library(self) -> bool:
+        """Of this computer: a package is compiled with it, and did not find it."""
+        if (lacks := self._envs.lacks) is None:
+            return False
+        text = f"{lacks.package or 'A package'} is compiled here, and needs {lacks.library}: {lacks.command}"
+        self.w._offers.make(Offer(_LIBRARY, text, "In a terminal", lambda: self.w._setup.do(Typed(lacks.command)), "Not now", kept=False, first=True))
+        return True
+
     def _command(self, *packages: str) -> str:
         program, *rest = installation(self._envs.current.python, *packages, uv=uv_program())
         inside = f"{self._envs.root}{os.sep}"
@@ -257,6 +269,7 @@ class PythonSide:
     def _installed(self, package: str, done: Future, then: Callable[[], None], many: bool = False) -> None:
         if (error := done.exception()) is not None:
             self.w.status.value = str(error)
+            self._offer_library()
             return
         self.w.status.value = f"{package} {'are' if many else 'is'} installed"
         then()
@@ -364,6 +377,7 @@ class PythonSide:
         self.w.py_popup.open = False
         self.w._offers.withdraw(_OFFER)
         self.w._offers.withdraw(_OLDER)
+        self.w._offers.withdraw(_LIBRARY)
         if not Trust().trusts(self._envs.root):
             Trust().trust(self._envs.root)
             self.w.offer_reopen()
@@ -381,6 +395,8 @@ class PythonSide:
             return
         if gone := gone_module(modules_not_found([said])) or gone_name(said):
             self._offer_older("The project needs", gone, then)
+            return
+        if self._offer_library():
             return
         if self._envs.current.python is None or self._envs.current.incomplete:
             return
