@@ -201,7 +201,7 @@ Looked at on 2026-12-25. To do, the first ones first:
   header compiles in 13 s instead of 27. Left: the popup to choose something by typing (`ui/quick_open_window.py`: commands, files, symbols), as a widget.
   Later, if another application asks: the diff with its notes above the lines (`ui/review_view.py`), the line that offers one thing (`ui/offers.py`).
 - **What a program pays for.** Done: an app builds PRISM's optional parts only when it links them, and never its Python module; the manual says what each
-  brings. Left: ycpp and the C libraries are still compiled for an app that uses none of them.
+  brings. ycpp is compiled for an app that links it only (2026-12-27); a few small C libraries still are for all, some fifteen seconds.
 - **Stays here.** The rest of `src/candide/ui` is about projects, tools and agents: read file by file for its first lines and what it imports.
 
 ## Build systems
