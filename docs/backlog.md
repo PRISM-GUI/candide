@@ -198,7 +198,8 @@ Asked by the user, 2026-12-25.
 Looked at on 2026-12-25. To do, the first ones first:
 
 - **To PRISM, from Candide.** Done: names for the icons of its font, fields made while a window runs, what an empty list says; a file that includes the main
-  header compiles in 13 s instead of 27. Left: the popup to choose something by typing (`ui/quick_open_window.py`: commands, files, symbols), as a widget.
+  header compiles in 13 s instead of 27. The popup to choose something by typing is PRISM's
+  `Chooser`; Candide keeps its own, which has more (right clicks, rows that arrive later).
   Later, if another application asks: the diff with its notes above the lines (`ui/review_view.py`), the line that offers one thing (`ui/offers.py`).
 - **What a program pays for.** Done: an app builds PRISM's optional parts only when it links them, and never its Python module; the manual says what each
   brings. ycpp is compiled for an app that links it only (2026-12-27); a few small C libraries still are for all, some fifteen seconds.
