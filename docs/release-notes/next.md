@@ -179,6 +179,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A mistake in a GitHub workflow (a key that does not exist, `${{ matrix.pyton }}`, an input an action does not have, a runner's name) is
   underlined as it is typed, and listed in the Problems panel, by actionlint, which Candide offers to install for itself.
 - **QML**: completion, mistakes, renaming and formatting by Qt's own language server, which Candide installs with PySide6; "Run File" shows the page.
+- **A failed test says which commit broke it**: right-click it in the Tests panel, "Find the Commit That Broke It". The test, as it is written now, runs
+  on the commits before, in a copy of the repository made elsewhere, and the commit opens in the Git panel; your files and `.git` are never touched. An agent has it as `tests.find_breaking_commit`.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).

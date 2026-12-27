@@ -35,11 +35,17 @@ STAGE, UNSTAGE, DISCARD = "stage", "unstage", "discard"
 _DIFF_ARGS = (*_NO_PROGRAMS, "-U0", "--no-color", "--relative")
 
 
+# Which repository git works in, whatever the folder: git sets them for its hooks and editor, and Candide may be started from there.
+_OF_A_REPOSITORY = frozenset(
+    "GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX GIT_NAMESPACE".split()
+)
+
+
 def _environment() -> dict[str, str]:
     # No credential prompts: one nobody can see would hang the command (GIT_TERMINAL_PROMPT);
     # a fixed locale keeps the messages stable.
     return {
-        **os.environ,
+        **{name: value for name, value in os.environ.items() if name not in _OF_A_REPOSITORY},
         "GIT_TERMINAL_PROMPT": "0",
         # Reading the status at each save must not lock the index: a commit in the user's terminal would fail.
         "GIT_OPTIONAL_LOCKS": "0",

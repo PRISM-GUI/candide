@@ -104,6 +104,7 @@ class Core:
         self.local_history = None  # what the files were before; None when it cannot be kept
         self.makers: dict[str, Callable[[str], str]] = {}  # by language: what Run File does with a file that is no program
         self.papers = None  # makes the PDF of LaTeX papers
+        self.breaking = None  # finds the commit that broke a test, in a copy of the repository made elsewhere
         self.spelling = None  # finds misspelt words
         self.http = None  # sends the requests of an `.http` file, and reads their answers, the same way
         self.workflows = None  # finds mistakes in the GitHub workflows

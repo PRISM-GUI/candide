@@ -207,8 +207,9 @@ class PytestPlugin:
         return self.run(_short_enough(failed))
 
     def stop(self) -> str:
-        """Stop the running tests; the results so far are kept."""
-        return "stopped" if self._jobs.cancel_all() else "Nothing is running"
+        """Stop the running tests; the results so far are kept. Also the search for the commit that broke one."""
+        searching = self._core.breaking is not None and self._core.breaking.stop()
+        return "stopped" if self._jobs.cancel_all() or searching else "Nothing is running"
 
     def _pytest(
         self, options: list[str], chosen: tuple[str, ...], channel: str, coverage: bool = False, repeat: int = 1
@@ -218,7 +219,7 @@ class PytestPlugin:
         # --rootdir: else a test's name would depend on the tests asked for.
         going_on = ["--continue-on-collection-errors"]  # one broken file must not hide the others
         argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", "--color=yes", *going_on, *options]
-        argv += _configured_below(root)
+        argv += configured_below(root)
         if not chosen:
             argv += [f"--ignore={path}" for path in (*vendored_folders(root), *_of_a_simulator(root, self._core.workspace.files()))]
         with tempfile.TemporaryDirectory(prefix="candide-tests-") as folder:
@@ -373,13 +374,14 @@ def _env(core: Core, report: pathlib.Path) -> dict[str, str | None]:
     return {**OWN_COLOURS, **python_env(core), **reporter_env(core), "CANDIDE_PYTEST_REPORT": str(report)}
 
 
-def _configured_below(root: pathlib.Path) -> list[str]:
-    """What pytest finds by itself only in the folder it runs in."""
+def configured_below(root: pathlib.Path, where: pathlib.Path | None = None) -> list[str]:
+    """What pytest finds by itself only in the folder it runs in. `where`: a copy of `root`, whose settings are taken."""
     folder = python_folder(root)
     if folder == root or "pytest" not in pyproject_of(folder).get("tool", {}):
         return []
     # Not the "testpaths" of that configuration: they are read as if they were in this folder.
-    return ["-c", str(folder / "pyproject.toml"), "--override-ini=testpaths="]
+    settings = (where or root) / folder.relative_to(root) / "pyproject.toml"
+    return ["-c", str(settings), "--override-ini=testpaths="] if settings.is_file() else []
 
 
 def _short_enough(ids: list[str]) -> list[str]:

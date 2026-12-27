@@ -453,6 +453,7 @@ _NOT_IN_MENUS = {
     "language.choose_server": "Choosing the language server",
     "language.update_servers": "Updating the language servers",
     "tests.find": "Looking for tests",
+    "tests.find_breaking_commit": "Looking for the commit that broke it",
     "fpga.read_design": "Running the design's code to read it",
     "tests.stop": "Stopping the tests",
     "node.install": "Installing the project's packages",

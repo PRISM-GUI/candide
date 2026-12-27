@@ -1,0 +1,73 @@
+"""A failed test in the window: the right click that offers the commit which broke it, on a real repository."""
+
+import prism
+
+import git_help
+from candide.app import build_window
+from candide.core.breaking_commit import Commit, Found
+from candide.core.core import open_workspace
+from candide.plugins import breaking_commit
+from candide.ui.tests_panel import BROKE
+
+SUITE = "from helper import check\n\n\ndef test_good():\n    pass\n\n\ndef test_bad():\n    check()\n"
+HELPER = "def check():\n    x = 1\n    assert x == 2\n"
+
+
+def _repository(tmp_path):
+    """A trusted repository whose last commit holds a test that fails; and the sha of that commit."""
+    root = git_help.made(tmp_path)
+    (root / "test_a.py").write_text(SUITE, encoding="utf-8")
+    (root / "helper.py").write_text(HELPER, encoding="utf-8")
+    return root, git_help.commit(root, "the test")
+
+
+def _opened(root):
+    """The core of `root`, with the plugin even when the installed metadata does not name it yet."""
+    core = open_workspace(root)
+    if core.breaking is None:
+        breaking_commit.activate(core)
+    return core
+
+
+def _row(window, label):
+    source = window.tests_source
+    file = source.root_at(0)
+    rows = [source.child_at(file, index) for index in range(source.child_count(file))]
+    return next(row for row in rows if source.label(row) == label)
+
+
+def test_the_label_is_there_for_a_failed_test_and_not_for_a_passed_one(tmp_path):
+    root, _sha = _repository(tmp_path)
+    window = build_window(_opened(root))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window._post(lambda: window._run_chosen("Run All Tests"))
+            app.wait_until(lambda: window.tests_summary.value == "1 failed, 1 passed" and window.tests_idle.value, 30)
+            window._post(lambda: setattr(window.tests_rows, "selected", _row(window, "test_bad")))
+            app.wait_until(lambda: BROKE in window._tests._menu(), 10)
+            window._post(lambda: setattr(window.tests_rows, "selected", _row(window, "test_good")))
+            app.wait_until(lambda: BROKE not in window._tests._menu(), 10)
+    finally:
+        window.close()
+
+
+def test_the_offer_shows_the_commit_that_broke_the_test(tmp_path, monkeypatch):
+    root, sha = _repository(tmp_path)
+    core = _opened(root)
+    window = build_window(core)
+    said = f"{sha[:8]} of 2026-01-02 broke it: the test"
+    found = Found((Commit(sha, "2026-01-02", "the test"),), None, 4, said)
+    monkeypatch.setattr(core.breaking, "_search", lambda *_args: found)
+    try:
+        with prism.headless(window, timeout=60) as app:
+            app.wait_until(lambda: window.git_branch.value, 10)  # git read the history: the panel can show a commit
+            window._post(lambda: window._run_chosen("Run All Tests"))
+            app.wait_until(lambda: window.tests_summary.value == "1 failed, 1 passed" and window.tests_idle.value, 30)
+            window._post(lambda: setattr(window.tests_rows, "selected", _row(window, "test_bad")))
+            window._post(lambda: window._tests._chosen(BROKE))
+            app.wait_until(lambda: window.of_text.value == f"test_bad: {said}", 30)
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.log_query.value == sha[:12], 20)
+            assert window.git_kind.value == 1 and ("git" in window.layout.shown or window.layout.auto_open == "git")
+    finally:
+        window.close()

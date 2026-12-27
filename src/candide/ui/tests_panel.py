@@ -30,6 +30,7 @@ from candide.ui.tests_view import SUITE, summary
 
 PANEL = "tests"
 UNTIL_IT_FAILS, NO_LIMIT, WATCHED = "Run Until It Fails", "Run Without Its Time Limit", "Find Memory Errors"
+BROKE = "Find the Commit That Broke It"
 _REPEAT = 100  # times at most
 _REPEATED = ("meson", "cmake")  # whose tests can
 MENU = ["Run", UNTIL_IT_FAILS, "Debug", "Profile", "Open", "-", "Copy name", "Copy error"]
@@ -52,6 +53,7 @@ _NO_TEST_OF = {
     "platformio": "No test: a RUN_TEST(name) in a source of a folder test/test_*.",
 }
 _LEFT_OUT = "tests.left_out"  # an offer's
+_BROKE_OFFER = "breaking"  # an offer's: the commit that broke a test
 _NO_PLACE = "The build does not tell which lines a test is: run it from the Tests panel"
 
 
@@ -93,6 +95,8 @@ class TestsSide:
         self._unsubscribers = [window.core.output.observe(self._output_arrived)]
         if by_pytest:
             self._unsubscribers.append(window.core.tests.observe(lambda: window._post(self.refresh)))
+            if window.core.breaking is not None:
+                self._unsubscribers.append(window.core.breaking.observe(self._broke))
             window.layout.observe_shown(self._panels_shown)
             window.core.builder.submit(window.core.settled.wait).add_done_callback(lambda _done: window._post(lambda: self._panels_shown(window.layout.shown)))
         self._show_running()
@@ -199,7 +203,7 @@ class TestsSide:
         test = self._selected_test()
         ask = ["-", ASK] if test is not None and test.bad and self.w._failures.can_ask else []
         if not self._by_build(self.w.tests_source.key_of(self.w.tests_rows.selected)):
-            return MENU + ask
+            return MENU + ([BROKE] if self._can_find_broke(test) else []) + ask
         tools = [] if test is None or doc_place(test.id) else ["Debug", "Profile"] if self._system in COMPILED else ["Debug"] if self._system == "node" else []
         watched = [WATCHED] if tools and self._system in SET_UP and self.w._watched_runs.has_valgrind() else []
         place = ["Open"] if test is not None and test.path else []
@@ -212,6 +216,10 @@ class TestsSide:
         source, node = self.w.tests_source, self.w.tests_rows.selected
         test = None if node is None else source.test_of(node)
         return test if test is not None and source.key_of(node) == test.id else None
+
+    def _can_find_broke(self, test: Test | None) -> bool:
+        """One test of pytest's that failed, in a repository the user trusts: its older commits may be tried in a copy."""
+        return test is not None and test.bad and not self._by_build(test.id) and self.w._git.git is not None
 
     def _ask_about(self, test: Test) -> None:
         output = test.message
@@ -357,6 +365,22 @@ class TestsSide:
     def _bring_in(self, option: str, value: str) -> None:
         self._start(f"{self._system}.configure_all", then=self.run, values={option: value})
 
+    def _broke(self, name: str, found) -> None:
+        """Found on the thread that ran the commits: the offer is made on the logic thread."""
+        self.w._post(lambda: self._offer_broke(name, found))
+
+    def _offer_broke(self, name: str, found) -> None:
+        """One line offers the commit that broke the test; nothing found is already said in the status bar."""
+        if not found.broke:
+            self.w._offers.withdraw(_BROKE_OFFER)
+            return
+        sha, test = found.broke[0].sha, name.rpartition("::")[2]
+
+        def show() -> None:
+            self.w._git.log.show_commit(sha)
+
+        self.w._offers.make(Offer(_BROKE_OFFER, f"{test}: {found.said}", "Show Commit", show, "Dismiss", kept=False, first=True))
+
     def _show_running(self) -> None:
         running = self._is_running()
         self.w.tests_busy.value = running
@@ -413,6 +437,8 @@ class TestsSide:
             self._copy(source.key_of(node).removeprefix(SUITE))
         elif label == "Copy error":
             self._copy(source.message_of(node))
+        elif label == BROKE:
+            self.w._run_command("tests.find_breaking_commit", worker=self.w.core.builder, name=source.key_of(node))
 
     def _open(self, test: Test) -> None:
         """Where it failed, else where it is written; a test of Meson, CMake or a simulator that did not say runs."""
