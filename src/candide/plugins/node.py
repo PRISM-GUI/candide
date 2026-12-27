@@ -28,7 +28,7 @@ from candide.plugins.coverage_model import Counted, Lines, from_lcov, only_code,
 from candide.plugins.meson_jobs import RunResult
 from candide.plugins.node_project import FILE, LOCKS, PNPM, NodeProject, folders_up, lacks_packages, packages_in, with_tests, words_run
 from candide.plugins.node_scripts import manager_of, scripts_beside, scripts_of
-from candide.plugins.node_tests import JEST, NODE, VITEST, Framework, Written, of_script_in
+from candide.plugins.node_tests import JEST, NODE, REACT, VITEST, Framework, Written, of_script_in
 from candide.plugins.toolchain import ToolchainPlugin, ToolError, commands_of
 
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml", "go.mod", "go.work")
@@ -40,7 +40,9 @@ _COUNTS, _LCOV = "lines", "lcov.info"  # the folder where it says which lines ra
 _COUNTERS = ("@vitest/coverage-v8", "@vitest/coverage-istanbul")  # vitest has none of its own
 _NOT_COUNTED = "no coverage: only vitest, jest and node --test tell which lines ran"
 # In one process, where a test may wait at a breakpoint for as long as it takes.
-_IN_DEBUGGER = {VITEST: ["--no-file-parallelism", "--testTimeout=0", "--hookTimeout=0"], JEST: ["--runInBand", f"--testTimeout={2**31 - 1}"]}
+_IN_BAND = ["--runInBand", f"--testTimeout={2**31 - 1}"]
+_IN_DEBUGGER = {VITEST: ["--no-file-parallelism", "--testTimeout=0", "--hookTimeout=0"], JEST: _IN_BAND, REACT: [*_IN_BAND, "--watchAll=false"]}
+_CHOSEN_BY = {VITEST: ["run"], JEST: ["--runTestsByPath"], REACT: ["test", "--runTestsByPath"]}  # before the files to run
 
 
 @dataclasses.dataclass(frozen=True)
@@ -290,8 +292,8 @@ class NodePlugin(ToolchainPlugin):
         if framework is NODE:
             by_name = [f"--test-name-pattern=/{pattern}/"] if pattern else []
             return [node, *options, *by_name, *inside]
-        by_name, start = (["-t", pattern] if pattern else []), ["run"] if framework is VITEST else ["--runTestsByPath"]
-        return [node, str(self._program(package, framework)), *start, *inside, *options, *by_name]
+        by_name = ["-t", pattern] if pattern else []
+        return [node, str(self._program(package, framework)), *_CHOSEN_BY[framework], *inside, *options, *by_name]
 
     def test_command(self, name: str) -> Target:
         """What runs one test for the debugger: the command, its folder and its variables."""
@@ -349,17 +351,21 @@ def _in_turn(runs: Iterable[RunResult]) -> RunResult:
 
 def _reporting(framework: Framework, report: pathlib.Path) -> list[str]:
     """The flags that have it leave its results in `report`, and print as usual."""
+    of_jest = ["--json", f"--outputFile={report}", "--testLocationInResults", "--watchAll=false"]
     return {
         VITEST: ["--reporter=default", "--reporter=json", f"--outputFile.json={report}", "--includeTaskLocation"],
-        JEST: ["--json", f"--outputFile={report}", "--testLocationInResults", "--watchAll=false"],
+        JEST: of_jest,
+        REACT: of_jest,
     }.get(framework, [])
 
 
 def _counting(framework: Framework, folder: pathlib.Path) -> list[str]:
     """The flags that have it write in `folder` which lines ran."""
+    of_jest = ["--coverage", "--coverageReporters=lcovonly", f"--coverageDirectory={folder}"]
     return {
         VITEST: ["--coverage.enabled", "--coverage.reportOnFailure", "--coverage.reporter=lcovonly", f"--coverage.reportsDirectory={folder}"],
-        JEST: ["--coverage", "--coverageReporters=lcovonly", f"--coverageDirectory={folder}"],
+        JEST: of_jest,
+        REACT: of_jest,
         NODE: ["--experimental-test-coverage", "--test-reporter=lcov", f"--test-reporter-destination={folder / _LCOV}"],
     }[framework]
 

@@ -9,7 +9,7 @@ import pathlib
 import re
 import shlex
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fnmatch import fnmatch
 
 from candide.core.ansi import strip_ansi
@@ -62,6 +62,7 @@ def _matches(path: str, asked: str) -> bool:
 
 VITEST = Framework("vitest", "vitest", (_NAMED_SO,), frozenset({"-c", "--config", "-r", "--root", "--dir", "--project", "--environment", "--pool", "--reporter"}))
 JEST = Framework("jest", "jest", (_NAMED_SO, _IN_TESTS), frozenset({"-c", "--config", "--rootDir", "--env", "--preset", "--selectProjects", "-w", "--maxWorkers"}))
+REACT = replace(JEST, name="react-scripts", package="react-scripts")  # jest behind `react-scripts test`, which takes its options
 NODE = Framework("node", "", (_NODES,), frozenset({"--import", "-r", "--require", "--loader", "--experimental-loader", "-C", "--conditions"}))
 
 
@@ -77,6 +78,8 @@ def framework_of(words: list[str]) -> Framework | None:
     program = pathlib.PurePosixPath(words[0]).name if words else ""
     if program == "node":
         return NODE if "--test" in words else None
+    if program == "react-scripts":
+        return REACT if "test" in words else None
     return {"vitest": VITEST, "jest": JEST}.get(program)
 
 

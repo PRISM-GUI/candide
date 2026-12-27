@@ -6,7 +6,7 @@ import pytest
 
 from candide.plugins.node_project import lacks_packages, packages_in, project_of, runs_the_tests_of_others, words_run
 from candide.plugins.node_tests import (
-    JEST, NODE, VITEST, as_node, command_of, framework_of, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
+    JEST, NODE, REACT, VITEST, as_node, command_of, framework_of, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
 )
 
 SOURCE = r'''
@@ -47,7 +47,7 @@ def _project(test, **more):
 
 
 @pytest.mark.parametrize("script, framework", [
-    ("vitest run", VITEST), ("tsc && npx vitest --config x.ts", VITEST), ("NODE_ENV=test jest --ci", JEST), ("cross-env A=1 jest", JEST),
+    ("vitest run", VITEST), ("tsc && npx vitest --config x.ts", VITEST), ("NODE_ENV=test jest --ci", JEST), ("cross-env A=1 jest", JEST), ("react-scripts test", REACT), ("react-scripts build", None),
     ("node --import tsx --test", NODE), ("node test.js", None), ("mocha", None), ("npm run unit", VITEST), ("npm run nothing", None), ("npm test", None), ("'", None),
 ])
 def test_which_framework_the_script_starts(script, framework):

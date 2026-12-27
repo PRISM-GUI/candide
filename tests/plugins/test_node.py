@@ -208,9 +208,23 @@ fs.writeFileSync(said('--outputFile.json=') ?? said('--outputFile='), JSON.strin
 
 
 @posix
-@pytest.mark.parametrize("name", ["vitest", "jest"])
+def test_the_tests_of_a_react_app_run_once_and_end(opened, tmp_path):
+    """`react-scripts test` is jest that waits for a file to change, unless told not to."""
+    files = {"package.json": json.dumps({"scripts": {"test": "react-scripts test --env=jsdom"}}), "a.test.ts": "describe('sum', () => {\n  it('adds', () => {});\n});\n"}
+    fake_framework(write(tmp_path, files), "react-scripts", FAKE)
+    core = opened(tmp_path)
+    _looked_at(core)
+    asked = lambda: json.loads((tmp_path / "args.json").read_text())
+    assert core.commands.run("node.test").failed_tests == ("a.test.ts::sum::adds",)
+    assert asked()[:2] == ["test", "--env=jsdom"] and asked().count("--watchAll=false") == 1
+    core.commands.run("node.test_one", name="a.test.ts::sum::adds")
+    assert asked()[:4] == ["test", "--runTestsByPath", "a.test.ts", "--env=jsdom"] and asked().count("--watchAll=false") == 1
+
+
+@posix
+@pytest.mark.parametrize("name", ["vitest", "jest", "react-scripts"])
 def test_the_lines_that_vitest_and_jest_tell_of(opened, tmp_path, name):
-    files = {"package.json": json.dumps({"scripts": {"test": name}}), "a.test.ts": "it('one', () => {});\n", "a.ts": "one();\ntwo();\n"}
+    files = {"package.json": json.dumps({"scripts": {"test": f"{name} test" if name == "react-scripts" else name}}), "a.test.ts": "it('one', () => {});\n", "a.ts": "one();\ntwo();\n"}
     fake_framework(write(tmp_path, files), name, COUNTS)
     core = opened(tmp_path)
     _looked_at(core)

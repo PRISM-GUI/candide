@@ -184,6 +184,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - A commit that the project's own hooks refuse shows all they said in the Run panel and what they found in the Problems, on their lines; a project that checks its commits with pre-commit but whose copy has no hook is offered to turn it on, and "Git > Check the Changes as a Commit" runs the same checks without a commit.
 - **clang-tidy's own fixes** for what "Build > Check the Code" found: Quick Fix at the caret, or a right click on a row of Problems, makes the change it proposes, and "Fix all 200 of performance-unnecessary-value-param" every one of that check in the project.
 - A design for an FPGA with no test bench and no board said "Build: done" though nothing was made: it says now what is missing, and where to choose it.
+- The tests of a React app made with `create-react-app` (`react-scripts test`) run once and end, instead of waiting for ever for a file to change;
+  each has its row, runs or is debugged alone, and tells which lines it runs.
 - When pytest itself stops because of one file (a script that reads its arguments as it is imported), the message names the file and the line.
 - What waits for a new Python environment (a cell, the tests) always goes on once it is made; sometimes it was forgotten.
 - Large folders on a slow or busy disk: the window no longer waits while Candide looks for a Python project below the opened folder (tried on the Linux kernel).
