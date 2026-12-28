@@ -42,7 +42,7 @@ from candide.plugins.cmake_model import (
     source_folder,
 )
 from candide.plugins.cmake_dependencies import Dependency, read_dependencies
-from candide.plugins.cmake_presets import KINDS, Preset, read_presets
+from candide.plugins.cmake_presets import KINDS, Preset, read_presets, with_own_toolchain
 from candide.plugins.cmake_python import of_scikit_build, with_its_packages
 from candide.plugins.cmake_test_programs import targets_of_tests
 from candide.plugins.meson import ninja_env
@@ -146,7 +146,7 @@ class CMakePlugin(SetUpPlugin):
         """The project's presets of a kind: "configure", "build", "test", "package" or "workflow". Hidden ones are left out."""
         if kind not in KINDS:
             raise ValueError(f"kind is one of {', '.join(KINDS)}")
-        return [preset.name for preset in read_presets(self._root) if preset.kind == kind]
+        return _named(self._root, kind)
 
     def dependencies(self) -> list[Dependency]:
         """What the project downloads (FetchContent, CPM), as its CMake files declare it, and whether the active build
@@ -213,28 +213,36 @@ class CMakePlugin(SetUpPlugin):
             raise ValueError(f"no {kind} preset named {name!r}")
         return preset
 
-    def setup_preset(self, name: str) -> RunResult:
-        """Set up the build folder of a configure preset; it becomes the active one."""
-        if name not in self.presets():
+    def setup_preset(self, name: str, source: str = "") -> RunResult:
+        """Set up the build folder of a configure preset; it becomes the active one. `source`: which of setup_choices' sources has it, when
+        there are several."""
+        source = self._with_presets(source)
+        if name not in _named(self._root / source):
             raise ValueError(f"no configure preset named {name!r}")
-        return self._set_up(name)
+        return self._set_up(name, source)
 
-    def _set_up(self, name: str) -> RunResult:
+    def _with_presets(self, source: str) -> str:
+        """Without a `source`: the top, whatever is below, or the one folder that can be set up."""
+        sources = self.sources()
+        return chosen(sources, source) if source or len(sources) == 1 else TOP
+
+    def _set_up(self, name: str, source: str = TOP) -> RunResult:
         """`name`: a configure preset; a hidden one is CMake's to refuse."""
+        home, said = self._root / source, _going_to(source)
         before = {folder.name for folder in self._build.folders()}
         argv = [program("cmake"), "--preset", name, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
-        finished = self._jobs.run(name, argv, self._root, cancellable=False)
+        finished = self._jobs.run(name, argv, home, cancellable=False, title=said + " ".join(argv))
         if _refuses_the_project(finished):
-            finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], self._root, cancellable=False)
-        self._say_configured(self._root, finished, TOP)
+            finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], home, cancellable=False, title=said + " ".join(argv))
+        self._say_configured(home, finished, source)
         folder = _said_folder(finished.lines, self._root)
         names = [each.name for each in self._build.folders()]
         made = folder if folder in names else next((each for each in names if each not in before), None)
         if finished.exit_code == 0 and made is not None:
             self._ask(self._root / made)  # the preset alone knew where the folder goes: CMake runs again to answer
-            self._jobs.run(made, [program("cmake"), str(self._root / made)], self._root, cancellable=False)
+            self._jobs.run(made, [program("cmake"), str(self._root / made)], home, cancellable=False)
             self.select(made)
-        return result_of(finished, command=" ".join(argv))
+        return result_of(finished, command=said + " ".join(argv))
 
     def _environment(self) -> dict[str, str]:
         """Every command asks for it: none runs what a west workspace of another user says."""
@@ -271,7 +279,7 @@ class CMakePlugin(SetUpPlugin):
         argv += [f"-D{option}" for option in options or []]
         self._ask(folder)
         needs = self._core.environment_of_source(source)
-        said = "" if source == TOP else f"cd {shlex.quote(source)} && "
+        said = _going_to(source)
         finished = self._jobs.run(name, argv, home, cancellable=False, env=needs, title=said + " ".join(argv))
         if _refuses_the_project(finished):
             finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], home, cancellable=False, env=needs, title=said + " ".join(argv))
@@ -355,7 +363,8 @@ class CMakePlugin(SetUpPlugin):
         files, sources = self._own_files(), self.sources()
         above = "" if source in ("", TOP) else f"{chosen(sources, source)}/"
         options = cmake_options((path for path in files if path.startswith(above)), self._own_text)
-        return SetupChoices(options, (), toolchain_files(files, self._own_text), tuple(self.presets()), sources)
+        home = self._root / self._with_presets(source)
+        return SetupChoices(options, (), toolchain_files(files, self._own_text), tuple(_named(home)), sources, with_own_toolchain(home))
 
     def test(self, names: list[str] | None = None, repeat: int = 1) -> RunResult:
         """Build the active folder, then run its tests with ctest, or only those of `names`; their results become facts.
@@ -564,6 +573,15 @@ def kept(model: BuildModel | None) -> list[str]:
         for option in options
         if (option.section == "user" or option.name in names) and option.value != ""
     ]
+
+
+def _named(folder: pathlib.Path, kind: str = "configure") -> list[str]:
+    return [preset.name for preset in read_presets(folder) if preset.kind == kind]
+
+
+def _going_to(source: str) -> str:
+    """What is shown before a command that runs in one of the project's folders."""
+    return "" if source == TOP else f"cd {shlex.quote(source)} && "
 
 
 def _said_folder(lines: tuple[str, ...], root: pathlib.Path) -> str | None:

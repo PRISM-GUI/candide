@@ -96,3 +96,18 @@ def test_what_a_target_uses_is_listed_and_leads_to_its_build_file(tmp_path, monk
             assert "add_executable(app" in window._documents["CMakeLists.txt"].text.split("\n")[line]
     finally:
         window.close()
+
+
+def test_the_form_begins_with_the_preset_that_brings_the_compiler(tmp_path):
+    make_project(tmp_path)
+    (tmp_path / "arm.cmake").touch()
+    presets = [{"name": "plain", "binaryDir": "${sourceDir}/build"}, {"name": "board", "binaryDir": "${sourceDir}/out", "toolchainFile": "arm.cmake"}]
+    (tmp_path / "CMakePresets.json").write_text(json.dumps({"version": 6, "configurePresets": presets}))
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window._post(lambda: window._meson.show_setup(lambda: None))
+            app.wait_until(lambda: window.setup_preset.value == "board" and not window.setup_by_hand.value, 10)
+            assert window._meson.form._asked() == ("cmake.setup_preset", {"name": "board"})
+    finally:
+        window.close()

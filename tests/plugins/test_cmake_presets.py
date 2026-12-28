@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from candide.plugins.cmake_presets import Preset, read_presets
+from candide.plugins.cmake_presets import Preset, read_presets, with_own_toolchain
 
 
 @pytest.mark.parametrize(
@@ -47,3 +47,31 @@ def test_a_file_outside_the_project_is_not_read(tmp_path):
     (tmp_path / "out.json").write_text('{"configurePresets": [{"name": "x"}]}')
     (root / "CMakePresets.json").write_text('{"include": ["../out.json"]}')
     assert read_presets(root) == []
+
+
+def _asking(folder, *presets):
+    (folder / "cmake").mkdir(exist_ok=True)
+    (folder / "cmake/arm.cmake").touch()
+    (folder / "CMakePresets.json").write_text(json.dumps({"version": 6, "configurePresets": list(presets)}))
+    return with_own_toolchain(folder)
+
+
+def test_the_preset_to_begin_with_brings_the_project_s_own_toolchain(tmp_path):
+    """As STM32CubeMX writes them: without it the code for the board was compiled for this computer."""
+    hidden = {"name": "default", "hidden": True, "toolchainFile": "${sourceDir}/cmake/arm.cmake"}
+    assert _asking(tmp_path, hidden, {"name": "Debug", "inherits": "default"}, {"name": "Release", "inherits": "default"}) == "Debug"
+    assert _asking(tmp_path, {"name": "host"}, {"name": "board", "cacheVariables": {"CMAKE_TOOLCHAIN_FILE": "cmake/arm.cmake"}}) == "board"
+    typed = {"CMAKE_TOOLCHAIN_FILE": {"type": "FILEPATH", "value": "${sourceDir}/cmake/arm.cmake"}}
+    assert _asking(tmp_path, {"name": "typed", "cacheVariables": typed}) == "typed"
+
+
+@pytest.mark.parametrize("said", [
+    {}, {"toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"}, {"toolchainFile": "cmake/missing.cmake"}, {"toolchainFile": "/etc/passwd"},
+    {"toolchainFile": "../arm.cmake"}, {"toolchainFile": 3}, {"cacheVariables": ["CMAKE_TOOLCHAIN_FILE"]},
+    {"toolchainFile": "cmake/arm.cmake", "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}},
+])
+def test_no_preset_is_begun_with_when_its_toolchain_may_not_be_there(tmp_path, said):
+    (tmp_path / "arm.cmake").touch()
+    project = tmp_path / "project"
+    project.mkdir()
+    assert _asking(project, {"name": "a", **said}) == ""

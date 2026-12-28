@@ -5,7 +5,7 @@ import struct
 import pytest
 
 from candide.plugins.firmware import (
-    FirmwareError, Memory, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage,
+    FirmwareError, Memory, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, linked_memories, segments, usage,
 )
 
 FLASH, RAM = Memory(0x08000000, 512 * 1024), Memory(0x20000000, 128 * 1024)
@@ -27,6 +27,40 @@ BLINK = elf((0x08000000, 0x08000000, b"code", 4), (0x20000000, 0x08000008, b"var
 
 def test_the_usage_counts_the_flash_and_the_ram():
     assert usage(segments(BLINK), Memory(0x08000000, 100), Memory(0x20000000, 100)) == "7.0 % of the flash used, 13.0 % of the RAM"
+
+
+MAP = """Archive member included to satisfy reference by file (symbol)
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+DTCMRAM          0x20000000         0x00000064         xrw
+RAM              0x24000000         0x00080000         xrw
+SPARE            0x30000000         0x00000000         xrw
+FLASH            0x0000000090000000 0x00000000000000c8 xr
+*default*        0x00000000         0xffffffff
+
+Linker script and memory map
+
+FAKE             0x00000000         0x00000001
+"""
+
+
+def test_the_usage_is_of_the_memories_the_linker_was_given():
+    """As a program of an STM32H750 in the flash beside the chip, whose variables are in its fast RAM: "0.0 % of the flash used"."""
+    outside = segments(elf((0x90000000, 0x90000000, b"code", 4), (0x20000000, 0x90000008, b"var", 13)))
+    linked = linked_memories(MAP)
+    assert linked == {"DTCMRAM": Memory(0x20000000, 100), "RAM": Memory(0x24000000, 0x80000), "FLASH": Memory(0x90000000, 200)}
+    assert usage(outside, FLASH, RAM, linked) == "3.5 % of the flash used, 13.0 % of DTCMRAM"
+    assert usage(segments(BLINK), Memory(0x08000000, 100), Memory(0x20000000, 100), linked) == "7.0 % of the flash used, 13.0 % of the RAM"  # not its map
+    assert linked_memories("") == linked_memories("Memory Configuration") == {}
+
+
+def test_a_memory_that_holds_little_of_the_whole_is_not_said():
+    """As the Pico's two for the stacks."""
+    found = segments(elf((0x10000000, 0x10000000, b"code", 4), (0x20000000, 0x20000000, b"", 80), (0x20040000, 0x20040000, b"", 20)))
+    linked = {"FLASH": Memory(0x10000000, 100), "RAM": Memory(0x20000000, 800), "SCRATCH_X": Memory(0x20040000, 40)}
+    assert usage(found, FLASH, RAM, linked) == "4.0 % of the flash used, 10.0 % of the RAM"
 
 
 def test_the_flash_image_has_each_part_at_its_place():

@@ -6,7 +6,8 @@ from __future__ import annotations
 import pathlib
 from dataclasses import dataclass
 
-from candide.core.files import read_json
+from candide.core.files import is_own_file, read_json
+from candide.core.workspace import names_a_project_file
 
 _FILES = ("CMakePresets.json", "CMakeUserPresets.json")
 _KEYS = {"configurePresets": "configure", "buildPresets": "build", "testPresets": "test", "packagePresets": "package", "workflowPresets": "workflow"}
@@ -26,13 +27,7 @@ class Preset:
 
 def read_presets(root: pathlib.Path) -> list[Preset]:
     """Hidden ones left out. One whose condition this computer does not meet is there: CMake says so when asked."""
-    said: dict[str, dict[str, dict]] = {kind: {} for kind in _KEYS.values()}
-    for entries in _files(root):
-        for key, kind in _KEYS.items():
-            for preset in _dicts(entries.get(key)):
-                if "name" in preset:
-                    said[kind].setdefault(str(preset["name"]), preset)
-    found = []
+    said, found = _said(root), []
     for kind, presets in said.items():
         for name, preset in presets.items():
             steps = tuple((str(step.get("type")), str(step.get("name"))) for step in _dicts(preset.get("steps")))
@@ -40,6 +35,45 @@ def read_presets(root: pathlib.Path) -> list[Preset]:
             if not preset.get("hidden") and configure in said["configure"]:
                 found.append(Preset(kind, name, configure, _asked(presets, name) if kind == "build" else (), steps))
     return found
+
+
+def with_own_toolchain(root: pathlib.Path) -> str:
+    """The first configure preset that builds with a toolchain file of the project: without it, CMake would take the compiler of this computer
+    for code that is made for a board. "" for none; one that not every computer can use is passed over."""
+    presets = _said(root)["configure"]
+    fit = (name for name, preset in presets.items() if not preset.get("hidden") and not _has_condition(presets, name))
+    return next((name for name in fit if (file := _toolchain(presets, name)) and _is_in(root, file)), "")
+
+
+def _has_condition(presets: dict[str, dict], name: str) -> bool:
+    return any(presets.get(each, {}).get("condition") not in (None, True) for each in _line_of(presets, name))
+
+
+def _toolchain(presets: dict[str, dict], name: str) -> str:
+    if file := _inherited(presets, name, "toolchainFile"):
+        return file
+    for each in _line_of(presets, name):
+        given = presets.get(each, {}).get("cacheVariables")
+        value = given.get("CMAKE_TOOLCHAIN_FILE") if isinstance(given, dict) else None
+        if value := value.get("value") if isinstance(value, dict) else value:
+            return str(value)
+    return ""
+
+
+def _is_in(root: pathlib.Path, file: str) -> bool:
+    path = file.replace("${sourceDir}", ".").replace("\\", "/").removeprefix("./")
+    return "$" not in path and names_a_project_file(path) and is_own_file(root, path) and (root / path).is_file()
+
+
+def _said(root: pathlib.Path) -> dict[str, dict[str, dict]]:
+    """What the files say of each preset, by kind and name."""
+    said: dict[str, dict[str, dict]] = {kind: {} for kind in _KEYS.values()}
+    for entries in _files(root):
+        for key, kind in _KEYS.items():
+            for preset in _dicts(entries.get(key)):
+                if "name" in preset:
+                    said[kind].setdefault(str(preset["name"]), preset)
+    return said
 
 
 def _first(steps: tuple[tuple[str, str], ...]) -> str | None:

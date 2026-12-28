@@ -3,6 +3,7 @@ builds them, by the plugin every project of theirs has, which asks this one what
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import os
@@ -28,7 +29,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
 from candide.plugins import esp_idf, pico_sdk, zephyr, zephyr_emulator
 from candide.plugins.cmake import program as cmake_program
-from candide.plugins.firmware import FirmwareError, Memory, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, segments, usage
+from candide.plugins.firmware import FirmwareError, Memory, Segment, check_goes_in, esp_partition, esp_ram, esp_usage, flash_image, linked_memories, segments, usage
 from candide.plugins.fpga_boards import BoardError, usb_rights
 from candide.plugins.mcu_boards import (
     ESP32, FILE, LOADERS, RP2, ZEPHYR, Board, Project, dfu_flash, esp_chip, idf_target, is_idf, load_argv, names, other_chip, read_board,
@@ -46,6 +47,8 @@ _FIRST_FOLDER = "build"
 _ZEPHYR_PROGRAM = "zephyr/zephyr.elf"  # in the build folder
 _ZEPHYR_FINAL = "zephyr_final"  # Zephyr's own target for the program, whatever the project is called
 _SECONDS = 30
+_TOGETHER = 60  # seconds between a program and the file the linker writes with it
+_MOST_OF_MAP = 64 << 20
 _SAID_BY = {FILE, "CMakeLists.txt", "sdkconfig", "sdkconfig.defaults"}  # the files a board is read from
 _BUILT_BY = {"meson.build": "meson.build", "CMakeLists.txt": "cmake.build", "Makefile": "make.build"}
 _CUBE_CHIP = re.compile(r"^Mcu\.\w+=STM32", re.MULTILINE)
@@ -452,7 +455,10 @@ class McuPlugin:
             board = self._board()
             if board is None or board.family == ZEPHYR:
                 return ""  # a board of Zephyr's own names no size of its flash
-            return self._esp_note(folder) if board.family == ESP32 else usage(self._program(board)[1], board.flash, board.ram)
+            if board.family == ESP32:
+                return self._esp_note(folder)
+            program, parts = self._program(board)
+            return usage(parts, board.flash, board.ram, linked_memories(_map_of(program)))
         except (BoardError, FirmwareError):
             return ""
 
@@ -816,3 +822,12 @@ def serial_rights() -> list[str]:
         f"  sudo usermod -a -G {group} $USER",
         "Then log out and in again.",
     ]
+
+
+def _map_of(program: pathlib.Path) -> str:
+    """What the linker wrote beside the program when it made it, "" without; not what is left of an older one."""
+    for path in (program.with_suffix(".map"), program.with_name(f"{program.name}.map")):
+        with contextlib.suppress(OSError, ValueError):
+            if abs(path.stat().st_mtime - program.stat().st_mtime) < _TOGETHER:
+                return read_regular(path, _MOST_OF_MAP, allow_symlink=False).decode(errors="replace").replace("\r\n", "\n")
+    return ""

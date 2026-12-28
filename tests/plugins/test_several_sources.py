@@ -1,5 +1,6 @@
 """Projects with nothing to build at their top, and several folders that Meson or CMake set up: the real programs."""
 
+import json
 import shutil
 import time
 
@@ -145,3 +146,23 @@ def test_what_is_wrong_in_the_build_files_is_a_problem_at_its_line(opened, tmp_p
     build.write_text(texts[system])
     assert core.commands.run(f"{system}.reconfigure").exit_code == 0 and said() == []
     assert core.commands.run(f"{system}.wipe_rebuild").exit_code == 0 and said() == []
+
+
+def test_a_preset_of_a_folder_below_is_set_up_there(opened, cmake_project):
+    (cmake_project / "pc/mine.cmake").write_text("set(FROM_MINE yes CACHE STRING \"\")\n")
+    (cmake_project / "pc/CMakePresets.json").write_text(json.dumps({
+        "version": 6,
+        "configurePresets": [{"name": "dev", "binaryDir": "${sourceDir}/build/dev", "toolchainFile": "${sourceDir}/mine.cmake"}],
+    }))
+    core = opened()
+    run = core.commands.run
+    choices = run("cmake.setup_choices", source="pc")
+    assert choices.presets == ("dev",) and choices.preset == "dev"
+    assert run("cmake.setup_choices").presets == () == run("cmake.setup_choices", source="tests").presets
+    with pytest.raises(ValueError, match="no configure preset"):
+        run("cmake.setup_preset", name="dev", source="tests")
+    done = run("cmake.setup_preset", name="dev", source="pc")
+    assert done.exit_code == 0 and done.command.startswith("cd pc && ")
+    assert core.workspace.active_build.name == "pc/build/dev"
+    assert "FROM_MINE:STRING=yes" in (cmake_project / "pc/build/dev/CMakeCache.txt").read_text()
+    assert run("cmake.build").exit_code == 0

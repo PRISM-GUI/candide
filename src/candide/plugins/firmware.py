@@ -4,9 +4,11 @@ makes it, and the bytes of the flash. Pure."""
 from __future__ import annotations
 
 import json
+import re
 import struct
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 ARM = 40  # ELF's number for the processor
 _HEADER = struct.Struct("<4sBB10xHHIIIII6H")  # https://refspecs.linuxfoundation.org/elf/gabi4+/ch4.eheader.html
@@ -15,6 +17,10 @@ _LOADED = 1  # PT_LOAD
 _MOST_BYTES = 64 << 20  # of a flash image: a wrong address must not fill the memory
 _PARTITION = struct.Struct("<HBBII16sI")  # https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/partition-tables.html
 _PARTITION_MAGIC, _APP = 0x50AA, 0
+_REGION = re.compile(r"^([A-Za-z_][\w.$-]*)[ \t]+0x([0-9a-fA-F]+)[ \t]+0x([0-9a-fA-F]+)", re.MULTILINE)
+_MOST_OF_TABLE = 20_000  # characters
+_SPOKEN = {"flash": "the flash", "rom": "the flash", "ram": "the RAM", "sram": "the RAM"}
+_LITTLE = 4  # a quarter of the whole
 _ESP_RAM = ("DIRAM", "DRAM")  # esp-idf-size's names for the memory variables go to
 
 
@@ -75,12 +81,36 @@ def check_goes_in(found: Iterable[Segment], flash: Memory) -> None:
             raise FirmwareError(f"part of it goes at {segment.kept:#x}, and the chip's flash is {flash.size // 1024} KB from {flash.start:#x}")
 
 
-def usage(found: Iterable[Segment], flash: Memory, ram: Memory) -> str:
-    # simplify: `ram` is the chip's main memory; what a program puts in its others is not counted. Upgrade: several in the board's file.
+def linked_memories(map_file: str) -> dict[str, Memory]:
+    """The memories the linker was given, by name, from the file it writes of what went where: a program may be in a flash outside of the chip, and
+    a chip has several RAMs."""
+    _before, title, rest = map_file.partition("\nMemory Configuration\n")
+    table = rest.partition("\nLinker script and memory map")[0] if title else ""
+    return {name: Memory(int(start, 16), int(size, 16)) for name, start, size in _REGION.findall(table[:_MOST_OF_TABLE]) if int(size, 16)}
+
+
+def usage(found: Iterable[Segment], flash: Memory, ram: Memory, linked: Mapping[str, Memory] = MappingProxyType({})) -> str:
+    """`linked`: else the chip's main flash and RAM."""
     parts = list(found)
+    if said := _usage_of_linked(parts, linked):
+        return said
     kept = sum(len(segment.data) for segment in parts if flash.holds(segment.kept))
     used = sum(segment.size for segment in parts if ram.holds(segment.address))
     return f"{100 * kept / flash.size:.1f} % of the flash used" + (f", {100 * used / ram.size:.1f} % of the RAM" if ram.size else "")
+
+
+def _usage_of_linked(parts: list[Segment], linked: Mapping[str, Memory]) -> str:
+    stored = {name: sum(len(part.data) for part in parts if memory.holds(part.kept)) for name, memory in linked.items()}
+    kept = _the_main_ones(stored)
+    used = _the_main_ones({name: sum(part.size for part in parts if linked[name].holds(part.address)) for name in linked if not stored[name]})
+    flash = [f"{100 * kept[name] / linked[name].size:.1f} % of {_SPOKEN.get(name.lower(), name)} used" for name in kept]
+    return ", ".join([*flash, *(f"{100 * used[name] / linked[name].size:.1f} % of {_SPOKEN.get(name.lower(), name)}" for name in used)]) if kept else ""
+
+
+def _the_main_ones(used: Mapping[str, int]) -> dict[str, int]:
+    """Without those that hold little of the whole, as the Pico's two small ones for the stacks."""
+    whole = sum(used.values())
+    return {name: size for name, size in used.items() if size and size * _LITTLE >= whole}
 
 
 def esp_partition(table: bytes) -> int:

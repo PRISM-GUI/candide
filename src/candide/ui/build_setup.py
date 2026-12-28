@@ -137,7 +137,7 @@ class SetupForm:
         w.setup_add_cross.options = [*choices.cross_files, _ANOTHER]
         w.setup_has_presets.value = bool(choices.presets)
         w.setup_preset.options = [_NO_PRESET, *choices.presets]
-        w.setup_preset.value = _NO_PRESET
+        w.setup_preset.value = choices.preset or _NO_PRESET
         options = [option for option in choices.options if option.name not in _ASKED_ABOVE]
         w.setup_table_source.show(options)
         w.setup_table.refresh()
@@ -228,7 +228,7 @@ class SetupForm:
         """The command and its arguments."""
         w = self.w
         if not w.setup_by_hand.value:
-            return "cmake.setup_preset", {"name": w.setup_preset.value}
+            return "cmake.setup_preset", {"name": w.setup_preset.value, **({"source": self._source} if w.setup_has_sources.value else {})}
         changed = [f"{name}={value}" for name, value in w.setup_table_source.pending.items()]
         return self._side.command("setup"), {
             "name": w.setup_name.value.strip(),
