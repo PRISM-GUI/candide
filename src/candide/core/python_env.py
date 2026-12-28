@@ -15,6 +15,8 @@ import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+
 from candide.core import programs, python_workspace
 from candide.core.files import read_regular
 from candide.core.python_choice import folder_of, is_conda
@@ -97,6 +99,16 @@ def python_named(root: pathlib.Path) -> str:
     named = _RUNTIME.fullmatch(_start_of(root / "runtime.txt", _MOST_RUNTIME).strip())
     named = named or next(filter(None, (_CONDAS.search(_start_of(root / file, _MOST_CONDA)) for file in ("environment.yml", "environment.yaml"))), None)
     return f"3.{named[1]}" if named and int(named[1]) >= _OLDEST else ""
+
+
+def takes(root: pathlib.Path, python: str) -> bool:
+    """Whether the `requires-python` of the project allows this Python, "3.14"; one that cannot be read does."""
+    table = pyproject_of(root).get("project")
+    said = table.get("requires-python") if isinstance(table, dict) else None
+    try:
+        return not isinstance(said, str) or SpecifierSet(said).contains(f"{python}.99")
+    except InvalidSpecifier:
+        return True
 
 
 def can_be_installed(python: str) -> bool:
@@ -243,15 +255,17 @@ def uv_program() -> str | None:
 
 def creation(
     root: pathlib.Path, project: PythonProject, *, uv: str | None, version: str = "", with_: tuple[str, ...] = (), itself: bool = True,
-    keep: bool = False, most: int = 0,
+    keep: bool = False, most: int = 0, system: str = "",
 ) -> list[list[str]]:
     """The commands that make the environment, run from the project's folder. `keep`: what was added to it by hand stays. `most`: files compiled at once; 0: as
-    the program that builds chooses.
+    the program that builds chooses. `system`: the Python of the system, whose packages the environment then sees.
     ValueError for what cannot be asked."""
     if unknown := [name for name in with_ if name not in project.choices]:
         raise ValueError(f"the project has no {unknown[0]!r}: it has {', '.join(project.choices) or 'nothing to choose'}")
     if version and not _VERSION.fullmatch(version):
         raise ValueError(f"{version!r} is not a Python version: 3.13, say")
+    if version and system:
+        raise ValueError("the environment is made with the Python of the system, or with a version of its own: not both")
     folder = root / FOLDER
     if folder.is_symlink() or (folder.exists() and not (folder / "pyvenv.cfg").is_file()):
         raise ValueError(f"{FOLDER} is there, and is no environment Candide can replace")
@@ -261,18 +275,19 @@ def creation(
     chosen = [name for name in with_ if name in project.parts]
     parts = [each for name in python_workspace.with_those_needed(root, project.parts, chosen, pyproject_of) for each in _part(root, name)] if chosen else []
     if uv is None:
-        return _with_pip(root, project, version, extras, groups, files, itself, most, parts)
-    python = ["--python", version] if version else []
+        return _with_pip(root, project, version, extras, groups, files, itself, most, parts, system)
+    python, of_the_system = (["--python", version] if version else []), ["--python", system] if system else []
+    first = _seeing_the_system(uv, folder, system, keep)
     if project.by_uv:
-        chosen = [*python, *(["--all-packages"] if project.workspace else []), *_each("--extra", extras), *_each("--group", groups)]
+        chosen = [*(of_the_system or python), *(["--all-packages"] if project.workspace else []), *_each("--extra", extras), *_each("--group", groups)]
         alone = [uv, "sync", *(["--inexact"] if keep else []), *chosen, "--no-install-workspace" if project.workspace else "--no-install-project"]
         builders = [[uv, "pip", "install", "--python", FOLDER, *project.builders]] if project.builders else []
         if not itself:
-            return [alone, *builders]
+            return [*first, alone, *builders]
         if not project.builders:
-            return [[uv, "sync", *(["--inexact"] if keep else []), *chosen]]
-        return [alone, *builders, [uv, "sync", "--inexact", *chosen, *_not_apart(project, uv, most)]]
-    made = [uv, "venv", *(["--clear"] if folder.exists() else []), *python, FOLDER]
+            return [*first, [uv, "sync", *(["--inexact"] if keep else []), *chosen]]
+        return [*first, alone, *builders, [uv, "sync", "--inexact", *chosen, *_not_apart(project, uv, most)]]
+    made = first if system else [[uv, "venv", *(["--clear"] if folder.exists() else []), *python, FOLDER]]
     members = python_workspace.members(root, pyproject_of(root), pyproject_of) if project.workspace else ()
     if itself and project.package:
         wanted = [*_not_apart(project, uv, most), *_editable(extras), *_each("-e", members), *_each("--group", groups)]
@@ -283,12 +298,31 @@ def creation(
     else:
         wanted = _each("--group", groups)
     wanted += [*_each("-r", files), *parts]
-    return [made, *([uv, "pip", "install", "--python", FOLDER, *each] for each in (project.builders, wanted) if each)]
+    return [*made, *([uv, "pip", "install", "--python", FOLDER, *each] for each in (project.builders, wanted) if each)]
+
+
+def _seeing_the_system(uv: str, folder: pathlib.Path, system: str, keep: bool) -> list[list[str]]:
+    """The command that makes the environment with the Python of the system, whose packages it then sees: none without
+    one, nor when what is there is kept, which sees them or not, as it was made."""
+    if not system or keep:
+        return []
+    return [[uv, "venv", *(["--clear"] if folder.exists() else []), "--system-site-packages", "--python", system, FOLDER]]
 
 
 def is_making(command: list[str]) -> bool:
     """Whether this one of the commands `creation` gives makes the environment itself: what follows installs in it."""
     return command[1:2] == ["venv"] or command[1:4] == ["-I", "-m", "venv"]
+
+
+def sees_the_system(environment: pathlib.Path) -> bool:
+    """Whether the environment, a folder, sees the packages of the system's own Python: what its `pyvenv.cfg` says. A
+    folder without one does not."""
+    try:
+        lines = (environment / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    said = {key.strip().lower(): value.strip().lower() for key, _, value in (line.partition("=") for line in lines)}
+    return said.get("include-system-site-packages") == "true"
 
 
 def installation(python: pathlib.Path, *packages: str, uv: str | None) -> list[str]:
@@ -315,8 +349,8 @@ def _not_apart(project: PythonProject, uv: str | None, most: int) -> list[str]:
     return [*limited, *(["--no-build-isolation-package", project.name] if alone else ["--no-build-isolation"])]
 
 
-def _with_pip(root, project, version, extras, groups, files, itself, most, parts=()) -> list[list[str]]:
-    python = _python_named(version) if version else sys.executable
+def _with_pip(root, project, version, extras, groups, files, itself, most, parts=(), system="") -> list[list[str]]:
+    python = system or (_python_named(version) if version else sys.executable)
     if project.declared and not (itself and project.package):
         raise ValueError("installing the dependencies alone needs uv: https://docs.astral.sh/uv")
     clear = ["--clear"] if (root / FOLDER).exists() else []
@@ -325,7 +359,7 @@ def _with_pip(root, project, version, extras, groups, files, itself, most, parts
     own = [*([*_not_apart(project, None, most), *_editable(extras)] if with_itself else []), *_each("-e", members)]
     wanted = [*own, *_each("--group", groups), *_each("-r", files), *parts]
     pip = [str(python_of(pathlib.Path(FOLDER))), *PIP, "install"]
-    return [[python, "-I", "-m", "venv", *clear, FOLDER], *([*pip, *each] for each in (project.builders, wanted) if each)]
+    return [[python, "-I", "-m", "venv", *clear, *(["--system-site-packages"] if system else []), FOLDER], *([*pip, *each] for each in (project.builders, wanted) if each)]
 
 
 def _python_named(version: str) -> str:
@@ -405,6 +439,11 @@ def _changed(path: pathlib.Path) -> float:
         return path.stat().st_mtime
     except OSError:
         return 0.0
+
+
+def is_of(version: str, minor: str) -> bool:
+    """3.14.2 is of 3.14."""
+    return version.split(".")[:2] == minor.split(".")
 
 
 def version_of(python: pathlib.Path) -> str:

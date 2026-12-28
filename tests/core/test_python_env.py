@@ -3,7 +3,7 @@ import pathlib
 import pytest
 
 from candide.core import refused
-from candide.core.python_env import creation, installing_itself, python_named, read_project, version_of
+from candide.core.python_env import creation, installing_itself, is_making, python_named, read_project, sees_the_system, version_of
 
 PACKAGE = """
 [project]
@@ -210,6 +210,63 @@ def test_only_an_environment_is_replaced(tmp_path):
     folder.symlink_to(tmp_path / "shared")
     with pytest.raises(ValueError):  # it may be somebody else's too
         creation(tmp_path, found, uv="uv")
+
+
+SYSTEM = "/usr/bin/python3"
+
+
+def test_an_environment_that_sees_the_packages_of_the_system_is_made_with_it(tmp_path):
+    found = _project(tmp_path, PACKAGE)
+    made, installed = creation(tmp_path, found, uv="uv", system=SYSTEM)
+    assert made == ["uv", "venv", "--system-site-packages", "--python", SYSTEM, ".venv"] and is_making(made)
+    assert installed[5:] == ["-e", "."]
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "pyvenv.cfg").write_text("version = 3.14.0\n")
+    assert creation(tmp_path, found, uv="uv", system=SYSTEM)[0] == ["uv", "venv", "--clear", "--system-site-packages", "--python", SYSTEM, ".venv"]
+
+
+def test_with_pip_the_python_of_the_system_makes_it(tmp_path):
+    made, installed = creation(tmp_path, _project(tmp_path, PACKAGE), uv=None, system=SYSTEM)
+    assert made == [SYSTEM, "-I", "-m", "venv", "--system-site-packages", ".venv"] and is_making(made)
+    assert pathlib.Path(installed[0]).parts[0] == ".venv"
+
+
+def test_a_project_of_uv_is_told_the_python_of_the_system_each_time(tmp_path):
+    (tmp_path / "uv.lock").touch()
+    made, synced = creation(tmp_path, _project(tmp_path, PACKAGE), uv="uv", system=SYSTEM, with_=("dev",))
+    assert made == ["uv", "venv", "--system-site-packages", "--python", SYSTEM, ".venv"] and is_making(made)
+    assert synced == ["uv", "sync", "--python", SYSTEM, "--extra", "dev"] and not is_making(synced)
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "pyvenv.cfg").write_text("version = 3.14.0\n")
+    assert creation(tmp_path, _project(tmp_path, PACKAGE), uv="uv", system=SYSTEM)[0][2] == "--clear"
+
+
+def test_an_environment_that_is_kept_keeps_seeing_the_system(tmp_path):
+    found = _project(tmp_path, PACKAGE)
+    assert creation(tmp_path, found, uv="uv", system=SYSTEM, keep=True) == [["uv", "pip", "install", "--python", ".venv", "-e", "."]]
+    (tmp_path / "uv.lock").touch()
+    assert creation(tmp_path, _project(tmp_path, PACKAGE), uv="uv", system=SYSTEM, keep=True) == [["uv", "sync", "--inexact", "--python", SYSTEM]]
+
+
+def test_a_version_and_the_python_of_the_system_cannot_be_asked_together(tmp_path):
+    found = _project(tmp_path, PACKAGE)
+    for uv in ("uv", None):
+        with pytest.raises(ValueError):
+            creation(tmp_path, found, uv=uv, version="3.13", system=SYSTEM)
+
+
+@pytest.mark.parametrize(("said", "there"), [
+    ("include-system-site-packages = true\n", True),
+    ("include-system-site-packages = false\n", False),
+    ("Include-System-Site-Packages=TRUE\n", True),
+    ("include-system-site-packages   =   true\n", True),
+    ("version = 3.14.0\n", False),
+    ("", False),
+])
+def test_an_environment_says_whether_it_sees_the_packages_of_the_system(tmp_path, said, there):
+    (tmp_path / "pyvenv.cfg").write_text(said)
+    assert sees_the_system(tmp_path) is there
+    assert sees_the_system(tmp_path / "nowhere") is False
 
 
 def test_a_refused_offer_stays_refused_in_its_project(tmp_path):

@@ -266,6 +266,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - Seventy more libraries are known by their package in Debian, Fedora, Arch and Homebrew: libcap, ncurses, readline, ALSA, systemd, libelf, GMP, OpenCV…
 - A script of `package.json` that fails because the packages are not installed yet says so.
 - Files such as `test-requirements.txt` and `dev-requirements.txt` are offered for the Python environment, like `requirements-test.txt`.
+- **Modules that only the system's own Python has** (`rpm`, `gi`, `dnf`, `selinux`, `libvirt`, `systemd`…): when the tests of a project on Fedora, Debian or Arch lack one, one line makes its environment again with `/usr/bin/python3`, which sees the packages of the system, or names the package of the system that brings it, with the command that installs it.
 - The plugins that a project's pytest settings require (`required_plugins`) are offered when they are not installed and the project names them among its packages too.
 - In a Python program translated with gettext, `_` is not said to be undefined.
 - A failed JavaScript test is shown at a line of the project, not at one of the packages it uses.

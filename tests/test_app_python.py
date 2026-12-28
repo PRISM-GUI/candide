@@ -16,6 +16,7 @@ from candide.plugins.meson_jobs import RunResult
 from candide.ui.offers import Offer
 from candide.core.workspace import project_python
 from candide.plugins.python_envs import Environment
+from candide.ui import python_window
 
 OFFER = "python.environment"
 
@@ -184,6 +185,100 @@ def test_failing_tests_without_an_environment_offer_to_make_one(window):
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: window.of_there.value)
         assert _offers_for(window, app, ("numpy",)) == "Create it\u2026"
+
+
+def _a_quiet_environment(root, sees_the_system: bool = False):
+    """An environment nothing runs but what an offer of the window tells."""
+    folder = root / ".venv" / "bin"
+    folder.mkdir(parents=True)
+    (folder / "python").touch()
+    (folder.parent / "pyvenv.cfg").write_text(f"version = 3.14.0\ninclude-system-site-packages = {'true' if sees_the_system else 'false'}\n")
+
+
+def _the_modules_of_the_system(tmp_path, monkeypatch, modules, version: str = "3.14"):
+    """The modules the packages of the system bring, in a folder of the test: no one asks the computer it runs on."""
+    site = tmp_path / "system" / "site-packages"
+    for module in modules:
+        (site / module).mkdir(parents=True)
+        (site / module / "__init__.py").touch()
+    those = python_window.system_python.those_there
+    monkeypatch.setattr(python_window.system_python, "version", lambda *_a: version)
+    monkeypatch.setattr(python_window.system_python, "those_there", lambda asked, _folders=None: those(asked, (site,)))
+
+
+def test_the_modules_that_only_the_systems_python_has_offer_an_environment_with_it(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\n[project.optional-dependencies]\ndev = []\n')
+    _a_quiet_environment(tmp_path)
+    _the_modules_of_the_system(tmp_path, monkeypatch, ("rpm", "gi"))
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    made = []
+    monkeypatch.setattr(window, "_run_command", lambda _name, **given: made.append(given) or _done("Python 3.14 in .venv"))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            assert _offers_for(window, app, ("rpm", "gi")) == "Make it"
+            assert window.of_text.value == "The tests need rpm, gi, which only the system's own Python has: Candide can make the environment with it (Python 3.14)."
+            window.of_yes.value += 1
+            app.wait_until(lambda: made, 10)
+            assert made[0]["include"] == ["dev"] and made[0]["version"] == "" and made[0]["install_project"] and made[0]["system_packages"]
+    finally:
+        window.close()
+
+
+def test_a_module_of_the_system_is_offered_with_the_package_that_brings_it(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\n')
+    _a_quiet_environment(tmp_path, sees_the_system=True)  # it sees them already: only the package is offered
+    _the_modules_of_the_system(tmp_path, monkeypatch, ())
+    monkeypatch.setattr(python_window, "package_manager", lambda: "dnf")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    typed = []
+    monkeypatch.setattr(window._terminals, "type", lambda command: typed.append(command))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            assert _offers_for(window, app, ("rpm",)) == "In a terminal"
+            assert window.of_text.value == "The tests need rpm, which comes with a package of the system: sudo dnf install python3-rpm"
+            assert window.of_no.text == "Not now"
+            window.of_yes.value += 1
+            app.wait_until(lambda: typed == ["sudo dnf install python3-rpm"], 10)
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize(("requires", "sees"), [("<3.14", False), (">=3.12", True)])
+def test_what_would_not_help_is_not_offered(tmp_path, monkeypatch, requires, sees):
+    """Another Python than the project takes, and a package that is there already."""
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nname = "demo"\nversion = "1"\nrequires-python = "{requires}"\n')
+    _a_quiet_environment(tmp_path, sees_the_system=sees)
+    _the_modules_of_the_system(tmp_path, monkeypatch, ("rpm",))
+    monkeypatch.setattr(python_window, "package_manager", lambda: "dnf")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._python.lacks("The tests need", ("rpm",), lambda: None))
+            window._post(lambda: window.status.__setattr__("value", "seen"))
+            app.wait_until(lambda: window.status.value == "seen", 10)
+            assert not window.of_there.value
+    finally:
+        window.close()
+
+
+def test_a_module_that_is_nowhere_of_the_system_is_offered_nothing(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\n')
+    _a_quiet_environment(tmp_path)
+    _the_modules_of_the_system(tmp_path, monkeypatch, ("rpm",))
+    monkeypatch.setattr(python_window, "package_manager", lambda: "dnf")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._python.lacks("The tests need", ("nowhere_at_all",), lambda: None))
+            window._post(lambda: window.status.__setattr__("value", "seen"))
+            app.wait_until(lambda: window.status.value == "seen", 10)
+            assert not window.of_there.value
+    finally:
+        window.close()
 
 
 def _run(window, app, path):
@@ -545,6 +640,7 @@ def test_a_build_that_needs_an_older_python_goes_on_with_it(tmp_path, monkeypatc
         if name == "python.create_environment":
             _fake_environment(tmp_path, _NO_PYTEST)
             (tmp_path / ".venv/pyvenv.cfg").write_text("version = 3.11.18\n")
+            window._python._envs.made = True
             window._python._envs.look()
             return "made"
         return run(name, **given)

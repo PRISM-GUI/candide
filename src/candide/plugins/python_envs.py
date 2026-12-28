@@ -14,15 +14,15 @@ from contextlib import contextmanager
 from functools import lru_cache
 from typing import NamedTuple
 
-from candide.core import build_limit, old_builds, python_workspace, ready_made
+from candide.core import build_limit, old_builds, python_workspace, ready_made, system_python
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
 from candide.core.missing_library import command_for, wrapped_library
 from candide.core.packages_named import of_pypi
 from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
-    FOLDER, PythonProject, Replacing, can_be_installed, creation, installation, installing_itself, installed_at, is_incomplete, is_making, mark_incomplete, pyproject_of, python_of, read_project,
-    uv_program, version_of,
+    FOLDER, PythonProject, Replacing, can_be_installed, creation, installation, installing_itself, installed_at, is_incomplete, is_of, is_making, mark_incomplete, pyproject_of, python_of, read_project,
+    sees_the_system, takes, uv_program, version_of,
 )
 from candide.core.python_folder import packages_side_by_side, python_folder
 from candide.core.python_needs import Installed, changed_at, is_noted, is_outdated, needs_of, read_note, write_note
@@ -127,6 +127,7 @@ class PythonEnvs:
         self._wake, self._stopped = threading.Event(), False
         self._cancelled = False  # what runs under _making
         self.too_old: TooOld | None = None  # what the last environment could not be made with
+        self.made = False  # whether `create` made what it was last asked to
         self.to_fetch = ""  # the Python it was to be made with, when it is not on this computer and uv can get it
         self.compiled: Compiled | None = None  # what the environment being made waits for
         self.lacks: Lacks | None = None  # what the last installation did not find on this computer
@@ -163,27 +164,36 @@ class PythonEnvs:
             "uv": uv_program() is not None, "outdated": now.outdated, "lacking": list(now.lacking),
         }
 
-    def commands(self, include: list[str], version: str = "", itself: bool = True, keep: bool = False) -> list[list[str]]:
+    def commands(self, include: list[str], version: str = "", itself: bool = True, keep: bool = False, system: str = "") -> list[list[str]]:
         project = self.project() or PythonProject()  # notebooks or scripts alone: it begins empty
-        return creation(self.folder, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself, keep=keep, most=self._most_at_once)
+        return creation(
+            self.folder, project, uv=uv_program(), version=version, with_=tuple(include), itself=itself, keep=keep, most=self._most_at_once, system=system
+        )
 
     def members(self) -> tuple[str, ...]:
         """The packages of the project's workspace: their folders, from its own."""
         return python_workspace.members(self.folder, pyproject_of(self.folder), pyproject_of)
 
-    def create(self, include: list[str] | None = None, version: str = "", install_project: bool = True, download_python: bool = False) -> str:
+    def create(
+        self, include: list[str] | None = None, version: str = "", install_project: bool = True, download_python: bool = False,
+        system_packages: bool = False,
+    ) -> str:
         """Make the project's .venv and install its needs. One that is there is replaced once the new one is ready. `include`: extras, dependency groups or requirements files (python.environment lists them; those
         for development and tests by default). `version`: of Python, "3.13". `install_project`: the project itself too, editable.
-        `download_python`: uv may get that Python when it is not on this computer, even where it is set up not to do it unasked, as Fedora's."""
+        `download_python`: uv may get that Python when it is not on this computer, even where it is set up not to do it unasked, as Fedora's.
+        `system_packages`: the environment sees the modules that come with the packages of the system's own Python, `rpm` or `gi` say."""
         if not Trust().trusts(self.root):
             raise ValueError("installing a project runs its code: trust the folder first")
+        self.made = False
+        system = self._system_python(system_packages, version)
         project = self.project()
         wanted = list(project.suggested) if include is None and project else include or []
-        commands = self.commands(wanted, version, install_project)
+        commands = self.commands(wanted, version, install_project, system=system)
         more = {"UV_PYTHON_DOWNLOADS": "automatic"} if download_python else {}
         with self._alone():
             finished, kept = self._replace(commands, more) if "--clear" in commands[0] else (self._run(commands, more), False)
-            if done := finished.exit_code == 0:
+            self.made = done = finished.exit_code == 0
+            if done:
                 choose(self.root, None)  # the new one is the one to use
                 self._note(wanted, install_project)
             elif not kept:
@@ -198,6 +208,19 @@ class PythonEnvs:
 
     def _why(self) -> str:
         return f" ({self.too_old.package} was last made for Python {self.too_old.python})" if self.too_old else ""
+
+    def _system_python(self, asked: bool, version: str) -> str:
+        """The Python of the system, whose packages an environment made with it sees: "" when none is to be used."""
+        if not (theirs := system_python.version()):
+            if asked:
+                raise ValueError(f"this computer has no Python of its own at {system_python.PYTHON}")
+            return ""
+        if not takes(self.folder, theirs):
+            if asked:
+                raise ValueError(f"the project's requires-python does not allow Python {theirs}, that of the system")
+            return ""
+        wanted = asked or (not version and sees_the_system(self.folder / FOLDER))
+        return str(system_python.PYTHON) if wanted else ""
 
     def _too_old(self, finished: Finished, project: PythonProject) -> TooOld | None:
         """The package that could not be built, when PyPI has it ready to install for another Python only."""
@@ -225,8 +248,11 @@ class PythonEnvs:
         if note is None or project is None:
             raise ValueError("Candide did not make this environment")
         include = [name for name in note.include if name in project.choices]
+        system = self._system_python(False, "")
+        if system and not is_of(version_of(python_of(self.folder / FOLDER)), system_python.version()):  # the system has another Python since: uv would make one that does not see it
+            return self._made_again(include, note.itself)
         with self._alone():
-            commands = [each for each in self.commands(include, itself=note.itself, keep=True) if not is_making(each)]
+            commands = [each for each in self.commands(include, itself=note.itself, keep=True, system=system) if not is_making(each)]
             finished = self._run(commands) if commands else Finished(0, False, 0.0, ())
             if finished.exit_code == 0:
                 self._note(include, note.itself)
@@ -236,6 +262,12 @@ class PythonEnvs:
         if finished.exit_code != 0:
             self.too_old = self._too_old(finished, project)
             raise ValueError(f"The dependencies are not installed: {_reason(finished)}{self._why()}")
+        return _INSTALLED
+
+    def _made_again(self, include: list[str], itself: bool) -> str:
+        said = self.create(include, install_project=itself)
+        if not self.made:
+            raise ValueError(said)
         return _INSTALLED
 
     def note_of(self, folder: pathlib.Path) -> Installed | None:

@@ -103,6 +103,10 @@ with the last Python that has it. The same when it asks for a package too old fo
 for which Python that version was last made. uv downloads that Python when it is not there. And when a package has to be compiled and the library it wraps is not on
 your computer (`psycopg2` needs PostgreSQL's), the line names the library, and *In a terminal* types the command that installs it.
 
+Some modules are not on PyPI at all: they come with a package of the system, as `rpm`, `gi`, `dnf`, `selinux`, `libvirt` or `systemd` on Fedora, Debian and
+Arch. When the tests of a project lack one that such a package already brought, one line makes its environment again with the system's own `/usr/bin/python3`,
+which sees them; when that package is not installed, or the environment sees the system already, the line names it, with the command that installs it.
+
 The Python project may be a folder below the one you opened, as the bindings of a C++ or Rust library are (`python/`, `crates/demo-py`): its `.venv` is made there.
 When there are several, the form lists them: name those to install, that of the file you work on is proposed.
 

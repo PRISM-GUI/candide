@@ -124,6 +124,72 @@ def test_an_environment_candide_did_not_make_is_left_alone(envs):
         envs.update()
 
 
+SYSTEM = str(python_envs.system_python.PYTHON)
+SEES = "version = 3.12.0\ninclude-system-site-packages = true\n"
+
+
+def test_the_packages_of_the_system_are_seen_when_it_is_asked(envs, monkeypatch):
+    asked = []
+    monkeypatch.setattr(python_envs, "creation", lambda _folder, _project, **given: asked.append(given) or [[sys.executable, "-c", MAKE, "--clear"]])
+    monkeypatch.setattr(python_envs.system_python, "version", lambda *_a: "3.12")
+    assert envs.create(system_packages=True) == "Python 3.14.0 in .venv"
+    assert asked[0]["system"] == SYSTEM and asked[0]["version"] == ""
+    assert envs.create() == "Python 3.14.0 in .venv"
+    assert asked[1]["system"] == ""  # not asked, and what is there does not see them
+
+
+def test_an_environment_that_sees_the_system_is_made_again_with_it(envs, monkeypatch):
+    (envs.root / ".venv" / "pyvenv.cfg").write_text(SEES)
+    asked = []
+    monkeypatch.setattr(python_envs, "creation", lambda _folder, _project, **given: asked.append(given) or [[sys.executable, "-c", MAKE, "--clear"]])
+    monkeypatch.setattr(python_envs.system_python, "version", lambda *_a: "3.12")
+    envs.create()
+    assert asked[0]["system"] == SYSTEM
+    envs.create(version="3.13")
+    assert asked[1]["system"] == ""  # a Python of its own is asked for
+
+
+def test_the_packages_of_the_system_cannot_be_asked_for_where_there_is_no_such_python(envs, monkeypatch):
+    monkeypatch.setattr(python_envs.system_python, "version", lambda *_a: "")
+    with pytest.raises(ValueError, match="no Python of its own at"):
+        envs.create(system_packages=True)
+
+
+def test_an_environment_that_sees_the_system_is_updated_with_it(envs, monkeypatch):
+    envs.commands_are(MAKE)
+    envs.create()
+    (envs.root / ".venv" / "pyvenv.cfg").write_text(SEES)
+    asked = []
+    monkeypatch.setattr(python_envs, "creation", lambda _folder, _project, **given: asked.append(given) or [[sys.executable, "-c", "pass"]])
+    monkeypatch.setattr(python_envs.system_python, "version", lambda *_a: "3.12")
+    assert envs.update() == "The project's dependencies are installed"
+    assert asked[0]["keep"] and asked[0]["system"] == SYSTEM
+
+
+def test_it_is_made_again_when_the_system_has_another_python_since(envs, monkeypatch):
+    envs.commands_are(MAKE)
+    envs.create()
+    (envs.root / ".venv" / "pyvenv.cfg").write_text(SEES)
+    asked = []
+    monkeypatch.setattr(python_envs, "creation", lambda _folder, _project, **given: asked.append(given) or [[sys.executable, "-c", MAKE, "--clear"]])
+    monkeypatch.setattr(python_envs.system_python, "version", lambda *_a: "3.14")
+    assert envs.update() == "The project's dependencies are installed" and envs.made
+    assert not asked[-1].get("keep") and asked[-1]["system"] == SYSTEM
+
+
+def test_the_python_of_the_system_that_the_project_refuses_is_not_used(envs, monkeypatch):
+    (envs.root / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\nrequires-python = ">=3.12,<3.14"\n')
+    (envs.root / ".venv" / "pyvenv.cfg").write_text(SEES)
+    asked = []
+    monkeypatch.setattr(python_envs, "creation", lambda _folder, _project, **given: asked.append(given) or [[sys.executable, "-c", MAKE, "--clear"]])
+    monkeypatch.setattr(python_envs.system_python, "version", lambda *_a: "3.14")
+    envs.create()
+    assert asked[0]["system"] == ""
+    with pytest.raises(ValueError, match="does not allow Python 3.14"):
+        envs.create(system_packages=True)
+    assert not envs.made
+
+
 def test_what_an_environment_made_elsewhere_lacks_is_installed_there(envs, monkeypatch):
     packages = envs.root / ".venv" / "lib" / "python3.12" / "site-packages"
     packages.mkdir(parents=True)

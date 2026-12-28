@@ -14,13 +14,15 @@ from functools import partial
 
 import prism
 
+from candide.core import system_python
 from candide.core.gone_modules import Gone, gone_module, gone_name
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
 from candide.core.imports_read import imported, text_of
 from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
-from candide.core.python_env import PythonProject, installation, python_named, uv_program, version_of
+from candide.core.python_env import FOLDER, PythonProject, installation, is_of, python_named, sees_the_system, takes, uv_program, version_of
+from candide.core.python_needs import read_note
 from candide.core.python_packages import absent, lacking_builders, name_in
-from candide.core.setup import Typed
+from candide.core.setup import Typed, package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
 from candide.plugins.maturin import building, rust_modules
@@ -39,6 +41,8 @@ _OUTDATED = "python.dependencies"
 _ITSELF = "python.itself"
 _RUST = "python.rust_module"
 _LACKING = "python.lacks"
+_SYSTEM = "python.system_python"  # the environment made with the Python of the system, which sees its packages
+_SYSTEM_PACKAGES = "python.system_packages"  # the package of the system that brings a module
 _TO_THE_ENVIRONMENT = {"cmake": "cmake.use_environment", "meson": "meson.reconfigure"}  # the command that takes the project's Python
 _OF_BUILD = "python.of_build"
 _ANOTHER = "Another folder\u2026"
@@ -132,7 +136,7 @@ class PythonSide:
     def _offer_a_ready_python(self) -> None:
         """While packages are compiled, which takes minutes, when an older Python needs none of that."""
         compiled = self._envs.compiled
-        if compiled is None or not self._asked_last:
+        if compiled is None or not self._asked_last or self._asked_last.get("system_packages"):  # another Python would not see them
             self.w._offers.withdraw(_COMPILED)
             return
         first, *more = compiled.packages
@@ -240,6 +244,8 @@ class PythonSide:
             whose = f"of the project's {'extra' if extra in project.extras else 'group'} \u201c{extra}\u201d" if extra else "not in the project's Python environment"
             text = f"{who_needs} {', '.join(packages)}, {whose}: {self._command(*wanted)}"
             self.w._offers.make(Offer(_LACKING, text, "Install", lambda: self._install(*wanted, then=again), first=True))
+        elif not self._offer_the_system_python(who_needs, modules, afresh or again):
+            self._offer_system_packages(who_needs, modules)
 
     def _offer_older(self, who_needs: str, gone: Gone, then: Callable[[], object] | None) -> None:
         text = f"{who_needs} {gone.name}, which Python no longer has since {gone.since}: Candide can make the environment with {gone.last}."
@@ -295,6 +301,42 @@ class PythonSide:
         text = f"{lacks.package or 'A package'} is compiled here, and needs {lacks.library}: {lacks.command}"
         self.w._offers.make(Offer(_LIBRARY, text, "In a terminal", lambda: self.w._setup.do(Typed(lacks.command)), "Not now", kept=False, first=True))
         return True
+
+    def _offer_the_system_python(self, who_needs: str, modules: tuple[str, ...], then: Callable[[], object] | None) -> bool:
+        """Of this computer: the modules a program did not find come with packages of the system's own Python, which the
+        project's environment does not see."""
+        folder = self._envs.folder / FOLDER
+        theirs = system_python.version()
+        if (now := self._envs.current).python is None or folder_of(now.python) != folder or not takes(self._envs.folder, theirs):
+            return False
+        if sees_the_system(folder) and is_of(now.version, theirs):
+            return False
+        if not (there := system_python.those_there(modules)):
+            return False
+        named = ", ".join(there[:_NAMED])
+        text = f"{who_needs} {named}, which only the system's own Python has: Candide can make the environment with it (Python {theirs})."
+        self.w._offers.make(Offer(_SYSTEM, text, "Make it", lambda: self._make_with_the_system(then), first=True))
+        return True
+
+    def _offer_system_packages(self, who_needs: str, modules: tuple[str, ...]) -> bool:
+        """Of this computer: a package of the system brings the modules a program did not find, those the table knows."""
+        manager = package_manager()
+        there = system_python.those_there(modules)
+        known = tuple(module for module in modules if module not in there and system_python.command_for((module,), manager))
+        command = system_python.command_for(known, manager)
+        if command is None or not takes(self._envs.folder, system_python.version()):
+            return False
+        verb = "comes" if len(known) == 1 else "come"
+        text = f"{who_needs} {', '.join(known[:_NAMED])}, which {verb} with a package of the system: {command}"
+        self.w._offers.make(Offer(_SYSTEM_PACKAGES, text, "In a terminal", lambda: self.w._setup.do(Typed(command)), "Not now", kept=False, first=True))
+        return True
+
+    def _make_with_the_system(self, then: Callable[[], object] | None) -> None:
+        """The environment again, with the Python of the system: with what was chosen for it last, what the project suggests otherwise, and then `then`."""
+        project, note = self._envs.project(), read_note(self._envs.folder / FOLDER)
+        include = [name for name in note.include if name in project.choices] if note and project else list(project.suggested) if project else []
+        self._after = then
+        self._start_making({"include": include, "version": "", "install_project": note.itself if note else True, "system_packages": True})
 
     def _command(self, *packages: str) -> str:
         program, *rest = installation(self._envs.current.python, *packages, uv=uv_program())
@@ -420,6 +462,8 @@ class PythonSide:
         self.w._offers.withdraw(_OLDER)
         self.w._offers.withdraw(_LIBRARY)
         self.w._offers.withdraw(_FETCH)
+        self.w._offers.withdraw(_SYSTEM)
+        self.w._offers.withdraw(_SYSTEM_PACKAGES)
         if not Trust().trusts(self._envs.root):
             Trust().trust(self._envs.root)
             self.w.offer_reopen()
@@ -460,7 +504,8 @@ class PythonSide:
         if self._envs.current.python is None or self._envs.current.incomplete:
             return
         if then is not None:
-            then()
+            if self._envs.made:  # else the one from before is still there, and would say the same
+                then()
         elif self._envs.project() is None:
             self._worker.submit(self._imports).add_done_callback(lambda done: self.w._post(lambda: self._offer_imports(done.result())))
 
