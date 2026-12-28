@@ -108,7 +108,11 @@ def _heads(names: Iterable) -> list[str]:
     for number, name in enumerate(names, 1):
         said = str(name).strip() if name is not None else ""
         head = said or f"column {number}"
-        found.append(head if head.lower() not in {each.lower() for each in found} else f"{head} ({number})")
+        told, tries = head, number
+        while any(told.lower() == each.lower() for each in found):
+            tries += 1
+            told = f"{head} ({tries})"
+        found.append(told)
     return found
 
 

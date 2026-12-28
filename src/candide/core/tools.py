@@ -143,11 +143,12 @@ def _lasting_python() -> str:
 
 def upgrade(requirements: list[str], run: Run = subprocess.run) -> list[str]:
     """Upgrades the requirements; returns the ones whose installed version changed."""
-    for name in _made_sure(run):
-        _pip(run, "install", name)
-    before = _versions(run)
-    _pip(run, "install", "--upgrade", *requirements)
-    after = _versions(run)
+    with _ONE:
+        for name in _made_sure(run):
+            _pip(run, "install", name)
+        before = _versions(run)
+        _pip(run, "install", "--upgrade", *requirements)
+        after = _versions(run)
     return [name for name in requirements if before.get(_normal(name)) != after.get(_normal(name))]
 
 

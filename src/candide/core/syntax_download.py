@@ -91,6 +91,7 @@ def download(folder: pathlib.Path, fetch: Fetch | None = None) -> int:
     index = _index(fetch)
     names = stale(index, folder)
     _make_folder(folder)
+    _forget_complete(folder)
     written = _fetch_all(fetch, folder, [index[name] for name in names])
     if names and not written:
         raise DownloadError("no syntax definition could be downloaded")
@@ -137,6 +138,14 @@ def _index(fetch: Fetch) -> dict[str, tuple[str, int]]:
 def _make_folder(folder: pathlib.Path) -> None:
     try:
         folder.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise DownloadError(f"{folder}: {error}") from error
+
+
+def _forget_complete(folder: pathlib.Path) -> None:
+    """The marker of an earlier download says nothing of this one, which may not finish."""
+    try:
+        (folder / _ALL_THERE).unlink(missing_ok=True)
     except OSError as error:
         raise DownloadError(f"{folder}: {error}") from error
 

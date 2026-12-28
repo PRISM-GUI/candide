@@ -145,6 +145,11 @@ def test_the_sheets_of_a_workbook(book):
     assert DataFile(book, "None").count == 0
 
 
+def test_two_columns_of_one_name_are_never_given_the_same_one():
+    assert tables._heads(["a (3)", "a", "a"]) == ["a (3)", "a", "a (4)"]
+    assert tables._heads(["a", "a", None]) == ["a", "a (2)", "column 3"]
+
+
 def test_a_text_named_as_a_database_is_known(database, tmp_path):
     (tmp_path / "motor.db").write_text('record(ao, "motor") {}\n')
     assert tables.may_be_text(tmp_path / "motor.db") and not tables.may_be_text(tmp_path / "gone.db")

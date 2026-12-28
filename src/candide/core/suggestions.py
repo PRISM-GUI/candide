@@ -197,9 +197,11 @@ class Suggester:
 
     def _first_model(self, asked: int, server: Server) -> str:
         listed = self._request(asked, server, f"{server.url}/models").get("data") or []
-        if not listed:
+        first = listed[0] if isinstance(listed, list) and listed else None
+        model = first.get("id") if isinstance(first, dict) else None
+        if not model:
             raise NoAnswer(f"{server.url} has no model")
-        return str(listed[0].get("id", ""))
+        return str(model)
 
     def _has(self, asked: int, server: Server, path: str) -> bool:
         try:

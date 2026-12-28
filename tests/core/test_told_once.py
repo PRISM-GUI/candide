@@ -22,6 +22,11 @@ def test_two_names_a_warning_and_another_line_stay_apart():
     assert told_once(apart) == apart
 
 
+def test_a_warning_does_not_hide_an_error_said_of_the_same_place():
+    both = [problem("'f<int>' is bad", severity="warning"), problem("'f<int>' is bad")]
+    assert told_once(both) == both
+
+
 def test_what_a_compiler_and_its_server_say_of_a_warning_line_is_one():
     said = told_once([problem('#warning "no FPU" [-Wcpp]', severity="warning"), problem('"no FPU"', source="lsp:cpp", severity="warning")])
     assert len(said) == 1

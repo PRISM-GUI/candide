@@ -167,6 +167,13 @@ def test_what_goes_wrong_is_said(server, suggester):
         suggester.ask(Server("file:///etc/passwd", "other"), PLACE).result(5)
 
 
+@pytest.mark.parametrize("listed", [{"a": 1}, ["m"], [{}]])
+def test_a_server_that_names_no_model_says_so(server, suggester, listed):
+    server.known = {"/v1/models": {"data": listed}}
+    with pytest.raises(NoAnswer, match="has no model"):
+        suggester.ask(Server(server.url), PLACE).result(5)
+
+
 def test_a_redirection_is_not_followed(server, suggester):
     server.known = {"/v1/completions": (302, {"error": "elsewhere"})}
     with pytest.raises(NoAnswer, match="302"):

@@ -2,6 +2,8 @@ import json
 import pathlib
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -181,6 +183,34 @@ def test_upgrade_names_the_requirements_whose_version_changed():
     )
 
     assert tools.upgrade(["basedpyright", "ty"], run=pip) == ["basedpyright"]
+
+
+def test_an_upgrade_keeps_the_environment_to_itself_while_another_pip_run_waits():
+    tools.tools_dir().mkdir(parents=True, exist_ok=True)
+    (tools.tools_dir() / "ready").touch()
+    upgrading, release = threading.Event(), threading.Event()
+
+    class Slow(_Pip):
+        def __call__(self, argv, **kwargs):
+            if "--upgrade" in argv:
+                upgrading.set()
+                release.wait(5)
+            return super().__call__(argv, **kwargs)
+
+    pip = Slow(listings=[[{"name": "ty", "version": "0.1"}], [{"name": "ty", "version": "0.2"}]])
+    upgrade = threading.Thread(target=tools.upgrade, args=(["ty"], pip))
+    upgrade.start()
+    assert upgrading.wait(5)
+
+    install = threading.Thread(target=tools.install, args=("ty", pip))
+    install.start()
+    time.sleep(0.1)
+    assert not any("import pip" in call for call in pip.calls), "the install began while the upgrade ran"
+
+    release.set()
+    upgrade.join(5)
+    install.join(5)
+    assert pip.calls[-1][-2:] == ["install", "ty"]
 
 
 def test_install_into_puts_what_pip_made_in_the_place_of_what_was_there(tmp_path):

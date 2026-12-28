@@ -80,7 +80,7 @@ def benchmarks_of(lines: Iterable[str]) -> dict[str, float]:
         matched = True
         if stripped.startswith("Benchmark") and "Time" in stripped and "CPU" in stripped and "Iterations" in stripped:
             gb_active = True
-        elif nb_unit is None and (unit := _nanobench_header_unit(stripped)) is not None:
+        elif (unit := _nanobench_header_unit(stripped)) is not None:
             nb_unit = unit
         elif nb_unit is not None and (found := _nanobench_row(stripped, nb_unit)) is not None:
             _add(results, *found)

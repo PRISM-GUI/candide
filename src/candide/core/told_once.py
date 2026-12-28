@@ -22,9 +22,13 @@ def once_by[T](items: Iterable[T], key: Callable[[T], object]) -> list[T]:
 
 def told_once(facts: Iterable[Fact]) -> list[Fact]:
     alike: dict[tuple, list[Fact]] = {}
-    for fact in once_by(facts, lambda fact: _what(fact, _said(fact))):
-        alike.setdefault((*_what(fact, _TYPES.sub(r"\1", _said(fact))), (fact.data or {}).get("severity")), []).append(fact)
+    for fact in once_by(facts, lambda fact: (*_what(fact, _said(fact)), _severity(fact))):
+        alike.setdefault((*_what(fact, _TYPES.sub(r"\1", _said(fact))), _severity(fact)), []).append(fact)
     return [_together(each) for each in alike.values()]
+
+
+def _severity(fact: Fact) -> str:
+    return (fact.data or {}).get("severity")
 
 
 def times(fact: Fact) -> int:

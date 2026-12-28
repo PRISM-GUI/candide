@@ -254,20 +254,29 @@ def _members(loc: Location, symbols: list[Symbol]) -> list[Symbol]:
     if centre is None or centre.kind not in TYPE_KINDS:
         return []
     start = centre.location.range.start
-    next_twin = min(
-        (
-            s.location.range.start.line
-            for s in symbols
-            if s.name == centre.name
-            and s.kind == centre.kind
-            and s.location.range.start.line > start.line
-        ),
-        default=None,
-    )
+    last = _last_member_line(centre, symbols)
     return [
         s
         for s in symbols
         if s.container == centre.name
         and s.location.range.start.line > start.line
-        and (next_twin is None or s.location.range.start.line < next_twin)
+        and (last is None or s.location.range.start.line <= last)
     ]
+
+
+def _last_member_line(centre: Symbol, symbols: list[Symbol]) -> int | None:
+    """The last line a member can start on: the end of the type, or the one before its next namesake when the
+    server gave no extent."""
+    if centre.extent is not None:
+        return centre.extent.end.line
+    twin = min(
+        (
+            s.location.range.start.line
+            for s in symbols
+            if s.name == centre.name
+            and s.kind == centre.kind
+            and s.location.range.start.line > centre.location.range.start.line
+        ),
+        default=None,
+    )
+    return None if twin is None else twin - 1

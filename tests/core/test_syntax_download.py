@@ -84,6 +84,18 @@ def test_a_download_cut_short_is_known_until_the_rest_came(tmp_path):
     assert is_complete(folder)
 
 
+def test_a_download_that_fails_after_a_whole_one_leaves_the_folder_not_complete(tmp_path):
+    folder, files = tmp_path / "syntax", site_of(TWO)
+    assert download(folder, fake_fetch(files)) == 2 and is_complete(folder)
+
+    newer = [("Toy", SITE + "toy.xml", 4), ("Other", SITE + "other.xml", 8)]
+    gone = {SITE + "toy.xml": OSError("the network went away"), SITE + "other.xml": OSError("the network went away")}
+    with pytest.raises(DownloadError):
+        download(folder, fake_fetch(site_of(newer) | gone))
+
+    assert not is_complete(folder)
+
+
 def test_unsafe_or_foreign_urls_are_never_fetched_or_written(tmp_path):
     entries = [
         ("Up", SITE + "..%5Cevil.xml", 1),

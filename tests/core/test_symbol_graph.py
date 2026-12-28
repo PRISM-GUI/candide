@@ -265,6 +265,17 @@ def test_members_are_symbols_with_the_class_as_container(tmp_path):
     assert [r.node.name for r in answer.items] == ["m"]
 
 
+def test_a_nested_type_of_the_same_name_does_not_cut_the_outer_one_short(tmp_path):
+    symbols = [
+        Symbol("A", "class", loc("t.py", 0), "", Range(Position(0, 0), Position(6, 0))),
+        Symbol("A", "class", loc("t.py", 1), "A"),
+        Symbol("m", "method", loc("t.py", 4), "A"),
+    ]
+    graph, _ = make(tmp_path, FakeCode(symbols=symbols))
+    answer = graph.related_async(loc("t.py", 0), "members").result()
+    assert [r.node.name for r in answer.items] == ["A", "m"]
+
+
 def test_the_build_folders_are_asked_once_per_answer_not_per_item(tmp_path):
     asked = []
     calls = [Call(item(f"c{i}", f"c{i}.py"), ()) for i in range(5)]

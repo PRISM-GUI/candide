@@ -109,6 +109,15 @@ def test_nanobench_format():
     assert benchmarks_of(NANOBENCH.splitlines()) == pytest.approx({"sort": 1234e-9, "sort_large": 5678e-9})
 
 
+def test_each_nanobench_table_is_read_in_its_own_unit():
+    lines = NANOBENCH.splitlines() + [
+        "|   ms/op |   op/s | err% |     total | benchmark",
+        "|--------:|-------:|-----:|----------:|:----------",
+        "|  2      | 500    | 0.1% |   2.00ms  | `slow`",
+    ]
+    assert benchmarks_of(lines) == pytest.approx({"sort": 1234e-9, "sort_large": 5678e-9, "slow": 2e-3})
+
+
 def test_ansi_codes_are_stripped():
     lines = [GB_HEADER, "\x1b[32mBM_Sort/1024\x1b[0m                           5123 ns         5120 ns       136000"]
     assert benchmarks_of(lines) == pytest.approx({"BM_Sort/1024": 5123e-9})
