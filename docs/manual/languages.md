@@ -52,8 +52,8 @@ Once the image is made, one line offers to run it. The ports it exposes are open
 "Run File" on an HTML page serves it on this computer and opens it in the browser, in a folder you trust. The page's modules and its `fetch` work there, as on
 a web site: it reads the files of the project around it, and no other site may, nor another user of the computer: the address the Run panel shows has the key. When you save the page or a file it uses, it shows itself again. Stop ends it.
 
-"Run File" on a Python web application serves it as its framework does while one develops: Django's `manage.py` (`runserver`), or a file with a Flask or a FastAPI
-application that nothing in it starts. It loads again what you change, and one line offers to open it in the browser. "Debug File" serves it too and stops at your
+"Run File" on a Python web application serves it as its framework does while one develops: Django's `manage.py` (`runserver`), a file with a Flask or a FastAPI
+application that nothing in it starts, or a Streamlit page. It loads again what you change, and one line offers to open it in the browser. "Debug File" serves it too and stops at your
 breakpoints. With arguments of your own in "Run Options…", the file runs as any other.
 
 "Run File" (Ctrl+Shift+F10) on a `.tex` or `.bib` file makes the PDF of its paper, in a folder you trust, and shows it beside the text. "Run Again" makes

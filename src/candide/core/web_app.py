@@ -14,6 +14,8 @@ from candide.core.files import project_text
 from candide.core.run_as_module import name_and_folder
 
 _FLASK, _ASGI = {"Flask"}, {"FastAPI", "Starlette"}
+# Without the first it asks for a mail address when it runs for the first time, and opens the browser before the user says so.
+_ONLY_HERE = ("--server.headless", "true", "--server.address", "localhost")
 _FACTORY = "create_app"  # by convention, of Flask too: https://flask.palletsprojects.com/patterns/appfactories/
 _FLASK_APP = re.compile(r"^FLASK_APP\s*=\s*[\"']?([^\s\"':]+)", re.MULTILINE)
 
@@ -34,7 +36,11 @@ def web_app(root: pathlib.Path, path: str) -> WebApp | None:
     file = pathlib.PurePosixPath(path)
     if file.name == "manage.py":
         return WebApp("", ("runserver",), (), ("--noreload",)) if settings_of(text) else None
-    if not file.suffix == ".py" or (said := _application(text)) is None:
+    if file.suffix != ".py" or (body := _statements(text)) is None:
+        return None
+    if _is_streamlits(body):
+        return WebApp("streamlit", ("run", path, *_ONLY_HERE), ("--server.runOnSave", "true"), ())
+    if (said := _application(body)) is None:
         return None
     name, made_by = said
     if made_by in _FLASK or (made_by == _FACTORY and _is_flasks(root, file)):
@@ -50,22 +56,40 @@ def _is_flasks(root: pathlib.Path, file: pathlib.PurePosixPath) -> bool:
     return said is not None and said[1].removesuffix(".py") in (file.as_posix().removesuffix(".py"), file.stem)
 
 
-def _application(text: str) -> tuple[str, str] | None:
-    """Its name in the file, and what made it; None when there is none, or when the file starts it itself."""
+def _statements(text: str) -> list[ast.stmt] | None:
     try:
         with warnings.catch_warnings(action="ignore"):
-            body = ast.parse(text).body
+            return ast.parse(text).body
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
+
+
+def _is_streamlits(body: list[ast.stmt]) -> bool:
+    """Its lines make a page with streamlit: they are not only functions that another file calls."""
+    names = {name for node in body for name in _names_of_streamlit(node)}
+    lines = [node for node in body if not isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+    return bool(names) and any(_is_main(node) or any(isinstance(each, ast.Name) and each.id in names for each in ast.walk(node)) for node in lines)
+
+
+def _names_of_streamlit(node: ast.stmt) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [each.asname or each.name for each in node.names if each.name == "streamlit"]
+    return [each.asname or each.name for each in node.names] if isinstance(node, ast.ImportFrom) and node.module == "streamlit" and not node.level else []
+
+
+def _application(body: list[ast.stmt]) -> tuple[str, str] | None:
+    """Its name in the file, and what made it; None when there is none, or when the file starts it itself."""
     if any(map(_starts_something, body)):
         return None
     return next((made for node in body if (made := _made(node)) is not None), None)
 
 
+def _is_main(node: ast.stmt) -> bool:
+    return isinstance(node, ast.If) and any(isinstance(each, ast.Name) and each.id == "__name__" for each in ast.walk(node.test))
+
+
 def _starts_something(node: ast.stmt) -> bool:
-    if isinstance(node, ast.If):
-        return any(isinstance(each, ast.Name) and each.id == "__name__" for each in ast.walk(node.test))
-    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and _called(node.value) == "run"
+    return _is_main(node) or isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and _called(node.value) == "run"
 
 
 def _made(node: ast.stmt) -> tuple[str, str] | None:

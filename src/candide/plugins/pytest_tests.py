@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from candide.core.ansi import OWN_COLOURS, strip_ansi
-from candide.core.build_system import TOOLCHAINS, WITH_TESTS, build_system
+from candide.core.build_system import SET_UP, TOOLCHAINS, WITH_TESTS, build_system
 from candide.core.core import Core
 from candide.core.facts import Fact
 from candide.core import packages_named
@@ -467,8 +467,8 @@ def is_configured(root: pathlib.Path) -> bool:
 
 
 def has_tests(root: pathlib.Path, files: list[str], system: str | None = None) -> bool:
-    """`system`: what builds the project. Beside Cargo, Go, Node or Make, scripts with tests of their own deep in the folder are not its tests."""
-    if system in TOOLCHAINS and not is_configured(root) and read_project(python_folder(root)) is None:
+    """`system`: what builds the project. Beside Meson, CMake, Cargo, Go, Node or Make, scripts with tests of their own deep in the folder are not its tests."""
+    if system in (*SET_UP, *TOOLCHAINS) and not is_configured(root) and read_project(python_folder(root)) is None:
         files = [file for file in files if pathlib.PurePosixPath(file).parts[0] in _TEST_FOLDERS or "/" not in file]
     named = named_as_tests(root)
     ours = {file for file in files if (named(file) or _USUAL_NAME.fullmatch(pathlib.PurePosixPath(file).name)) and not is_vendored(file)}

@@ -110,4 +110,4 @@ def _tops(text: str) -> list[str]:
 
 def _no_top(tops: list[str]) -> str:
     how = f'a file {FILE} with top = "..." says which'
-    return f"{' or '.join(tops)}: any may be the top module, {how}" if tops else f"no top module was found: {how}"
+    return f"{' or '.join(tops[:5])}{' or others' if len(tops) > 5 else ''}: any may be the top module, {how}" if tops else f"no top module was found: {how}"

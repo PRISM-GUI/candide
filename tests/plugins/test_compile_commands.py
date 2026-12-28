@@ -45,8 +45,8 @@ def test_the_commands_are_told_once_and_again_when_they_change(tmp_path):
     readers = []
     keep = lambda read: readers.append(read) or (lambda: None)  # noqa: E731
     core = types.SimpleNamespace(
-        host=None, module_map=types.SimpleNamespace(observe=keep, uses=lambda: users),
-        workspace=types.SimpleNamespace(active_build=None, root=tmp_path, observe_model=keep),
+        host=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=lambda: users),
+        workspace=types.SimpleNamespace(active_build=None, root=tmp_path, observe_model=keep, files=lambda: ["a.cpp", "a.hpp"]),
         runner=types.SimpleNamespace(read_text=pathlib.Path.read_text),
     )
     commands = FileCommands(core, told.append, lambda: asked)
@@ -74,5 +74,31 @@ def test_the_commands_are_told_once_and_again_when_they_change(tmp_path):
         commands.closed("a.hpp")
         commands.closed("a.cpp")
         assert commands.of_open() == {}
+    finally:
+        commands.stop()
+
+
+def test_a_library_of_headers_is_read_with_its_own_include_folder_until_a_build_compiles_it(tmp_path):
+    (tmp_path / "include/lib").mkdir(parents=True)
+    told, readers = [], []
+    keep = lambda read: readers.append(read) or (lambda: None)  # noqa: E731
+    core = types.SimpleNamespace(
+        host=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=list),
+        workspace=types.SimpleNamespace(active_build=None, root=tmp_path, observe_model=keep, files=lambda: ["include/lib/a.hpp", "test/a.cpp"]),
+        runner=types.SimpleNamespace(read_text=lambda path: path.read_text() if path.exists() else None),
+    )
+    commands = FileCommands(core, told.append)
+    try:
+        commands.opened("include/lib/a.hpp")
+        commands.opened("test/a.cpp")
+        commands._worker.submit(lambda: None).result()
+        assert {name: each["compilationCommand"][1:4] for name, each in told[-1].items()} == {
+            str(tmp_path / "include/lib/a.hpp"): [f"-I{tmp_path / 'include'}", "-x", "c++-header"],
+            str(tmp_path / "test/a.cpp"): [f"-I{tmp_path / 'include'}", "-x", "c++"],
+        }
+        (tmp_path / "compile_commands.json").write_text(json.dumps([{"directory": str(tmp_path), "file": "test/a.cpp", "arguments": ["g++", "-DX", "test/a.cpp"]}]))
+        readers[0]()
+        commands._worker.submit(lambda: None).result()
+        assert told[-1] == {str(tmp_path / "test/a.cpp"): {"workingDirectory": str(tmp_path), "compilationCommand": ["g++", "-DX", "test/a.cpp"]}}
     finally:
         commands.stop()

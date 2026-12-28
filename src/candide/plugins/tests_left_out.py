@@ -25,8 +25,9 @@ def tests_option(model: BuildModel, project: str, is_its_own: Callable[[str], bo
     `is_its_own`: whether the project declares an option; with CMake, those of its libraries are beside its own."""
     if any(_is_own(model, test) for test in model.tests):
         return None
-    there = [option for option in model.options if option.type in _OFF and option.value == _OFF[option.type] and _says_tests(option, project)]
-    by_length = sorted(there, key=lambda option: len(option.name))
+    off = [option for option in model.options if option.type in _OFF and option.value == _OFF[option.type]]
+    of_a_part = [option for option in off if not model.tests and _says_a_parts_tests(option)]  # as googletest's gtest_build_tests: better than none
+    by_length = [*sorted(filter(lambda option: _says_tests(option, project), off), key=_length), *sorted(of_a_part, key=_length)]
     best = next((option for option in by_length if option.name == _OF_CTEST or is_its_own(option.name)), None)
     return None if best is None else (best.name, _ON[best.type])
 
@@ -42,6 +43,15 @@ def _is_own(model: BuildModel, test: Test) -> bool:
 def _says_tests(option: Option, project: str) -> bool:
     said = _words(option.name)
     return ":" not in option.name and not said.isdisjoint(_TESTS) and said <= _TESTS | _AROUND | _words(pathlib.PurePath(project).name)
+
+
+def _says_a_parts_tests(option: Option) -> bool:
+    said = _words(option.name)
+    return ":" not in option.name and not said.isdisjoint(_TESTS) and not said.isdisjoint(_AROUND)
+
+
+def _length(option: Option) -> int:
+    return len(option.name)
 
 
 def _words(name: str) -> set[str]:

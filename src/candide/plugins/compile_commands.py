@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 from candide.core.compile_flags import entry_words, is_msvc, split_command, without_outputs
+from candide.plugins.guessed_command import guessed
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -101,6 +102,7 @@ class FileCommands:
     - A header: by itself it borrows the command of a file with a similar name, which may be another target's. The header
       then shows errors that no build has.
     - A file whose compiler defines more than clang does.
+    - One of a project whose build compiles nothing, or not yet: clangd would find none of its headers.
 
     `tell`, called from any thread, is given commands by the whole path of their file. `may_ask`: the compilers that may be
     run to ask them."""
@@ -111,6 +113,7 @@ class FileCommands:
         self._open: set[str] = set()
         self._told: dict[str, dict] = {}
         self._entries: dict[str, dict] = {}
+        self._was_read = False
         self._users: Users = {}
         self._worker: ThreadPoolExecutor | None = None  # once there is a header
         self._unsubscribe: list[Callable[[], None]] = []
@@ -153,7 +156,7 @@ class FileCommands:
             self._entries = read_entries(self._core)
         except ValueError:
             self._entries = {}
-        self._users = users_of(self._core.module_map.uses())
+        self._users, self._was_read = users_of(self._core.module_map.uses()), True
         for compiler in self._may_ask():
             if (real := os.path.realpath(compiler)) not in self._features:
                 self._features[real] = said_features(compiler)
@@ -168,9 +171,20 @@ class FileCommands:
 
     def _commands(self) -> dict[str, dict]:
         entries, users, root = self._entries, self._users, self._core.workspace.root
+        if not entries:
+            return self._guessed()
         found = {path: nearest_compiled(path, entries, users) for path in list(self._open)}
         told = {path: for_header(root, path, entries[source]) if path != source else as_told(entries[source]) for path, source in found.items() if source}
-        return {str(root / path): self._with_features(command) for path, command in told.items() if path not in entries or self._features_of(command)}
+        needs = lambda path, command: path not in entries or str(root / path) in self._told or self._features_of(command)  # noqa: E731
+        return {str(root / path): self._with_features(command) for path, command in told.items() if needs(path, command)}
+
+    def _guessed(self) -> dict[str, dict]:
+        """Not when another list of commands is known, nor before the project's was looked for."""
+        workspace = self._core.workspace
+        if not self._was_read or self._core.compile_commands is not None:
+            return {}
+        made = {str(workspace.root / path): guessed(workspace.root, path, workspace.files()) for path in list(self._open)}
+        return {path: command for path, command in made.items() if command is not None}
 
     def _features_of(self, command: dict) -> list[str]:
         compiler, _flags = split_command(command["compilationCommand"])

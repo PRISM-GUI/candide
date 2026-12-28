@@ -604,6 +604,8 @@ def test_what_a_command_printed_before_it_failed_is_shown_and_the_module_it_lack
     assert core.commands.run("meson.folders") == []
     assert core.commands.run("meson.setup", name="b2").exit_code == 0
     core.wait_until_posted()
+    assert "this build has no tests" in str(core.commands.run("meson.test"))
+    core.wait_until_posted()
     again = core.commands.run("meson.configure", name="buildtype", value="release")
     assert again.exit_code == 0
     assert core.commands.run("meson.reconfigure").not_found == ("nope_at_all",)

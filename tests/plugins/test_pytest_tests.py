@@ -435,11 +435,13 @@ def test_the_files_of_tests_have_the_names_the_project_says(tmp_path, name, text
 @pytest.mark.parametrize(("files", "system", "there"), [
     (["package.json", "etc/scripts/test_x.py"], "node", False),
     (["package.json", "tests/test_x.py"], "node", True),
+    (["CMakeLists.txt", "googletest/test/gtest_env_test.py"], "cmake", False),
+    (["meson.build", "test/test_x.py"], "meson", True),
     (["Makefile", "test_x.py"], "make", True),
     (["Makefile", "tools/deep/test_x.py"], "make", False),
     (["Makefile", "tools/deep/test_x.py", "pyproject.toml"], "make", True),
     (["tools/deep/test_x.py"], None, True),
-], ids=["scripts", "folder", "top", "kernel", "python too", "nothing builds"])
+], ids=["scripts", "folder", "googletest", "bindings", "top", "kernel", "python too", "nothing builds"])
 def test_the_tests_of_helper_scripts_are_not_the_projects(tmp_path, files, system, there):
     for name in files:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)

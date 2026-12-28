@@ -283,6 +283,7 @@ class BuildPlugin:
             counted = coverage_model.counted(*self._lines_run(folder, started)) if counts_lines else coverage_model.Counted()
             ended = self._keep_tests(made, finished, not names, [*map(coverage_model.for_history, counted.facts)])
             lacking = modules_not_found(result.output for result in made.results if result.result in FAILED)
+            ended |= {} if names or made.results or finished.exit_code else {"note": NO_TESTS}
             return result_of(finished, **ended, coverage=counted.said, not_found=lacking, runs=self._times_run(made, finished) if repeats else 0)
 
         return self._on_active(argv_of, True, facts, env=OWN_COLOURS | checks.environment(stops=True))
@@ -369,6 +370,9 @@ class BuildPlugin:
             file.write_text(json.dumps({**self._saved(), **changes}), encoding="utf-8")
         except OSError:
             _LOGGER.exception("cannot save the choices about the build folders")
+
+
+NO_TESTS = "this build has no tests"
 
 
 def result_of(finished: Finished, command: str = "", **counts) -> RunResult:

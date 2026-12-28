@@ -236,6 +236,11 @@ Not released yet. It needs prism-gui 0.1.18.
 - When a command that `meson.build` runs fails, the Build panel shows what it printed, which Meson keeps in its log, and offers the Python module it lacks.
 - A CMake or Meson project with a `package.json`, a crate or a Go module inside, and no build folder yet, asks how to set it up: "Build" ran CMake in the
   project's own folder, and left `.cmake/` and `Testing/` there.
+- "Run File" and "Debug File" serve a Streamlit page as `streamlit run` does, on this computer only; one line offers to open it in the browser.
+- In a CMake or Meson project, Python scripts named as tests deep in its folders are not taken for the project's tests: googletest's own tests run, and not
+  its helper scripts. A build without any test says so.
+- C and C++ files find the headers of the project's `include` folders when nothing compiles them: in a library made only of headers, and before the build
+  is set up.
 - When the first set-up of a CMake or Meson project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.
 - **Projects of STM32CubeIDE** (a `.cproject`, with no Makefile nor CMake): one click writes the CMake files that build them, with the project's own sources, flags, definitions and linker script. They are built, loaded and debugged as any other project for a board. ST's own examples for the STM32F4 build this way.
 - **An Arduino library's examples** are built and loaded against the library's own files: "Build > Sketch…" picks the one, and its board is kept outside the library.
