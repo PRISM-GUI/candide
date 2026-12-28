@@ -41,6 +41,13 @@ _HERE = ("build_jobs",)  # the numbers that this project may also set for itself
 DEFAULT = "default"
 _PAGES = ("General", "Languages", "Suggestions", "Keys")
 _NOTIFY = ("notify_agents", "notify_runs", "notify_github", "notify_monitor")
+# Each setting a box says yes or no to, and the box that says it.
+_BOOLEAN_FIELDS = {
+    "format_on_save": "st_format", "organize_imports_on_save": "st_organize_imports", "close_pairs": "st_close_pairs",
+    "code_hints": "st_code_hints", "python_types": "st_python_types", "spelling": "st_spelling", "kept_headers": "st_kept_headers",
+    "indent_guides": "st_indent_guides", "neovim": "st_neovim", "web_pictures": "st_web_pictures",
+    **{name: f"st_{name}" for name in _NOTIFY},
+}
 KEYS_HINT = (
     f'Double-click a key to change it. Two keys in a row: "{prism.shortcut_text("Ctrl+K Ctrl+S")}". Empty: no key. "{DEFAULT}": the original one.'
 )
@@ -218,18 +225,8 @@ class SettingsSide:
             getattr(window, f"st_{name}").observe(functools.partial(self._number_chosen, name))
         for name in _HERE:
             getattr(window, f"st_{name}_here").observe(functools.partial(self._number_chosen, name, here=True))
-        window.st_format.observe(lambda on: self._set("format_on_save", bool(on)))
-        window.st_organize_imports.observe(lambda on: self._set("organize_imports_on_save", bool(on)))
-        window.st_close_pairs.observe(lambda on: self._set("close_pairs", bool(on)))
-        window.st_code_hints.observe(lambda on: self._set("code_hints", bool(on)))
-        window.st_python_types.observe(lambda on: self._set("python_types", bool(on)))
-        window.st_spelling.observe(lambda on: self._set("spelling", bool(on)))
-        window.st_kept_headers.observe(lambda on: self._set("kept_headers", bool(on)))
-        window.st_indent_guides.observe(lambda on: self._set("indent_guides", bool(on)))
-        window.st_neovim.observe(lambda on: self._set("neovim", bool(on)))
-        window.st_web_pictures.observe(lambda on: self._set("web_pictures", bool(on)))
-        for name in _NOTIFY:
-            getattr(window, f"st_{name}").observe(lambda on, name=name: self._set(name, bool(on)))
+        for name, field in _BOOLEAN_FIELDS.items():
+            getattr(window, field).observe(functools.partial(self._boolean_chosen, name))
         self._languages = LanguagesPage(window, lambda text: setattr(window.st_note, "value", text))
         self._suggestions = SuggestionsPage(window, self._set)
         window.st_close.observe(lambda _clicks: setattr(window.st_popup, "open", False))
@@ -299,18 +296,8 @@ class SettingsSide:
             self._show_number_here(name)
         self._suggestions.show(settings)
         self._languages.show_for(self.w.current_path)
-        self.w.st_format.value = settings.format_on_save
-        self.w.st_organize_imports.value = settings.organize_imports_on_save
-        self.w.st_close_pairs.value = settings.close_pairs
-        self.w.st_code_hints.value = settings.code_hints
-        self.w.st_kept_headers.value = settings.kept_headers
-        self.w.st_indent_guides.value = settings.indent_guides
-        self.w.st_python_types.value = settings.python_types
-        self.w.st_spelling.value = settings.spelling
-        self.w.st_neovim.value = settings.neovim
-        self.w.st_web_pictures.value = settings.web_pictures
-        for name in _NOTIFY:
-            getattr(self.w, f"st_{name}").value = getattr(settings, name)
+        for name, field in _BOOLEAN_FIELDS.items():
+            getattr(self.w, field).value = getattr(settings, name)
         _keys, problems = keys_of(settings)
         self.w.st_note.value = "\n".join(problems)
         self._refresh_keys()
@@ -393,6 +380,11 @@ class SettingsSide:
         value = next((value for value, text in labels.items() if text == label), None)
         if value is not None:
             self._set(name, value)
+
+    def _boolean_chosen(self, name: str, on: bool) -> None:
+        """A box that could not be kept shows what the settings hold instead."""
+        if not self._set(name, bool(on)):
+            getattr(self.w, _BOOLEAN_FIELDS[name]).value = getattr(self._store.current, name)
 
     def _set(self, name: str, value) -> bool:
         if (self._store.everywhere(name) if name in _HERE else getattr(self._store.current, name)) == value:

@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.core import NO_WINDOW
-from candide.core.location import Location, Position, Range
+from candide.core.location import Location, Position, Range, text_slice
 from candide.core.symbol_graph import Answer, Related, SymbolNode, definition_at
 from candide.plugins.symbol_graph import Changes
 from candide.ui.diagram_legend import CALLS, FAMILIES, USES
@@ -342,8 +342,11 @@ class SymbolGraphPanel:
     def _named(self, token: int, target: Location, done: concurrent.futures.Future) -> None:
         if token != self._locating:
             return
-        symbols = [] if done.exception() else done.result()
-        symbol = definition_at(symbols, target)
+        error = done.exception()
+        if error is not None:
+            self._say(str(error) or type(error).__name__)
+            return
+        symbol = definition_at(done.result(), target)
         if symbol is None:
             self._say(f"not a function, method or class: {self._text_at(target)}")
             return
@@ -357,7 +360,7 @@ class SymbolGraphPanel:
         text = self._text_of(target.path) or ""
         lines = text.splitlines()
         line = lines[target.range.start.line] if target.range.start.line < len(lines) else ""
-        return line[target.range.start.character : target.range.end.character] or target.path
+        return text_slice(line, target.range.start.character, target.range.end.character) or target.path
 
     def _centre(self, node: SymbolNode, push: bool) -> None:
         self._epoch += 1

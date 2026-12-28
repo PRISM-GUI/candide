@@ -638,6 +638,31 @@ def test_a_definition_request_that_raises_is_said_not_taken_for_no_symbol(projec
     assert env.said[-1] == "server blew up"
 
 
+def test_a_name_after_a_letter_of_two_units_is_the_whole_name(project, tmp_path_factory):
+    line = 's = "\U0001F600"; def join(): pass'
+    outside = tmp_path_factory.mktemp("lib") / "lib.py"
+    outside.write_text(line + "\n")
+    env = make(project)
+    begin = line.index("join") + 1  # a language server counts the emoji as two
+    env.provider.definitions = [Location(str(outside), Range(Position(0, begin), Position(0, begin + 4)))]
+    env.panel.show("a.py", 3, 4)
+    assert env.titles() == ["join"]
+    assert "join" in env.said[-1]
+
+
+def test_a_description_that_raises_is_said_not_taken_for_no_symbol(project):
+    env = make(project)
+
+    def broken(path):
+        failed = Future()
+        failed.set_exception(RuntimeError("server blew up"))
+        return failed
+
+    env.provider.document_symbols_async = broken
+    env.panel.show("a.py", 3, 4)
+    assert env.said[-1] == "server blew up"
+
+
 def test_a_server_that_is_not_ready_is_said(project, monkeypatch):
     monkeypatch.setattr(symbol_graph_plugin, "WAIT_SECONDS", 0.05)
     env = make(project)

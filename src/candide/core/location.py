@@ -39,3 +39,10 @@ def byte_to_utf16(line_text: str, byte: int) -> int:
         consumed += len(char.encode())
         units += 2 if ord(char) > 0xFFFF else 1
     return units
+
+
+def text_slice(line_text: str, start: int, end: int | None = None) -> str:
+    """The letters between two characters, counted as a language server counts them."""
+    encoded = line_text.encode()
+    stop = len(encoded) if end is None else utf16_to_byte(line_text, end)
+    return encoded[utf16_to_byte(line_text, start) : stop].decode(errors="ignore")

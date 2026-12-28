@@ -31,25 +31,30 @@ TOOL_TITLES = {
 }
 
 
+# The tabs whose title is said by what they show, not by the name of a file.
+_DYNAMIC_TITLES = (
+    (is_page_key, lambda key: pathlib.PurePath(page_path(key)).name),
+    (is_value_key, value_of),
+    (is_diagram_key, diagram_title),
+    (is_review_key, review_title),
+    (is_github_key, thread_title),
+    (is_pull_key, pull_title),
+    (is_run_key, run_title),
+    (is_release_key, release_title),
+)
+
+
+def is_dynamic_key(key: str) -> bool:
+    """Whether the tab is one of those."""
+    return any(is_one(key) for is_one, _title in _DYNAMIC_TITLES)
+
+
 def title_of_tab(key: str, library: set[str]) -> str:
     if key in TOOL_TITLES:
         return TOOL_TITLES[key]
-    if is_page_key(key):
-        return pathlib.PurePath(page_path(key)).name
-    if is_value_key(key):
-        return value_of(key)
-    if is_diagram_key(key):
-        return diagram_title(key)
-    if is_review_key(key):
-        return review_title(key)
-    if is_github_key(key):
-        return thread_title(key)
-    if is_pull_key(key):
-        return pull_title(key)
-    if is_run_key(key):
-        return run_title(key)
-    if is_release_key(key):
-        return release_title(key)
+    for is_one, title in _DYNAMIC_TITLES:
+        if is_one(key):
+            return title(key)
     if key not in library:
         return tab_title(key)
     path = pathlib.PurePath(key)

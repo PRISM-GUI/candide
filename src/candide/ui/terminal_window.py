@@ -1,5 +1,5 @@
-"""The Terminal panel: shells in the project's folder, one per tab. Nothing but the user types in them:
-no command sends text to a shell, so no agent can."""
+"""The Terminal panel: shells in the project's folder, one per tab. No command presses Enter in one: what a
+command puts on its line waits for the user to read it and run it."""
 
 from __future__ import annotations
 

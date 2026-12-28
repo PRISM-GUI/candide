@@ -165,6 +165,29 @@ def test_a_line_to_try_is_suggested_what_follows_from_its_script(make, server, t
     assert server.asked == ["# %%\nspeed = 1\n\nx ="]
 
 
+def _rename(app, window, path, name):
+    window.files.selected = window.tree_source.id_of(path)
+    app.wait_until(lambda: window.files.selected == window.tree_source.id_of(path), 5)
+    window._files.menu_choice("Rename")
+    app.wait_until(lambda: window.file_name_popup.open, 5)
+    window._files.name_submitted(name)
+    app.wait_until(lambda: window.status.value.startswith(("Renamed to", "Could not")), 15)
+
+
+def test_a_script_renamed_is_still_what_its_line_to_try_follows_from(make, server, tmp_path):
+    (tmp_path / "s.py").write_text("# %%\nspeed = 1\n")
+    user_only().set("suggestion_server", server.named)
+    user_only().set("suggestions", True)
+    window = make()
+    window._post(lambda: window._open("s.py"))
+    window.app.wait_until(lambda: "s.py" in window._documents, 20)
+    line = window._scripts._script("s.py").line
+    _rename(window.app, window, "s.py", "t.py")
+    window._post(lambda: (line.replace((0, 0), (0, 0), "x ="), line.set_caret(0, 3)))
+    window.app.wait_until(lambda: line.suggestion == (0, 3, "a + b\nprint(total)"), 20)
+    assert server.asked == ["# %%\nspeed = 1\n\nx ="]
+
+
 def test_a_server_is_named_and_tried_in_the_settings(make, server):
     window = make()
     window._post(lambda: window.core.commands.run("window.suggestions"))  # none yet: the settings ask for one

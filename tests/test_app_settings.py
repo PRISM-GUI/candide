@@ -154,6 +154,18 @@ def test_a_settings_file_that_does_not_parse_is_reported_not_lost(make):
     assert (user_settings() / "settings.toml").read_text() == "theme = light\n"
 
 
+def test_a_box_that_could_not_be_kept_shows_what_the_settings_hold(make):
+    _settings("theme = light\n")
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._menu_chosen("Settings…")
+        app.wait_until(lambda: window.st_popup.open, 5)
+        window.st_spelling.value = True
+        app.wait_until(lambda: window.st_note.value.startswith("Not saved"), 5)
+        app.wait_until(lambda: window.st_spelling.value is False, 5)
+    assert not window.core.settings.current.spelling
+
+
 class _Formats:
     """A code model whose formatter upper-cases the first letter, when `answer` lets it."""
 

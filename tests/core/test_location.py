@@ -1,4 +1,4 @@
-from candide.core.location import byte_to_utf16, utf16_to_byte
+from candide.core.location import byte_to_utf16, text_slice, utf16_to_byte
 
 
 def test_ascii_is_the_same_both_ways():
@@ -17,3 +17,9 @@ def test_accented_letter_is_one_unit_two_bytes():
 
 def test_positions_past_the_end_clamp_to_the_line_end():
     assert utf16_to_byte("ab", 10) == 2 and byte_to_utf16("ab", 10) == 2
+
+
+def test_a_slice_is_taken_at_the_positions_a_language_server_counts():
+    assert text_slice("a\U0001F600b", 0, 1) == "a"
+    assert text_slice("a\U0001F600b", 1, 3) == "\U0001F600"
+    assert text_slice("a\U0001F600b", 3) == "b"

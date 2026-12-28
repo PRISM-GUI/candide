@@ -91,9 +91,10 @@ class RightWords:
         return [each for each in found if each.word.lower() not in self._words]
 
     def accept(self, word: str) -> None:
-        self._words = self._read() | self._words | {word.lower()}
+        words = self._read() | self._words | {word.lower()}
         if self._file is not None:
-            write_atomic(self._file, "".join(f"{each}\n" for each in sorted(self._words)))
+            write_atomic(self._file, "".join(f"{each}\n" for each in sorted(words)))
+        self._words = words
 
     def _read(self) -> frozenset[str]:
         if self._file is None:

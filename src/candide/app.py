@@ -151,7 +151,7 @@ from candide.ui.quick_open_window import QuickOpenSide
 from candide.ui.quit_window import QuitSide
 from candide.ui.release_window import is_release_key
 from candide.ui.renaming_side import Renaming
-from candide.ui.review_window import ReviewSide, is_review_key
+from candide.ui.review_window import ReviewSide
 from candide.ui.rst_pages import RstPages, is_rst
 from candide.ui.run_window import RunSide
 from candide.ui.script_results import ScriptResults
@@ -175,7 +175,7 @@ from candide.ui.symbols import (
     WORKSPACE_PREFIX,
 )
 from candide.ui.syntax_side import SyntaxSide
-from candide.ui.tab_titles import TOOL_TITLES, title_of_tab
+from candide.ui.tab_titles import TOOL_TITLES, is_dynamic_key, title_of_tab
 from candide.ui.tabs import TabsSide, reads_files
 from candide.ui.terminal_window import TerminalSide
 from candide.ui.test_switch import TestSwitch
@@ -1860,9 +1860,7 @@ class _Window(prism.Model):
     def _tab_tooltip(self, key: str) -> str:
         if key in TOOL_TITLES:
             return TOOL_TITLES[key]
-        if any(
-            is_one(key) for is_one in (is_page_key, is_value_key, is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
-        ):
+        if is_dynamic_key(key):
             return key
         return str(self.core.workspace.root / key)
 

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from candide.core.changed_symbols import deleted_definitions, symbols_touched
 from candide.core.code_model import Unavailable
 from candide.core.core import Core
-from candide.core.location import Location, Position, Range
+from candide.core.location import Location, Position, Range, text_slice
 from candide.core.symbol_graph import (
     RELATIONS,
     Answer,
@@ -184,7 +184,7 @@ class SymbolGraphPlugin:
         document = self._core.documents.get(at.path)
         lines = document.text.splitlines() if document else []
         line = lines[at.range.start.line] if at.range.start.line < len(lines) else ""
-        return re.match(r"\w*", line[at.range.start.character :]).group() or at.path
+        return re.match(r"\w*", text_slice(line, at.range.start.character)).group() or at.path
 
     def repository(self) -> Git | None:
         """Git is only on in a trusted folder; trusting it after start-up counts from then on."""

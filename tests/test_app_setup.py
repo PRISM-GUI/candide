@@ -7,8 +7,9 @@ import prism
 import pytest
 
 from candide.app import build_window
-from candide.core import setup
+from candide.core import fpga_tools, setup
 from candide.core.core import open_workspace
+from candide.core.download import Release
 from candide.core.refused import is_refused
 from candide.core.trust import Trust
 
@@ -181,6 +182,18 @@ def test_an_agent_can_ask_what_is_missing(window):
         {"tool": "GitHub", "for": "Pull requests", "missing": "gh is not logged in", "needed": False, "get": "gh auth login"},
         {"tool": "Git", "for": "Changes", "found": "/usr/bin/git"},
     ]
+
+
+def test_a_download_that_cannot_even_start_finishes_its_run(window, monkeypatch):
+    def broken(*_args, **_more):
+        raise OSError("no room left on the disk")
+
+    monkeypatch.setattr(fpga_tools, "install", broken)
+    release = Release("https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-12-24/oss-cad-suite-linux-x64-20261224.tgz", 10, "0" * 64)
+    with prism.headless(window, timeout=20) as app:
+        with pytest.raises(OSError):
+            window._setup._suite._install(release)
+        app.wait_until(lambda: window.core.output.running_on("build") == [], 5)
 
 
 def test_a_debugger_is_installed_with_one_click(window, found, monkeypatch):

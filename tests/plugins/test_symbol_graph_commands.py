@@ -513,6 +513,14 @@ def test_changed_symbols_over_budget_returns_what_it_has_as_partial(tmp_path, mo
     assert (result["status"], result["partial"], result["total"]) == ("ok", True, 1)
 
 
+def test_a_word_after_a_letter_of_two_units_is_the_whole_word(tmp_path):
+    line = 'x = "\U0001F600"; pass'
+    (tmp_path / "a.py").write_text(line + "\n")
+    core = make(tmp_path, FakeProvider(symbols=[]))
+    result = core.commands.run("graph.callers", path="a.py", line=0, character=line.index("pass") + 1)
+    assert result["reason"] == "not a function, method or class: pass"
+
+
 @pytest.mark.parametrize("kind", ["variable", "parameter"])
 def test_a_position_that_is_not_a_callable_or_type_is_unavailable(project, kind):
     symbols = [Symbol("x", kind, Location("a.py", span(1, character=4)))]

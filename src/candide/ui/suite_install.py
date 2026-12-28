@@ -44,7 +44,7 @@ class SuiteInstall:
 
         try:
             fpga_tools.install(release, said, lambda: self.w._closed)
-        except fpga_tools.DownloadError as error:
+        except Exception as error:
             output.finish(run, str(error), "error")
             raise
         output.finish(run, "done", "muted")

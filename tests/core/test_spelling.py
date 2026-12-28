@@ -48,6 +48,18 @@ def test_a_word_said_right_stays_so(tmp_path):
     assert right.among(found) == found[1:] == RightWords(tmp_path / "words.txt").among(found)
 
 
+def test_a_word_that_could_not_be_kept_is_still_misspelt(tmp_path, monkeypatch):
+    def broken(*_args, **_more):
+        raise OSError("the words file cannot be written")
+
+    monkeypatch.setattr(spelling, "write_atomic", broken)
+    right = RightWords(tmp_path / "words.txt")
+    found = [Misspelt(0, 0, 3, "teh", ())]
+    with pytest.raises(OSError):
+        right.accept("teh")
+    assert right.among(found) == found
+
+
 @pytest.mark.skipif(shutil.which("typos") is None, reason="typos is not installed")
 def test_the_real_program(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n# \u00e9t\u00e9 teh wheres\n")
