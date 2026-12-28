@@ -79,6 +79,30 @@ def test_what_a_conftest_says_when_it_ends_the_tests(window, line):  # noqa: F81
         assert window.fl_tests_text.value == "The tests say: Please install tmux"
 
 
+def test_what_stopped_vite_is_said(window):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        lines = "\x1b[31mx\x1b[39m Build failed in 483ms\n\x1b[31merror during build:\n\x1b[31mCould not resolve \"../logo.png\" from \"src/a.tsx\"\x1b[31m\nfile: /p/src/a.tsx"
+        output = window.core.output
+        run = output.start("npm run build", "build")
+        output.write(run, lines.split("\n"))
+        output.finish(run, "exited with code 1", "error")
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == 'The build says: Could not resolve "../logo.png" from "src/a.tsx"'
+
+
+def test_the_browsers_of_playwright_are_named_after_hundreds_of_tests(window):  # noqa: F811
+    """What it says of them comes with the first failure, and pytest cuts its last lines short."""
+    said = ["E  playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exist at /x", "E  \u2551 Please run the following command to download new browsers: \u2551"]
+    said += ["E  \u2551     playwright install    \u2551"]
+    with prism.headless(window, timeout=30) as app:
+        output = window.core.output
+        run = output.start("python -m pytest", "tests")
+        output.write(run, [*said, *["ERROR a.py::b - playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exis..."] * 400])
+        output.finish(run, "exited with code 1", "error")
+        app.wait_until(lambda: window.fl_tests.value, 5)
+        assert window.fl_tests_text.value == "Playwright's browsers are not on this computer: playwright install"
+
+
 def test_what_a_go_package_lacks_may_be_far_above_the_last_line(tmp_path, monkeypatch):
     """As operator-sdk: SQLite's warnings come after it, of another package."""
     monkeypatch.setattr("candide.ui.failures.package_manager", lambda: "dnf")

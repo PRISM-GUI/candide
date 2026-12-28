@@ -4,6 +4,7 @@ stays until the next run; it is in the panel, not above the files, which must no
 from __future__ import annotations
 
 import functools
+import itertools
 import logging
 import pathlib
 import re
@@ -64,6 +65,17 @@ def what_failed(channel: str, command: str) -> str:
     if _SETS_UP.search(command):
         return _NOT_SET_UP
     return "The build failed" if _BUILDS.search(command) else "The command failed"
+
+
+def _of_playwright(lines: list[str]) -> list[str]:
+    """Where it says how to get its browsers: at the first of many tests, whose names alone fill the end."""
+    said = [line for line in lines if "playwright" in line.lower() or "new browsers" in line][:_LAST]
+    return [strip_ansi(line).removeprefix("E ") for line in said]  # as pytest begins the lines of an error
+
+
+def _reason_of_vite(lines: list[str]) -> str:
+    after = itertools.dropwhile(lambda line: line.strip() != "error during build:", map(strip_ansi, lines[-_LAST:]))
+    return next((line.strip() for line in itertools.islice(after, 1, None) if line.strip()), "")
 
 
 def _worked(done: Future) -> bool:
@@ -191,7 +203,7 @@ class FailureSide:
     def _never_started(self, lines: list[str]) -> str:
         """The program that cargo was to start the user's with, as probe-rs for one of a board, or the browsers of its tests, when they
         are not there."""
-        browsers = missing_library(lines[-_LAST:]) if any("playwright" in line for line in lines[-_LAST:]) else None
+        browsers = missing_library(_of_playwright(lines)) if any("playwright" in line for line in lines[-_LAST:]) else None
         starter = browsers if browsers and browsers.kind == "browsers" else missing_library(line for line in lines[-_LAST:] if NEVER_STARTED in line)
         tested = None if starter else program_of_a_test(lines[-_LAST:], which)
         self._starts_it = (command := starter or tested) and command_for(command, package_manager()) or ""
@@ -285,6 +297,8 @@ class FailureSide:
             return f"Node says: {of_node[:_LONGEST]}"
         if of_node := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _NODE_CAUSE.match(line))), ""):
             return f"The build says: {of_node[:_LONGEST]}"
+        if of_vite := _reason_of_vite(lines):
+            return f"The build says: {of_vite[:_LONGEST]}"
         if of_make := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _MAKE_STOPPED.match(line))), ""):
             return f"make says: {of_make[:_LONGEST]}"
         if what == _NOT_SET_UP and (reason := first_reason(lines)):
