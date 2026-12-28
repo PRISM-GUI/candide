@@ -396,7 +396,7 @@ class McuPlugin:
         if self._is_zephyr():
             return self._zephyr_environment()
         if not self._is_idf(source):
-            return {}
+            return pico_sdk.environment_for(self._cmake_lists(source))
         with self._idf_lock:
             found = esp_idf.find()
             if found is None:

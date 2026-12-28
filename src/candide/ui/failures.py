@@ -24,6 +24,7 @@ from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
 from candide.core.workspace import is_network_path, is_vendored
+from candide.plugins import pico_sdk
 from candide.plugins.cargo_messages import failed_script
 from candide.plugins.configure_messages import another_failed, first_reason, says_where
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
@@ -220,6 +221,9 @@ class FailureSide:
         if self.w._meson.system == "node" and (packages := self.w.core.commands.run("node.lacks")):
             self._gets, self.w.fl_build_lacks.value = "", False
             return f"The project's packages are not installed: {packages}"
+        if self.w._meson.system == "cmake" and pico_sdk.lacks(first_reason(lines)):
+            self._gets, self.w.fl_build_lacks.value = pico_sdk.get_command(), prism.has_terminal
+            return f"The Pico SDK is not found: {self._gets}"
         last = lines if self.w._meson.system == "go" else lines[-_LAST:]  # go goes on with the other packages: what stopped it may be far above
         library = missing_library(last) or header_of_a_library(last, self.w.core.workspace.files())
         library = library and asked_of_pkg_config(library, last, self._read)

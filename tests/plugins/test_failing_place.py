@@ -104,3 +104,37 @@ def test_each_failure_of_a_program_with_many_tests(root):
     assert failures("Error: no\n    at f ({root}/tests/t.cpp:7:14)\n    at {root}/tests/t.cpp:9:1\n") == [(("tests/t.cpp", 6), "Error: no", [])]
     assert failures("anything", failed_at=("tests/t.cpp", 1), message="left != right") == [(("tests/t.cpp", 1), "left != right", [])]
     assert failures("oh no") == []
+
+
+GINKGO = """=== RUN   TestSuite
+Running Suite: demo - {root}/tests
+\x1b[38;5;9m[BeforeSuite] [FAILED] [7.482 seconds]\x1b[0m
+{root}/tests/t.cpp:3
+
+  \x1b[38;5;9m[FAILED] Expected success, but got an error:
+      <*fs.PathError | 0x37>:
+      fork/exec ../bin/gvproxy: no such file or directory\x1b[0m
+  \x1b[38;5;9mIn \x1b[1m[BeforeSuite]\x1b[0m\x1b[38;5;9m at: \x1b[1m{root}/tests/t.cpp:7\x1b[0m \x1b[38;5;243m@ 12/28/26 08:34:22.8\x1b[0m
+------------------------------
+  [PANICKED] Test Panicked
+  In [AfterSuite] at: /usr/lib/go/src/runtime/panic.go:336 @ 12/28/26 08:34:22.8
+  [FAILED] Expected
+      <int>: 1
+  to equal
+      <int>: 2
+  In [It] at: {root}/tests/t.cpp:9 @ 12/28/26 08:34:23.8
+
+Summarizing 2 Failures:
+  [FAIL] [BeforeSuite]
+  {root}/tests/t.cpp:7
+--- FAIL: TestSuite (7.49s)
+"""
+
+
+def test_each_spec_of_ginkgo_that_failed_is_told_with_its_reason(root):
+    output = GINKGO.replace("{root}", str(root))
+    reason = "Expected success, but got an error: <*fs.PathError | 0x37>: fork/exec ../bin/gvproxy: no such file or directory"
+    assert failing_place(output, root / "build", root) == ("tests/t.cpp", 6)
+    assert what_failed(output) == reason
+    found = every_failure(TestResult("TestSuite", "FAIL", 7.5, output), root / "build", root)
+    assert found == [(("tests/t.cpp", 6), reason, []), (("tests/t.cpp", 8), "Expected <int>: 1 to equal <int>: 2", [])]

@@ -1,5 +1,5 @@
 """Where a test failed and what of it, as its framework prints it: doctest, Catch2, GoogleTest, Boost.Test, Boost.UT, Qt Test, Unity,
-Check, Criterion, GLib, assert(), the sanitizers of GCC and clang, go's race detector, a panic of Rust, a trace of JavaScript,
+Check, Criterion, GLib, assert(), the sanitizers of GCC and clang, go's race detector, Ginkgo, a panic of Rust, a trace of JavaScript,
 an error of Fortran, a traceback of Python; and a VHDL or Verilog test bench, as GHDL and Icarus print it."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from urllib.request import url2pathname
 from candide.core.ansi import strip_ansi
 from candide.core.memory_reports import placed, reports
 from candide.core.workspace import is_library, names_a_project_file
-from candide.plugins import miri
+from candide.plugins import ginkgo, miri
 from candide.plugins.build_model import TestResult
 from candide.plugins.compiler_output import resolve, shown
 from candide.plugins.go_races import races_of
@@ -50,6 +50,8 @@ def failing_place(output: str, folder: pathlib.Path, root: pathlib.Path) -> tupl
     """The first line of the project (from 0) that failed. `folder`: where the tests were built."""
     if broken := broken_memory(output, folder, root):
         return broken[0][0]
+    if specs := _specs(output, folder, root):
+        return specs[0][0]
     lines = [strip_ansi(line).strip()[:_LONGEST] for line in output.splitlines()]
     said = map(_place_in, lines)
     frames = (_FRAME.search(line) for line in reversed(lines))
@@ -68,12 +70,18 @@ def broken_memory(output: str, folder: pathlib.Path, root: pathlib.Path) -> list
     return placed(lines, place_of) + races_of(lines, place_of)
 
 
+def _specs(output: str, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str]]:
+    return ginkgo.failures(_lines(output), functools.partial(own_place, folder=folder, root=root)) if "] at: " in strip_ansi(output) else []
+
+
 def _is_miri(output: str) -> bool:
     return f"error: {miri.BEHAVIOUR}" in output or f"error: {miri.LEAKED}" in output
 
 
 def every_failure(result: TestResult, folder: pathlib.Path, root: pathlib.Path) -> list[tuple[tuple[str, int], str, list[str]]]:
     """Each line of the project where it failed, what of it, and the notes: a test may be a program with many inside."""
+    if specs := _specs(result.output, folder, root):
+        return [(place, said[:_MOST_SAID], []) for place, said in specs[:_MOST_FAILURES]]
     broken = broken_memory(result.output, folder, root)
     there = {place for place, _said, _notes in broken}
     return [*broken, *((place, said, []) for place, said in _every_failure(result, folder, root) if place not in there)]
@@ -92,6 +100,8 @@ def _every_failure(result: TestResult, folder: pathlib.Path, root: pathlib.Path)
 def what_failed(output: str) -> str:
     """The failure in a line; "" of what no framework listed here wrote."""
     lines = _lines(output)
+    if specs := ginkgo.failures(lines, lambda file, line: (file, line)):
+        return specs[0][1][:_MOST_SAID]
     if _is_miri(output) and (found := miri.errors_of(lines, lambda file, line: (file, line))):
         return found[0].said
     if "Sanitizer" in output and (broken := reports(lines)):

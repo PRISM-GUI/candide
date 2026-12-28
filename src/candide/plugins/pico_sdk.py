@@ -57,6 +57,16 @@ def brings_its_own(cmake: str, environment: Mapping[str, str] = os.environ, home
     return by_extension or _FETCH in environment or _FETCH in cmake
 
 
+def environment_for(cmake: str) -> dict[str, str]:
+    """For a program of the computer that reads the SDK, as picotool, wherever it is installed."""
+    return {PATH: str(sdk)} if PATH in cmake and (sdk := find()) is not None else {}
+
+
+def lacks(reason: str) -> bool:
+    """`reason`: why a build was not set up."""
+    return PATH in reason and find() is None
+
+
 def board_name(cache: str, cmake: str) -> str:
     """Candide's name for the board a build folder is for, else for the one the project names; "" when it has none."""
     said = _CACHED_BOARD.search(cache) or _SAID_BOARD.search(cmake)

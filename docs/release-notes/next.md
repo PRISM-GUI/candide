@@ -278,6 +278,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - In a folder that is no git repository, as one unpacked from an archive, a build that lacks a library says which one: its line did not show.
 - When the build script of a Rust crate stops a build, its own reason is shown, on its line when it is yours; `protoc`, `libclang` and `cmake`, which such
   scripts look for, are named with the command that installs them. Vite's own reason is shown too.
+- Each failure of a Go project tested with Ginkgo is in Problems, at its own line and with its own reason; before, the suite was one failure.
+- A program of the computer that reads the Pico SDK, as picotool, is given the one you have; without one, the command that gets it is offered.
 - A C project with a little Go or JavaScript in a folder below (crun) is built by its own Makefile, and a C library that Zephyr can use too (wolfSSL) from its top.
 - A program that the tests start and that is not installed (`podman`, `git`, `make`…) is named with its command. A `conftest.py` written for a pytest before 9 is said so, and that pytest is offered.
 - **Modules that only the system's own Python has** (`rpm`, `gi`, `dnf`, `selinux`, `libvirt`, `systemd`…): when the tests of a project on Fedora, Debian or Arch lack one, one line makes its environment again with `/usr/bin/python3`, which sees the packages of the system, or names the package of the system that brings it, with the command that installs it.

@@ -27,6 +27,16 @@ def test_the_latest_of_the_visual_studio_code_extension_is_found(tmp_path):
     assert pico_sdk.find({}, tmp_path / "nothing") is None
 
 
+def test_a_program_of_the_computer_that_reads_the_sdk_is_told_where_it_is(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("PICO_SDK_PATH", raising=False)
+    cmake = 'if (NOT PICO_SDK_PATH)\n  message(FATAL_ERROR "PICO_SDK_PATH is not defined")'
+    assert pico_sdk.environment_for(cmake) == {} and pico_sdk.lacks("PICO_SDK_PATH is not defined")
+    sdk = make_sdk(tmp_path / "pico" / "pico-sdk")
+    assert pico_sdk.environment_for(cmake) == {"PICO_SDK_PATH": str(sdk)} and not pico_sdk.lacks("PICO_SDK_PATH is not defined")
+    assert pico_sdk.environment_for("project(x)") == {}
+
+
 def test_an_sdk_cloned_without_its_parts_has_no_usb(tmp_path):
     assert pico_sdk.has_usb(make_sdk(tmp_path / "a")) and not pico_sdk.has_usb(make_sdk(tmp_path / "b", usb=False))
 
