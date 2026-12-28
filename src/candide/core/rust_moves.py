@@ -11,7 +11,7 @@ from candide.core.edits import apply_edits
 SUFFIX = ".rs"
 _ROOTS = frozenset(("build", "lib", "main"))  # a crate's own, which no line names
 _NAME = re.compile(r"(?:r#)?(?P<name>[^\W\d]\w*)")
-_NO_CODE = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\])*+"|'(?:\\[^\n]|[^\\'\n])'""", re.DOTALL)
+_NO_CODE = re.compile(r"""r(#*)".*?"\1|//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\])*+"|'(?:\\[^\n]|[^\\'\n])'""", re.DOTALL)
 
 
 def module_of(path: str) -> tuple[str, str]:

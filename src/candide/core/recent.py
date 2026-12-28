@@ -3,10 +3,9 @@ settings, next to the trusted folders."""
 
 from __future__ import annotations
 
-import json
 import pathlib
 
-from candide.core.files import read_json, write_atomic
+from candide.core.files import read_json, write_json
 from candide.core.trust import user_settings
 from candide.core.workspace import is_library, names_a_project_file
 
@@ -27,7 +26,7 @@ class RecentFolders:
         opened = pathlib.Path(folder).resolve()
         kept = [opened, *(f for f in self._stored() if f != opened)][:KEPT]
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(self.file, json.dumps([str(f) for f in kept], indent=1))
+        write_json(self.file, [str(f) for f in kept])
 
     def _stored(self) -> list[pathlib.Path]:
         stored = read_json(self.file, _MAX_BYTES)
@@ -56,13 +55,13 @@ class RecentFiles:
         self._keep([path, *(p for p in self._paths if p != path)])
 
     def move(self, old: str, new: str) -> None:
-        if old in self._paths:
+        if old != new and old in self._paths:
             self._keep([new if path == old else path for path in self._paths if path != new])
 
     def _keep(self, paths: list[str]) -> None:
         self._paths = paths[:KEPT_FILES]
         if self._file is not None:
-            write_atomic(self._file, json.dumps(self._paths, indent=1))
+            write_json(self._file, self._paths)
 
     def _is_ours(self, path: str) -> bool:
         """A cloned project could ship its own list, naming files elsewhere."""

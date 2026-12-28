@@ -48,6 +48,13 @@ def test_they_are_kept_for_each_program_and_follow_a_file(tmp_path):
     assert KeptRunOptions(file).of("b.py") == RunOptions() and KeptRunOptions(file).before("b.py") == (RunOptions("--n 3", terminal=True),)
 
 
+def test_a_program_moved_to_its_own_name_keeps_its_options():
+    kept = KeptRunOptions()
+    kept.keep("a.py", RunOptions("--n 3"))
+    kept.move("a.py", "a.py")
+    assert kept.of("a.py") == RunOptions("--n 3")
+
+
 def test_what_a_program_ran_with_earlier_is_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(run_options, "_EARLIER", 2)
     kept = KeptRunOptions(tmp_path / "run.json")

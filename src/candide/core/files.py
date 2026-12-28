@@ -107,6 +107,11 @@ def _fill(descriptor: int, mode: str, content, permissions: int | None) -> None:
             os.fchmod(file.fileno(), permissions)
 
 
+def write_json(path: pathlib.Path, value, *, ensure_ascii: bool = True) -> None:
+    """`value` written as a file of Candide keeps it, whole or not at all."""
+    write_atomic(path, json.dumps(value, indent=1, ensure_ascii=ensure_ascii))
+
+
 def read_json(path: pathlib.Path, max_bytes: int, allow_symlink: bool = True) -> object | None:
     """What a JSON file that a cloned project controls holds, or None: nothing when it is
     missing; one warning when it is not a regular file (a FIFO would block a read), a forbidden

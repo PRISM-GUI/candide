@@ -1,4 +1,11 @@
-from candide.core.recent import RecentFolders
+from candide.core.recent import RecentFiles, RecentFolders
+
+
+def test_a_file_moved_to_its_own_name_stays_in_the_list(tmp_path):
+    recent = RecentFiles(tmp_path, None)
+    recent.add("a.py")
+    recent.move("a.py", "a.py")
+    assert recent.paths_kept() == ["a.py"]
 
 
 def test_an_opened_folder_comes_first(tmp_path):

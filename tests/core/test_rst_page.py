@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from candide.core.rst_page import markdown_of
+from candide.core.rst_page import Context, markdown_of
 
 
 def read_from(files):
@@ -411,6 +411,16 @@ def test_what_goes_in_a_page_is_bounded_however_it_gets_there():
     assert markdown_of(words + "|a| " * 1000).startswith("```\n.. |a| replace::")
     picture = ".. |a| image:: " + "a" * 9000 + ".png\n\n"
     assert markdown_of(picture + "|a| " * 1000).startswith("```\n.. |a| image::")
+
+
+def test_no_file_is_read_once_the_page_is_full():
+    big = ("x" * 999 + "\n") * 1999  # all but a thousand of the characters a page may take
+    read = read_from({"a.rst": big, "b.rst": "y" * 1000 + "\n", "c.rst": "c\n"})
+    ctx = Context("page.rst", read, lambda _words: None)
+    assert ctx.taken("a.rst") == big
+    assert ctx.taken("b.rst") is None
+    assert ctx.taken("c.rst") is None
+    assert read.calls == ["a.rst", "b.rst"]
 
 
 def test_the_lines_asked_for_come_once_and_in_their_order():

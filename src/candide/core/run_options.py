@@ -3,7 +3,6 @@ file or a target, and used by whatever runs, debugs or profiles it."""
 
 from __future__ import annotations
 
-import json
 import os
 import pathlib
 import re
@@ -12,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
 from typing import NamedTuple
 
-from candide.core.files import read_json, write_atomic
+from candide.core.files import read_json, write_json
 
 _MOST = 200
 _EARLIER = 10  # for one program
@@ -130,13 +129,13 @@ class KeptRunOptions:
         return list(self._kept)
 
     def move(self, old: str, new: str) -> None:
-        if old in self._kept:
+        if old != new and old in self._kept:
             self._write({new if name == old else name: kept for name, kept in self._kept.items() if name != new})
 
     def _write(self, kept: Mapping[str, _Entry]) -> None:
         self._kept = dict(list(kept.items())[-_MOST:])
         if self._file is not None:
-            write_atomic(self._file, json.dumps({name: _written(entry) for name, entry in self._kept.items()}, indent=1))
+            write_json(self._file, {name: _written(entry) for name, entry in self._kept.items()})
 
 
 def _written(entry: _Entry) -> dict:

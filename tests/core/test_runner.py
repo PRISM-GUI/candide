@@ -112,6 +112,18 @@ def test_wait_does_not_hang_on_a_child_that_holds_the_pipe(tmp_path):
     assert not _pid_alive(int(pidfile.read_text()))
 
 
+@pytest.mark.timeout(30)
+def test_a_wait_with_a_timeout_ends_a_child_that_holds_the_pipe(tmp_path):
+    script, pidfile = _leaves_a_child(tmp_path, "import time; time.sleep(60)")
+    handle = LocalRunner().run([sys.executable, "-c", script], tmp_path, lambda _: None)
+    while not pidfile.exists() or not pidfile.read_text():
+        time.sleep(0.05)
+    pid = int(pidfile.read_text())
+    assert handle.wait(1) == 0
+    time.sleep(0.3)
+    assert not _pid_alive(pid)
+
+
 def test_the_environment_is_added_to_the_inherited_one(tmp_path, monkeypatch):
     monkeypatch.setenv("CANDIDE_KEPT", "kept")
     lines = []

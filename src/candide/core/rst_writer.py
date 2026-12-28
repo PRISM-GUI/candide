@@ -419,25 +419,8 @@ def _html_cell(entry, tag: str) -> str:
     return f"<{tag}{attrs}>{html.escape(_text_of(entry))}</{tag}>"
 
 
-def _footnote(node, ctx: Context) -> list[str]:
-    number = ctx.footnotes.get(id(node), 1)
-    inner: list[str] = []
-    for child in node.children:
-        if isinstance(child, nodes.label):
-            continue  # the Markdown numbering replaces it
-        lines = _block_lines(child, ctx)
-        if lines:
-            if inner:
-                inner.append("")
-            inner += lines
-    if not inner:
-        return [f"[^{number}]:"]
-    return [f"[^{number}]: {inner[0]}"] + [("    " + line) if line else "" for line in inner[1:]]
-
-
-def _citation(node, ctx: Context) -> list[str]:
-    names = node.get("names") or []
-    head = f"**{_escape(names[0])}**" if names else ""
+def _inner_lines(node, ctx: Context) -> list[str]:
+    """The blocks a footnote or a citation holds, its label left out: Markdown numbers it itself."""
     inner: list[str] = []
     for child in node.children:
         if isinstance(child, nodes.label):
@@ -447,6 +430,21 @@ def _citation(node, ctx: Context) -> list[str]:
             if inner:
                 inner.append("")
             inner += lines
+    return inner
+
+
+def _footnote(node, ctx: Context) -> list[str]:
+    number = ctx.footnotes.get(id(node), 1)
+    inner = _inner_lines(node, ctx)
+    if not inner:
+        return [f"[^{number}]:"]
+    return [f"[^{number}]: {inner[0]}"] + [("    " + line) if line else "" for line in inner[1:]]
+
+
+def _citation(node, ctx: Context) -> list[str]:
+    names = node.get("names") or []
+    head = f"**{_escape(names[0])}**" if names else ""
+    inner = _inner_lines(node, ctx)
     if inner:
         return [f"{head} {inner[0]}".strip()] + inner[1:]
     return [head] if head else []

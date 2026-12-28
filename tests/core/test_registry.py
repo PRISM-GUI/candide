@@ -134,6 +134,17 @@ def test_a_background_project_without_its_door_yet_is_starting(tmp_path):
     held.release()
 
 
+def test_a_folder_whose_file_cannot_be_written_keeps_no_lock(tmp_path, monkeypatch):
+    def refuse(_claim):
+        raise OSError("no space left")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(registry.Claim, "_write", refuse)
+        with pytest.raises(OSError):
+            claim(tmp_path)
+    claim(tmp_path).release()
+
+
 def test_a_folder_has_the_name_the_disk_gives_it():
     disk = {"/": ["Users", "tmp"], "/Users": ["Ana", "bob"], "/Users/Ana": ["Prog", "Cafe\u0301", "lib", "Lib"]}
 

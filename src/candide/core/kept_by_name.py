@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import pathlib
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
 
-from candide.core.files import read_json, write_atomic
+from candide.core.files import read_json, write_json
 
 _MOST = 500
 _MOST_BYTES = 1 << 20
@@ -51,4 +50,4 @@ class KeptByName[T]:
         self._kept = dict(list(kept.items())[-_MOST:])
         if self._file is not None:
             self._file.parent.mkdir(parents=True, exist_ok=True)
-            write_atomic(self._file, json.dumps({name: asdict(entry) for name, entry in self._kept.items()}, indent=1, ensure_ascii=False))
+            write_json(self._file, {name: asdict(entry) for name, entry in self._kept.items()}, ensure_ascii=False)

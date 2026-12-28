@@ -49,7 +49,7 @@ class _LocalHandle:
     def wait(self, timeout: float | None = None) -> int:
         code = self._process.wait(timeout)
         self._reader.join(_GRACE_SECONDS if timeout is None else timeout)  # every line before the result
-        if self._reader.is_alive() and timeout is None:
+        if self._reader.is_alive():
             self._end_group()  # a child that outlives the program and holds the pipe open
         return -1 if self.cancelled else code
 

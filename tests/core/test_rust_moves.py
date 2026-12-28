@@ -55,7 +55,18 @@ def test_a_place_after_an_emoji_counts_in_utf16_units():
     assert _still({"src/main.rs": text}, [_edit(0, 14, 20, "forms")]) == []
 
 
-@pytest.mark.parametrize("line", ["my_shapes::area();", "// shapes::area();", "/* mod shapes;\n shapes::area() */", 'let a = "shapes::area";', "mod shapes { }"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "my_shapes::area();",
+        "// shapes::area();",
+        "/* mod shapes;\n shapes::area() */",
+        'let a = "shapes::area";',
+        "mod shapes { }",
+        'let a = r#"a " shapes::area()"#;',
+        'let a = r#"a " shapes::area() // x"#;',
+    ],
+)
 def test_what_is_no_use_of_it(line):
     assert _still({"src/main.rs": f"mod other;\n{line}\n"}, [_edit(0, 4, 9, "forms")]) == []
 

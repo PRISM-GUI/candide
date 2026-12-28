@@ -53,7 +53,7 @@ class Context:
 
     def taken(self, full: str) -> str | None:
         """The text of a file that goes in the page; None once there are too many, or too much."""
-        if self.included == MAX_INCLUDED:
+        if self.included == MAX_INCLUDED or self.room <= 0:
             return None
         self.included += 1
         text = self.read(full)

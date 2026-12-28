@@ -3,12 +3,11 @@ again. In the user's own files: a project cannot add one."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pydantic
 
-from candide.core.files import read_json, write_atomic
+from candide.core.files import read_json, write_json
 from candide.core.trust import user_state
 
 _KEPT = 8
@@ -27,7 +26,7 @@ class KnownPlaces:
         others = [each for each in self.of(project) if each != place]
         every = {**self._read(), str(project.resolve()): [place, *others][:_KEPT]}
         self._file.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(self._file, json.dumps(every, indent=1))
+        write_json(self._file, every)
 
     def _read(self) -> dict[str, list[str]]:
         try:

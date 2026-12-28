@@ -11,7 +11,7 @@ from candide.core.script_cells import Piece, own_text
 
 _QUOTES = ('"""', "'''")
 _MAGIC = re.compile(r"^(?=[%!])", re.MULTILINE)
-_MAGIC_ASIDE = re.compile(r"^# (?=%[a-z])", re.MULTILINE)
+_MAGIC_ASIDE = re.compile(r"^# (?=[%!])", re.MULTILINE)
 
 
 def as_notebook(pieces: Sequence[Piece], ran: Mapping[int, dict]) -> nb.Notebook:

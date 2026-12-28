@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import pathlib
 
-from candide.core.files import read_json, write_atomic
+from candide.core.files import read_json, write_json
 from candide.core.trust import user_state
 
 _MOST_BYTES = 1_000_000
@@ -40,4 +39,4 @@ def forget(root: pathlib.Path) -> None:
 
 def _write(said: dict[str, list[str]]) -> None:
     _file().parent.mkdir(parents=True, exist_ok=True)
-    write_atomic(_file(), json.dumps(said, indent=1))
+    write_json(_file(), said)

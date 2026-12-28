@@ -87,7 +87,11 @@ def claim(folder: pathlib.Path, background: bool = False) -> Claim:
             time.sleep(0.02)
     except OSError:  # a disk without locks: opening the folder matters more than who else has it
         _LOGGER.warning("cannot lock %s", lock_file, exc_info=True)
-    return Claim(folder, lock, file, background)
+    try:
+        return Claim(folder, lock, file, background)
+    except BaseException:
+        os.close(lock)
+        raise
 
 
 def the_folder(folder: pathlib.Path) -> pathlib.Path:
