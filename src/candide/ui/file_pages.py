@@ -75,25 +75,19 @@ class FilePages:
 
     def open_manual(self, name: str) -> None:
         """What `man` says of it."""
-        self._open_page(MANUAL + name, ManualPage, name, self._worker)
+        self._open_page(MANUAL + name, ManualPage, name, worker=self._worker)
 
-    def _open_page(self, key: str, kind: type[FilePage], expression: str, worker: ThreadPoolExecutor | None = None) -> None:
+    def _open_page(self, key: str, kind: type[FilePage], *args, worker: ThreadPoolExecutor | None = None) -> None:
         if key in self._pages:
             self._pages[key].read()
         else:
             self._made += 1
-            self._pages[key] = kind(self.w, expression, self._made, worker or self._asking)
+            self._pages[key] = kind(self.w, *args, self._made, worker or self._asking)
         self.w._open_tool_tab(key)
 
     def open_variable(self, path: str, name: str) -> None:
         """Of the kernel of a script or a notebook."""
-        key = variable_key(path, name)
-        if key in self._pages:
-            self._pages[key].read()
-        else:
-            self._made += 1
-            self._pages[key] = VariablePage(self.w, path, name, self._made, self._asking)
-        self.w._open_tool_tab(key)
+        self._open_page(variable_key(path, name), VariablePage, path, name)
 
     def stopped(self) -> None:
         """The program one debugs is paused, in the frame the window shows."""

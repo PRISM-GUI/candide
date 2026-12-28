@@ -165,7 +165,6 @@ class EditorLsp:
         return self._answer(
             self._hovers,
             self._code_model.hover_async,
-            lambda value: value,
             document.refresh_hover,
             path,
             block,
@@ -178,7 +177,6 @@ class EditorLsp:
         found = self._answer(
             self._completions,
             self._code_model.completions_async,
-            lambda value: value,
             document.refresh_completion,
             path,
             block,
@@ -206,7 +204,7 @@ class EditorLsp:
 
         def ask() -> None:
             self._code_model.completion_about_async(path, one).add_done_callback(
-                lambda future: self._post(lambda: self._answered(self._abouts, key, future, lambda said: said or "", document.refresh_completion_about))
+                lambda future: self._post(lambda: self._answered(self._abouts, key, future, document.refresh_completion_about, lambda said: said or ""))
             )
 
         return self._abouts.get(key, ask)
@@ -216,7 +214,7 @@ class EditorLsp:
         self._hovers.clear()
         self._completions.clear()
 
-    def _answer(self, answers, request, convert, refresh, path, block, byte):
+    def _answer(self, answers, request, refresh, path, block, byte):
         current = self._documents.get(path)
         if current is None:
             return answers.default
@@ -227,13 +225,13 @@ class EditorLsp:
         def ask() -> None:
             request(location).add_done_callback(
                 lambda future: self._post(
-                    lambda: self._answered(answers, key, future, convert, refresh)
+                    lambda: self._answered(answers, key, future, refresh)
                 )
             )
 
         return answers.get(key, ask)
 
-    def _answered(self, answers, key, future, convert, refresh) -> None:
+    def _answered(self, answers, key, future, refresh, convert=lambda value: value) -> None:
         try:
             value = convert(future.result())
         except Exception:

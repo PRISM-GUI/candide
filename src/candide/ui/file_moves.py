@@ -86,10 +86,11 @@ class FileMoves:
 
     def edits_after(self, old: str, new: str, texts: dict[str, str]) -> tuple[list, list[str]]:
         """The same once `old` is `new` on disk and in `texts`: no language server can be asked any more."""
+        workspace = self.w.core.workspace
+
         def read(path: str) -> str | None:
             return project_text(workspace.root, texts, moved(path, old, new) or path)
 
-        workspace = self.w.core.workspace
         files = [moved(path, new, old) or path for path in workspace.files()]
         named, left = self._named_in(files, read, old, new)
         edits, others = import_edits(files, read, old, new)
