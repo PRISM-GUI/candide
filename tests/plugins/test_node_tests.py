@@ -7,9 +7,10 @@ import pytest
 from candide.plugins.failing_place import failing_place
 from candide.plugins.node_project import lacks_packages, packages_in, project_of, runs_the_tests_of_others, variables_of, words_run
 from candide.plugins.node_tests import (
-    JEST, MOCHA, NODE, REACT, VITEST, as_node, command_of, framework_of, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
+    JEST, MOCHA, NODE, REACT, VITEST, as_node, command_of, framework_of, known_to_vitest, of_events, of_report, pattern_of, results_of, tests_of as read_tests,
 )
 
+FLAGS = ["--includeTaskLocation", "--no-file-parallelism", "--testTimeout=0", "--hookTimeout=0"]
 SOURCE = r'''
 import { describe, it, test, expect } from 'vitest';
 // it('is not one', () => {})
@@ -251,3 +252,11 @@ def test_the_variables_a_script_gives_its_tests(script, given):
 def test_an_option_of_jest_keeps_its_value():
     words = words_run(_project("jest --testMatch '**/m.test.mjs' --testTimeout 5000 a.test.js"), "test")
     assert JEST.options_in(words) == ["--testMatch", "**/m.test.mjs", "--testTimeout", "5000"] and JEST.files_in(words) == ["a.test.js"]
+
+
+@pytest.mark.parametrize(("version", "known"), [
+    ("0.34.6", ["--testTimeout=0"]), ("1.2.1", ["--no-file-parallelism", "--testTimeout=0"]), ("2.1.9", ["--no-file-parallelism", "--testTimeout=0", "--hookTimeout=0"]),
+    ("3.0.0-beta.1", [*FLAGS]), ("", [*FLAGS]), ("13.0.0", [*FLAGS]),
+])
+def test_an_older_vitest_is_not_given_what_it_does_not_know(version, known):
+    assert known_to_vitest(FLAGS, version) == known

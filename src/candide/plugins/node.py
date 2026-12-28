@@ -325,6 +325,13 @@ class NodePlugin(ToolchainPlugin):
         lines = {os.path.normpath(self._folder(package) / name): of for name, of in from_lcov(read(counts / _LCOV) or "").items()}
         return only_code(lines, lambda path: read(pathlib.Path(path))) if framework is NODE else lines
 
+    def _flags_known(self, package: NodeProject, framework: Framework, flags: list[str]) -> list[str]:
+        """Those of the flags that the installed version knows: vitest stops at another one."""
+        if framework is not VITEST or (folder := self._installed(package, framework.package)) is None:
+            return flags
+        said = read_json(folder / FILE, _MOST_BYTES, allow_symlink=False)
+        return node_tests.known_to_vitest(flags, str(said.get("version", "")) if isinstance(said, dict) else "")
+
     def _counter_missing(self, package: NodeProject, framework: Framework) -> str:
         """Why the lines cannot be counted, "" when they can."""
         if framework is MOCHA:
@@ -347,7 +354,7 @@ class NodePlugin(ToolchainPlugin):
     def _every(self, package: NodeProject, framework: Framework, report: pathlib.Path, counting: list[str]) -> tuple[list[str], dict[str, str]]:
         """The script itself, for what it sets and starts first."""
         argv, env = self._manager(package)
-        flags = [*_reporting(framework, report), *counting]
+        flags = [*self._flags_known(package, framework, _reporting(framework, report)), *counting]
         between = ["--"] if package.manager == "npm" and flags else []
         return [*argv, "run", "test", *between, *flags], env | _telling(framework, report, {})
 
@@ -358,7 +365,7 @@ class NodePlugin(ToolchainPlugin):
         """With what the script asks of the framework; none of what it runs before. `users`: the variables its script may use."""
         node, *rest = self._choosing(package, framework, words, chosen)
         before, after = (counting, []) if framework is NODE else ([], counting)
-        return [node, *before, *rest, *_reporting(framework, report), *after], _telling(framework, report, variables_of(package, "test", users))
+        return [node, *before, *rest, *self._flags_known(package, framework, _reporting(framework, report)), *after], _telling(framework, report, variables_of(package, "test", users))
 
     def _choosing(self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str]) -> list[str]:
         there = {test.name: test.path for test in self._all_tests()}
@@ -391,7 +398,8 @@ class NodePlugin(ToolchainPlugin):
             argv, env = self._manager(package)
             argv = [*argv, "run", "test"]
         else:
-            argv, env = [*self._choosing(package, framework, words, [name]), *_IN_DEBUGGER.get(framework, [])], variables_of(package, "test", _harmless())
+            waiting = self._flags_known(package, framework, _IN_DEBUGGER.get(framework, []))
+            argv, env = [*self._choosing(package, framework, words, [name]), *waiting], variables_of(package, "test", _harmless())
         return Target(name, SCRIPT, name, (), folder=str(self._folder(package)), command=tuple(argv), environment=tuple(env.items()))
 
     def test_reported(self, name: str, report: str) -> Target:

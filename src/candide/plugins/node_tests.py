@@ -27,6 +27,7 @@ _NAMED_SO = re.compile(r"(?:^|/)[^/]*\.(?:test|spec)\.[cm]?[jt]sx?$")
 _IN_TESTS = re.compile(r"(?:^|/)__tests__/.*\.[cm]?[jt]sx?$")
 _NODES = re.compile(r"(?:^|/)(?:(?:[^/]*[.\-_])?test|test-[^/]*)\.[cm]?[jt]s$|(?:^|/)test/.*\.[cm]?[jt]s$")
 _UNDER_TEST = re.compile(r"(?:^|/)test/.*\.[cm]?[jt]s$")
+_VITEST_SINCE = {"--includeTaskLocation": (3, 0), "--hookTimeout": (2, 0), "--no-file-parallelism": (1, 1)}  # each tried with the versions around
 _MOST_LETTERS = 1_000_000  # of one file: a larger one was made by a program
 
 
@@ -217,6 +218,12 @@ def of_report(text: str, root: pathlib.Path) -> list[Ran]:
                 _said("\n".join(failures)), max(place["line"] - 1, 0) if place.get("line") else None,
             ))
     return found
+
+
+def known_to_vitest(flags: list[str], version: str) -> list[str]:
+    found = re.match(r"(\d{1,6})\.(\d{1,6})", version)
+    has = (int(found[1]), int(found[2])) if found else max(_VITEST_SINCE.values())
+    return [flag for flag in flags if _VITEST_SINCE.get(flag.partition("=")[0], (0, 0)) <= has]
 
 
 def of_events(lines: Iterable[str], root: pathlib.Path, folder: pathlib.Path) -> list[Ran]:
