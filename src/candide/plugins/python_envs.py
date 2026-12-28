@@ -26,7 +26,7 @@ from candide.core.python_env import (
 )
 from candide.core.python_folder import packages_side_by_side, python_folder
 from candide.core.python_needs import Installed, changed_at, is_noted, is_outdated, needs_of, read_note, write_note
-from candide.core.python_packages import lacking, wanted_as
+from candide.core.python_packages import lacking, requirement, wanted_as
 from candide.core.setup import package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
@@ -269,8 +269,8 @@ class PythonEnvs:
 
     def install(self, *packages: str) -> None:
         """Add packages to the project's environment, never to the Python Candide runs on. ValueError says why not."""
-        verb = "is" if len(packages) == 1 else "are"
-        self.change(lambda python: [installation(python, *packages, uv=uv_program())], f"{', '.join(packages)} {verb} not installed")
+        verb, asked = "is" if len(packages) == 1 else "are", [requirement(each) for each in packages]  # never an option, a path or an address
+        self.change(lambda python: [installation(python, *asked, uv=uv_program())], f"{', '.join(packages)} {verb} not installed")
 
     def install_itself(self) -> None:
         """The project itself in its environment, editable. ValueError says why not."""

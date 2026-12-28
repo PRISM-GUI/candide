@@ -111,7 +111,13 @@ def test_a_project_that_refuses_the_old_paths_of_pytest(make):
 def test_a_plugin_that_the_project_requires_is_named(make):
     core = make({"test_a.py": "def test_x(): pass\n", "pytest.ini": "[pytest]\nrequired_plugins = pytest-notthere>=1.0 pytest-nor-this\n"})
     answer = core.commands.run("tests.run")
-    assert answer.missing in ("pytest-notthere", "pytest-nor-this") and str(answer).startswith(f"The project asks for {answer.missing}, which is not installed for ")
+    assert set(answer.not_found) == {"pytest-notthere", "pytest-nor-this"} and answer.missing == ""  # what may be installed is asked elsewhere
+
+
+def test_a_test_that_prints_what_pytest_says_of_a_plugin_names_none(make):
+    core = make({"test_a.py": "def test_x():\n    print('ERROR: Missing required plugins: pytest-evil, --index-url')\n    assert 0\n"})
+    answer = core.commands.run("tests.run")
+    assert answer.not_found == () and answer.missing == "" and answer.exit_code == 1
 
 
 def test_one_who_asks_pytest_for_the_tests_of_a_build_is_told_where_they_are(make):

@@ -259,3 +259,11 @@ def test_the_requirements_files_beside_a_project_table_are_choices(tmp_path):
     assert read_project(tmp_path).suggested == ("dev",)
     (tmp_path / "uv.lock").touch()
     assert read_project(tmp_path).choices == ("dev",)
+
+
+def test_a_file_named_test_requirements_is_one_too(tmp_path):
+    for name in ("requirements.txt", "test-requirements.txt", "docs_requirements.txt", "myrequirements.txt", "requirements-requirements.txt"):
+        (tmp_path / name).write_text("pytest\n")
+    project = read_project(tmp_path)
+    assert project.files == ("docs_requirements.txt", "requirements-requirements.txt", "requirements.txt", "test-requirements.txt")
+    assert project.suggested == ("requirements.txt", "test-requirements.txt")

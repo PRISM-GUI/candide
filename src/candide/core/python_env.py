@@ -75,7 +75,7 @@ class PythonProject:
     @property
     def suggested(self) -> tuple[str, ...]:
         def for_work(name: str) -> bool:
-            stem = name.removesuffix(".txt").removeprefix(_REQUIREMENTS).strip("-_./")
+            stem = name.removesuffix(".txt").removeprefix(_REQUIREMENTS).removesuffix(_REQUIREMENTS).strip("-_./")
             return stem.lower() in _FOR_WORK or name == "requirements.txt"
 
         named = set(filter(for_work, self.choices))
@@ -153,7 +153,7 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
 
 
 def _requirements_files(root: pathlib.Path) -> tuple[str, ...]:
-    beside = [*root.glob("requirements*.txt"), *([] if (root / _REQUIREMENTS).is_symlink() else (root / _REQUIREMENTS).glob("*.txt"))]
+    beside = {*root.glob("requirements*.txt"), *root.glob("*[-_]requirements.txt"), *([] if (root / _REQUIREMENTS).is_symlink() else (root / _REQUIREMENTS).glob("*.txt"))}
     return tuple(sorted(path.relative_to(root).as_posix() for path in beside if path.is_file() and _NAME.fullmatch(path.name)))
 
 

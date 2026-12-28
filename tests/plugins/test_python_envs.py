@@ -250,3 +250,12 @@ def test_what_the_compiler_said_is_the_reason_not_its_whole_command():
 
     lines = ("   cccolutils.c:18:10: fatal error: krb5.h: No such file or directory", "   compilation terminated.", "   error: Command '['gcc', '-O3', '-c']' returned non-zero")
     assert _reason(Finished(1, False, 1.0, lines)) == "error: krb5.h: No such file or directory"
+
+
+@pytest.mark.parametrize("package", ["--index-url=https://x.y/simple", "-e.", "../there", "git+https://x.y/z", "a.whl", "pytest-x @ https://x.y/z"])
+def test_what_is_no_plain_name_of_a_package_is_never_given_to_the_installer(envs, monkeypatch, package):
+    ran = []
+    monkeypatch.setattr(envs, "change", lambda *_a, **_k: ran.append(1))
+    with pytest.raises(ValueError, match="is not a package"):
+        envs.install("numpy", package)
+    assert ran == []
