@@ -131,7 +131,7 @@ class NodePlugin(ToolchainPlugin):
     def _read_tests_of(self, package: NodeProject) -> list[Test]:
         framework, words = _framework(package)
         if framework is None:
-            return [Test(of_script_in(package.file), (), package.file, package.line_of("test"))]
+            return [Test(of_script_in(package.file), (), package.file, package.line_of(package.test_script))]
         paths = [path for path in self._core.workspace.files() if self._package_of(path) is package]
         found = node_tests.read_tests(paths, framework, words, lambda path: self._core.runner.read_text(self._root / path), package.path_inside)
         self._sources |= {test.id: test for test in found}
@@ -347,7 +347,7 @@ class NodePlugin(ToolchainPlugin):
 
     def _test_script(self, package: NodeProject, uncounted: str) -> Tested:
         argv, env = self._manager(package)
-        result, ended = self._plain_run([*argv, "run", "test"], {**OWN_COLOURS, **env}, self._folder(package))
+        result, ended = self._plain_run([*argv, "run", package.test_script], {**OWN_COLOURS, **env}, self._folder(package))
         told = () if ended is None else (node_tests.of_script(of_script_in(package.file), result.exit_code == 0, ended.lines, result.seconds),)
         return Tested(result, told, uncounted=uncounted)
 
@@ -356,7 +356,7 @@ class NodePlugin(ToolchainPlugin):
         argv, env = self._manager(package)
         flags = [*self._flags_known(package, framework, _reporting(framework, report)), *counting]
         between = ["--"] if package.manager == "npm" and flags else []
-        return [*argv, "run", "test", *between, *flags], env | _telling(framework, report, {})
+        return [*argv, "run", package.test_script, *between, *flags], env | _telling(framework, report, {})
 
     def _these(
         self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str], report: pathlib.Path, counting: list[str],
@@ -365,7 +365,7 @@ class NodePlugin(ToolchainPlugin):
         """With what the script asks of the framework; none of what it runs before. `users`: the variables its script may use."""
         node, *rest = self._choosing(package, framework, words, chosen)
         before, after = (counting, []) if framework is NODE else ([], counting)
-        return [node, *before, *rest, *self._flags_known(package, framework, _reporting(framework, report)), *after], _telling(framework, report, variables_of(package, "test", users))
+        return [node, *before, *rest, *self._flags_known(package, framework, _reporting(framework, report)), *after], _telling(framework, report, variables_of(package, package.test_script, users))
 
     def _choosing(self, package: NodeProject, framework: Framework, words: list[str], chosen: list[str]) -> list[str]:
         there = {test.name: test.path for test in self._all_tests()}
@@ -396,10 +396,10 @@ class NodePlugin(ToolchainPlugin):
         framework, words = _framework(package)
         if framework is None:
             argv, env = self._manager(package)
-            argv = [*argv, "run", "test"]
+            argv = [*argv, "run", package.test_script]
         else:
             waiting = self._flags_known(package, framework, _IN_DEBUGGER.get(framework, []))
-            argv, env = [*self._choosing(package, framework, words, [name]), *waiting], variables_of(package, "test", _harmless())
+            argv, env = [*self._choosing(package, framework, words, [name]), *waiting], variables_of(package, package.test_script, _harmless())
         return Target(name, SCRIPT, name, (), folder=str(self._folder(package)), command=tuple(argv), environment=tuple(env.items()))
 
     def test_reported(self, name: str, report: str) -> Target:
@@ -437,7 +437,7 @@ class NodePlugin(ToolchainPlugin):
 
 
 def _framework(package: NodeProject) -> tuple[Framework | None, list[str]]:
-    words = node_tests.as_node(words_run(package, "test"))
+    words = node_tests.as_node(words_run(package, package.test_script))
     return node_tests.framework_of(words), words
 
 

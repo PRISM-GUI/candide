@@ -260,3 +260,17 @@ def test_an_option_of_jest_keeps_its_value():
 ])
 def test_an_older_vitest_is_not_given_what_it_does_not_know(version, known):
     assert known_to_vitest(FLAGS, version) == known
+
+
+@pytest.mark.parametrize(("scripts", "script"), [
+    ({"test": "vitest", "test:unit": "vitest --project unit"}, "test"),
+    ({"test:unit": "vitest", "test:e2e": "playwright test", "test:unit:watch": "vitest --watch"}, "test:unit"),  # as create-vue makes them
+    ({"test": 'pnpm run "/^test:.*/"', "test:types": "tsc", "test:spec": "vitest run", "test:e2e": "vitest e2e"}, "test:spec"),
+    ({"test": "pnpm lint && pnpm test-ci", "test-ci": "concurrently a b", "unit": "cross-env A=1 jest"}, "unit"),
+    ({"test": "node test/run.js", "test:lint": "eslint ."}, "test"),
+    ({"test": 'echo "Error: no test specified" && exit 1', "test:unit": "node --import tsx --test"}, "test:unit"),
+    ({"test:lint": "eslint jest.config.js", "jest-ui": "jest"}, ""),
+])
+def test_the_script_that_runs_the_tests(scripts, script):
+    project = project_of(json.dumps({"scripts": scripts}, indent=2), [])
+    assert (project.test_script, project.has_tests) == (script, bool(script))

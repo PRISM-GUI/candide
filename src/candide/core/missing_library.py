@@ -148,6 +148,7 @@ _OF_A_SCRIPT = {
     "ninja": ("ninja-build", "ninja-build", "ninja", "ninja"),
     "pkg-config": ("pkgconf-pkg-config", "pkg-config", "pkgconf", "pkgconf"),
     "valac": ("vala", "valac", "vala", "vala"),
+    "python": ("python-unversioned-command", "python-is-python3", "python", None),  # the name without a number, which a script asks for
     "xxd": ("xxd", "xxd", "tinyxxd", None),
 }
 _OF_MESON = re.compile(r"ERROR: (?:C(?:\+\+)? header '([\w./+-]{1,200})' not found|Could not execute Vala compiler: valac)")
@@ -155,6 +156,7 @@ _LACKS_HEADER = re.compile(r"fatal error: '?([\w./+-]{1,200})'?(?:: No such file
 _HEADER_PATH = re.compile(r"(?!.*\.\.)[\w+][\w.+-]*(?:/[\w+][\w.+-]*)*")
 _OF_XV6 = "Couldn't find a riscv64 version of GCC/binutils"  # and of those who took its Makefile
 _OF_ROS = re.compile(r"ament_\w+|rcl(?:cpp|py|c)?(?:_\w+)?|ros(?:idl|2|bag2)_?\w*|\w+_(?:msgs|interfaces)")
+_OF_ENV = re.compile(r"\benv: [\u2018'\"]?([\w.+-]{1,60})[\u2019'\"]?: No such file or directory")
 _CROSS = re.compile(r"([a-z0-9_]+-linux-gnu\w*)-(gcc|g\+\+)")
 _OF_SETUPTOOLS = re.compile(r"\berror: command '([\w.+-]{1,60})' failed: No such file or directory")
 _NO_COMMAND = re.compile(r"\b(?:ba|da)?sh: (?:(?:line )?\d+: )?(?:hash: )?([\w.+-]{1,60}): (?:command )?not found\b")
@@ -228,7 +230,7 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return Missing("riscv64-linux-gnu-gcc", "compiler")
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
     if found is None:
-        name = next((name for name in (*_NO_COMMAND.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
+        name = next((name for name in (*_NO_COMMAND.findall(said), *_OF_ENV.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
         return Missing(name, "command") if name else None
     if found[0] == "header":  # the project's own may be missing too: only one that is known
         header = _own_header(found[1])

@@ -12,6 +12,7 @@ from candide.plugins.build_model import BuildModel, Option, Test, targets_of
 
 _OFF = {"boolean": False, "feature": "disabled"}
 _ON = {"boolean": "true", "feature": "enabled"}
+_OF_A_FEATURE = {"enabled", "disabled", "auto"}  # `auto`: off here when what the tests need is not installed
 _TESTS = {"test", "tests", "testing", "unittest", "unittests"}
 _AROUND = {"with", "build", "enable", "enabled", "unit", "make"}  # any other word is of some tests only, or of a library's
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
@@ -25,11 +26,21 @@ def tests_option(model: BuildModel, project: str, is_its_own: Callable[[str], bo
     `is_its_own`: whether the project declares an option; with CMake, those of its libraries are beside its own."""
     if any(_is_own(model, test) for test in model.tests):
         return None
-    off = [option for option in model.options if option.type in _OFF and option.value == _OFF[option.type]]
+    off = [option for option in model.options if _is_off(option) or (_kind(option) == "feature" and option.value == "auto" and not model.tests)]
     of_a_part = [option for option in off if not model.tests and _says_a_parts_tests(option)]  # as googletest's gtest_build_tests: better than none
     by_length = [*sorted(filter(lambda option: _says_tests(option, project), off), key=_length), *sorted(of_a_part, key=_length)]
     best = next((option for option in by_length if option.name == _OF_CTEST or is_its_own(option.name)), None)
-    return None if best is None else (best.name, _ON[best.type])
+    return None if best is None else (best.name, _ON[_kind(best)])
+
+
+def _kind(option: Option) -> str:
+    """Meson calls a feature a choice between its three words."""
+    return "feature" if set(option.choices) == _OF_A_FEATURE else option.type
+
+
+def _is_off(option: Option) -> bool:
+    kind = _kind(option)
+    return kind in _OFF and option.value == _OFF[kind]
 
 
 def _is_own(model: BuildModel, test: Test) -> bool:

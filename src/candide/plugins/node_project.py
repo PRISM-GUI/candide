@@ -36,6 +36,9 @@ _CHOICE = re.compile(r"\{([^{}]{1,500})\}")
 _FOR_OTHERS = {"--workspaces", "--workspace", "-ws", "-w", "-r", "--recursive", "--filter", "-F", "workspaces", "workspace"}  # of a package manager
 _RUNS_OTHERS = {"turbo", "nx", "lerna"}
 _NO_TESTS = "no test specified"  # what `npm init` writes
+_STARTS_TESTS = re.compile(r"(?:\S*/)?(?:(?:vitest|jest|mocha)(?= |$)|react-scripts test\b|(?:node|tsx) (?:.* )?--test\b)")
+_OF_ITS_TESTS = {"test", "tests", "unit", "vitest", "jest", "mocha"}
+_NOT_ALL = {"watch", "e2e", "browser", "cov", "coverage", "debug", "ui", "types", "update", "integration", "bench", "compile", "smoke"}
 _PNPM_PATTERN = re.compile(r"^\s*-\s*[\"']?(?P<pattern>[^\s\"'#]+)")
 
 
@@ -64,7 +67,16 @@ class NodeProject:
 
     @property
     def has_tests(self) -> bool:
-        return bool(self.command_of("test")) and _NO_TESTS not in self.command_of("test")
+        return bool(self.test_script)
+
+    @property
+    def test_script(self) -> str:
+        """`test`, or the one of its unit tests: when there is no `test`, as in what create-vue makes, or it starts several things at once."""
+        there = self.command_of("test") and _NO_TESTS not in self.command_of("test")
+        if there and _starts_tests(self, "test"):
+            return "test"
+        named = (name for name, _command, _line in self.scripts if _names_tests(name) and _starts_tests(self, name))
+        return min(named, key=len, default="test" if there else "")
 
     def line_of(self, name: str) -> int:
         return next((line for script, _command, line in self.scripts if script == name), 0)
@@ -94,7 +106,7 @@ def folders_up(folder: str) -> list[str]:
 
 def runs_the_tests_of_others(project: NodeProject) -> bool:
     """Whether its `test` only has other packages run theirs."""
-    program, *options = words_run(project, "test") or [""]
+    program, *options = words_run(project, project.test_script) or [""]
     return program in _RUNS_OTHERS or (program in LOCKS.values() and any(word.partition("=")[0] in _FOR_OTHERS for word in options))
 
 
@@ -197,6 +209,16 @@ def _line_of(text: str, script: str) -> int:
     start = scripts.end() if scripts else 0
     found = re.compile(rf"{re.escape(json.dumps(script, ensure_ascii=False))}\s*:").search(text, start)
     return text.count("\n", 0, found.start()) if found else 0
+
+
+def _names_tests(script: str) -> bool:
+    words = set(re.split(r"[^a-z0-9]+", script.lower()))
+    return not words.isdisjoint(_OF_ITS_TESTS) and words.isdisjoint(_NOT_ALL)
+
+
+def _starts_tests(project: NodeProject, script: str) -> bool:
+    """Whether it runs one of the programs whose tests are known one by one."""
+    return _STARTS_TESTS.match(" ".join(words_run(project, script))) is not None
 
 
 def words_run(project: NodeProject, script: str) -> list[str]:

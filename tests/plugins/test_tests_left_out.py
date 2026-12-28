@@ -49,3 +49,9 @@ def test_the_tests_of_a_library_are_not_the_projects_own():
     assert option_of(_model(off, tests=(of_library, of_project), targets=(library, own)), "demo") is None
     assert option_of(_model(off, tests=(Test("a script"),)), "demo") is None
     assert option_of(_model(off, tests=(Test("a", path="build/_deps/fmt-src/test/CMakeLists.txt"),)), "demo") == ("with_tests", "true")
+
+
+def test_an_option_left_to_what_is_there_is_offered_when_there_are_no_tests():
+    told = Option("tests", "user", "combo", "auto", ("enabled", "disabled", "auto"))  # by Meson
+    assert option_of(BuildModel(FOLDER, options=(told,)), "/p/demo") == ("tests", "enabled")
+    assert option_of(_model(("tests", "feature", "auto"), ("docs", "feature", "auto")), "/p/demo") == ("tests", "enabled")

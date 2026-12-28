@@ -259,6 +259,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - What stops a build is named in more cases: a library that the build sets up itself, and at the right line; the compiler that xv6 needs; `latexmk`; and what is of
   ROS 2 is said to be, not looked for among the packages of the system.
 - A folder that nothing builds, but whose folders below have a Makefile and sources, as a firmware beside its library, offers to open the one you choose.
+- The tests of a JavaScript project are found also when it has no script called `test`, as what Vue's own tool makes (`test:unit`), or one that starts several
+  things at once.
 - The tests of a project with vitest 1 or 2 run: they stopped at an option that only vitest 3 knows.
 - Until a C or C++ project is set up, a file whose `config.h` is not there yet shows that one error, not the twenty that come of it.
 - C and C++ files no longer keep their errors after a build that made the headers they lacked, as those of GLib.

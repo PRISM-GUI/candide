@@ -26,6 +26,7 @@ BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\
         (["*** Error: Couldn't find a riscv64 version of GCC/binutils."], Missing("riscv64-linux-gnu-gcc", "compiler"), "apt", "sudo apt install gcc-riscv64-linux-gnu"),
         (["*** Error: Couldn't find a riscv64 version of GCC/binutils."], Missing("riscv64-linux-gnu-gcc", "compiler"), "brew", "brew install riscv64-elf-gcc"),
         (["meson.build:1:0: ERROR: Unknown compiler(s): [['x86_64-linux-gnu-g++']]"], Missing("x86_64-linux-gnu-g++", "compiler"), "apt", "sudo apt install g++-x86-64-linux-gnu"),
+        (["/usr/bin/env: \u2018python\u2019: No such file or directory"], Missing("python", "command"), "apt", "sudo apt install python-is-python3"),
         (["  Failed to find the glu.h header file."], Missing("glu", "header"), "dnf", "sudo dnf install mesa-libGLU-devel"),
         (["a.c:1:10: fatal error: GL/glu.h: No such file or directory"], Missing("glu", "header"), "apt", "sudo apt install libglu1-mesa-dev"),
         (["/bin/sh: line 1: hash: latexmk: not found"], Missing("latexmk", "command"), "dnf", "sudo dnf install latexmk"),
