@@ -40,6 +40,84 @@ command = ["zig", "fmt", "--stdin"]
 The colours come from the name, when KDE's editor has a definition for it.
 The programs of your own languages start in a folder you trust only.
 
+## A build system
+
+`builds/scons.toml`, for example. A project that has one of `files` at its top is built with it:
+
+```toml
+title = "SCons"
+files = ["SConstruct"]
+unless = ["package.json"]                 # not when one of these is there too
+program = "scons"                         # on your PATH; `wrapper = "gradlew"` names one that the project brings
+install = "uv tool install scons"         # the command that gets it, or its page
+about = "Builds SCons projects"
+
+[commands]                                # what follows the program; only `build` has to be there
+build = ["-j", "{jobs}"]
+build_target = ["-j", "{jobs}", "{target}"]
+clean = ["-c"]
+test = ["test"]
+test_one = ["test", "{test}"]
+check = ["lint"]
+
+[targets]                                 # what there is to build
+command = ["--list"]                      # prints them, one match of `pattern` each
+pattern = '^(?P<name>\S+)'
+names = ["all"]                           # and those known without asking
+runs = ["run", "{target}"]                # puts them in Run Target
+
+[tests]                                   # what a run of the tests printed or wrote
+pattern = '^(?P<result>ok|FAILED|skipped) (?P<name>.+)$'
+passed = ["ok"]
+skipped = ["skipped"]
+junit = ["build/test-results/**/*.xml"]
+
+[problems]                                # the lines of GCC, clang and the like are read without it
+patterns = ['^(?P<file>[^:]+):(?P<line>\d+): (?P<severity>error|warning): (?P<message>.+)$']
+
+[environment]
+SCONSFLAGS = "--no-progress"
+```
+
+Everything but `title`, `files`, `program` and `build` may be left out: the menus and the panels show what the file gives.
+The build then has what the others have: errors in Problems, the Tests panel, its times in Trends, the same commands for the agents.
+Nothing runs in a folder you do not trust.
+
+## A version control
+
+`versions/mercurial.toml`, for example. A project that has `folder` at its top, or above it, gets a panel with its changes, the message
+of the commit, the difference of each file and the history. Git keeps its own panel, and comes first where both are at the same place.
+
+```toml
+title = "Mercurial"
+folder = ".hg"
+program = "hg"
+install = "https://www.mercurial-scm.org/downloads"
+environment = { HGPLAIN = "1" }
+
+[changes]                                 # the files that differ from the last commit
+command = ["status", "-0", "."]
+separator = "\u0000"                      # between two of them; a new line when it is not said
+pattern = '(?P<letter>[MAR!?]) (?P<path>.+)'
+letters = { "R" = "D" }                   # to Candide's: M changed, A added, D deleted, ? not followed, ! missing
+
+[history]                                 # one commit a line; `author` and `date` may be left out
+command = ["log", "-l", "{count}", "-T", '{node|short}\t{author|person}\t{date|isodate}\t{desc|firstline}\n']
+pattern = '^(?P<commit>\S+)\t(?P<author>[^\t]*)\t(?P<date>[^\t]*)\t(?P<subject>.*)$'
+
+[commands]                                # only `text` has to be there
+text = ["cat", "-r", ".", "--", "{path}"]                   # prints the file as it was committed
+commit = ["commit", "-m", "{message}", "--", "{paths}"]     # "{paths}" becomes one word for each file
+add = ["add", "--", "{path}"]
+discard = ["revert", "--no-backup", "--", "{path}"]
+show = ["log", "-p", "--git", "-r", "{commit}"]
+branch = ["branch"]
+update = ["pull", "-u"]
+send = ["push"]
+```
+
+The program must be able to print a file as it was committed: the bars beside the text and the differences are made from it.
+
 ## An agent
 
 Any program that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can be one. `agents/mine.toml`:
