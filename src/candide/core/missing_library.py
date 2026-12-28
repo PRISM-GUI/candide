@@ -346,6 +346,10 @@ def _known(name: str) -> bool:
     return _ALSO.get(name.lower(), name.lower()) in _PACKAGES
 
 
+def is_an_autotool(program: str) -> bool:
+    return _AUTOTOOLS.fullmatch(program) is not None
+
+
 def command_for(library: Missing, manager: str | None) -> str | None:
     """None when its package is not known."""
     name = library.name.lower()

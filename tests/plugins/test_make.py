@@ -190,6 +190,12 @@ def test_a_project_with_a_configure_runs_it_first(opened, tmp_path, more):
     assert until(lambda: any(target.name == "app" for target in core.commands.run("make.model").targets))
 
 
+@needs_make
+def test_the_configure_of_nginx_is_in_a_folder_and_runs_from_the_one_above(opened, tmp_path):
+    core = opened(write(tmp_path, {"auto/configure": "echo 'app: a.c ; gcc -o app a.c' > Makefile\n", "a.c": "int main(void) { return 0; }\n"}))
+    assert build_system(core) == "make" and core.commands.run("make.build").exit_code == 0 and (tmp_path / "app").is_file()
+
+
 READS = "include config.mak\nall: ; @echo built $(WHAT)\n"
 SAYS = "-include config.mak\nifeq ($(WHAT),)\nall: ; @echo Please set WHAT in config.mak before running make.; exit 1\nelse\nall: ; @echo built $(WHAT)\nendif\n"
 

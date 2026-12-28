@@ -35,8 +35,8 @@ from candide.plugins.toolchain import ToolchainPlugin, ToolError
 
 _LOGGER = logging.getLogger(__name__)
 FILES = ("GNUmakefile", "makefile", "Makefile")  # the first there is, as make looks for them
-CONFIGURE = "configure"
-_CONFIGURED_BY = ("configure.ac", "configure.in", CONFIGURE)
+CONFIGURE, _OF_NGINX = "configure", "auto/configure"  # each is run from the project's folder
+_CONFIGURED_BY = ("configure.ac", "configure.in", CONFIGURE, _OF_NGINX)
 _MAKERS = ("autogen.sh", "bootstrap", "bootstrap.sh", "buildconf")  # what writes `configure` in a clone, when the project has its own way
 _BUILT_BY_OTHERS = (
     "meson.build", "CMakeLists.txt", "Cargo.toml", "go.mod", "go.work", "package.json", "pyproject.toml", "setup.py", "sketch.yaml", "platformio.ini", "fpga.toml",
@@ -60,9 +60,14 @@ def makefile_of(root: pathlib.Path) -> str:
     return "" if there == [FILES[0]] and (root / _CONFIGURED_BY[0]).is_file() else next(iter(there), "")
 
 
+def _configure_of(root: pathlib.Path) -> str:
+    """"" when there is none yet."""
+    return next((name for name in (CONFIGURE, _OF_NGINX) if (root / name).is_file()), "")
+
+
 def waits_for_configure(root: pathlib.Path, lines: Iterable[str]) -> bool:
     """Whether make failed with these `lines` because the project's `configure` was not run."""
-    if not (root / CONFIGURE).is_file():
+    if not _configure_of(root):
         return False
     found = (match[1] or match[2] or match[3] for line in lines if (match := _READ_NOT_FOUND.search(line[:500])))
     return any(_IS_CONFIGURED.search(path) and not is_network_path(path) and not (root / path).exists() for path in found)
@@ -348,7 +353,7 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
         self._check_trusted()
         if not self._has_configure:
             raise ToolError("this project has no configure")
-        if not (self._root / CONFIGURE).is_file():
+        if not _configure_of(self._root):
             own = next((name for name in _MAKERS if (self._root / name).is_file()), None)
             argv = ["sh", f"./{own}"] if own else [programs.find("autoreconf", outside=[self._root]) or "autoreconf", "-i"]
             with self._making:
@@ -356,7 +361,7 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
             if made.exit_code != 0 or made.cancelled:
                 return made
         with self._making:
-            result = self._plain_run(["sh", f"./{CONFIGURE}"], {})[0]  # by its whole path, it would think that it builds elsewhere than in its sources
+            result = self._plain_run(["sh", f"./{_configure_of(self._root) or CONFIGURE}"], {})[0]  # by its whole path, it would think that it builds elsewhere than in its sources
             if result.exit_code == 0:
                 self._ask_make()
         self._core.post(self._tell)

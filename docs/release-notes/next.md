@@ -272,7 +272,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - The tests of a project with vitest 1 or 2 run: they stopped at an option that only vitest 3 knows.
 - Until a C or C++ project is set up, a file whose `config.h` is not there yet shows that one error, not the twenty that come of it.
 - C and C++ files no longer keep their errors after a build that made the headers they lacked, as those of GLib.
-- "Build" runs `configure` first also in projects that use gnulib, as crun, and in those whose Makefile only reads what it writes, as FFmpeg. A Python project with a `package.json` for a formatter alone is no longer
+- "Build" runs `configure` first also in projects that use gnulib, as crun, in those whose Makefile only reads what it writes, as FFmpeg, and in nginx, which has it in a folder. A Python project with a `package.json` for a formatter alone is no longer
   taken for a Node project.
 - A folder that holds PlatformIO projects, and is none itself, says so in one line and opens the one you choose in its own window.
 - A project that uses ty is not judged by another type checker.

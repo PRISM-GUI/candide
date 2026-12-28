@@ -116,6 +116,15 @@ def test_a_tool_that_is_not_installed_is_named_beside_the_offer(window):  # noqa
         assert window.fl_build_text.value == said
 
 
+def test_the_autotools_are_offered_as_a_command(window, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("candide.ui.failures.package_manager", lambda: "apt")
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "autoreconf -i", "build", "error", "autoreconf is not installed: File > Set Up Tools says how to get it")
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == "autoreconf is not installed: sudo apt install autoconf automake libtool"
+        assert window.fl_build_lacks.value == prism.has_terminal
+
+
 def test_the_library_that_a_build_lacks_is_offered_as_a_command_to_read(window, monkeypatch):  # noqa: F811
     from candide.ui import failures
 

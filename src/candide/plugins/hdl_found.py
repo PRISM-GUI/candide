@@ -21,7 +21,7 @@ _VHDL_UNIT = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _VERILOG_UNIT = re.compile(
-    r"^[ \t]*(?:module\s+(?:automatic\s+)?(?P<name>\w+)|(?P<package>package)\s+(?P<package_name>\w+)\s*;|interface\s+(?P<interface>\w+))", re.MULTILINE
+    r"^[ \t]*(?:module\s+(?:automatic\s+)?(?P<name>\w+)|(?P<package>package)\s+(?P<package_name>\w+)\s*;|interface\s+(?P<interface>\w+)\s*(?:[;(#]|import\b))", re.MULTILINE
 )
 _VERILOG_PORTS = re.compile(r"\s*(?:import\b[^;]*;\s*)*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?\(\s*[^\s)]")
 _VHDL_PORTS = re.compile(r"\bport\s*\(", re.IGNORECASE)

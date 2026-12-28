@@ -16,7 +16,7 @@ from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import SET_UP
 from candide.core.files import read_regular
-from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, header_of_a_library, missing_library, named_in, placed_in
+from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, header_of_a_library, is_an_autotool, missing_library, named_in, placed_in
 from candide.core.packages_named import modules_not_found
 from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
@@ -165,10 +165,19 @@ class FailureSide:
         what = what_failed(channel, start.title)
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
-            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or self._why(panel, channel, start.title, lines) or self._said(what, lines)
+            getattr(self.w, f"fl_{panel}_text").value = self._no_tool(channel, lines) or self._why(panel, channel, start.title, lines) or self._said(what, lines)
             getattr(self.w, f"fl_{panel}").value = failed
         if _PANELS[channel] == "run":
             self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug and not self._starts_it
+
+    def _no_tool(self, channel: str, lines: list[str]) -> str:
+        """Candide found no program to start. The autotools come from the package manager alone; others, as cargo, in several ways: Set Up Tools tells them."""
+        if (said := _missing_tool(lines)) and channel == "build":
+            tool = Missing(said.removesuffix(NOT_INSTALLED), "program")
+            self._gets = (is_an_autotool(tool.name) and command_for(tool, package_manager())) or ""
+            self.w.fl_build_lacks.value = bool(self._gets) and prism.has_terminal
+            return f"{tool.name} is not installed: {self._gets}" if self._gets else said
+        return said
 
     def _why(self, panel: str, channel: str, command: str, lines: list[str]) -> str:
         if channel == "build":

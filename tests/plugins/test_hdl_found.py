@@ -66,6 +66,8 @@ def test_names_that_glob_would_read_are_kept():
     ({"a.v": DIVIDER}, True),
     ({"a.vhd": VHDL["board.vhd"]}, True),
     ({"proof.v": "Theorem x : forall n, n = n.\nProof. auto. Qed.\n"}, False),  # Coq has the same ending
+    ({"bus.sv": "interface bus #(parameter W = 8) (input clk);\nendinterface\n"}, True),
+    ({"svelte.sv": "<script lang=\"ts\">\n  interface Props {\n    title: string\n  }\n</script>\n"}, False),  # Vim's test of its syntax
     ({"a.py": "x = 1\n"}, False),
     ({f"m{i}.v": DIVIDER for i in range(MOST_FOUND + 1)}, False),
 ])  # fmt: skip
