@@ -19,6 +19,12 @@ from candide.core.python_needs import included
 from candide.core.python_packages import canonical, name_in, needs_named, requirement
 
 NO_MODULE = "ModuleNotFoundError"
+_NO_FIXTURE = re.compile(r"fixture '(\w{1,40})' not found")
+# The plugin of pytest that gives a fixture no test finds without it.
+PLUGINS = {
+    "mocker": "pytest_mock", "httpx_mock": "pytest_httpx", "requests_mock": "requests_mock", "benchmark": "pytest_benchmark", "httpserver": "pytest_httpserver",
+    "qtbot": "pytest_qt", "data_regression": "pytest_regressions", "aiohttp_client": "pytest_aiohttp", "respx_mock": "respx", "freezer": "pytest_freezer",
+}
 _RPM_SHIM = "Failed to import system RPM module"  # the `rpm` of PyPI, which only leads to that of the system
 _NOT_FOUND = re.compile(r"No module named '([^'\n]{1,200})'")
 _NOT_RUN = re.compile(r"^\S[^\n]*: No module named ([A-Za-z_]\w{0,99})$")
@@ -34,7 +40,7 @@ _LINKS = re.compile(r"dependency[-_]links|easy_install|find[-_]links|index[-_]ur
 _PYPI = ("https://pypi.org/simple", "https://pypi.python.org/simple")
 _SHORT_FOR_IT = re.compile(r"(?<!\S)[\"']?-[A-Za-z]*[if]")  # of "pip install"
 _CI = (".github/workflows/*.yml", ".github/workflows/*.yaml", ".gitlab-ci.yml")
-_REQUIREMENTS = ("*requirements*.txt", "*requirements*.in", "requirements/*", "constraints*.txt")
+_REQUIREMENTS = ("*requirements*.txt", "*requirements*.in", "requirements/*", "test/requirements*.txt", "tests/requirements*.txt", "constraints*.txt")
 _MOST_FILES, _MOST_BYTES, _MOST_COMMANDS = 50, 500_000, 200  # read while the window waits
 _MOST_TOGETHER = 15  # of an extra: a longer one brings much that is not needed
 _CALLED = {  # those whose package has another name
@@ -74,6 +80,7 @@ def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tup
 
 def _lacking_in(output: str) -> Iterator[str]:
     yield from _NOT_FOUND.findall(output)
+    yield from (PLUGINS[name] for name in _NO_FIXTURE.findall(output) if name in PLUGINS)
     if _RPM_SHIM in output:
         yield "rpm"
     for modules in _MESON_LACKS.findall(output):

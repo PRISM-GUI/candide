@@ -68,6 +68,17 @@ def test_the_files_of_a_requirements_folder_can_be_chosen(tmp_path):
     assert creation(tmp_path, found, uv="uv", with_=("requirements/local.txt",))[-1][-2:] == ["-r", "requirements/local.txt"]
 
 
+def test_what_the_tests_need_may_be_beside_them(tmp_path):
+    """As in ansible-runner; alone, as in many a project in C, it makes no project in Python."""
+    (tmp_path / "test").mkdir()
+    for name in ("requirements.txt", "requirements-dev.txt", "requirements-docs.txt", "data.txt"):
+        (tmp_path / "test" / name).touch()
+    assert read_project(tmp_path) is None
+    found = _project(tmp_path, '[project]\nname = "a"\nversion = "1"\n')
+    assert found.choices == ("test/requirements-dev.txt", "test/requirements-docs.txt", "test/requirements.txt")
+    assert found.suggested == ("test/requirements-dev.txt", "test/requirements.txt")
+
+
 def test_extras_and_groups_are_read_and_no_name_can_be_an_option(tmp_path):
     found = _project(tmp_path, PACKAGE)
     assert found.choices == ("dev", "docs", "test") and found.suggested == ("dev", "test")

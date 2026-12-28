@@ -39,6 +39,7 @@ def test_the_modules_that_tests_did_not_find():
     assert modules_not_found(said, {"demo._core"}) == ("ddt", "demo._core")
     assert modules_not_found(["meson.build:4:16: ERROR: python3 is missing modules: PySide2, numpy"]) == ("PySide2", "numpy")
     assert modules_not_found(["ImportError: Failed to import system RPM module. Make sure RPM Python bindings are installed on your system."]) == ("rpm",)
+    assert modules_not_found(["fixture 'mocker' not found", "fixture 'my_own' not found"]) == ("pytest_mock",)
 
 
 def test_a_module_is_installed_as_the_project_names_its_package(tmp_path):

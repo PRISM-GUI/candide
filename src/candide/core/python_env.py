@@ -37,6 +37,7 @@ _CONDAS = re.compile(r"^[ \t]*-[ \t]*[\"']?python[ \t]*={1,2}[ \t]*3\.(\d{1,2})(
 _MOST_CONDA = 100_000
 _MOST_RUNTIME, _OLDEST = 1000, 8  # uv has none older than 3.8
 _REQUIREMENTS = "requirements"  # the folder many a web site has them in
+_OF_TESTS = ("test/", "tests/")  # and those where some keep what their tests need
 # Building one of these compiles the project's C, C++ or Rust: not done without being asked.
 _COMPILES = ("mesonpy", "scikit_build_core", "maturin", "setuptools_rust", "sipbuild", "pybind11")
 _REBUILDS = "mesonpy"
@@ -77,8 +78,8 @@ class PythonProject:
     @property
     def suggested(self) -> tuple[str, ...]:
         def for_work(name: str) -> bool:
-            stem = name.removesuffix(".txt").removeprefix(_REQUIREMENTS).removesuffix(_REQUIREMENTS).strip("-_./")
-            return stem.lower() in _FOR_WORK or name == "requirements.txt"
+            stem = name.removesuffix(".txt").replace(f"/{_REQUIREMENTS}-", "/").removeprefix(_REQUIREMENTS).removesuffix(_REQUIREMENTS).strip("-_./")
+            return stem.lower() in _FOR_WORK or name == "requirements.txt" or (name.startswith(_OF_TESTS) and stem.partition("/")[2].lower() in _FOR_WORK)
 
         named = set(filter(for_work, self.choices))
         if self.declared and named.difference(self.files):  # its pyproject.toml has them already
@@ -89,7 +90,7 @@ class PythonProject:
 
 def read_project(root: pathlib.Path) -> PythonProject | None:
     """None for a folder that is not a Python project: a pyproject.toml that only configures tools makes none."""
-    return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"), *(_written_at(root / name) for name in ("setup.py", "setup.cfg", "requirements.txt", _REQUIREMENTS)))
+    return _read_project(root, _written_at(root), _written_at(root / "pyproject.toml"), *(_written_at(root / name) for name in ("setup.py", "setup.cfg", "requirements.txt", _REQUIREMENTS, "test", "tests")))
 
 
 def python_named(root: pathlib.Path) -> str:
@@ -138,7 +139,7 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
     table, setup = said.get("project"), (root / "setup.py").is_file()
     files = _requirements_files(root)
     workspace = python_workspace.is_workspace(said)
-    if not isinstance(table, dict) and not setup and not files and not workspace:
+    if not isinstance(table, dict) and not setup and all(name.startswith(_OF_TESTS) for name in files) and not workspace:
         return None
     declared = isinstance(table, dict)
     by_uv = (declared or workspace) and (root / "uv.lock").is_file()
@@ -165,7 +166,9 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
 
 
 def _requirements_files(root: pathlib.Path) -> tuple[str, ...]:
-    beside = {*root.glob("requirements*.txt"), *root.glob("*[-_]requirements.txt"), *([] if (root / _REQUIREMENTS).is_symlink() else (root / _REQUIREMENTS).glob("*.txt"))}
+    inside = {_REQUIREMENTS: "*.txt", "test": "requirements*.txt", "tests": "requirements*.txt"}
+    beside = {*root.glob("requirements*.txt"), *root.glob("*[-_]requirements.txt")}
+    beside.update(path for folder, pattern in inside.items() if not (root / folder).is_symlink() for path in (root / folder).glob(pattern))
     return tuple(sorted(path.relative_to(root).as_posix() for path in beside if path.is_file() and _NAME.fullmatch(path.name)))
 
 

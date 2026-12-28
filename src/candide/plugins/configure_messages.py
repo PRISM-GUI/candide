@@ -16,6 +16,8 @@ from candide.plugins.compiler_output import resolve, shown
 
 SOURCE = "configure"
 _MESON = re.compile(r"(?P<file>(?:[A-Za-z]:)?[^:]*meson(?:\.build|\.options|_options\.txt)):(?P<line>\d+):(?P<column>\d+): ERROR: (?P<said>.+)")
+_TRACEBACK = "Traceback (most recent call last)"
+_PYTHONS_ERROR = re.compile(r"(?<!\S)(?:\w+\.)*\w*(?:Error|Exception): (?=\S)")
 _CMAKE = re.compile(r"CMake Error at (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+)(?: \((?P<command>[^)]*)\))?:$")
 _CALLED = re.compile(r"  (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+) \((?P<command>[^)]*)\)$")
 _GOES_ON = re.compile(r"[a-z]|/|[A-Z]:[/\\]")  # a sentence, or the path that CMake sets apart in the middle of one
@@ -89,6 +91,14 @@ def _last_printed(lines: list[str]) -> str:
     return list(said)[-1:][0].strip()
 
 
+def _error_of(traceback: str) -> str:
+    """The error alone of a program in Python that CMake ran, whose lines it puts in one paragraph."""
+    if not traceback.startswith(_TRACEBACK):
+        return traceback
+    found = list(_PYTHONS_ERROR.finditer(traceback))
+    return traceback[found[-1].start():] if found else traceback
+
+
 def first_reason(lines: Iterable[str]) -> str:
     """Why it stopped, in the words of Meson or CMake; "" when they do not say."""
     plain = [strip_ansi(line) for line in lines]
@@ -98,7 +108,7 @@ def first_reason(lines: Iterable[str]) -> str:
                 return f"a command of {pathlib.PurePath(match['file']).name} failed: {said}"
             return match["said"].removeprefix("Problem encountered: ")
         if _CMAKE.match(line):
-            return _paragraphs(plain[at + 1:])[0]
+            return _error_of(_paragraphs(plain[at + 1:])[0])
         if line.startswith(_PLACELESS):
             return line.removeprefix(_PLACELESS)
     return ""
@@ -124,7 +134,7 @@ def _of_cmake(lines: list[str], root: pathlib.Path, source: pathlib.Path) -> Ite
         own = [(path, int(each["line"]), each["command"] or "") for each in places if (path := _own(each["file"], source, root)) is not None]
         if own:
             path, number, _command = _asked_at(own)
-            yield _error(path, number, 0, said)
+            yield _error(path, number, 0, _error_of(said))
 
 
 def _asked_at(places: list[tuple[str, int, str]]) -> tuple[str, int, str]:
@@ -142,7 +152,7 @@ def _paragraphs(lines: list[str]) -> tuple[str, list[str]]:
     texts = [" ".join(map(str.strip, group)) for filled, group in itertools.groupby(body[:calls], lambda line: bool(line.strip())) if filled]
     said = texts[0] if texts else ""
     for before, text in itertools.pairwise(texts):
-        if not before.endswith(":") and not _GOES_ON.match(text):
+        if not before.endswith(":") and not _GOES_ON.match(text) and not said.startswith(_TRACEBACK):
             break
         said += f" {text}"
         if text.endswith(_HINTS):

@@ -63,6 +63,19 @@ def test_a_library_that_zephyr_can_use_too_is_built_from_its_top(tmp_path):
     assert _sources(tmp_path, {"zephyr/module.yml": "", "CMakeLists.txt": CMAKE, "cmake/consumer/CMakeLists.txt": CMAKE}) == (".",)
 
 
+@pytest.mark.parametrize(("makefile", "sources"), [
+    ("# make release\n.PHONY: release\nrelease:\n\t./debian/release.sh repo\n", ("src",)),
+    ("app: main.o\n", ()),
+    ("all:\n\t$(CC) $(FILES)\n", ()),
+    ("all:\n\tg++ -o app $(FILES)\n", ()),
+    ("include rules\n", ()),
+    ("all:\n\tcd src && cmake .\n", ()),
+])  # fmt: skip
+def test_a_makefile_that_only_runs_scripts_does_not_say_how_it_is_built(tmp_path, makefile, sources):
+    """As that of Raspberry Pi's imager, which packs its releases."""
+    assert _sources(tmp_path, {"Makefile": makefile, "src/CMakeLists.txt": CMAKE, "src/a.c": ""}) == sources
+
+
 def test_the_application_of_a_zephyr_module(tmp_path):
     files = {"zephyr/module.yml": "build:\n  cmake: .\n", "CMakeLists.txt": "add_subdirectory(drivers)\n", "drivers/CMakeLists.txt": "zephyr_library()\n"}
     for name, text in (files | {"app/CMakeLists.txt": "project(app)\n", "tests/one/CMakeLists.txt": "project(trial)\n"}).items():

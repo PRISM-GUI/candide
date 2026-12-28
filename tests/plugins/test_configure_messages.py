@@ -196,6 +196,11 @@ def test_a_mistake_in_the_overlay_of_the_devicetree_is_said_at_its_line(tmp_path
     assert says_where(["devicetree error: x"])
 
 
+def test_the_error_of_a_program_in_python_is_said_without_its_traceback():
+    lines = ["CMake Error at /idf/tools/cmake/build.cmake:3 (message):", "  Traceback (most recent call last):", "", '    File "/idf/a.py", line 3, in <module>', "", "  idf.errors.FatalError: no component: x", "", "Call Stack (most recent call first):"]
+    assert first_reason(lines) == "idf.errors.FatalError: no component: x"
+
+
 @pytest.mark.parametrize(
     ("lines", "reason"),
     [

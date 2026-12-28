@@ -18,7 +18,7 @@ from candide.core import system_python
 from candide.core.gone_modules import Gone, gone_module, gone_name
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
 from candide.core.imports_read import imported, text_of
-from candide.core.packages_named import builders_with, modules_not_found, packages_for, with_its_extra
+from candide.core.packages_named import PLUGINS, builders_with, modules_not_found, packages_for, with_its_extra
 from candide.core.python_env import FOLDER, PythonProject, installation, is_of, python_named, sees_the_system, takes, uv_program, version_of
 from candide.core.python_needs import read_note
 from candide.core.python_packages import absent, has, lacking_builders, name_in
@@ -41,6 +41,7 @@ _OUTDATED = "python.dependencies"
 _ITSELF = "python.itself"
 _RUST = "python.rust_module"
 _LACKING = "python.lacks"
+_MAY_BE_THERE = frozenset(("rpm", *PLUGINS.values()))
 _SYSTEM = "python.system_python"  # the environment made with the Python of the system, which sees its packages
 _SYSTEM_PACKAGES = "python.system_packages"  # the package of the system that brings a module
 _TO_THE_ENVIRONMENT = {"cmake": "cmake.use_environment", "meson": "meson.reconfigure"}  # the command that takes the project's Python
@@ -248,9 +249,9 @@ class PythonSide:
             self._offer_system_packages(who_needs, modules)
 
     def _to_install(self, project: PythonProject, modules: tuple[str, ...]) -> dict[str, str]:
-        """But for the `rpm` of PyPI that is there, which only leads to that of the system."""
+        """But for what is there and does not help: the `rpm` of PyPI, which only leads to that of the system, or a plugin of pytest that is turned off."""
         found = packages_for(self._envs.root, self._envs.folder, project, modules)
-        return {module: package for module, package in found.items() if module != "rpm" or not has(folder_of(self._envs.current.python), package)}
+        return {module: package for module, package in found.items() if module not in _MAY_BE_THERE or not has(folder_of(self._envs.current.python), package)}
 
     def _offer_older(self, who_needs: str, gone: Gone, then: Callable[[], object] | None) -> None:
         text = f"{who_needs} {gone.name}, which Python no longer has since {gone.since}: Candide can make the environment with {gone.last}."

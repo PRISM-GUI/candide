@@ -7,6 +7,7 @@ import logging
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import threading
 from collections import Counter
@@ -261,21 +262,23 @@ class CMakePlugin(SetUpPlugin):
         if folder == self._root.resolve() or not folder.is_relative_to(self._root.resolve()):
             raise ValueError("a build folder goes in a folder of its own in the project")
         kind = _BUILD_TYPES.get(buildtype, buildtype)
-        argv = [program("cmake"), "-S", source, "-B", name, *ninja(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+        home = self._root / source  # what the project runs while it is set up runs where CMake does, and Python finds modules there
+        argv = [program("cmake"), "-S", TOP, "-B", name if source == TOP else pathlib.Path(os.path.relpath(self._root / name, home)).as_posix(), *ninja(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
         argv += [f"-DCMAKE_BUILD_TYPE={kind}"] if kind else []
         argv += [f"-DCMAKE_TOOLCHAIN_FILE={path if source == TOP else self._root / path}" for path in (cross_files or [])[:1]]
         argv += self._environment_s_python(folder)
-        argv += of_scikit_build(self._root / source, self._core.runner.read_text(self._root / source / _FILE) or "")
+        argv += of_scikit_build(home, self._core.runner.read_text(self._root / source / _FILE) or "")
         argv += [f"-D{option}" for option in options or []]
         self._ask(folder)
         needs = self._core.environment_of_source(source)
-        finished = self._jobs.run(name, argv, self._root, cancellable=False, env=needs)
+        said = "" if source == TOP else f"cd {shlex.quote(source)} && "
+        finished = self._jobs.run(name, argv, home, cancellable=False, env=needs, title=said + " ".join(argv))
         if _refuses_the_project(finished):
-            finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], self._root, cancellable=False, env=needs)
+            finished = self._jobs.run(name, argv := [*argv, _OLD_PROJECT], home, cancellable=False, env=needs, title=said + " ".join(argv))
         self._say_configured(folder, finished, source)
         if finished.exit_code == 0:
             self.select(name)
-        return result_of(finished, command=" ".join(argv))
+        return result_of(finished, command=said + " ".join(argv))
 
     def reconfigure(self) -> RunResult:
         """Run CMake again on the active folder (after a CMakeLists.txt change)."""
@@ -365,9 +368,10 @@ class CMakePlugin(SetUpPlugin):
         if folder is not None:
             self._ask(folder.path)
         refused = []
-        result = self._on_active(argv_of, False, lambda _folder, finished: refused.append(_refuses_the_project(finished)) or result_of(finished))
+        home = self._root / ((folder and self._build.made_from(folder.path)) or TOP)
+        result = self._on_active(argv_of, False, lambda _folder, finished: refused.append(_refuses_the_project(finished)) or result_of(finished), cwd=home)
         if any(refused):
-            result = self._on_active(lambda path: [(argv := argv_of(path))[0], _OLD_PROJECT, *argv[1:]], False)
+            result = self._on_active(lambda path: [(argv := argv_of(path))[0], _OLD_PROJECT, *argv[1:]], False, cwd=home)
         if folder is not None:
             self._list_tests(folder.path)
             self._publish(folder.path)

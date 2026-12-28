@@ -18,6 +18,9 @@ PROJECT_FILES = (
     "meson.build", "CMakeLists.txt", "Cargo.toml", "go.mod", "go.work", "package.json", "pyproject.toml", "setup.py", "sketch.yaml", "platformio.ini",
     "fpga.toml", "Makefile", "makefile", "GNUmakefile", "configure",
 )
+_MAKEFILES = ("Makefile", "makefile", "GNUmakefile")
+_COMPILES = re.compile(r"\$[({](?:CC|CXX|LD|AR|MAKE|CROSS_COMPILE)[)}]|\.(?:o|c|cc|cpp|cxx|ino|mk)\b|\b(?:g?cc|clang|c?make)\b|\w\+\+|^-?include\b", re.MULTILINE)
+_COMMENT = re.compile(r"#.*")
 TOP = "."
 _HARDWARE = (".v", ".sv", ".vhd", ".vhdl")  # a design; what is below simulates it
 _IS_A_PROJECT = re.compile(r"^[ \t]*project[ \t]*\(", re.MULTILINE | re.IGNORECASE)
@@ -37,9 +40,14 @@ def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[s
     part = is_a_part_of_esp_idf(root, file)
     if (root / file).is_file() and not part:
         return (TOP,)
-    if any((root / other).is_file() for other in PROJECT_FILES if not (part and other == file)) or any(path.endswith((*_HARDWARE, ".ino")) for path in files):
+    if any((root / other).is_file() and not _only_runs_scripts(root, other) for other in PROJECT_FILES if not (part and other == file)) or any(path.endswith((*_HARDWARE, ".ino")) for path in files):
         return ()
     return _projects_below(root, files, file)
+
+
+def _only_runs_scripts(root: pathlib.Path, file: str) -> bool:
+    """A Makefile that compiles nothing, as one that packs a release: what is below says how the project is built."""
+    return file in _MAKEFILES and (text := project_text(root, {}, file)) is not None and _COMPILES.search(_COMMENT.sub("", text)) is None and "\n\t" in text
 
 
 def _is_a_module_of_zephyr(root: pathlib.Path, file: str) -> bool:

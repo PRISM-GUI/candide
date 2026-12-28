@@ -602,3 +602,23 @@ def test_a_test_runs_again_until_it_fails(opened, project):
     result = run("cmake.test", names=["flaky"], repeat=50)
     assert (result.runs, result.failed_tests, (project / "n.txt").read_text()) == (4, ("flaky",), "4")
     assert (result := run("cmake.test", names=["flaky"], repeat=3)).runs == 3 and result.exit_code == 0
+
+
+def test_a_project_below_is_set_up_from_its_own_folder(tmp_path):
+    """As ESP-IDF's, whose component manager is a module of Python: a folder `json` at the top was taken for Python's."""
+    (tmp_path / "json").mkdir()
+    (tmp_path / "json" / "__init__.py").touch()
+    below = tmp_path / "catch2/host_test"
+    below.mkdir(parents=True)
+    asks = 'import json; json.dumps(1)'
+    (below / "CMakeLists.txt").write_text(f'cmake_minimum_required(VERSION 3.20)\nproject(a NONE)\nexecute_process(COMMAND "{pathlib.Path(sys.executable).as_posix()}" -c "{asks}" RESULT_VARIABLE r)\nif(r)\n  message(FATAL_ERROR "no json")\nendif()\n')
+    core = open_workspace(tmp_path)
+    try:
+        done = core.commands.run("cmake.setup", name="catch2/host_test/build-debug")
+        assert done.exit_code == 0 and done.command.startswith("cd catch2/host_test && ") and " -S . -B build-debug " in done.command
+        assert (below / "build-debug/CMakeCache.txt").is_file() and core.workspace.active_build.name == "catch2/host_test/build-debug"
+        assert core.commands.run("cmake.reconfigure").exit_code == 0
+        outside = core.commands.run("cmake.setup", name="build-other")
+        assert outside.exit_code == 0 and (tmp_path / "build-other/CMakeCache.txt").is_file()
+    finally:
+        core.close()
