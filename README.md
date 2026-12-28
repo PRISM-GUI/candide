@@ -20,30 +20,37 @@ each change. ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/
 **The usual work.**
 
 - **Languages:** Python, C, C++, Rust, Fortran, JavaScript, TypeScript and Go, from the language server to the debugger;
-  Bash, LaTeX, YAML, TOML, JSON and CMake with less.
+  LaTeX, HTML, CSS, QML, Bash, Dockerfiles, VHDL, Verilog and a dozen more with less.
   ([which tools](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/languages.md))
-- **Builds and tests:** Meson, CMake, Makefiles, Cargo, Go, npm and pytest, with their errors on the lines, coverage, profiles, and
-  charts of how builds and tests change over time.
-  ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/tests-and-runs.md))
+- **Builds and tests:** Meson, CMake, Makefiles, Cargo, Go, npm, uv and pytest, with their errors on the lines. When something
+  lacks (a library, a compiler, a Python environment), Candide says what and offers to get it. ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/building.md))
+- **What went wrong, and where the time goes:** a debugger for each language, memory errors, coverage, profiles, the commit that broke a
+  test, and charts of how builds and tests change over the weeks. ([debugging](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/debugging.md),
+  [tests and profiles](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/tests-and-runs.md))
 - **Git and GitHub:** parts of a file staged, conflicts, history, issues, pull requests and their review, CI runs.
   ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/github.md))
 - **Your habits:** the keys of VS Code or JetBrains, or your own Neovim editing the text.
   ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/settings.md))
 
 **Seeing the code.** Who calls what, which folder uses which, the assembly of a function beside its source, Mermaid diagrams
-whose boxes open the code. ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/features.md#exploring-code))
+whose boxes open the code. ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/exploring.md))
 
-**Science.** Jupyter notebooks are edited in place. CDF, HDF5, NetCDF, FITS, CSV and Parquet files open as tables and plots.
-([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/features.md#pictures-and-data-files))
+**Science.** Jupyter notebooks are edited in place, and a Python script runs part by part. CDF, HDF5, NetCDF, FITS, CSV and Parquet files
+open as tables and plots, a paper in LaTeX beside its PDF.
+([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/data-and-notebooks.md))
 
 ![A CDF file of the MMS mission: a spectrogram, a density and a velocity over the same time, above the list of the variables](https://raw.githubusercontent.com/PRISM-GUI/candide/main/docs/pictures/data.png)
 
-**Hardware.** FPGA designs in VHDL, Verilog, Amaranth or Migen: simulate, read the waves, see the block diagram, load the
-board. Firmware for STM32, ESP32, Raspberry Pi Pico and Arduino: build, load, read the serial port, debug.
-([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/boards.md))
+**Hardware.** Firmware for STM32, ESP32, Raspberry Pi Pico and Arduino: build, load, read the serial port, debug, whether the project is
+of CMake, PlatformIO, Zephyr, STM32CubeIDE or Keil; MicroPython runs on the board from the editor.
+([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/microcontrollers.md))
+FPGA designs in VHDL, Verilog, Amaranth or Migen: simulate, read the waves, see the block diagram, load the board.
+([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/fpga.md))
 
-[What Candide does](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/features.md) goes through all of it, with
-the keys.
+**Yours to extend.** A language, a board, a build system, a version control or an agent is a small TOML file in your settings folder. What
+needs more is one Python file. ([how](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/extending.md))
+
+[What Candide does](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/features.md) goes through all of it in a page.
 
 ## Install
 
