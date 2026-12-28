@@ -11,6 +11,7 @@ import pytest
 
 from candide.core import serial_port, tools
 from candide.core.board import Board as ProjectsBoard
+from candide.core.board_names import stubs_folder
 from candide.core.setup import OwnCommand
 from candide.plugins import micropython as micropython_plugin
 from candide.plugins.run import RunPlugin
@@ -183,6 +184,15 @@ def _wait_for(condition, seconds=10):
     while not condition():
         assert time.monotonic() < deadline, "it never happened"
         time.sleep(0.01)
+
+
+def _stubs(kind="rp2", folder=None):
+    """What `pip install --target` puts there."""
+    found = folder if folder is not None else stubs_folder(kind)
+    (found / "stdlib").mkdir(parents=True, exist_ok=True)
+    (found / "machine.pyi").write_text("")
+    (found / "stdlib" / "VERSIONS").write_text("")
+    return found
 
 
 def test_a_file_that_imports_machine_brings_the_board(tmp_path, board):
@@ -384,3 +394,128 @@ def test_a_board_that_cannot_be_opened_says_how_to_allow_the_port(tmp_path, boar
     assert core.commands.run("micropython.load").exit_code == 1
     said = _shown(events, "build")
     assert "failed to access /dev/ttyACM0" in said and any("usermod" in line for line in said)
+
+
+# The names of the board's modules, which the editor reads with the language server
+
+def test_the_names_of_the_board_are_said_once_their_stubs_are_there(tmp_path, board):
+    plain = _opened(_project(tmp_path))
+    assert plain.board_names.there and plain.board_names.stubs is None
+    assert plain.micropython.wants_names, "nothing to read the board's modules with"
+    folder = _stubs("rp2")
+    root = tmp_path / "with-stubs"
+    (root / "lib").mkdir(parents=True)
+    (root / "main.py").write_text("import machine\nprint('blink')\n")
+    core = _opened(root)
+    assert core.board_names.stubs == folder and core.board_names.there
+    assert not core.micropython.wants_names
+
+
+@pytest.mark.parametrize("own", ["typings", "pyrightconfig.json", "pyproject.toml"])
+def test_a_project_that_brings_its_own_names_says_nothing_of_stubs(tmp_path, board, own):
+    root = _project(tmp_path)
+    _stubs("rp2")
+    if own == "typings":
+        (root / "typings").mkdir()
+    elif own == "pyrightconfig.json":
+        (root / "pyrightconfig.json").write_text('{"typeshedPath": "typings"}')
+    else:
+        (root / "pyproject.toml").write_text("[tool.basedpyright]\nstubPath = 'typings'\n")
+
+    core = _opened(root)
+
+    assert core.board_names.there and core.board_names.stubs is None
+    assert not core.micropython.wants_names
+
+
+def test_a_section_of_pyright_that_names_no_stubs_is_no_reason_to_say_nothing(tmp_path, board):
+    root = _project(tmp_path)
+    (root / "pyproject.toml").write_text("[tool.pyright]\nreportAny = true\n")
+    folder = _stubs("rp2")
+
+    assert _opened(root).board_names.stubs == folder
+
+
+def test_the_stubs_are_of_the_kind_of_board_the_files_import(tmp_path, board):
+    root = _project(tmp_path)
+    (root / "main.py").write_text("import esp32\nprint('blink')\n")
+    folder = _stubs("esp32")
+
+    assert _opened(root).board_names.stubs == folder
+
+
+def test_without_a_module_that_tells_the_port_says_the_kind_of_board(tmp_path, board, monkeypatch):
+    folder = _stubs("esp32")
+    monkeypatch.setattr(serial_port, "ports", lambda: [serial_port.Port("/dev/ttyACM0", "303a:1001", "ESP32")])
+
+    assert _opened(_project(tmp_path)).board_names.stubs == folder
+
+
+def test_install_names_gets_the_stubs_of_the_kind_and_says_them(tmp_path, board, monkeypatch):
+    core = _opened(_project(tmp_path))
+    asked = []
+
+    def install(folder, requirement):
+        asked.append((folder, requirement))
+        _stubs(folder=folder)
+
+    monkeypatch.setattr(tools, "install_into", install)
+
+    assert core.commands.run("micropython.install_names") == "The editor knows the names of the board now"
+    assert asked == [(stubs_folder("rp2"), "micropython-rp2-stubs")]
+    assert core.board_names.stubs == stubs_folder("rp2") and not core.micropython.wants_names
+
+
+def test_install_names_changes_the_files_of_candide_s_own(tmp_path, board):
+    core = _opened(_project(tmp_path))
+
+    info = next(info for info in core.commands.list() if info.name == "micropython.install_names")
+
+    assert info.mutating
+
+
+def test_install_names_of_a_project_for_no_board_is_refused(tmp_path, board):
+    root = tmp_path / "plain"
+    root.mkdir()
+    (root / "main.py").write_text("import os\nprint(os.getcwd())\n")
+    core = _opened(root)
+
+    with pytest.raises(ValueError, match="This project is for no board: there are no names to get"):
+        core.commands.run("micropython.install_names")
+
+
+def test_the_editor_reads_the_board_s_names_in_the_files_the_program_copies(tmp_path, board):
+    root = _project(tmp_path)
+    (root / "hello.py").write_text("print('hi')\n")
+    (root / "upload.py").write_text("import serial.tools\n")
+    names = _opened(root).board_names
+
+    assert names.is_for_board("main.py") and names.is_for_board("hello.py")
+    assert not names.is_for_board("upload.py")
+
+
+def test_the_names_are_given_back_once_the_plugin_is_stopped(tmp_path, board):
+    core = new_core(_project(tmp_path))
+    stop = micropython_plugin.activate(core)
+    assert core.micropython is not None and core.board_names.there
+    stop()
+    assert core.micropython is None and not core.board_names.there
+
+
+def test_the_folders_of_the_project_that_the_board_searches_are_said(tmp_path, board):
+    root = _project(tmp_path)
+    (root / "lib").mkdir(exist_ok=True)
+    (root / "lib" / "sensor.py").write_text("LEVEL = 1\n")
+
+    assert _opened(root).board_names.folders == (root / "lib",)
+
+
+def test_the_projects_own_settings_are_followed_when_they_change(tmp_path, board):
+    root = _project(tmp_path)
+    core = _opened(root)
+    assert core.micropython.wants_names
+
+    (root / "pyrightconfig.json").write_text('{"stubPath": "mine"}')
+    core.micropython._files_changed({"pyrightconfig.json"})
+
+    assert not core.micropython.wants_names and core.board_names.are_known

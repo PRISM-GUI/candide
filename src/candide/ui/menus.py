@@ -474,6 +474,7 @@ _NOT_IN_MENUS = {
     "arduino.use_sketch": "Choosing the sketch",
     "micropython.load": "Copying to the board",
     "micropython.install": "Installing mpremote",
+    "micropython.install_names": "Getting the names of the board's modules",
     "fpga.use_board": "Choosing the board",
     "platformio.use_board": "Choosing the environment",
     "fpga.new_bench": "Writing a test bench",

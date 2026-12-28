@@ -6,6 +6,7 @@ from __future__ import annotations
 import fnmatch
 import pathlib
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable
 
 # The names that say a program is for a board by themselves. `network`, `bluetooth`, `neopixel`, `zephyr`, `dht` and `stm` are names
@@ -22,6 +23,14 @@ _OF_THE_COMPUTER = frozenset({
 # What its own USB socket may show as, for the usual boards: a Pico, an ESP32 with its own USB, a CP210x, a CH340, a CH9102, an
 # FTDI, a pyboard.
 USB = ("2e8a:0005", "2e8a:0009", "303a:1001", "303a:4001", "10c4:ea60", "1a86:7523", "1a86:55d4", "0403:6001", "f055:9800")
+# What the editor reads to know the names of a board's modules: one package of type stubs on PyPI for each kind.
+STUBS: dict[str, str] = {"rp2": "micropython-rp2-stubs", "esp32": "micropython-esp32-stubs", "stm32": "micropython-stm32-stubs"}
+# The modules that tell a kind of board by themselves, and the start of the number the USB socket of one shows as.
+_KINDS = {
+    "rp2": "rp2", "esp32": "esp32", "esp": "esp32", "espnow": "esp32", "aioespnow": "esp32", "pyb": "stm32", "stm": "stm32", "lcd160cr": "stm32",
+}
+_USB_KINDS = (("2e8a:", "rp2"), ("303a:", "esp32"), ("f055:", "stm32"))
+_ORDER = {kind: place for place, kind in enumerate(STUBS)}  # which kind wins when two name as many modules
 # Only what it imports in any case: one in a `try` or an `if` is of a file that runs on the computer too.
 _IMPORT = re.compile(r"^import[ \t]+([^#\n;]+)", re.MULTILINE)
 _FROM = re.compile(r"^from[ \t]+([\w.]+)[ \t]+import\b", re.MULTILINE)
@@ -44,6 +53,17 @@ def imports(text: str) -> set[str]:
     a board may not parse here."""
     named = {part.strip().partition(" as ")[0].strip() for line in _IMPORT.findall(text) for part in line.split(",")}
     return {name for name in named | set(_FROM.findall(text)) if _is_a_name(name)}
+
+
+def kind_of_board(imported: Collection[str], usb: Iterable[str] = ()) -> str:
+    """The kind of board a project is for, a key of `STUBS`: by the modules its files import, those of `imported`; else by the
+    numbers of the USB sockets plugged in, those of `usb`, which are read only when no module tells. The kind that most of these
+    modules name; a Pico when nothing says."""
+    counted = Counter(_KINDS[name.partition(".")[0]] for name in imported if name.partition(".")[0] in _KINDS)
+    if counted:
+        return min(counted, key=lambda kind: (-counted[kind], _ORDER[kind]))
+    plugged = tuple(usb)
+    return next((kind for prefix, kind in _USB_KINDS if any(number.startswith(prefix) for number in plugged)), "rp2")
 
 
 def _is_a_name(name: str) -> bool:
@@ -72,7 +92,21 @@ def for_a_board(read: Callable[[str], str | None], path: str) -> bool:
 def goes_on_a_board(files: Iterable[str], path: str, text: str) -> bool:
     """Whether a file of a project that is for a board is of its program, though it says none itself: it is copied there, and uses nothing
     that only the computer has."""
-    return any(path == each for each, _place in to_copy(files)) and _OF_THE_COMPUTER.isdisjoint(name.partition(".")[0] for name in imports(text))
+    return any(path == each for each, _place in to_copy(files)) and runs_on_a_board(text)
+
+
+def runs_on_a_board(text: str) -> bool:
+    """Whether a program imports nothing that only the computer has."""
+    return _OF_THE_COMPUTER.isdisjoint(name.partition(".")[0] for name in imports(text))
+
+
+def searched_by_the_board(files: Iterable[str]) -> list[str]:
+    """The folders of the project where its board looks for a module, once the project is copied there: the one that holds its first
+    file, unless that is the project's own ("import" finds that one anyway), and its `lib`."""
+    listed = list(files)
+    base = _base(listed)
+    lib = f"{base}/lib" if base else "lib"
+    return [*([base] if base else []), *([lib] if any(path.startswith(f"{lib}/") for path in listed) else [])]
 
 
 def starts_a_board(path: str) -> bool:

@@ -331,6 +331,60 @@ def _checker(core, plugin) -> dict:
     return plugin._settings(core, None, server)["basedpyright"]["analysis"]
 
 
+def test_the_stubs_of_the_board_take_the_place_of_the_standard_library(tmp_path):
+    core = _core(tmp_path)
+    servers = {server.name: server for server in Languages.load_builtin().get("python").servers}
+    stubs = tmp_path / "stubs"
+
+    assert "typeshedPaths" not in _settings(core, None, servers["basedpyright"])["basedpyright"]["analysis"]
+    core.board_names.say(lambda _path: True, stubs)
+    settings = _settings(core, None, servers["basedpyright"])
+
+    for section in ("basedpyright", "python"):
+        assert settings[section]["analysis"]["extraPaths"][0] == str(stubs)
+        assert settings[section]["analysis"]["typeshedPaths"] == [str(stubs)]
+    core.board_names.forget()
+    assert "typeshedPaths" not in _settings(core, None, servers["pyright"])["python"]["analysis"]
+    core.close()
+
+
+def test_the_server_looks_where_the_board_does(tmp_path):
+    core = _core(tmp_path)
+    server = Languages.load_builtin().get("python").servers[0]
+    core.board_names.say(lambda _path: True, None, [tmp_path / "lib"])
+
+    assert _settings(core, None, server)["basedpyright"]["analysis"]["extraPaths"] == [str(tmp_path / "lib")]
+    core.close()
+
+
+def test_a_file_for_the_board_keeps_only_what_is_a_real_mistake(tmp_path):
+    from candide.lsp.session import Diagnostic
+    from candide.plugins.python_lang import PythonLanguage
+
+    (tmp_path / "main.py").write_text("import machine\n")
+    core = _core(tmp_path)
+    core.settings.set("python_types", True)  # what the checker says of a type is told too, but for the board's own names
+    core.board_names.say(lambda path: path == "main.py", None)
+    plugin = PythonLanguage(core)
+    plugin.restart = lambda: None
+    at = Range(Position(0, 0), Position(0, 1))
+    items = [
+        Diagnostic(at, "error", 'Import "machine" could not be resolved', "reportMissingImports"),
+        Diagnostic(at, "error", '"nope" is not defined', "reportUndefinedVariable"),
+    ]
+
+    def told(path):
+        plugin._publish_diagnostics(path, 1, items)
+        return [fact.message for fact in core.facts.of(path, "diagnostic")]
+
+    try:
+        assert told("main.py") == ['"nope" is not defined']
+        assert len(told("tool.py")) == 2
+    finally:
+        plugin.stop()
+        core.close()
+
+
 def test_type_errors_are_told_where_the_project_checks_types_or_the_user_wants_them(tmp_path):
     from candide.lsp.session import Diagnostic
     from candide.plugins.python_lang import PythonLanguage

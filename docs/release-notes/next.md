@@ -5,6 +5,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - **MicroPython, on the board that is plugged in.** A project whose files import `machine` or another module of a board is run there by
   "Run File", its `print` in the Run panel and its traceback with the names of your files; Stop stops it on the board. "Build > Load into the Board"
   copies what the board reads, at the paths of the project, and says what is more than it takes. mpremote is installed in one click.
+  **The board's names** come in one click too: the editor reads the type stubs of that kind of board, so `time.sleep_ms` is right and
+  `machine.` completes. Modules in the project's `lib/` folder are found, as the board finds them.
 - **Waves** closer to GTKWave: rows with colours, curves for numbers, marks, headings, values in hexadecimal, decimal, binary, octal or
   text. A value that has a name in the code shows it, as the states of a machine: from VHDL types, Verilog constants, SystemVerilog
   enumerations, packages and included files.

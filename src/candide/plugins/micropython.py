@@ -6,14 +6,31 @@ from __future__ import annotations
 import json
 import pathlib
 import tempfile
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
 
-from candide.core import setup, tools
+from candide.core import serial_port, setup, tools
 from candide.core.board import Board as ProjectsBoard
+from candide.core.board_names import has_stubs, stubs_folder
 from candide.core.commands import CALLER
 from candide.core.core import Core
 from candide.core.files import is_own_file, project_text
-from candide.core.micropython import USB, for_a_board, goes_on_a_board, is_beside_the_program, made_for_a_board, starts_a_board, to_copy
+from candide.core.micropython import (
+    STUBS,
+    USB,
+    for_a_board,
+    goes_on_a_board,
+    imports,
+    is_beside_the_program,
+    kind_of_board,
+    made_for_a_board,
+    runs_on_a_board,
+    searched_by_the_board,
+    starts_a_board,
+    to_copy,
+)
+from candide.core.pyright_settings import sets_its_own_stubs
+from candide.core.python_checks import CONFIGURATIONS
 from candide.core.serial_port import the_port
 from candide.core.workspace import is_vendored
 from candide.plugins.build_plugin import result_of
@@ -27,6 +44,7 @@ _PROGRAM = pathlib.Path(__file__).parent.parent / "micropython_board.py"  # run 
 _MPREMOTE = "mpremote>=1.24,<2"
 _NONE = "MicroPython boards are reached with mpremote: File > Set Up Tools installs it"
 _NO_FILE = "No file of this project goes on a board"
+_NO_BOARD = "This project is for no board: there are no names to get"
 _FIRST_BYTES = 8 << 10  # of a file, when the project is looked at
 _READ_FIRST = 300  # files of the project at activation, those nearest the top first
 _MOST_FILES = 500
@@ -47,23 +65,32 @@ class MicroPythonPlugin:
         self._texts: dict[str, str | None] = {}  # the first bytes of the files looked at, None for one that is not there
         self._for: set[str] = set()  # the project's files that say a board
         self._shown = False
+        self._kind = "rp2"  # of board the project is for, once it is one
+        self._plain: set[str] = set()  # those that say none, and go there with the others
+        self._naming = threading.Lock()  # a look and what installs the names say them on threads of their own
+        self._wants_names = False  # whether the editor could read the board's modules, with stubs it does not have
         self._unwatch: Callable[[], None] = lambda: None
+        core.micropython = self
         if self._another_builds_it():
             return
         core.commands.command("micropython.load", always_asks=True)(self.load)
         core.commands.command("micropython.cancel")(self.cancel)
         core.commands.command("micropython.install", mutating=True)(self.install)
+        core.commands.command("micropython.install_names", mutating=True)(self.install_names)
         core.tool_checks.append(self._tool_checks)
         self._look()
         self._unwatch = core.workspace.observe(self._files_changed)
 
     def stop(self) -> None:
-        """Gives back what it lent the project: the observer, the maker, the board and the tool check."""
+        """Gives back what it lent the project: the observer, the maker, the board, its names and the tool check."""
         self._unwatch()
         self._give_back()
         if self._shown:
             self._core.board.show(None)
             self._shown = False
+        self._core.board_names.forget()
+        if self._core.micropython is self:
+            self._core.micropython = None
         self._jobs.cancel_all()
         if self._tool_checks in self._core.tool_checks:
             self._core.tool_checks.remove(self._tool_checks)
@@ -83,6 +110,7 @@ class MicroPythonPlugin:
         files, read = self._first_files(), self._reader(self._texts)
         self._for = {path for path in files if for_a_board(read, path)}
         self._say_board([path for path in files if not is_beside_the_program(path)])
+        self._say_names(read)
 
     def _is_for_a_board(self, program: list[str]) -> bool:
         """`program`: the files looked at, without the tests and the examples, which say nothing of the others."""
@@ -104,7 +132,8 @@ class MicroPythonPlugin:
     def _files_changed(self, paths: set[str]) -> None:
         """Only the files that changed are read again: the board comes or goes with them, and with what imports them."""
         changed = {path for path in paths if path.endswith(".py") and not is_vendored(path)}
-        if not changed:
+        names = any(path in CONFIGURATIONS or path.startswith("typings/") for path in paths)
+        if not changed and not names:
             return
         for path in changed:
             self._texts.pop(path, None)
@@ -125,6 +154,47 @@ class MicroPythonPlugin:
         elif self._shown:
             self._core.board.show(None)
             self._shown = False
+
+    # The names of the board's modules, which the editor reads the files for a board with
+
+    @property
+    def wants_names(self) -> bool:
+        """Whether the editor could read the board's modules: the project is for a board, whose stubs are not there yet."""
+        return self._wants_names
+
+    def _say_names(self, read: Callable[[str], str | None]) -> None:
+        """What the editor needs to know of the board's modules: the kind of board, and the stubs of it that are there. A project
+        that brings its own names says nothing of them."""
+        with self._naming:
+            if not self._shown:
+                self._wants_names = False
+                self._core.board_names.forget()
+                return
+            files = self._core.workspace.files()
+            self._plain = {path for path, _place in to_copy(files) if (text := self._texts.get(path)) is not None and runs_on_a_board(text)}
+            self._kind = self._kind_of_board(read)
+            own = sets_its_own_stubs(self._root)
+            self._wants_names = not own and not has_stubs(self._kind)
+            stubs = None if own or self._wants_names else stubs_folder(self._kind)
+            folders = [self._root / folder for folder in searched_by_the_board(files)]
+            self._core.board_names.say(self._is_a_file_of_the_board, stubs, folders, has_its_own=own)
+
+    def _kind_of_board(self, read: Callable[[str], str | None]) -> str:
+        """By the modules that the files which say a board import; by the ports plugged in, only when none of them tells."""
+        imported = {name for path in sorted(self._for) for name in imports(read(path) or "")}
+        return kind_of_board(imported, _ports())
+
+    def _is_a_file_of_the_board(self, path: str) -> bool:
+        """The editor's question, on any thread and at each letter typed: what the last look found, as Run File runs them there."""
+        return path in self._for or path in self._plain
+
+    def install_names(self) -> str:
+        """Get what the editor needs to know the names of the board's modules."""
+        if not self._shown:
+            raise ValueError(_NO_BOARD)
+        tools.install_into(stubs_folder(self._kind), STUBS[self._kind])
+        self._say_names(self._reader(self._texts))
+        return "The editor knows the names of the board now"
 
     # Running a file there
 
@@ -201,6 +271,12 @@ class MicroPythonPlugin:
         found = str(tools.executable("mpremote")) if tools.has("mpremote") else ""
         why = "Runs MicroPython programs on their board and copies them there"
         return [setup.Check("mpremote", why, found, needed=self._shown, fix=setup.OwnCommand("micropython.install"))]
+
+
+def _ports() -> Iterator[str]:
+    """The numbers of the USB sockets plugged in, read only when no module tells the kind of board."""
+    for port in serial_port.ports():
+        yield port.usb
 
 
 def _size_of(path: pathlib.Path) -> int:

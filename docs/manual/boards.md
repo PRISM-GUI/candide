@@ -291,3 +291,12 @@ The board is reached with [mpremote](https://docs.micropython.org/en/latest/refe
 in one click: "File > Set Up Tools…" names it when it is missing. With several boards plugged in, open the port of the one to load in
 the Board panel; without one, the port of a usual board is taken, else the only one. A port that may not be opened, on Linux, is said
 with the line that allows it once.
+
+No language server knows the names of the board's modules by itself: it marks `time.sleep_ms` as wrong, and completes nothing after
+`machine.`. Candide offers to get them above the files of a project for a board, "Get Them": a small free download of the type stubs of
+that kind of board (`micropython-rp2-stubs` for a Pico, and one for an ESP32 and one for a pyboard), from PyPI, in Candide's own data
+folder. With them the editor knows the board's modules and completes them. The whole project is then read with the board's standard
+library: in a file that is for this computer, only mistakes of the syntax and names that are not defined are shown. Without the download,
+the editor shows no more than that in the files for the board. A project that brings its own names — a `typings/` folder, or pyright
+settings that say where they are — is offered nothing, and its own are used. Modules in the project's `lib/` folder are found, as the
+board finds them.

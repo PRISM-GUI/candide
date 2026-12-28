@@ -83,6 +83,7 @@ from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSIO
 from candide.ui.disk_changes import changed_texts
 from candide.ui.http_window import HttpRequests
 from candide.ui.image_offer import ImageOffer
+from candide.ui.names_offer import NamesOffer
 from candide.ui.names_offered import NamesOffered, opens_after
 from candide.ui.other_places import OtherPlaces
 from candide.ui.peek_side import PeekSide
@@ -551,6 +552,7 @@ class _Window(prism.Model):
         self._failures = FailureSide(self, self._agents.start_for if core.agents is not None else None)
         self._offers = Offers(self)
         self._workflow_offer = WorkflowsOffer(self)
+        self._names_offer = NamesOffer(self)
         self._served_offer = ServedOffer(self)
         self._commit_checks = CommitChecksOffer(self)
         self._cube = CubeOffer(self)
@@ -2751,6 +2753,7 @@ class _Window(prism.Model):
                 self._looks.look(path, self._documents[path], self.core.settings.current.code_hints, after)
             self._spelling.look(path)
             self._workflow_offer.look(path)
+            self._names_offer.look(path)
 
     def _kept_heads(self, path: str) -> int:
         """Not in prose, whose indented lists are no functions, nor with Neovim's keys: Neovim puts the caret on the lines they

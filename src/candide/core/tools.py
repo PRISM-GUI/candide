@@ -8,8 +8,10 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Callable
 
@@ -50,6 +52,40 @@ def has(name: str) -> bool:
 def install(requirement: str, run: Run = subprocess.run) -> None:
     with _ONE:
         _install(requirement, run)
+
+
+def install_into(folder: pathlib.Path, requirement: str, run: Run = subprocess.run) -> None:
+    """Puts what `requirement` holds in `folder`, in the place of what was there: what pip makes of it in a folder beside it takes
+    its place once it is whole, so that a failure leaves the folder as it was."""
+    with _ONE:
+        _install_into(folder, requirement, run)
+
+
+def _install_into(folder: pathlib.Path, requirement: str, run: Run) -> None:
+    _made_sure(run)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    made = pathlib.Path(tempfile.mkdtemp(dir=folder.parent))
+    try:
+        checked(run, [str(executable("python")), "-I", "-m", "pip", "install", "--only-binary", ":all:", "--target", str(made), requirement])
+        _take_the_place_of(folder, made)
+    except BaseException:
+        shutil.rmtree(made, ignore_errors=True)
+        raise
+
+
+def _take_the_place_of(folder: pathlib.Path, made: pathlib.Path) -> None:
+    """The old folder goes only once the new one is in its place: a file of it that is in use keeps it from moving on Windows."""
+    old = made.with_name(f"{made.name}.old")
+    if not folder.exists():
+        os.replace(made, folder)
+        return
+    os.replace(folder, old)
+    try:
+        os.replace(made, folder)
+    except OSError:
+        os.replace(old, folder)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def _install(requirement: str, run: Run) -> None:

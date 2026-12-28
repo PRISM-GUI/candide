@@ -2,7 +2,7 @@
 
 import pytest
 
-from candide.core.pyright_settings import pyright_settings
+from candide.core.pyright_settings import pyright_settings, sets_its_own_stubs
 
 
 def _of(root, text, name="pyproject.toml"):
@@ -54,3 +54,34 @@ def test_a_file_of_many_blank_lines_is_read_in_no_time(tmp_path):
 def test_a_large_broken_file_of_settings_is_read_in_no_time(tmp_path):
     for text in ("/*" * 200_000, '"\\"' * 200_000, "," + " " * 400_000, "[" * 300_000):
         assert _of(tmp_path, text, "pyrightconfig.json") is None
+
+
+@pytest.mark.parametrize(("name", "text", "own"), [
+    ("pyrightconfig.json", '{"typeshedPath": "typings"}', True),
+    ("pyrightconfig.json", '{"analysis": {"stubPath": "typings"}}', True),
+    ("pyrightconfig.json", '{"include": ["src"], "extraPaths": ["lib"]}', True),
+    ("pyrightconfig.json", '{"reportAny": true}', False),
+    ("pyproject.toml", "[tool.pyright]\nextraPaths = ['typings']\n", True),
+    ("pyproject.toml", "[tool.basedpyright]\nstubPath = 'typings'\n", True),
+    ("pyproject.toml", "[tool.basedpyright]\nreportAny = false\n", False),
+    ("pyproject.toml", "[tool.pyright\n", False),
+    ("pyproject.toml", "[tool.pyright]\nextraPaths = []\n", False),
+])
+def test_a_project_that_says_where_the_names_of_its_modules_come_from(tmp_path, name, text, own):
+    (tmp_path / name).write_text(text)
+
+    assert sets_its_own_stubs(tmp_path) is own
+
+
+def test_a_typings_folder_says_it_by_itself(tmp_path):
+    assert not sets_its_own_stubs(tmp_path)
+    (tmp_path / "typings").mkdir()
+
+    assert sets_its_own_stubs(tmp_path)
+
+
+def test_the_json_file_counts_alone_when_both_are_there(tmp_path):
+    (tmp_path / "pyrightconfig.json").write_text('{"reportAny": true}')
+    (tmp_path / "pyproject.toml").write_text("[tool.pyright]\nstubPath = 'typings'\n")
+
+    assert not sets_its_own_stubs(tmp_path)

@@ -154,8 +154,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## MicroPython
 
 - CircuitPython is not known: its files are read as MicroPython's, and its boards are not in the list. Tried on an emulated Pico only, never
-  on a board. On Windows, Stop ends the connection but not the program on the board. The modules of the board have no completion, and what it
-  writes is not read as its program's lines when it crashes.
+  on a board. On Windows, Stop ends the connection but not the program on the board. What it writes is not read as its program's lines
+  when it crashes.
+- The names of the board's modules, which the editor reads, are those of the latest MicroPython, not of the version that is on the
+  board: a module that version has not, or has otherwise, is marked as wrong or left out of the completions.
 
 ## Set Up Tools
 

@@ -10,6 +10,7 @@ import threading
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from candide.core.board_names import is_worth_telling
 from candide.core.code_model import HierarchyItem
 from candide.core.core import Core
 from candide.core.files import project_text
@@ -51,12 +52,21 @@ class PythonLanguage(LspLanguage):
         self._reader = concurrent.futures.ThreadPoolExecutor(1)
         self._everything = _wants_everything(core)
         self._asked = pyright_settings(core.workspace.root)
+        self._of_the_board = core.board_names.stubs, core.board_names.folders
         super().__init__(core, Spec(LANGUAGE, settings=self._settings))
         self._unsubscribe_settings = core.settings.observe(lambda _settings: self._follow_the_wish())
+        self._unsubscribe_names = core.board_names.observe(self._names_changed)
 
     def _settings(self, core: Core, folder: BuildFolder | None, server: Server) -> dict:
         self._everything = _wants_everything(core)
         return _settings(core, folder, server, self._scripts.packages(), self._everything)
+
+    def _names_changed(self) -> None:
+        """The names of the board's modules came or went: where the server looks for modules changed, so it starts again."""
+        asked = self._core.board_names.stubs, self._core.board_names.folders
+        if not self._stopping.is_set() and asked != self._of_the_board:
+            self._of_the_board = asked
+            self._reader.submit(self.restart)
 
     def _files_changed(self, paths: set[str]) -> None:
         super()._files_changed(paths)
@@ -71,8 +81,9 @@ class PythonLanguage(LspLanguage):
 
     def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
         read = functools.partial(project_text, self._core.workspace.root, self._core.documents.texts())
+        text = read(path) or ""
         if self._asked is not None:
-            items = _as_pyright(items, self._asked, read(path) or "")
+            items = _as_pyright(items, self._asked, text)
         items = [item for item in items if item.message != _TRANSLATES]
         if not self._everything or not self._checks(path):
             files = self._core.workspace.files()
@@ -81,7 +92,16 @@ class PythonLanguage(LspLanguage):
                 item for item in items
                 if is_sure(item.code) and not is_a_guess(item.message) and not names_a_module(item.message, files) and not compiled.may_hold(item.message, path, item.range.start.line)
             ]
+        if self._core.board_names.there:
+            items = self._as_the_board_knows_it(path, text, items)
         super()._publish_diagnostics(path, version, items)
+
+    def _as_the_board_knows_it(self, path: str, text: str, items: list[Diagnostic]) -> list[Diagnostic]:
+        """Only what is a real mistake, where the names of the board, or their absence, would make one of another."""
+        names = self._core.board_names
+        board = names.is_for_board(path)
+        stubs = names.are_known if board else names.stubs is not None
+        return [item for item in items if is_worth_telling(item.code, item.message, item.range.start.line, text, for_board=board, with_stubs=stubs)]
 
     def _checks(self, path: str) -> bool:
         """Whether the project has its types checked in this file, or the user in all."""
@@ -89,6 +109,7 @@ class PythonLanguage(LspLanguage):
 
     def stop(self) -> None:
         self._unsubscribe_settings()
+        self._unsubscribe_names()
         self._stopping.set()
         self._scripts.stop()
         super().stop()
@@ -132,9 +153,14 @@ def _settings(
     built = importable_from(folder.python_paths) if folder is not None else []
     built = [*built, *(packages_of_the_tools(core.workspace.root) if _describes_hardware(core) else ())]
     paths = [str(path) for path in (*built, *(() if has_its_own else of_scripts))]
+    # The stubs of a board take the place of the standard library, in every file of the project: one server has one of them.
+    stubs = core.board_names.stubs
+    paths = [*([str(stubs)] if stubs is not None else []), *map(str, core.board_names.folders), *paths]
     for section in ("basedpyright", "python"):
         analysis = settings.setdefault(section, {}).setdefault("analysis", {})
         analysis["extraPaths"] = paths
+        if stubs is not None:
+            analysis["typeshedPaths"] = [str(stubs)]
         analysis.update(EVERYTHING if everything else QUIET)  # what the project itself says still wins
     return settings
 

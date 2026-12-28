@@ -1,4 +1,5 @@
 import json
+import pathlib
 import subprocess
 import sys
 
@@ -13,13 +14,15 @@ def _result(returncode=0, stdout="", stderr=""):
 
 class _Pip:
     """Stands in for subprocess.run: records the calls, makes the venv's python when a venv is
-    built, and answers `pip list` from `listings`, one per call."""
+    built, answers `pip list` from `listings`, one per call, and puts `files` where pip is asked to
+    install them with `--target`."""
 
-    def __init__(self, failing=False, listings=()):
+    def __init__(self, failing=False, listings=(), files=()):
         self.calls = []
         self.has_pip = True
         self._failing = failing
         self._listings = list(listings)
+        self._files = files
 
     def __call__(self, argv, **kwargs):
         self.calls.append(list(argv))
@@ -33,6 +36,11 @@ class _Pip:
             return _result(stdout=json.dumps(self._listings.pop(0)))
         if self._failing:
             return _result(1, stderr="Collecting ty\nERROR: No matching distribution found for ty\n")
+        if "--target" in argv:
+            found = pathlib.Path(argv[argv.index("--target") + 1])
+            for name in self._files:
+                (found / name).parent.mkdir(parents=True, exist_ok=True)
+                (found / name).write_text("")
         return _result()
 
 
@@ -173,3 +181,61 @@ def test_upgrade_names_the_requirements_whose_version_changed():
     )
 
     assert tools.upgrade(["basedpyright", "ty"], run=pip) == ["basedpyright"]
+
+
+def test_install_into_puts_what_pip_made_in_the_place_of_what_was_there(tmp_path):
+    folder = tmp_path / "data" / "stubs" / "micropython-rp2-stubs"
+    folder.mkdir(parents=True)
+    (folder / "old.pyi").write_text("old")
+    pip = _Pip(files=("machine.pyi", "stdlib/VERSIONS"))
+
+    tools.install_into(folder, "micropython-rp2-stubs", run=pip)
+
+    assert sorted(each.name for each in folder.iterdir()) == ["machine.pyi", "stdlib"]
+    assert (folder / "stdlib" / "VERSIONS").is_file()
+    assert [each.name for each in folder.parent.iterdir()] == ["micropython-rp2-stubs"], "no temporary folder is left"
+    install = next(call for call in pip.calls if "--target" in call)
+    assert install[1:7] == ["-I", "-m", "pip", "install", "--only-binary", ":all:"]
+    temporary = pathlib.Path(install[install.index("--target") + 1])
+    assert temporary.parent == folder.parent and install[-1] == "micropython-rp2-stubs"
+
+
+def test_install_into_that_fails_keeps_the_folder_and_leaves_no_temporary(tmp_path):
+    folder = tmp_path / "stubs" / "micropython-rp2-stubs"
+    folder.mkdir(parents=True)
+    (folder / "machine.pyi").write_text("kept")
+
+    with pytest.raises(tools.InstallError, match="No matching distribution found"):
+        tools.install_into(folder, "micropython-rp2-stubs", run=_Pip(failing=True))
+
+    assert (folder / "machine.pyi").read_text() == "kept"
+    assert [each.name for each in folder.parent.iterdir()] == ["micropython-rp2-stubs"]
+
+
+def test_install_into_makes_the_environment_first_and_the_folder_it_lands_in(tmp_path):
+    folder = tmp_path / "data" / "stubs" / "micropython-esp32-stubs"
+    pip = _Pip(files=("machine.pyi",))
+
+    tools.install_into(folder, "micropython-esp32-stubs", run=pip)
+
+    assert pip.calls[0][1:4] == ["-I", "-m", "venv"]
+    assert (folder / "machine.pyi").is_file()
+
+
+def test_a_folder_that_cannot_be_put_in_place_leaves_the_old_one(tmp_path, monkeypatch):
+    folder = tmp_path / "stubs" / "micropython-rp2-stubs"
+    folder.mkdir(parents=True)
+    (folder / "machine.pyi").write_text("kept")
+    replace = tools.os.replace
+
+    def refused(old, new):
+        if new == folder and not str(old).endswith(".old"):
+            raise PermissionError("a file is in use")
+        replace(old, new)
+
+    monkeypatch.setattr(tools.os, "replace", refused)
+    with pytest.raises(PermissionError):
+        tools.install_into(folder, "micropython-rp2-stubs", run=_Pip(files=("machine.pyi",)))
+
+    assert (folder / "machine.pyi").read_text() == "kept"
+    assert [each.name for each in folder.parent.iterdir()] == ["micropython-rp2-stubs"]

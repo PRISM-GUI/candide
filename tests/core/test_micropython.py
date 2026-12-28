@@ -2,7 +2,9 @@
 
 import pytest
 
-from candide.core.micropython import MODULES, USB, for_a_board, goes_on_a_board, imports, made_for_a_board, to_copy
+from candide.core.micropython import (
+    MODULES, STUBS, USB, for_a_board, goes_on_a_board, imports, kind_of_board, made_for_a_board, searched_by_the_board, to_copy,
+)
 
 
 @pytest.mark.parametrize(
@@ -32,6 +34,42 @@ def test_a_module_of_a_board_is_not_a_package_of_pypi():
 
 def test_the_numbers_of_the_usual_boards():
     assert {"2e8a:0005", "2e8a:0009", "303a:1001", "303a:4001", "10c4:ea60", "1a86:7523", "0403:6001", "f055:9800"} <= set(USB)
+
+
+def test_each_kind_of_board_has_the_package_of_its_stubs():
+    assert STUBS == {"rp2": "micropython-rp2-stubs", "esp32": "micropython-esp32-stubs", "stm32": "micropython-stm32-stubs"}
+
+
+@pytest.mark.parametrize(("imported", "usb", "kind"), [
+    ({"rp2"}, (), "rp2"),
+    ({"esp32"}, (), "esp32"),
+    ({"esp32.ulp"}, (), "esp32"),
+    ({"esp", "espnow", "aioespnow"}, (), "esp32"),
+    ({"pyb"}, (), "stm32"),
+    ({"stm"}, (), "stm32"),
+    ({"lcd160cr"}, (), "stm32"),
+    ({"rp2", "esp32", "esp"}, (), "esp32"),
+    ({"rp2", "pyb"}, ("303a:1001",), "rp2"),
+    ({"machine", "utime"}, (), "rp2"),
+    ({"machine"}, ("303a:1001",), "esp32"),
+    ({"machine"}, ("f055:9800",), "stm32"),
+    ({"machine"}, ("10c4:ea60", "2e8a:0005"), "rp2"),
+    (set(), (), "rp2"),
+])
+def test_the_kind_of_board_comes_from_the_modules_then_from_the_ports(imported, usb, kind):
+    assert kind_of_board(imported, usb) == kind
+
+
+def test_the_ports_are_read_only_when_no_module_tells_the_kind():
+    def ports():
+        raise AssertionError("the ports were read")
+        yield ""
+
+    assert kind_of_board({"rp2"}, ports()) == "rp2"
+
+
+def test_ports_that_can_be_read_once_only_tell_the_kind_too():
+    assert kind_of_board((), iter(["0403:6001", "f055:9800"])) == "stm32"
 
 
 def test_a_file_that_imports_machine_is_for_a_board():
@@ -130,3 +168,13 @@ def test_a_project_is_for_a_board_by_what_starts_it_or_by_most_of_its_files(mine
 ])
 def test_a_plain_file_of_a_project_for_a_board_runs_there(path, text, goes):
     assert goes_on_a_board(["main.py", "hello.py", "upload.py", "tests/pins.py"], path, text) is goes
+
+
+@pytest.mark.parametrize(("files", "folders"), [
+    (["main.py", "util.py"], []),
+    (["main.py", "lib/ssd1306.py"], ["lib"]),
+    (["README.md", "src/main.py", "src/lib/ssd1306.py", "lib/other.py"], ["src", "src/lib"]),
+    (["blink.py", "library/a.py"], []),
+])
+def test_the_folders_where_the_board_looks_for_a_module(files, folders):
+    assert searched_by_the_board(files) == folders

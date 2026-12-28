@@ -30,6 +30,7 @@ _HINTS = frozenset(f"report{name}" for name in (
 _ASKS_MORE = re.compile(r"^[ \t]*#[ \t]*pyright:[ \t]*(?:strict|basic|standard|report)", re.MULTILINE)
 _BESIDE_JSON = re.compile(r'("(?:[^"\\]|\\.)*"?)|//[^\n]*|/\*(?:.*?\*/|.*)', re.DOTALL)
 _LAST_COMMA = re.compile(r",(\s*[}\]])")
+_STUB_KEYS = ("typeshedPath", "stubPath", "extraPaths")  # where a project says itself what names its modules have
 
 
 class PyrightSettings(NamedTuple):
@@ -56,6 +57,22 @@ def pyright_settings(root: pathlib.Path) -> PyrightSettings | None:
     return PyrightSettings(frozenset(said), tuple(each for each in files if isinstance(each, str)) if isinstance(files, list) else ())
 
 
+def sets_its_own_stubs(root: pathlib.Path) -> bool:
+    """Whether the project says itself where the names of its modules come from: a `typings/` folder, or settings that name the
+    folder of its stubs."""
+    return (
+        (root / "typings").is_dir()
+        or _names_stubs(_of_json(_text(root / "pyrightconfig.json")) or _of_either(_text(root / "pyproject.toml")))
+    )
+
+
+def _names_stubs(said: dict) -> bool:
+    """Those are pyright's own keys, and of its `analysis` section too."""
+    analysis = said.get("analysis")
+    looked = [said, analysis] if isinstance(analysis, dict) else [said]
+    return any(each.get(key) for key in _STUB_KEYS for each in looked)
+
+
 def _covers(pattern: str, path: str) -> bool:
     plain = pattern.removeprefix("./").rstrip("/")
     asked = "/" + plain.replace("**/", "*")
@@ -72,12 +89,23 @@ def _of_json(text: str) -> dict:
 
 
 def _of_pyproject(text: str) -> dict:
+    tools = _tools(text)
+    said = tools.get("pyright") if "basedpyright" not in tools else None
+    return said if isinstance(said, dict) else {}
+
+
+def _of_either(text: str) -> dict:
+    """basedpyright reads `[tool.basedpyright]`; `[tool.pyright]` is what pyright reads."""
+    tools = _tools(text)
+    return next((said for name in ("basedpyright", "pyright") if isinstance(said := tools.get(name), dict)), {})
+
+
+def _tools(text: str) -> dict:
     try:
         tools = tomllib.loads(text).get("tool", {})
     except (tomllib.TOMLDecodeError, RecursionError):
         return {}
-    said = tools.get("pyright") if isinstance(tools, dict) and "basedpyright" not in tools else None
-    return said if isinstance(said, dict) else {}
+    return tools if isinstance(tools, dict) else {}
 
 
 def _text(file: pathlib.Path) -> str:

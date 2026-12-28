@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from candide.core import bookmarks, breakpoints, line_marks
 from candide.core.ansi import strip_ansi
 from candide.core.board import ProjectBoard
+from candide.core.board_names import BoardNames
 from candide.core.bookmarks import Bookmarks
 from candide.core.breakpoints import Breakpoints
 from candide.core.build_system import TITLES
@@ -83,6 +84,7 @@ class Core:
         self.hdl_design = None  # an FPGA project's modules and wires, the same way
         self.chip = None  # where its last build put them on the chip, the same way
         self.board = ProjectBoard()  # the board this project is made for, said by the plugin that builds for it
+        self.board_names = BoardNames()  # the names of its board's modules, which the editor reads its files with
         self.serial = SerialMonitor()
         self.board.observe(self._board_came)
         self.firmware = None  # what a microcontroller's project asks of its build (plugins/mcu.py), once its plugin is loaded
@@ -113,6 +115,7 @@ class Core:
         self.breaking = None  # finds the commit that broke a test, in a copy of the repository made elsewhere
         self.spelling = None  # finds misspelt words
         self.http = None  # sends the requests of an `.http` file, and reads their answers, the same way
+        self.micropython = None  # runs files on a MicroPython board, and gets the names of its modules
         self.workflows = None  # finds mistakes in the GitHub workflows
         self.cube = None  # writes the CMake files of a project of STM32CubeIDE
         self.keil = None  # writes the CMake files of a project of Keil µVision, the same way
