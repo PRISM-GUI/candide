@@ -15,6 +15,8 @@ import tempfile
 import threading
 from collections.abc import Callable
 
+from candide.core import files
+
 Run = Callable[..., subprocess.CompletedProcess]
 _ONE = threading.Lock()  # two pip runs would race on the environment, whoever asks for them
 
@@ -67,25 +69,10 @@ def _install_into(folder: pathlib.Path, requirement: str, run: Run) -> None:
     made = pathlib.Path(tempfile.mkdtemp(dir=folder.parent))
     try:
         checked(run, [str(executable("python")), "-I", "-m", "pip", "install", "--only-binary", ":all:", "--target", str(made), requirement])
-        _take_the_place_of(folder, made)
+        files.replace_folder(folder, made)
     except BaseException:
         shutil.rmtree(made, ignore_errors=True)
         raise
-
-
-def _take_the_place_of(folder: pathlib.Path, made: pathlib.Path) -> None:
-    """The old folder goes only once the new one is in its place: a file of it that is in use keeps it from moving on Windows."""
-    old = made.with_name(f"{made.name}.old")
-    if not folder.exists():
-        os.replace(made, folder)
-        return
-    os.replace(folder, old)
-    try:
-        os.replace(made, folder)
-    except OSError:
-        os.replace(old, folder)
-        raise
-    shutil.rmtree(old, ignore_errors=True)
 
 
 def _install(requirement: str, run: Run) -> None:

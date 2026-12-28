@@ -128,6 +128,15 @@ def test_only_agents_that_are_known_can_be_given_something(monkeypatch, name, ar
     assert not Terminal("t1", "x", "/", program=name, argv=argv).is_agent(agents)  # it says nothing
 
 
+def test_a_templates_program_that_an_interpreter_runs_is_known(monkeypatch):
+    monkeypatch.setattr(herdr, "call", lambda _method: {"templates": [{"name": "t", "command": "python3 /opt/acme/acme-agent.py"}]})
+
+    agents = herdr.known_agents()
+
+    assert "acme-agent" in agents
+    assert Terminal("t1", "x", "/", "idle", program="python3", argv=("python3", "/opt/acme/acme-agent.py")).is_agent(agents)
+
+
 def test_herdrs_own_refusal_is_said(window, terminals):  # noqa: F811
     terminals[1]["terminal.send"] = HerdrError("t1 is blocked")
     with prism.headless(window, timeout=30) as app:

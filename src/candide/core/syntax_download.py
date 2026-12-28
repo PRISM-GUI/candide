@@ -8,13 +8,14 @@ import logging
 import os
 import pathlib
 import re
-import tempfile
 import threading
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable
 from http.client import HTTPException
+
+from candide.core.files import write_bytes_atomic
 
 INDEX_URL = "https://kate-editor.org/syntax/update-6.33.xml"
 _TIMEOUT = 30  # seconds per request
@@ -143,7 +144,7 @@ def _make_folder(folder: pathlib.Path) -> None:
 def _fetch_into(fetch: Fetch, folder: pathlib.Path, url: str, version: int) -> bool:
     """One definition into `folder`. False, with a log line, when it could not be fetched or written."""
     try:
-        _store(target(folder, url), _checked(fetch(url), version))
+        write_bytes_atomic(target(folder, url), _checked(fetch(url), version), 0o600)
         return True
     except _FAILURES as error:
         _LOGGER.warning("syntax definition %s not downloaded: %s", url, error)
@@ -177,15 +178,3 @@ def _local_version(path: pathlib.Path) -> int | None:
         return int(ElementTree.parse(path).getroot().get("version", ""))
     except (OSError, SyntaxError, ValueError):
         return None
-
-
-def _store(path: pathlib.Path, data: bytes) -> None:
-    """Writes through a temporary file in the same folder, so a reader sees the old file or the new."""
-    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    try:
-        with os.fdopen(descriptor, "wb") as file:
-            file.write(data)
-        os.replace(temporary, path)
-    except BaseException:
-        pathlib.Path(temporary).unlink(missing_ok=True)
-        raise

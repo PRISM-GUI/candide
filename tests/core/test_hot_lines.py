@@ -1,4 +1,5 @@
 import shutil
+import struct
 import subprocess
 from collections import Counter
 
@@ -30,6 +31,19 @@ def test_a_file_that_is_no_program_has_no_addresses(tmp_path):
         (tmp_path / name).write_bytes(data)
         assert hot_lines.loaded_at(tmp_path / name)(0) is None
     assert hot_lines.loaded_at(tmp_path / "missing")(0) is None
+
+
+def test_an_offset_in_a_32_bit_program_leads_to_its_address(tmp_path):
+    """An ELF32 header says where its segments are: in 32 bits, past e_entry, the fields are four bytes each."""
+    header = bytearray(b"\x7fELF\x01\x01" + bytes(10) + struct.pack("<HHIIIIIHHH", 2, 3, 1, 0x08048000, 0, 0, 0, 0, 32, 1))
+    header[28:32] = struct.pack("<I", len(header))  # e_phoff: the segment table begins after the header
+    segment = struct.pack("<8I", 1, 0, 0x08048000, 0x08048000, 0x1000, 0x1000, 5, 0x1000)
+    (tmp_path / "a").write_bytes(bytes(header) + segment)
+
+    address_of = hot_lines.loaded_at(tmp_path / "a")
+
+    assert address_of(0x10) == 0x08048000 + 0x10
+    assert address_of(0x2000) is None
 
 
 @pytest.mark.skipif(not (shutil.which("g++") and shutil.which("nm") and shutil.which("addr2line")), reason="needs GCC and binutils")

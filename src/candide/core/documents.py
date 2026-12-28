@@ -37,10 +37,10 @@ class Documents:
         gives it back with `release`, which closes it unless somebody opened it without a lease."""
         key = self._require_key(path)
         with self._lock:
-            if not lease:
-                self._wanted.add(key)
             existing = self._documents.get(key)
             if existing is not None:
+                if not lease:
+                    self._wanted.add(key)
                 return existing
         try:
             text = (self._workspace.root / key).read_text(encoding="utf-8")
@@ -56,8 +56,12 @@ class Documents:
         with self._lock:
             existing = self._documents.get(key)
             if existing is not None:
+                if not lease:
+                    self._wanted.add(key)
                 return existing
             self._documents[key] = document
+            if not lease:
+                self._wanted.add(key)
         self._notify("open", document)
         return document
 

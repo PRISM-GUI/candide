@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from candide.core import http_file
 from candide.core.http_file import HttpError, colours, environments_of, filled, request_at, requests_of, variables_of
 
 EXAMPLE = """\
@@ -112,6 +113,14 @@ def test_filling_stops_at_one_megabyte():
         filled("{{a}}", {"a": "x" * 2_000_000})
 
 
+def test_the_bytes_it_makes_are_counted_not_the_letters(monkeypatch):
+    monkeypatch.setattr(http_file, "MOST_BYTES", 4)
+
+    assert filled("éé", {}) == "éé"
+    with pytest.raises(HttpError):
+        filled("ééé", {})  # three letters, six bytes
+
+
 def test_a_value_nobody_gives_is_named():
     with pytest.raises(HttpError, match=r"No value for \{\{token\}\}"):
         filled("Bearer {{token}}", {})
@@ -180,6 +189,12 @@ def test_the_body_keeps_its_lines_but_not_the_empty_ones_after():
     (request,) = requests_of("### One\nPOST http://h/x\n\nfirst\n\nsecond\n\n\n")
 
     assert request.body == "first\n\nsecond"
+
+
+def test_a_body_that_begins_with_a_less_than_sign_is_what_is_sent():
+    (request,) = requests_of("### One\nPOST http://h/x\n\n<note/>\n")
+
+    assert (request.body, request.body_file) == ("<note/>", "")
 
 
 def test_the_private_environments_win_name_by_name():

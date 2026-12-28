@@ -15,7 +15,7 @@ MARK = "# line "
 MOST_PLACES = 5_000  # the hottest: of a large program each takes a while to find
 _LINE = re.compile(re.escape(MARK) + r"(.+):(\d{1,9}) (\d{1,15})", re.ASCII)
 _PLACE = re.compile(r"(.+):(\d+)(?: \(discriminator \d+\))?", re.ASCII)
-_SEGMENT = {1: (struct.Struct("<16xHHIIII"), struct.Struct("<8I")), 2: (struct.Struct("<16xHHIQQQIHHH"), struct.Struct("<IIQQQQQQ"))}
+_SEGMENT = {1: (struct.Struct("<16xHHIIIIIHHH"), struct.Struct("<8I")), 2: (struct.Struct("<16xHHIQQQIHHH"), struct.Struct("<IIQQQQQQ"))}
 _LOADED = 1  # PT_LOAD
 
 

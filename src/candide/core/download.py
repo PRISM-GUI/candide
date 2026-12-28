@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from http.client import HTTPException
 
+from candide.core.files import replace_folder
+
 TIMEOUT = 60  # seconds without a byte
 MOST_UNPACKED = 12_000_000_000
 _ROOM = 5  # times the archive's size: itself and what it becomes
@@ -81,7 +83,7 @@ def install_as(
         said("Unpacking")
         (_unzip if release.url.endswith(".zip") else _unpack)(archive, staging / "new", stopped)
         ready(staging / "new")
-        _take_the_place(staging, staging / "new" / inside, folder)
+        replace_folder(folder, staging / "new" / inside)
     except (OSError, HTTPException, tarfile.TarError, zipfile.BadZipFile, EOFError) as error:
         raise DownloadError(f"cannot install {folder.name}: {error}") from error
     finally:
@@ -135,12 +137,6 @@ def _unzip(archive: pathlib.Path, to: pathlib.Path, stopped: Callable[[], bool])
             if left < 0:
                 raise DownloadError("the archive is far larger than it should be: nothing was installed")
             file.extract(member, to)
-
-
-def _take_the_place(staging: pathlib.Path, new: pathlib.Path, folder: pathlib.Path) -> None:
-    if folder.exists():
-        folder.rename(staging / "old")
-    new.rename(folder)
 
 
 def _go_on(stopped: Callable[[], bool]) -> None:

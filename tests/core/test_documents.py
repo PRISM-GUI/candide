@@ -138,6 +138,19 @@ def test_a_document_opened_without_a_lease_survives_release(tmp_path):
     assert documents.get("a.py") is None
 
 
+def test_an_open_that_failed_does_not_keep_a_leased_one_open(tmp_path):
+    (tmp_path / "a.py").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00")
+    documents = _documents(tmp_path)
+    with pytest.raises(NotTextError):
+        documents.open("a.py")
+    (tmp_path / "a.py").write_text("x = 1\n")
+
+    documents.open("a.py", lease=True)
+    documents.release("a.py")
+
+    assert documents.get("a.py") is None
+
+
 def test_a_text_that_is_no_file_is_known_but_not_among_the_files(tmp_path):
     documents = Documents(Languages.load_builtin(), Workspace(tmp_path))
     told = []

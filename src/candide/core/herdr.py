@@ -165,8 +165,8 @@ def own_agents() -> frozenset[str]:
 
 def known_agents() -> frozenset[str]:
     """The programs that can be given a prompt: Candide's own agents, and those of the user's templates."""
-    programs = {_name(command[0]) for each in _templates() if (command := _words(str(each.get("command", ""))))}
-    return own_agents() | {name for name in programs if not _INTERPRETER.fullmatch(name) and not _RUNS_ANYTHING.fullmatch(name)}
+    programs = {_agent_name(tuple(command), command[0]) for each in _templates() if (command := _words(str(each.get("command", ""))))}
+    return own_agents() | {name for name in programs if name and not _RUNS_ANYTHING.fullmatch(name)}
 
 
 def _words(command: str) -> list[str]:

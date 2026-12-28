@@ -42,7 +42,7 @@ def is_core_file(path: pathlib.Path) -> bool:
         return False
     if head[:4] == _ELF and len(head) == _HEAD:
         return struct.unpack("<H" if head[5] == 1 else ">H", head[16:18])[0] == _IS_CORE
-    return head[:4] in _MACHO and struct.unpack("<I", head[12:16])[0] == _IS_CORE
+    return len(head) >= 16 and head[:4] in _MACHO and struct.unpack("<I", head[12:16])[0] == _IS_CORE
 
 
 def crashes_of(root: pathlib.Path) -> list[Crash]:

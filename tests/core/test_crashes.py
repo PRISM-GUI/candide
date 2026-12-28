@@ -25,6 +25,12 @@ def test_a_core_file_is_known_by_what_it_holds(tmp_path):
     assert not is_core_file(tmp_path) and not is_core_file(tmp_path / "none")
 
 
+def test_a_mach_o_file_too_short_to_hold_its_kind_is_no_core_file(tmp_path):
+    for name, data, expected in (("short", b"\xcf\xfa\xed\xfe", False), ("core", b"\xcf\xfa\xed\xfe" + bytes(8) + struct.pack("<I", 4), True)):
+        (tmp_path / name).write_bytes(data)
+        assert is_core_file(tmp_path / name) is expected, name
+
+
 def test_those_of_the_folder_the_last_first(tmp_path, no_systemd):
     for name, when, data in (("core.12", 100, _elf(4)), ("core", 200, _elf(4)), ("core.c", 300, b"int x;"), ("score", 400, _elf(4))):
         (tmp_path / name).write_bytes(data)

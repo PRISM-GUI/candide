@@ -255,11 +255,16 @@ def _body(lines: list[str]) -> tuple[str, str, bool]:
     while kept and not kept[-1].strip():
         kept.pop()
     written = [line for line in kept if line.strip()]
-    if len(written) == 1 and written[0].strip().startswith("<"):
+    if len(written) == 1 and _names_a_file(written[0].strip()):
         target = written[0].strip()[1:].strip()
         fills = target.startswith("@")
         return "", target[1:].strip() if fills else target, fills
     return "\n".join(kept), "", False
+
+
+def _names_a_file(line: str) -> bool:
+    """A body that is the path of a file is "< path" or "<@ path": one that only begins with "<" is sent as it is."""
+    return line.removeprefix("<").removeprefix("@")[:1] in (" ", "\t")
 
 
 def _title_of(method: str, address: str) -> str:
@@ -338,7 +343,7 @@ class _Filler:
         raise HttpError(f"No value for {{{{{name}}}}}")
 
     def _keep(self, pieces: list[str], text: str) -> None:
-        self._made += len(text)
+        self._made += len(text.encode("utf-8"))
         if self._made > MOST_BYTES:
             raise HttpError(f"its values make more than {MOST_BYTES // 1_000_000} MB")
         pieces.append(text)

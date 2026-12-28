@@ -9,7 +9,7 @@ import zipfile
 
 import pytest
 
-from candide.core import released, server_choice, tools
+from candide.core import download, released, server_choice, tools
 from candide.core.download import DownloadError
 from candide.core.languages import Languages, Server
 
@@ -82,6 +82,29 @@ def test_the_same_one_is_not_downloaded_again_and_a_newer_one_takes_its_place():
     assert released.install("tool", _release(), open_url=_github("thing-2.zip", _zip((FILE, b"two"))))
     found = released.program("tool", _release())
     assert found.read_bytes() == b"two" and not (found.parent / "old").exists()
+
+
+def test_an_install_that_cannot_take_the_place_leaves_the_old_one(tmp_path, monkeypatch):
+    """The old copy is moved out of the way first: when the new one cannot come in, it has to come back."""
+    folder = tmp_path / "tools" / "tool"
+    folder.mkdir(parents=True)
+    (folder / "kept").write_text("old")
+    monkeypatch.setattr(download, "_download", lambda *_args: None)
+    monkeypatch.setattr(download, "_unpack", lambda _archive, to, _stopped: to.mkdir(parents=True))
+    replace = os.replace
+
+    def refused(old, new):
+        if new == folder and not str(old).endswith(".old"):
+            raise PermissionError("a file is in use")
+        replace(old, new)
+
+    monkeypatch.setattr(os, "replace", refused)
+    release = download.Release("https://github.com/maker/thing/releases/download/v1/thing-1.tar.gz", 1, "0" * 64)
+
+    with pytest.raises(DownloadError, match="cannot install"):
+        download.install_as(release, folder, lambda _new: None, lambda _said: None)
+
+    assert (folder / "kept").read_text() == "old"
 
 
 @pytest.mark.parametrize("name, data, changes", [
