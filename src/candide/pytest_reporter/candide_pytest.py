@@ -80,7 +80,7 @@ class _Repeater:
 
 class _Reporter:
     def __init__(self, config, path):
-        self._root = str(config.rootdir)
+        self._root = str(getattr(config, "rootpath", None) or config.rootdir)  # pytest 6.0 has only the second, and later ones may be told to leave it out
         self._started_in = str(config.invocation_params.dir)
         self._file = open(path, "a", encoding="utf-8")
         self._tests = {}  # the running tests' phases so far

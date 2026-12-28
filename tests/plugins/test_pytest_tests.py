@@ -102,6 +102,12 @@ def test_a_test_that_reads_what_a_program_prints_is_not_given_colours_it_did_not
     assert core.commands.run("tests.run").summary == "1 passed"
 
 
+def test_a_project_that_refuses_the_old_paths_of_pytest(make):
+    core = make({"test_a.py": "def test_x(): pass\ndef test_y(): assert 0\n", "pytest.ini": "[pytest]\naddopts = -p no:legacypath\n"})
+    core.commands.run("tests.run")
+    assert _results(core) == {"test_a.py::test_x": "OK", "test_a.py::test_y": "FAIL"}
+
+
 def test_one_who_asks_pytest_for_the_tests_of_a_build_is_told_where_they_are(make):
     from candide.plugins.build_model import BuildModel
     from candide.plugins.build_model import Test as OfBuild
