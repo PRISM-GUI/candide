@@ -22,7 +22,7 @@ from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
 from candide.core.workspace import is_network_path, is_vendored
-from candide.plugins.configure_messages import first_reason, says_where
+from candide.plugins.configure_messages import another_failed, first_reason, says_where
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
 from candide.plugins.meson_jobs import NOT_INSTALLED
 from candide.plugins.meson_wraps import Wrap, fails_in
@@ -44,6 +44,7 @@ _BUTTONS = {  # of each panel's line: what it is shown for, and the button
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|g?make (?:\S+ )*(?:test|check)$|ctest(\.exe)?)\b")
 _BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|arduino-cli(\.exe)? compile|(npm|pnpm|yarn|bun) run)(\.exe)?\b|(^|/)g?make(?: -\S+)*(?: all)?$")
 _MAKE_STOPPED = re.compile(r"(?:[^\s:]+:\d+|g?make(?:\[\d+\])?): \*\*\* (?!missing separator)(.+?)\.?  Stop\.$")
+_MAKE_SAYS = re.compile(r"\*\*\* Error: (.+)")  # by the hand of who wrote the Makefile, as the kernel does
 _LINKER_STOPPED = re.compile(r"(?:^|[/\\])(?:ld(?:[.-]\w+)*|collect2)(?:\.exe)?: error: (?!ld returned)(.+)")
 _IN_A_FILE = re.compile(r"\.\w{1,6}[:(]\d")  # an error at a line, whatever the tool
 _FOLDERS = re.compile(r"(?:[^\s/\\:(]*[/\\])+(?=[^\s/\\])")
@@ -221,6 +222,8 @@ class FailureSide:
             return f"The compiler {library.name}{named} is not there" + (f": {self._gets}" if self._gets else "")
         if library and library.kind == "browsers":
             return _browsers_said(library, self._gets)
+        if library and library.kind == "ros":
+            return f"{library.name} is of ROS 2: start Candide from a terminal where the setup.bash of ROS was read (source /opt/ros/.../setup.bash)"
         if library and library.lacking_in:
             return f"{library.name} is not in the Qt of {library.lacking_in}: add it with Qt's Maintenance Tool"
         if library:
@@ -260,6 +263,10 @@ class FailureSide:
             return f"make says: {of_make[:_LONGEST]}"
         if what == _NOT_SET_UP and (reason := first_reason(lines)):
             return f"{what}: {reason[:_LONGEST]}"
+        if what == "The build failed" and (another := another_failed(lines)):
+            return f"{what} in {another}"[:_LONGEST]
+        if of_make := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _MAKE_SAYS.match(line))), ""):
+            return f"make says: {of_make[:_LONGEST]}"
         if of_linker := next((found[1] for line in map(strip_ansi, lines) if (found := _LINKER_STOPPED.search(line[:_LONGEST * 10]))), ""):
             return f"The linker says: {_FOLDERS.sub('', of_linker)[:_LONGEST]}"
         if what == "The tests failed" and any(map(_NO_TEST.match, map(strip_ansi, lines[-_LAST:]))):

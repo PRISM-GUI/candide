@@ -27,6 +27,9 @@ _CALLS = "Call Stack (most recent call first):"
 # What a function of the project does for the one who calls it: the mistake is in what it was given. And the commands that read a file, not a function.
 _FOR_ITS_CALLER = re.compile(r"message|find_package|target_\w+", re.IGNORECASE)
 _READS_A_FILE = re.compile(r"include|find_package|add_subdirectory", re.IGNORECASE)
+# Of a project that the build sets up as one of its steps (CMake's ExternalProject): its errors have the paths of that one, and only ninja shows its folder.
+_ANOTHERS = re.compile(r"Performing configure step for '([^']+)'")
+_ITS_SOURCE = re.compile(r"\bcmake\S* .*?-S ?(\S+) ")
 _HINTS = "Possible reasons include:"
 
 
@@ -36,9 +39,25 @@ def says_where(lines: Iterable[str]) -> bool:
 
 def configure_errors(lines: Sequence[str], root: pathlib.Path, folder: pathlib.Path, source: pathlib.Path) -> list[Fact]:
     """`folder`: the build folder, in which ninja asks Meson again. `source`: what it is made from, from where CMake names every file."""
-    plain = [strip_ansi(line) for line in lines]
-    found = [*_of_meson(plain, root, folder), *(_of_zephyr(plain, root, source) or _of_cmake(plain, root, source))]
+    plain, others = _with_those_of_others([strip_ansi(line) for line in lines])
+    found = [*(fact for part, its in others for fact in _of_cmake(part, root, its)), *_of_meson(plain, root, folder), *(_of_zephyr(plain, root, source) or _of_cmake(plain, root, source))]
     return list({(fact.location.path, fact.location.range.start.line, fact.message): fact for fact in found}.values())
+
+
+def _with_those_of_others(lines: list[str]) -> tuple[list[str], list[tuple[list[str], pathlib.Path]]]:
+    """What is of the project itself, and of each one that the build sets up, when its folder is told."""
+    starts = [at for at, line in enumerate(lines) if _ANOTHERS.search(line)]
+    parts = [lines[at:end] for at, end in zip(starts, [*starts[1:], len(lines)])]
+    told = ((part, next(filter(None, map(_ITS_SOURCE.search, part)), None)) for part in parts)
+    return lines[:starts[0]] if starts else lines, [(part, pathlib.Path(source[1])) for part, source in told if source and not is_network_path(source[1])]
+
+
+def another_failed(lines: Iterable[str]) -> str:
+    """Of a build, the project it could not set up and why; "" when that is not what stopped it."""
+    plain = [strip_ansi(line) for line in lines]
+    failed = next((at for at, line in enumerate(plain) if _CMAKE.match(line)), 0)
+    name = next((found[1] for line in reversed(plain[:failed]) if (found := _ANOTHERS.search(line))), "")
+    return f"{name}, which the build sets up itself: {first_reason(plain[failed:])}" if name else ""
 
 
 def _of_meson(lines: list[str], root: pathlib.Path, folder: pathlib.Path) -> Iterator[Fact]:

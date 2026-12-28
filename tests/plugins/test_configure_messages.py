@@ -3,7 +3,7 @@
 import pytest
 
 from candide.core.ansi import strip_ansi
-from candide.plugins.configure_messages import configure_errors, configure_warnings, first_reason, says_where, with_the_log
+from candide.plugins.configure_messages import another_failed, configure_errors, configure_warnings, first_reason, says_where, with_the_log
 
 MODULE = """\
 CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:290 (message):
@@ -249,3 +249,24 @@ def test_what_a_command_of_meson_printed_before_it_failed_is_shown():
 ])
 def test_nothing_is_added_when_the_log_does_not_tell(log):
     assert with_the_log(SEE, lambda: log) == [SEE] and with_the_log("a", lambda: LOG) == ["a"]
+
+
+OF_ANOTHER = """[5/8] Performing configure step for 'glut'
+FAILED: [code=1] glut-prefix/src/glut-stamp/glut-configure
+cd /b/glut-build && /usr/bin/cmake -GNinja -S {source} -B /b/glut-build && /usr/bin/cmake -E touch /b/glut-configure
+-- The C compiler identification is GNU 16.2.1
+CMake Error at CMakeLists.txt:4 (message):
+  Failed to find the glu.h header file.
+
+
+-- Configuring incomplete, errors occurred!
+ninja: build stopped: subcommand failed."""
+
+
+def test_the_error_of_a_project_that_the_build_sets_up_is_at_that_projects_line(tmp_path):
+    _files(tmp_path, "CMakeLists.txt", "ext/CMakeLists.txt")
+    assert _said(tmp_path, OF_ANOTHER.format(source=tmp_path / "ext")) == [("ext/CMakeLists.txt", 4, 0, "Failed to find the glu.h header file.")]
+    assert _said(tmp_path, OF_ANOTHER.format(source="/elsewhere/glut")) == []
+    assert _said(tmp_path, OF_ANOTHER.replace(" -S {source}", "")) == []  # make does not show the command
+    assert another_failed(OF_ANOTHER.splitlines()) == "glut, which the build sets up itself: Failed to find the glu.h header file."
+    assert another_failed(["[1/2] Re-running CMake...", *OF_ANOTHER.splitlines()[4:]]) == another_failed(["Performing configure step for 'a'", "a.c:1:1: error: no"]) == ""

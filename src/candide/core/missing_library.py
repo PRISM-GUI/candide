@@ -37,6 +37,7 @@ _SAID = (
     ("library", re.compile(r"ERROR: \S+ (?:shared (?:or static )?)?library '([^']+)' not found")),
     ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|mold: fatal: library not found: |\bld: library ')([\w.+-]+)")),
     ("runtime", re.compile(r"cannot find /usr/lib64/([\w.+-]+\.so[\d.]*): No such file")),  # libasan's, which gcc of Fedora names whole
+    ("header", re.compile(r"Failed to find the ([\w./]+\.h) header")),  # freeglut's
     ("header", re.compile(r"fatal error: '?([\w./+-]+)'?(?:: No such file or directory| file not found)")),
 )
 # What the packages of Python say when they are compiled and the library they wrap is not there: the library, by its name below.
@@ -78,6 +79,7 @@ _PACKAGES = {
     "sdl3": ("SDL3-devel", "libsdl3-dev", "sdl3", "sdl3"),
     "glfw3": ("glfw-devel", "libglfw3-dev", "glfw", "glfw"),
     "gl": ("mesa-libGL-devel", "libgl-dev", "libglvnd", None),
+    "glu": ("mesa-libGLU-devel", "libglu1-mesa-dev", "glu", None),
     "x11": ("libX11-devel", "libx11-dev", "libx11", None),
     "xrandr": (  # of a program that opens windows by itself, as with GLFW: it lacks the next when it has the first
         "libXcursor-devel libXi-devel libXinerama-devel libXrandr-devel", "libxcursor-dev libxi-dev libxinerama-dev libxrandr-dev",
@@ -123,7 +125,7 @@ _LINKED = {
     "usb-1.0": "libusb-1.0", "gtk-4": "gtk4", "glfw": "glfw3", "cblas": "blas", "fftw3f": "fftw3", "fftw3l": "fftw3",
 }
 _HEADERS = {
-    "zlib.h": "zlib", "png.h": "libpng", "curl": "curl", "openssl": "openssl", "fftw3.h": "fftw3", "hdf5.h": "hdf5", "netcdf.h": "netcdf", "mpi.h": "mpi",
+    "glu.h": "glu", "GL/glu.h": "glu", "zlib.h": "zlib", "png.h": "libpng", "curl": "curl", "openssl": "openssl", "fftw3.h": "fftw3", "hdf5.h": "hdf5", "netcdf.h": "netcdf", "mpi.h": "mpi",
     "SDL2": "sdl2", "SDL3": "sdl3", "GLFW": "glfw3", "GL": "gl", "X11": "x11", "vulkan": "vulkan", "Eigen": "eigen3", "boost": "boost", "gtest": "gtest",
     "gmock": "gmock", "catch2": "catch2", "doctest": "doctest", "fmt": "fmt", "spdlog": "spdlog", "nlohmann": "nlohmann_json", "yaml-cpp": "yaml-cpp",
     "tbb": "tbb", "oneapi": "tbb", "pybind11": "pybind11", "glib.h": "glib-2.0", "gtk": "gtk4", "ft2build.h": "freetype2", "sqlite3.h": "sqlite3",
@@ -142,6 +144,7 @@ _OF_A_SCRIPT = {
     **{name: ("gcc", "build-essential", "gcc", "gcc") for name in ("gcc", "cc", "x86_64-linux-gnu-gcc", "aarch64-linux-gnu-gcc")},
     **{name: ("gcc-c++", "build-essential", "gcc", "gcc") for name in ("g++", "c++", "x86_64-linux-gnu-g++", "aarch64-linux-gnu-g++")},
     "dtc": ("dtc", "device-tree-compiler", "dtc", "dtc"),
+    "latexmk": ("latexmk", "latexmk", "texlive-binextra", "texlive"),
     "ninja": ("ninja-build", "ninja-build", "ninja", "ninja"),
     "pkg-config": ("pkgconf-pkg-config", "pkg-config", "pkgconf", "pkgconf"),
     "valac": ("vala", "valac", "vala", "vala"),
@@ -150,8 +153,11 @@ _OF_A_SCRIPT = {
 _OF_MESON = re.compile(r"ERROR: (?:C(?:\+\+)? header '([\w./+-]{1,200})' not found|Could not execute Vala compiler: valac)")
 _LACKS_HEADER = re.compile(r"fatal error: '?([\w./+-]{1,200})'?(?:: No such file or directory| file not found)")
 _HEADER_PATH = re.compile(r"(?!.*\.\.)[\w+][\w.+-]*(?:/[\w+][\w.+-]*)*")
+_OF_XV6 = "Couldn't find a riscv64 version of GCC/binutils"  # and of those who took its Makefile
+_OF_ROS = re.compile(r"ament_\w+|rcl(?:cpp|py|c)?(?:_\w+)?|ros(?:idl|2|bag2)_?\w*|\w+_(?:msgs|interfaces)")
+_CROSS = re.compile(r"([a-z0-9_]+-linux-gnu\w*)-(gcc|g\+\+)")
 _OF_SETUPTOOLS = re.compile(r"\berror: command '([\w.+-]{1,60})' failed: No such file or directory")
-_NO_COMMAND = re.compile(r"\b(?:ba|da)?sh: (?:(?:line )?\d+: )?([\w.+-]{1,60}): (?:command )?not found\b")
+_NO_COMMAND = re.compile(r"\b(?:ba|da)?sh: (?:(?:line )?\d+: )?(?:hash: )?([\w.+-]{1,60}): (?:command )?not found\b")
 # The programs that link or start what Rust makes for a board or for the web, and the crate that cargo installs each from.
 _OF_CARGO = {
     "flip-link": "flip-link", "probe-rs": "probe-rs-tools", "elf2uf2-rs": "elf2uf2-rs", "espflash": "espflash", "ldproxy": "ldproxy",
@@ -198,7 +204,7 @@ _OF_A_BROWSER = (  # what Chromium is linked with
 
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "runtime", "header", "include", "program", "command", "compiler", "rust target" or "browsers" when it is the one not found
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "runtime", "header", "include", "program", "command", "compiler", "ros", "rust target" or "browsers" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so; of "browsers", the command that gets them, () when they lack libraries
     lacking_in: str = ""  # the folder of the Qt that has not this part of it, when no package can add it there
 
@@ -218,6 +224,8 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return Missing(qt[2], "cmake", lacking_in="" if qt[1].startswith(_OF_A_MANAGER) else qt[1])
     if (own := _OF_MESON.search(said)) is not None:
         return _own_header(own[1]) if own[1] else Missing("valac", "command")
+    if _OF_XV6 in said:
+        return Missing("riscv64-linux-gnu-gcc", "compiler")
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
     if found is None:
         name = next((name for name in (*_NO_COMMAND.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
@@ -227,6 +235,8 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return header if header.kind == "header" else None
     if found[1] in _OF_CARGO:
         return Missing(found[1], "program")
+    if found[0] == "cmake" and _OF_ROS.fullmatch(found[1]):
+        return Missing(found[1], "ros")
     if found[0] == "compiler":
         return Missing(found[1], "compiler")
     if not _PLAIN.fullmatch(found[1]):
@@ -239,7 +249,7 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
 
 def _own_header(path: str) -> Missing:
     """Of a library that is known, else the file itself."""
-    known = "xrandr" if _OF_WINDOWS.match(path) else _HEADERS.get(path.partition("/")[0])
+    known = "xrandr" if _OF_WINDOWS.match(path) else _HEADERS.get(path) or _HEADERS.get(path.partition("/")[0])
     return Missing(known, "header") if known else Missing(path, "include")
 
 
@@ -283,7 +293,7 @@ def command_for(library: Missing, manager: str | None) -> str | None:
         return f"rustup target add {library.name}"
     if library.name in _OF_CARGO:
         return f"cargo install --locked {_OF_CARGO[library.name]}"
-    if manager not in _MANAGERS or library.lacking_in:
+    if manager not in _MANAGERS or library.lacking_in or library.kind == "ros":
         return None
     if library.kind == "compiler":  # one whose folder is said must be there: a package puts it elsewhere
         return _compiler_command(library.name, manager)
@@ -319,6 +329,10 @@ def _compiler_command(name: str, manager: str) -> str | None:
         return command_for(Missing("gcc", "header"), manager)
     if name in ("arm-none-eabi-gcc", "arm-none-eabi-g++"):
         return getattr(install("arm-none-eabi-gcc", manager), "command", None)
+    if manager in ("apt", "pacman") and (cross := _CROSS.fullmatch(name)):  # the name of its package there
+        return INSTALLS[manager].format(f"{cross[2]}-{cross[1]}".replace("_", "-") if manager == "apt" else f"{cross[1]}-gcc")
+    if name == "riscv64-linux-gnu-gcc" and manager == "brew":  # what xv6 takes as well
+        return INSTALLS[manager].format("riscv64-elf-gcc")
     return INSTALLS[manager].format(f"/usr/bin/{name}") if manager == "dnf" else None
 
 

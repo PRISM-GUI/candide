@@ -5,6 +5,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.ui.folder_offer import projects_below
 
 INI = "[env:uno]\nplatform = atmelavr\nboard = uno\nframework = arduino\n"
 
@@ -58,3 +59,21 @@ def test_a_project_of_its_own_is_not_asked(opened):
     with prism.headless(window, timeout=30) as app:
         app.wait_until(lambda: window._meson.system == "platformio", 10)
         assert _offer(window) is None
+
+
+@pytest.mark.parametrize(("files", "folders"), [
+    (["firmware/Makefile", "firmware/main.c", "docs/Makefile", "docs/a.c", "README.md"], ["firmware"]),
+    (["b/Makefile", "b/top.v", "a/x/Makefile", "a/x/main.S", "tests/bench/Makefile", "tests/bench/a.c"], ["a/x", "b"]),
+    (["blink/platformio.ini", "host/Makefile", "host/a.c"], ["blink"]),
+    (["pyproject.toml", "ext/Makefile", "ext/a.c"], []),
+    (["latex/Makefile", "latex/README.md", "Makefile", "a.c"], []),
+])
+def test_the_folders_that_are_built_from_themselves(files, folders):
+    assert list(projects_below(files)) == folders
+
+
+def test_the_only_folder_with_a_makefile_is_said(opened, tmp_path):
+    window = opened("firmware/Makefile", "firmware/main.c")
+    with prism.headless(window, timeout=30) as app:
+        app.wait_until(lambda: _offer(window) is not None, 10)
+        assert _offer(window).text == "firmware is built with make, from its own folder."
