@@ -15,7 +15,7 @@ from candide.ui.clipboard import copy_text
 from candide.ui.script_results import CONSOLE, name_of
 
 PANEL = "variables"
-_COLUMNS = ("Name", "Type", "Size", "Value")
+_COLUMNS = (("Name", 130), ("Type", 100), ("Size", 100), ("Value", 420))
 _OPEN, _COPY, _COPY_VALUE = "Open as a Table", "Copy Name", "Copy Value"
 _PATIENCE = 120  # seconds: writing a large table
 _TURN = 0.2
@@ -34,10 +34,10 @@ class VariableTable:
         return len(self.variables)
 
     def header(self, col: int) -> str:
-        return _COLUMNS[col]
+        return _COLUMNS[col][0]
 
     def column_width(self, col: int) -> float:
-        return (130, 100, 100, 420)[col]
+        return _COLUMNS[col][1]
 
     def cell_text(self, row: int, col: int) -> str:
         return self.variables[row][col] if row < len(self.variables) else ""

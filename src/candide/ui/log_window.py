@@ -26,6 +26,7 @@ MOST_SEARCHED = 200_000  # commits: a search stops reading older ones there
 _NEAR_THE_END = 200  # rows: the next page is asked when one this close to the last is shown
 _REF_COLORS = {"head": 0, "branch": 2, "remote": 4, "tag": 1}
 _BRANCH_ITEMS = 4
+_COLUMNS = (("Commit", 210), ("Date", 84), ("Author", 120), ("Hash", 64))
 
 
 class LogTable:
@@ -37,16 +38,16 @@ class LogTable:
         self.wanted = lambda row: None
 
     def column_count(self) -> int:
-        return 4
+        return len(_COLUMNS)
 
     def row_count(self) -> int:
         return len(self.commits)
 
     def header(self, col: int) -> str:
-        return ("Commit", "Date", "Author", "Hash")[col]
+        return _COLUMNS[col][0]
 
     def column_width(self, col: int) -> float:
-        return (210, 84, 120, 64)[col]
+        return _COLUMNS[col][1]
 
     def cell_text(self, row: int, col: int) -> str:
         if row >= len(self.commits):

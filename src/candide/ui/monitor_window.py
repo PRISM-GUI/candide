@@ -11,7 +11,7 @@ from candide.core.usage import Alert, Program, size
 from candide.ui import panel_icons
 
 PANEL = "monitor"
-_COLUMNS = ("Program", "CPU", "Memory", "Peak", "Disk", "Processes", " ")
+_COLUMNS = (("Program", 150), ("CPU", 64), ("Memory", 80), ("Peak", 80), ("Disk", 80), ("Processes", 76), (" ", 130))
 _STOP = "Stop it and what it started"
 _DEBUG = "Debug it"
 _PROFILE = "Profile it for ten seconds"
@@ -35,10 +35,10 @@ class ProgramTable:
         return len(self._cells)
 
     def header(self, col: int) -> str:
-        return _COLUMNS[col]
+        return _COLUMNS[col][0]
 
     def column_width(self, col: int) -> float:
-        return (150, 64, 80, 80, 80, 76, 130)[col]
+        return _COLUMNS[col][1]
 
     def align_right(self, col: int) -> bool:
         return 1 <= col <= 5

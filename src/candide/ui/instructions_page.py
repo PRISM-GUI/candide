@@ -4,20 +4,19 @@ from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
 
-from candide.ui.file_page import FilePage
+from candide.ui.file_page import TextPage
 
 
-class InstructionsPage(FilePage):
+class InstructionsPage(TextPage):
     def __init__(self, window, _expression: str, number: int, worker: ThreadPoolExecutor):
         super().__init__(window, "", number, worker)
-        self.document = window.new_document("")
         self.read()
 
     def build(self, vb) -> None:
         vb.vstack(
             lambda: (
                 vb.hstack(lambda: (vb.widget(self.note), vb.spacer())),
-                vb.code_editor(self.document, read_only=True, minimap=False),
+                self.editor(vb),
             )
         )
 
@@ -31,8 +30,7 @@ class InstructionsPage(FilePage):
         """It is read at each stop."""
 
     def _shown(self, done: Future) -> None:
-        if (error := done.exception()) is not None:
-            self.note.value = str(error)
+        if self.failed(done):
             return
         self.note.value = ""
         self.document.set_text(done.result())

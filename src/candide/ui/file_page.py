@@ -32,3 +32,22 @@ class FilePage:
         """`work` on the worker, then `then` here unless the tab was closed."""
         future = self._worker.submit(work)
         future.add_done_callback(lambda done: self.w._post(lambda: None if self._closed or done.cancelled() else then(done)))
+
+
+class TextPage(FilePage):
+    """A page whose text is read on the worker, then shown in an editor one cannot type in."""
+
+    def __init__(self, window, path: str, number: int | str, worker: ThreadPoolExecutor):
+        super().__init__(window, path, number, worker)
+        self.document = window.new_document("")
+
+    def editor(self, vb):
+        """What shows the text: no typing, no map of the file beside it."""
+        return vb.code_editor(self.document, read_only=True, minimap=False)
+
+    def failed(self, done) -> bool:
+        """Puts what went wrong in the note, and says whether it did."""
+        if (error := done.exception()) is not None:
+            self.note.value = str(error)
+            return True
+        return False

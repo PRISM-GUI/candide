@@ -8,16 +8,15 @@ import prism
 
 from candide.core.hex_dump import differences, hex_dump
 from candide.dap.memory import MOST_SHOWN
-from candide.ui.file_page import FilePage
+from candide.ui.file_page import TextPage
 
 _PATIENCE = 60
 
 
-class MemoryPage(FilePage):
+class MemoryPage(TextPage):
     def __init__(self, window, expression: str, number: int, worker: ThreadPoolExecutor):
         super().__init__(window, expression, number, worker)
         self._count, self._address, self._data = 0, 0, b""
-        self.document = window.new_document("")
         self.more = self._make("more", prism.link("Show twice as much"))
         self.more.observe(lambda _clicks: self._read_more())
         self.read()
@@ -25,7 +24,7 @@ class MemoryPage(FilePage):
     def build(self, vb) -> None:
         vb.vstack(lambda: (
             vb.hstack(lambda: (vb.widget(self.note), vb.widget(self.more), vb.spacer())),
-            vb.code_editor(self.document, read_only=True, minimap=False),
+            self.editor(vb),
         ))
 
     def read(self) -> None:
@@ -43,8 +42,7 @@ class MemoryPage(FilePage):
         self.read()
 
     def _shown(self, done) -> None:
-        if done.exception() is not None:
-            self.note.value = str(done.exception())
+        if self.failed(done):
             return
         memory = done.result()
         size = f", {memory.size} bytes" if memory.size else ""
