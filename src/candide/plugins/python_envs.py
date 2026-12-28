@@ -122,6 +122,7 @@ class PythonEnvs:
         self._wake, self._stopped = threading.Event(), False
         self._cancelled = False  # what runs under _making
         self.too_old: TooOld | None = None  # what the last environment could not be made with
+        self.to_fetch = ""  # the Python it was to be made with, when it is not on this computer and uv can get it
         self.lacks: Lacks | None = None  # what the last installation did not find on this computer
         self.current = environment_of(self.root)
         self._packages_seen = self._packages_served = self._packages_at()
@@ -164,16 +165,18 @@ class PythonEnvs:
         """The packages of the project's workspace: their folders, from its own."""
         return python_workspace.members(self.folder, pyproject_of(self.folder), pyproject_of)
 
-    def create(self, include: list[str] | None = None, version: str = "", install_project: bool = True) -> str:
+    def create(self, include: list[str] | None = None, version: str = "", install_project: bool = True, download_python: bool = False) -> str:
         """Make the project's .venv and install its needs. One that is there is replaced once the new one is ready. `include`: extras, dependency groups or requirements files (python.environment lists them; those
-        for development and tests by default). `version`: of Python, "3.13". `install_project`: the project itself too, editable."""
+        for development and tests by default). `version`: of Python, "3.13". `install_project`: the project itself too, editable.
+        `download_python`: uv may get that Python when it is not on this computer, even where it is set up not to do it unasked, as Fedora's."""
         if not Trust().trusts(self.root):
             raise ValueError("installing a project runs its code: trust the folder first")
         project = self.project()
         wanted = list(project.suggested) if include is None and project else include or []
         commands = self.commands(wanted, version, install_project)
+        more = {"UV_PYTHON_DOWNLOADS": "automatic"} if download_python else {}
         with self._alone():
-            finished, kept = self._replace(commands) if "--clear" in commands[0] else (self._run(commands), False)
+            finished, kept = self._replace(commands, more) if "--clear" in commands[0] else (self._run(commands, more), False)
             if done := finished.exit_code == 0:
                 choose(self.root, None)  # the new one is the one to use
                 self._note(wanted, install_project)
@@ -246,10 +249,10 @@ class PythonEnvs:
         if (project := self.project()) is not None:
             write_note(self.folder / FOLDER, Installed(needs_of(self.folder, project), tuple(include), itself))
 
-    def _replace(self, commands: list[list[str]]) -> tuple[Finished, bool]:
+    def _replace(self, commands: list[list[str]], more: dict[str, str]) -> tuple[Finished, bool]:
         """How it ended, and whether the environment is the one from before."""
         with Replacing(self.folder) as replacing:
-            finished = self._run(commands)
+            finished = self._run(commands, more)
             if finished.exit_code == 0:
                 replacing.finished()
             return finished, replacing.set_aside
@@ -317,13 +320,14 @@ class PythonEnvs:
         # One that is active around Candide, or named by the user's shell, is not this project's.
         env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **build_limit.environment(self._most_at_once), **(more or {})}
         env["PATH"] = os.pathsep.join([str(programs or python_of(self.folder / FOLDER).parent), os.environ.get("PATH", "")])
-        self.lacks = self.too_old = None
+        self.lacks, self.too_old, self.to_fetch = None, None, ""
         for argv in commands:
             if self._cancelled or self._stopped:
                 return Finished(-1, True, 0.0, ())
             finished = self._jobs.run(_KEY, argv, self.folder, cancellable=True, env=env)
             if finished.exit_code != 0:
                 self.lacks = None if finished.cancelled else _lacks(finished)
+                self.to_fetch = "" if finished.cancelled else ready_made.python_to_fetch(map(strip_ansi, finished.lines))
                 break
         return finished
 

@@ -250,6 +250,7 @@ Not released yet. It needs prism-gui 0.1.18.
   name and version that scikit-build-core gives. Without an environment, one line offers to make it instead of naming a package of the system.
 - When a package is only made for an older Python, as an old TensorFlow, Candide offers the environment with that Python; the Python that conda's
   `environment.yml` asks for is the one proposed.
+- When the project is for a Python that is not on this computer, and uv may not get it unasked, as on Fedora, one line offers to download it.
 - A project that uses ty is not judged by another type checker.
 - When the first set-up of a CMake or Meson project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.
 - **Projects of STM32CubeIDE** (a `.cproject`, with no Makefile nor CMake): one click writes the CMake files that build them, with the project's own sources, flags, definitions and linker script. They are built, loaded and debugged as any other project for a board. ST's own examples for the STM32F4 build this way.

@@ -61,6 +61,8 @@ BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\
         (["/usr/bin/ld: cannot find /usr/lib64/libasan.so.8.0.0: No such file or directory"], Missing("libasan.so.8.0.0", "runtime"), "dnf", "sudo dnf install /usr/lib64/libasan.so.8.0.0"),
         (["error: command 'swig' failed: No such file or directory"], Missing("swig", "command"), "dnf", "sudo dnf install swig"),
         (["error: command 'x86_64-linux-gnu-gcc' failed: No such file or directory"], Missing("x86_64-linux-gnu-gcc", "command"), "apt", "sudo apt install build-essential"),
+        (["         Package 'pangocairo' was not found", "Traceback (most recent call last):"], Missing("pangocairo", "pkgconfig"), "dnf", "sudo dnf install 'pkgconfig(pangocairo)'"),
+        (["  = note: mold: fatal: library not found: pq", "collect2: error: ld returned 1 exit status"], Missing("pq", "library"), "dnf", "sudo dnf install /usr/lib64/libpq.so"),
         (["/bin/sh: 1: dtc: not found"], Missing("dtc", "command"), "apt", "sudo apt install device-tree-compiler"),
         (["sh: xxd: command not found"], Missing("xxd", "command"), "brew", None),
         (["sh: line 1: vitest: command not found", "sh: line 1: jq: command not found"], Missing("jq", "command"), "pacman", "sudo pacman -S jq"),

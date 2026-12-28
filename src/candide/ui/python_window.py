@@ -28,6 +28,7 @@ from candide.ui.packages_window import PANEL, PackagesSide
 
 _OFFER = "python.environment"
 _OLDER = "python.older"
+_FETCH = "python.fetch"  # the offer to get the Python the project is for
 _LIBRARY = "python.library"
 _NAMED = 4  # packages in one line
 _MOST_READ = 100  # files of the project, for what they import
@@ -397,15 +398,29 @@ class PythonSide:
         self.w._offers.withdraw(_OFFER)
         self.w._offers.withdraw(_OLDER)
         self.w._offers.withdraw(_LIBRARY)
+        self.w._offers.withdraw(_FETCH)
         if not Trust().trusts(self._envs.root):
             Trust().trust(self._envs.root)
             self.w.offer_reopen()
-        self.w._reveal_panel("build")
-        future = self.w._run_command(_CREATE, worker=self._worker, **self._asked())
-        future.add_done_callback(lambda done: self.w._post(lambda: self._made(done)))
+        self._start_making(self._asked())
 
-    def _made(self, done: Future) -> None:
+    def _start_making(self, asked: dict) -> None:
+        self.w._reveal_panel("build")
+        future = self.w._run_command(_CREATE, worker=self._worker, **asked)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._made(done, asked)))
+
+    def _offer_to_fetch(self, asked: dict) -> bool:
+        """The Python that is not on this computer."""
+        if not (version := self._envs.to_fetch):
+            return False
+        text = f"This needs Python {version}, which is not on this computer: uv can download it, for you alone."
+        self.w._offers.make(Offer(_FETCH, text, "Get it", lambda: self._start_making({**asked, "download_python": True}), "Not now", kept=False, first=True))
+        return True
+
+    def _made(self, done: Future, asked: dict) -> None:
         self.refresh()
+        if self._offer_to_fetch(asked):  # what waits for the environment still does
+            return
         then, self._after = self._after, None
         said = "" if done.cancelled() or done.exception() else str(done.result())
         if self._offer_python_it_was_made_for(then):

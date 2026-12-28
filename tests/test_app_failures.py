@@ -32,6 +32,8 @@ pytestmark = pytest.mark.timeout(60)
         ("build", "/usr/bin/uv pip install -e .", "The command failed"),
         ("build", "/usr/bin/make -j4 test", "The tests failed"),
         ("build", "make tests/a.o", "The command failed"),
+        ("build", "/usr/bin/gmake -j8", "The build failed"),
+        ("build", "make all", "The build failed"),
         ("tests", "python -m pytest", "The tests failed"),
         ("run", "python a.py", "The program failed"),
     ],
@@ -53,7 +55,7 @@ def _run(window, title, channel, tone, line="a.txt:1: error: \x1b[31mbad\x1b[0m"
     ("ninja -C b", "/opt/a/../bin/ld: error: /opt/arm/lib/libg.a(libc_a-calloc.o) uses VFP register arguments, test/app.elf does not", "build",
      "The linker says: libg.a(libc_a-calloc.o) uses VFP register arguments, app.elf does not"),
     ("collect", "collect2: error: ld returned 1 exit status", "build", "The command failed"),
-    ("make test", "\x1b[33m====== \x1b[33mno tests ran\x1b[0m\x1b[33m in 0.17s\x1b[0m\x1b[33m ======\x1b[0m", "tests", "pytest found no test"),
+    ("make test", "\x1b[1mcollected 0 items\x1b[0m", "tests", "pytest found no test"),
     ("make test", "ModuleNotFoundError: No module named 'toml'", "tests", "The tests failed: Python has no module toml"),
     ("npm run test", "/bin/sh: line 1: openssl: command not found", "tests", "openssl is not found: sudo dnf install openssl"),
 ])
@@ -155,7 +157,7 @@ def test_configure_says_itself_why_it_stops(window):  # noqa: F811
 @pytest.mark.parametrize(("line", "shown"), [
     ("mk/check.mk:25: *** Run 'make sdk' to install the toolchain.  Stop.", "make says: Run 'make sdk' to install the toolchain"),
     ("make[1]: *** No rule to make target 'nope.c', needed by 'all'.  Stop.", "make says: No rule to make target 'nope.c', needed by 'all'"),
-    ("make: *** [Makefile:2: all] Error 1", "The command failed"),
+    ("make: *** [Makefile:2: all] Error 1", "The build failed"),
 ])
 def test_make_says_itself_why_it_stops(window, line, shown):  # noqa: F811
     with prism.headless(window, timeout=30) as app:

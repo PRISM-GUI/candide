@@ -229,6 +229,26 @@ def test_an_older_python_is_proposed_for_a_module_python_no_longer_has(window, t
         app.wait_until(lambda: typed == ["sudo dnf install libpq-devel"], 10)
 
 
+def test_the_python_that_uv_may_not_get_unasked_is_offered(window, monkeypatch):
+    """Fedora's uv is set up so."""
+    monkeypatch.setattr("candide.ui.python_window.uv_program", lambda: "uv")
+    asked = []
+    monkeypatch.setattr(window, "_run_command", lambda _name, **given: asked.append(given) or _done("The environment is not ready"))
+    with prism.headless(window, timeout=30) as app:
+        window.core.python_envs.to_fetch = "3.14.2"
+        window._post(lambda: window._python.show(lambda: None))
+        app.wait_until(lambda: window.py_popup.open)
+        window.py_version.value = "3.14.2"
+        window.py_go.value += 1
+        app.wait_until(lambda: window.of_yes.text == "Get it", 10)
+        assert window._python._after is not None  # what waits for the environment still does
+        assert window.of_text.value == "This needs Python 3.14.2, which is not on this computer: uv can download it, for you alone."
+        window.core.python_envs.to_fetch = ""
+        window.of_yes.value += 1
+        app.wait_until(lambda: len(asked) == 2, 10)
+        assert asked[0]["version"] == "3.14.2" and asked[1] == {**asked[0], "download_python": True}
+
+
 def _done(result):
     done = Future()
     done.set_result(result)

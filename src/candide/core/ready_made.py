@@ -14,6 +14,8 @@ from http.client import HTTPException
 _NOT_BUILT = re.compile(r"Failed to build `([A-Za-z0-9][\w.-]*)==([\w.!+-]+)`")  # as uv says it
 # uv, of a package that is only installed as it was made: "we only found wheels for `tensorflow` (v2.14.1) with the following Python ABI tags: `cp310`, `cp311`"
 _ONLY_FOR = re.compile(r"You require CPython 3\.(\d+)[^\n]{0,40}, but we only found wheels for `([A-Za-z0-9][\w.-]*)` \(v([\w.!+-]+)\) with the following Python (?:ABI|version) tags?: ([^\n]+)")
+# uv where it may not get a Python unasked, as Fedora's
+_TO_FETCH = re.compile(r"A managed Python download is available for Python ([\w.+]{1,20}), but Python downloads are set to")
 _PYTHON = re.compile(r"cp3(\d+)")
 _MOST_BYTES = 20 << 20
 _TIMEOUT = 10  # seconds without a byte
@@ -33,6 +35,11 @@ def made_only_for(lines: Iterable[str]) -> tuple[str, str, str] | None:
         if older := [int(minor) for minor in _PYTHON.findall(tags) if int(minor) < int(asked)]:
             return name, version, f"3.{max(older)}"
     return None
+
+
+def python_to_fetch(lines: Iterable[str]) -> str:
+    """The Python that is not on this computer, and that uv would get if it were asked."""
+    return next((found[1] for line in lines if (found := _TO_FETCH.search(line))), "")
 
 
 def last_python(

@@ -21,6 +21,7 @@ _SAID = (
     ("cmake", re.compile(r"CMake Error at \S*FindPackageHandleStandardArgs\.cmake:\d+ \(message\): Could NOT find (\S+)")),
     ("pkgconfig", re.compile(r"The following required packages were not found: - ([^\s<>=!]+)")),
     ("pkgconfig", re.compile(r"configure: error: Package requirements \(.{1,2000}?\) were not met: No package '([^']+)' found")),
+    ("pkgconfig", re.compile(r"Package '([^']+)' was not found\b")),  # pkgconf 2, of one or in its search path
     ("pkgconfig", re.compile(r"\w headers not found; install (?:lib)?(\w+) development package")),  # GLFW's
     ("compiler", re.compile(r"ERROR: Unknown compiler\(s\): \[\['([^']+)'\]\]")),
     ("compiler", re.compile(r"The CMAKE_\w+_COMPILER: (\S[^:]*?) is not a full path (?:to an existing compiler tool|and was not found)")),
@@ -32,7 +33,7 @@ _SAID = (
     ("program", re.compile(r"(?:: |Can't exec \")((?:aclocal|auto(?:make|conf|reconf|header)|libtoolize)(?:-[\d.]+)?)(?:: (?:command )?not found|\": No such file)")),
     ("static", re.compile(r"ERROR: \S+ static library '([^']+)' not found")),
     ("library", re.compile(r"ERROR: \S+ (?:shared (?:or static )?)?library '([^']+)' not found")),
-    ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|\bld: library ')([\w.+-]+)")),
+    ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|mold: fatal: library not found: |\bld: library ')([\w.+-]+)")),
     ("runtime", re.compile(r"cannot find /usr/lib64/([\w.+-]+\.so[\d.]*): No such file")),  # libasan's, which gcc of Fedora names whole
     ("header", re.compile(r"fatal error: '?([\w./+-]+)'?(?:: No such file or directory| file not found)")),
 )

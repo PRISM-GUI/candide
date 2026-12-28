@@ -179,6 +179,14 @@ def test_a_package_too_old_for_this_python_is_said_with_the_one_it_was_made_for(
     assert envs.too_old == ("matplotlib 3.2.2", "3.8")
 
 
+def test_the_python_that_uv_may_not_get_unasked_is_told_and_got_when_asked(envs):
+    hint = "A managed Python download is available for Python 3.14.2, but Python downloads are set to 'manual'"
+    envs.commands_are(f'import os, sys; os.environ.get("UV_PYTHON_DOWNLOADS") == "automatic" or sys.exit("hint: {hint}")', MAKE)
+    envs.create()
+    assert envs.to_fetch == "3.14.2"
+    assert envs.create(download_python=True).startswith("Python 3.") and envs.to_fetch == ""
+
+
 def test_a_python_that_uv_no_longer_has_is_not_proposed(envs, monkeypatch):
     monkeypatch.setattr(python_envs.ready_made, "last_python", lambda *_package: "3.7")
     envs.commands_are(MAKE, NOT_BUILT)
