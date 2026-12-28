@@ -374,8 +374,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   FreeRTOS of ESP-IDF, whose second processor's task is shown as ready. The variables of a task that waits, and where it is in the code, are not shown. The tasks of
   Zephyr, ThreadX or RTX have no list. An address the board writes is looked up in the program as last built, which may be newer than the board's.
 - STM32 chips named by `board.toml`, a `.ioc` file or a linker script: OpenOCD 0.12 takes the files Candide gives it for each family, but none was loaded for real.
-  Neither the WBA, N6, H5 and H7RS families nor the processors of an MP1 are known. STM32CubeIDE's own project files (`.cproject`) are not read: the Makefile or the
-  CMakeLists.txt CubeMX writes is needed.
+  Neither the WBA, N6, H5 and H7RS families nor the processors of an MP1 are known. A project of STM32CubeIDE or of Keil µVision is
+  built from the CMake files Candide writes once: what is changed later in the other program is not followed. Of 27 Keil projects of GitHub, most take the headers of
+  the chip from Keil's own packages, which Candide names and does not download; functions in ARM's assembly are named with their line, and only the smallest are given
+  in the words of GCC. The start of such a program was tried on an emulated STM32F100, never on a chip. IAR's projects are not read.
 - What a linker says: seen with GNU's, lld and mold on Linux, and with ARM's. What Apple's and Microsoft's say is read as their manuals show it, never tried.
 - Arduino: a sketch's completion and errors come from arduino-language-server, tried on Linux only and with an Uno; it is installed by hand, from its
   releases page. The .cpp and .h

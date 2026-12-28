@@ -1,13 +1,15 @@
-"""A project of STM32CubeIDE in the window: one click writes its CMake files, and the project opens again, built with them."""
+"""A project of STM32CubeIDE or Keil µVision in the window: one click writes its CMake files, and the project opens again, built with
+them."""
 
 import prism
 
 from candide.app import build_window
 from candide.core.core import open_workspace
 from conftest import menu_items
+from plugins.keil_help import write_project
 from plugins.test_cube_projects import cube_files
 
-ITEM = "Write CMake Files for STM32CubeIDE\u2026"
+ITEM = "Write CMake Files\u2026"
 
 
 def test_the_offer_writes_the_files_and_the_project_opens_again(tmp_path):
@@ -17,6 +19,22 @@ def test_the_offer_writes_the_files_and_the_project_opens_again(tmp_path):
         with prism.headless(window, timeout=60) as app:
             window._post(lambda: window._offers.withdraw("welcome"))
             app.wait_until(lambda: "STM32CubeIDE" in window.of_text.value, 20)
+            assert ITEM in [item["text"] for item in menu_items(window, "build_menu")]
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.reopening, 20)
+        assert (tmp_path / "CMakeLists.txt").is_file() and "CMakeLists.txt" in window.open_files.to_list()
+    finally:
+        window.close()
+
+
+def test_the_offer_of_a_project_of_keil_writes_the_files_and_the_project_opens_again(tmp_path):
+    write_project(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    window.may_reopen = True
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window._post(lambda: window._offers.withdraw("welcome"))
+            app.wait_until(lambda: "Keil" in window.of_text.value, 20)
             assert ITEM in [item["text"] for item in menu_items(window, "build_menu")]
             window.of_yes.value += 1
             app.wait_until(lambda: window.reopening, 20)

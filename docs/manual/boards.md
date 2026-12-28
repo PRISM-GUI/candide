@@ -248,10 +248,16 @@ probe = "jlink"  # or "cmsis-dap"
 A project of STM32CubeMX or STM32CubeIDE needs no `board.toml`, whether CMake or its Makefile builds it: the chip is read in its `.ioc` file, or in the name of
 its linker script: `STM32F746NGHx_FLASH.ld`, or `stm32f429.ld` when the script says how large the flash is. Its programs are loaded and debugged through an ST-LINK.
 
-A project that only STM32CubeIDE builds (a `.cproject`, and neither CMake nor a Makefile) gets an offer when you open it: "Write them", or "Build > Write CMake Files for
-STM32CubeIDE…" later, writes a `CMakeLists.txt` and `cmake/gcc-arm-none-eabi.cmake`, with the sources, the folders, the flags and the linker script of its Debug
+A project that only STM32CubeIDE builds (a `.cproject`, and neither CMake nor a Makefile) gets an offer when you open it: "Write them", or "Build > Write CMake Files…" later, writes a `CMakeLists.txt` and `cmake/gcc-arm-none-eabi.cmake`, with the sources, the folders, the flags and the linker script of its Debug
 configuration, and the definitions and the optimization of both Debug and Release. They are yours to change: Candide writes them once, never over a file that is there, and STM32CubeIDE goes on as before. What is
 to check, as a folder that is on another computer, is in their first lines. Of a repository with many such projects, as those of ST's examples, open the folder of one.
+
+A project of Keil µVision (a `.uvprojx`, or the older `.uvproj`) gets the same offer. µVision itself runs on Windows only, and many makers of
+boards hand out such projects for STM32 and GD32 chips. Candide writes the `CMakeLists.txt` in the folder that holds the project's file, its sources
+and its include folders, with `cmake/keil.h` read before each file (the words of ARM's compiler, which GCC does not have), the script of the linker
+the memories of the chip make, and the startup file in the words of GCC when the project has one. What GCC cannot build is left out, and the CMakeLists.txt says
+so: another file of ARM's assembler, a scatter file, the parts of Keil's own packages, options of ARM's compiler, and FreeRTOS's port for ARM's compiler
+(the one of GCC is taken when the project has it).
 
 A board is a file of plain data. For another one of your own, copy
 [one of Candide's](../../src/candide/boards/mcu) into `boards/mcu/` beside your `settings.toml`. For a Black Pill with an ST-LINK on its four pins, copy

@@ -21,15 +21,19 @@ _LIBRARY = re.compile(r":?[A-Za-z0-9_][\w.+-]*", re.ASCII)
 _PLAIN = re.compile(r"[\w./+=*,-]+")  # needs no quotes
 
 
-def cmake_files(project: CubeProject) -> dict[str, str]:
-    """The files that build the project with CMake: its CMakeLists.txt, and the toolchain the file names."""
+def cmake_files(
+    project: CubeProject, head: str = _HEAD, extra_options: tuple[str, ...] = (), last_includes: tuple[str, ...] = ()
+) -> dict[str, str]:
+    """The files that build the project with CMake: its CMakeLists.txt, and the toolchain the file names. `head`: the line that says
+    what wrote it; `extra_options`: the words of the compiler the project needs after its own; `last_includes`: the folders C and C++
+    include after those of the project."""
     left_out = list(project.unread)
-    body = _body(project, left_out)
+    body = _body(project, left_out, extra_options, last_includes)
     said = ["#", "# To check:", *(f"#   {' '.join(one.split())}" for one in left_out)] if left_out else []
-    return {"CMakeLists.txt": "\n".join([_HEAD, _YOURS, *said, "", *body]), _TOOLCHAIN: _toolchain()}
+    return {"CMakeLists.txt": "\n".join([head, _YOURS, *said, "", *body]), _TOOLCHAIN: _toolchain()}
 
 
-def _body(project: CubeProject, left_out: list[str]) -> list[str]:
+def _body(project: CubeProject, left_out: list[str], extra_options: tuple[str, ...], last_includes: tuple[str, ...]) -> list[str]:
     """The lines of the CMakeLists.txt, its blocks one after the other, an empty line between them."""
     name = _name(project.name)
     blocks = [
@@ -37,9 +41,9 @@ def _body(project: CubeProject, left_out: list[str]) -> list[str]:
         _flags(project),
         _sources(project, left_out),
         [f"add_executable({name} ${{SOURCES}})"],
-        _includes(project, name, left_out),
+        _includes(project, name, left_out, last_includes),
         _defines(project, name, left_out),
-        _compile_options(project, name, left_out),
+        _compile_options(project, name, left_out, extra_options),
         _link_options(project, name, left_out),
         _libraries(project, name, left_out),
         _properties(project, name),
@@ -116,11 +120,12 @@ def _pattern(glob: str) -> str:
     return "".join(wild.get(one) or _IN_REGEX.sub(r"\\\g<0>", one) for one in re.split(r"(\*{1,2}|\?)", glob) if one)
 
 
-def _includes(project: CubeProject, name: str, left_out: list[str]) -> list[str]:
-    """The folders C and C++ include, and those only the assembler does."""
+def _includes(project: CubeProject, name: str, left_out: list[str], last_includes: tuple[str, ...] = ()) -> list[str]:
+    """The folders C and C++ include, those only the assembler does, and those the project needs last."""
     common = tuple(dict.fromkeys((*project.debug.c.includes, *project.debug.cxx.includes)))
     own = [one for one in dict.fromkeys(project.debug.asm.includes) if one not in common]
     words = _kept([_folder(one, left_out) for one in common]) + _kept([_asm_folder(one, left_out) for one in own])
+    words += _kept([_folder(one, left_out) for one in last_includes])
     return [] if not words else _call(f"target_include_directories({name} PRIVATE", words)
 
 
@@ -140,8 +145,9 @@ def _debug_define(one: str, release: tuple[str, ...], left_out: list[str], kept_
     return _in("CONFIG:Debug", one, left_out, "define") if kept_apart and one not in release else _text(one, left_out, "define")
 
 
-def _compile_options(project: CubeProject, name: str, left_out: list[str]) -> list[str]:
-    """How each language is compiled: the processor of the chip, then what the compiler of each language adds."""
+def _compile_options(project: CubeProject, name: str, left_out: list[str], extra_options: tuple[str, ...] = ()) -> list[str]:
+    """How each language is compiled: the processor of the chip, then what the compiler of each language adds, and what the project
+    needs besides."""
     words = _cpu_flags(project) + ["-ffunction-sections", "-fdata-sections", "-Wall"]
     if project.nano:
         words.append("--specs=nano.specs")
@@ -150,6 +156,7 @@ def _compile_options(project: CubeProject, name: str, left_out: list[str]) -> li
         words += _by_language("CXX", (f"-std={project.debug.cxx.standard or 'gnu++14'}", *_CXX_ONLY, *project.debug.cxx.flags), left_out)
     words.append('"$<$<COMPILE_LANGUAGE:ASM>:SHELL:-x assembler-with-cpp>"')
     words += _by_language("ASM", project.debug.asm.flags, left_out)
+    words += list(extra_options)
     return _call(f"target_compile_options({name} PRIVATE", words)
 
 

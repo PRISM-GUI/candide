@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import itertools
 import pathlib
+from collections.abc import Mapping
 
 from candide.core.core import Core
 from candide.core.files import is_own_file, read_regular, write_atomic
@@ -46,25 +47,14 @@ class CubeProjects:
             raise CubeError(f"{folder} is no project of STM32CubeIDE that lacks a {_LISTS}")
         project = self._read(folder)
         files = cmake_files(project)
-        there = [
-            name for name in files if (self._root / folder / name).exists() or not is_own_file(self._root, str(pathlib.PurePosixPath(folder, name)))
-        ]
+        there = files_there(self._root, folder, files)
         if there:
             raise CubeError(f"{there[0]} is there already: nothing is written")
-        self._write({self._root / folder / name: text for name, text in files.items()})
-        left = f". Its first lines name what to check: {len(project.unread)}" if project.unread else ""
-        return f"{' and '.join(files)} are written{'' if folder == '.' else f' in {folder}'}{left}"
-
-    def _write(self, files: dict[pathlib.Path, str]) -> None:
-        """All of them or none: one alone would keep the others from being written later."""
         try:
-            for path, text in files.items():
-                path.parent.mkdir(exist_ok=True)
-                write_atomic(path, text)
+            write_all(self._root, folder, files)
         except OSError as error:
-            for path in files:
-                path.unlink(missing_ok=True)
             raise CubeError(f"Nothing is written: {error}") from None
+        return written(files, folder, len(project.unread))
 
     def _read(self, folder: str) -> CubeProject:
         def is_there(path: str) -> bool:
@@ -91,6 +81,32 @@ class CubeProjects:
         except (OSError, CubeError):
             return False
         return self._known[path][1]
+
+
+def files_there(root: pathlib.Path, folder: str, files: Mapping[str, str]) -> list[str]:
+    """Those of the files that are there already, or that a link would lead out of the project."""
+    return [name for name in files if (root / folder / name).exists() or not is_own_file(root, str(pathlib.PurePosixPath(folder, name)))]
+
+
+def write_all(root: pathlib.Path, folder: str, files: Mapping[str, str]) -> None:
+    """All of them or none: one alone would keep the others from being written later. OSError says what could not be written."""
+    try:
+        for name, text in files.items():
+            path = root / folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_atomic(path, text)
+    except OSError:
+        for name in files:
+            (root / folder / name).unlink(missing_ok=True)
+        raise
+
+
+def written(files: Mapping[str, str], folder: str, notes: int) -> str:
+    """What write_cmake answers: the files, where they are, and how many things their first lines say to check."""
+    names = list(files)
+    said = f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else names[0]
+    left = f". Its first lines name what to check: {notes}" if notes else ""
+    return f"{said} are written{'' if folder == '.' else f' in {folder}'}{left}"
 
 
 def activate(core: Core) -> None:

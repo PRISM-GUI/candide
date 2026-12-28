@@ -256,7 +256,7 @@ _POSTED = {
     ),
     "window.write_cube_cmake": (
         lambda w: w._cube.choose(),
-        "Writes the CMake files of a project made with STM32CubeIDE, so that Candide builds it, loads it and debugs it: picks which when there are several.",
+        "Writes the CMake files of a project made with STM32CubeIDE or Keil uVision, so that Candide builds it, loads it and debugs it: picks which when there are several.",
     ),
     "window.choose_crate": (
         lambda w: w._crates.choose(),
