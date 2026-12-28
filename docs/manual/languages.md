@@ -24,8 +24,8 @@
 | Markdown | none; the Outline shows the headings | Candide aligns the tables | |
 | reStructuredText | none; the Outline shows the headings | | |
 
-In a Python project, Candide reports type errors when the project sets up a type checker (`[tool.pyright]`, `[tool.mypy]`, `ty.toml`…); one that sets up pyright gets
-pyright's rules, in the files it says to check. In the others it reports
+In a Python project, Candide reports type errors when the project sets up a type checker (`[tool.pyright]`, `[tool.mypy]`…); one that sets up pyright gets
+pyright's rules, in the files it says to check. For a project that uses ty, choose ty as the language server of Python. In the others Candide reports
 what is surely wrong: a name that does not exist, an import that is not found, a missing argument, a forgotten `await`. Settings > "Report the type errors of every
 Python project" gives all of them everywhere.
 
@@ -116,7 +116,8 @@ together are worked on as one.
 ## JavaScript and TypeScript
 
 A folder with a `package.json`, and none of the build systems above at its root, has a Node panel with its scripts: a double click runs one, "Build" runs
-the `build` script. npm, pnpm, yarn or bun runs them, by the lock file there is; npm comes with Candide, and the others are installed with the project's packages when they are not there. When the packages are not installed,
+the `build` script. npm, pnpm, yarn or bun runs them, by the lock file there is; npm comes with Candide, and the others are installed with the project's packages when they are not there. pnpm holds back
+the install scripts of packages, as esbuild's, until the project allows them: one line offers it. When the packages are not installed,
 one line above the files offers to do it.
 
 The packages of folders below are in the same panel, their scripts named after their folder (`web: build`): those that the project's workspace names

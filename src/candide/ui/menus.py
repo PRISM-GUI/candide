@@ -462,6 +462,7 @@ _NOT_IN_MENUS = {
     "fpga.read_design": "Running the design's code to read it",
     "tests.stop": "Stopping the tests",
     "node.install": "Installing the project's packages",
+    "node.allow_scripts": "Running the install scripts of its packages",
     "cmake.use_environment": "Setting the build up with the project's Python",
     "meson.setup": "Setting up the build folder",
     "meson.configure": "Changing the build option",

@@ -22,6 +22,8 @@ from candide.ui.meson_panel import dependency_rows, folder_summary, library_rows
 
 _LOGGER = logging.getLogger(__name__)
 _PACKAGES = "node.packages"  # the offer to install them
+_SCRIPTS = "node.scripts"  # that to let some of them run what they bring
+_NAMED = 4  # packages in one line
 _BUILD = "build.setup"  # the offer to set the build up
 _NOT_SET_UP = "The build is not set up yet: until it is, C and C++ files may show errors that are not real."
 _OUTDATED = "build.outdated"
@@ -270,7 +272,23 @@ class MesonSide:
     def _install_packages(self) -> None:
         """The package manager may come with them: what the project still lacks is looked at again."""
         done = self.w._run_command("node.install", worker=self.w.core.builder)
-        done.add_done_callback(lambda _done: self.w._post(self.w._setup.look))
+        done.add_done_callback(lambda _done: self.w._post(self._packages_installed))
+
+    def _packages_installed(self) -> None:
+        self.w._setup.look()
+        self._offer_scripts()
+
+    def _offer_scripts(self) -> None:
+        if not (names := self.w.core.commands.run("node.held_back")):
+            self.w._offers.withdraw(_SCRIPTS)
+            return
+        named = f"{', '.join(names[:_NAMED])}{f' and {len(names) - _NAMED} more' if len(names) > _NAMED else ''}"
+        text = f"pnpm did not run the install scripts of {named}, which may not work without them. Allowed, they are in pnpm-workspace.yaml."
+        self.w._offers.make(Offer(_SCRIPTS, text, "Allow them", self._allow_scripts, "Not now", kept=False))
+
+    def _allow_scripts(self) -> None:
+        done = self.w._run_command("node.allow_scripts", worker=self.w.core.builder)
+        done.add_done_callback(lambda _done: self.w._post(self._offer_scripts))
 
     def _summary(self, model) -> str:
         if self.system not in TOOLCHAINS or model is None:

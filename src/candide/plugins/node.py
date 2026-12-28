@@ -26,7 +26,8 @@ from candide.plugins.build_model import SCRIPT, BuildModel, Target, Test, TestRe
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.below import folders_with, typed_in
 from candide.plugins.coverage_model import Counted, Lines, from_lcov, only_code, together
-from candide.plugins.meson_jobs import RunResult
+from candide.plugins.meson_jobs import Finished, RunResult
+from candide.plugins.pnpm_scripts import held_back
 from candide.plugins.node_project import FILE, LOCKS, PNPM, NodeProject, folders_up, lacks_packages, packages_in, variables_of, with_tests, words_run
 from candide.plugins.node_scripts import manager_of, scripts_beside, scripts_of
 from candide.plugins.node_tests import JEST, MOCHA, NODE, REACT, VITEST, Framework, Written, of_script_in
@@ -95,6 +96,7 @@ class NodePlugin(ToolchainPlugin):
         self.packages: list[NodeProject] = []  # that of the project's own folder first
         self._tested: dict[str, NodeProject] = {}  # by folder, those that have tests of their own
         self._lacking: list[NodeProject] = []  # one for each folder where packages are to be installed
+        self._held_back: dict[str, tuple[NodeProject, tuple[str, ...]]] = {}  # by the folder they are installed in, the packages whose scripts did not run
         self._sources: dict[str, Written] = {}  # by id, those of the sources and those a run told of
         self._made = tempfile.TemporaryDirectory(prefix="candide-node-", ignore_cleanup_errors=True)
         super().__init__(core, NodeBuild(core.workspace.root))
@@ -103,6 +105,7 @@ class NodePlugin(ToolchainPlugin):
     def _commands(self):
         return {
             **super()._commands(), "install": (self.install, True), "install_manager": (self.install_manager, True), "lacks": (self.lacks, False),
+            "held_back": (self.held_back, False), "allow_scripts": (self.allow_scripts, True),
             "test_command": (self.test_command, False), "test_reported": (self.test_reported, False),
         }
 
@@ -180,8 +183,34 @@ class NodePlugin(ToolchainPlugin):
         return done
 
     def _install(self, package: NodeProject) -> RunResult:
+        done, finished = self._in_home(package, "install")
+        self._held_back.pop(package.home, None)
+        if finished is None or not (names := held_back(finished.lines)):
+            return done
+        self._held_back[package.home] = package, names
+        return dataclasses.replace(done, exit_code=0, note=f"the install scripts of {', '.join(names)} did not run")
+
+    def _in_home(self, package: NodeProject, *words: str) -> tuple[RunResult, Finished | None]:
         argv, env = self._manager(package)
-        return self._plain_run([*argv, "install"], env, self._root / package.home)[0]
+        return self._plain_run([*argv, *words], env, self._root / package.home)
+
+    def held_back(self) -> list[str]:
+        """The packages that pnpm installed without running their own install scripts, as the project does not allow them yet: one that fetches or
+        compiles a program does not work until they run."""
+        return list(dict.fromkeys(name for _package, names in self._held_back.values() for name in names))
+
+    def allow_scripts(self) -> RunResult:
+        """Allow the packages of node.held_back to run their install scripts, and run them. pnpm notes it in the project's pnpm-workspace.yaml."""
+        self._check_trusted()
+        if not self._held_back:
+            raise ToolError("No install script waits to be allowed")
+        return _in_turn(self._allow(package, names) for package, names in list(self._held_back.values()))
+
+    def _allow(self, package: NodeProject, names: tuple[str, ...]) -> RunResult:
+        done = self._in_home(package, "approve-builds", *names)[0]
+        if done.exit_code == 0 and not done.cancelled:
+            self._held_back.pop(package.home, None)
+        return done
 
     # What the window and the agents read
 

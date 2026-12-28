@@ -1,6 +1,7 @@
 """The window on a Go and on a Node project: the menus, the panel, the Tests panel and the offer to install packages."""
 
 import json
+import os
 
 import prism
 import pytest
@@ -127,6 +128,24 @@ def test_the_packages_are_offered_in_one_line(opened):
         app.wait_until(lambda: (window.core.workspace.root / "node_modules/near").exists(), 60)
         app.wait_until(lambda: window.core.commands.run("node.lacks") == "", 30)
         app.wait_until(lambda: "node.packages" not in window._offers._waiting, 10)
+
+
+def test_the_install_scripts_held_back_are_allowed_in_one_line(opened, tmp_path_factory, monkeypatch):
+    tools = tmp_path_factory.mktemp("tools")
+    refuses = "case $1 in install) mkdir -p node_modules; echo 'Error: ERR_PNPM_IGNORED_BUILDS'; echo '  Ignored build scripts: a@1, b@1, c@1, d@1, e@1, f@1'; exit 1;; esac"
+    (tools / "pnpm").write_text(f'#!/bin/sh\n{refuses}\necho "$@" > allowed.txt\n')
+    (tools / "pnpm").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    window = opened({**NODE, "package.json": json.dumps({"scripts": {"a": "b"}, "dependencies": {"a": "1"}}), "pnpm-lock.yaml": ""})
+    with prism.headless(window, timeout=60) as app:
+        app.wait_until(lambda: "node.packages" in window._offers._waiting, 30)
+        window._post(lambda: window._offers._waiting["node.packages"].act())
+        app.wait_until(lambda: "node.scripts" in window._offers._waiting, 30)
+        offer = window._offers._waiting["node.scripts"]
+        assert offer.text.startswith("pnpm did not run the install scripts of a, b, c, d and 2 more,") and offer.button == "Allow them"
+        window._post(offer.act)
+        app.wait_until(lambda: "node.scripts" not in window._offers._waiting, 30)
+        assert (window.core.workspace.root / "allowed.txt").read_text() == "approve-builds a b c d e f\n"
 
 
 @pytest.mark.parametrize("files, title", [(GO, "Go"), (NODE, "Node")])

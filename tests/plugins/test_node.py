@@ -62,7 +62,7 @@ def test_nothing_runs_in_a_folder_that_is_not_trusted(opened, tmp_path, monkeypa
 
 def test_what_runs_the_projects_code_asks(opened, tmp_path):
     asks = {info.name.removeprefix("node.") for info in opened(write(tmp_path, NODE, trusted=False)).commands.list() if info.name.startswith("node.") and info.mutating}
-    assert asks == {"build", "build_target", "test", "test_one", "install", "install_manager"}
+    assert asks == {"build", "build_target", "test", "test_one", "install", "install_manager", "allow_scripts"}
 
 
 def test_an_option_given_to_a_script_is_not_npms(opened, tmp_path):
@@ -343,6 +343,23 @@ def test_a_missing_package_manager_is_installed_with_the_packages(opened, tmp_pa
     said = "\n".join(core.output.last("build")[1])
     assert "pnpm got install, node: /" in said and "/node-managers/node_modules/.bin/pnpm" in said
     assert core.commands.run("node.build").command == "pnpm run build" and len(asked) == 1
+
+
+def test_the_install_scripts_that_pnpm_holds_back_are_run_once_allowed(opened, tmp_path, monkeypatch):
+    core = opened(write(tmp_path / "p", {**NODE, "package.json": json.dumps({**json.loads(NODE["package.json"]), "dependencies": {"sharp": "1"}}), "pnpm-lock.yaml": ""}))
+    says = 'case $1 in install) mkdir -p node_modules; printf "Error: ERR_PNPM_IGNORED_BUILDS\\n\\n  Ignored build scripts: sharp@1.0.0\\n"; exit 1;; esac; echo "pnpm got $@"'
+    write(tmp_path, {"bin/pnpm": f"#!/bin/sh\n{says}\n"}, trusted=False)
+    (tmp_path / "bin/pnpm").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    _looked_at(core)
+    assert core.commands.run("node.held_back") == []
+    with pytest.raises(ToolError, match="No install script"):
+        core.commands.run("node.allow_scripts")
+    done = core.commands.run("node.install")
+    assert done.exit_code == 0 and "the install scripts of sharp did not run" in str(done)
+    assert core.commands.run("node.held_back") == ["sharp"]
+    assert core.commands.run("node.allow_scripts").exit_code == 0
+    assert "pnpm got approve-builds sharp" in core.output.last("build")[1] and core.commands.run("node.held_back") == []
 
 
 def test_the_scripts_are_run_by_the_manager_of_the_lock_file(opened, tmp_path, monkeypatch):

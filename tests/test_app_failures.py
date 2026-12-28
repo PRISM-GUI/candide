@@ -29,6 +29,8 @@ pytestmark = pytest.mark.timeout(60)
         ("build", "meson test -C build", "The tests failed"),
         ("build", "/opt/bin/ctest --output-junit x", "The tests failed"),
         ("build", "/usr/bin/uv pip install -e .", "The command failed"),
+        ("build", "/usr/bin/make -j4 test", "The tests failed"),
+        ("build", "make tests/a.o", "The command failed"),
         ("tests", "python -m pytest", "The tests failed"),
         ("run", "python a.py", "The program failed"),
     ],
@@ -50,6 +52,7 @@ def _run(window, title, channel, tone, line="a.txt:1: error: \x1b[31mbad\x1b[0m"
     ("ninja -C b", "/opt/a/../bin/ld: error: /opt/arm/lib/libg.a(libc_a-calloc.o) uses VFP register arguments, test/app.elf does not", "build",
      "The linker says: libg.a(libc_a-calloc.o) uses VFP register arguments, app.elf does not"),
     ("collect", "collect2: error: ld returned 1 exit status", "build", "The command failed"),
+    ("make test", "ModuleNotFoundError: No module named 'toml'", "tests", "The tests failed: Python has no module toml"),
     ("npm run test", "/bin/sh: line 1: openssl: command not found", "tests", "openssl is not found: sudo dnf install openssl"),
 ])
 def test_why_it_failed_is_said_when_the_output_tells(window, monkeypatch, title, line, panel, said):  # noqa: F811

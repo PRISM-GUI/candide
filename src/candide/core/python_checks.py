@@ -38,8 +38,8 @@ _NOT_DEFINED = re.compile(r'"\w+" is not defined')
 EVERYTHING = {"typeCheckingMode": "standard"}
 QUIET = {"typeCheckingMode": "off", "diagnosticSeverityOverrides": _SURE}
 
-_OWN_FILES = ("pyrightconfig.json", "mypy.ini", ".mypy.ini", "ty.toml", "pyrefly.toml")
-_CHECKERS = ("pyright", "basedpyright", "mypy", "ty", "pyrefly")
+_OWN_FILES = ("pyrightconfig.json", "mypy.ini", ".mypy.ini")
+_CHECKERS = ("pyright", "basedpyright", "mypy")  # not ty nor pyrefly: they judge otherwise, and one is a language server to choose
 _MOST_BYTES = 1 << 20
 CONFIGURATIONS = frozenset({*_OWN_FILES, "pyproject.toml", "setup.cfg"})
 

@@ -33,6 +33,7 @@ _SAID = (
     ("static", re.compile(r"ERROR: \S+ static library '([^']+)' not found")),
     ("library", re.compile(r"ERROR: \S+ (?:shared (?:or static )?)?library '([^']+)' not found")),
     ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|\bld: library ')([\w.+-]+)")),
+    ("runtime", re.compile(r"cannot find /usr/lib64/([\w.+-]+\.so[\d.]*): No such file")),  # libasan's, which gcc of Fedora names whole
     ("header", re.compile(r"fatal error: '?([\w./+-]+)'?(?:: No such file or directory| file not found)")),
 )
 # What the packages of Python say when they are compiled and the library they wrap is not there: the library, by its name below.
@@ -184,7 +185,7 @@ _OF_A_BROWSER = (  # what Chromium is linked with
 
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program", "command", "compiler", "rust target" or "browsers" when it is the one not found
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "runtime", "header", "program", "command", "compiler", "rust target" or "browsers" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so; of "browsers", the command that gets them, () when they lack libraries
     lacking_in: str = ""  # the folder of the Qt that has not this part of it, when no package can add it there
 
@@ -215,6 +216,8 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return Missing(found[1], "compiler")
     if not _PLAIN.fullmatch(found[1]):
         return None
+    if found == ("library", "stdc++"):  # the other one comes with the compiler
+        return Missing("stdc++", "static")
     parts = next((each[2] for each in _PARTS.finditer(said) if each[1] == found[1]), "")
     return Missing(found[1], found[0], tuple(filter(_PLAIN.fullmatch, parts.split(", "))))
 
@@ -251,6 +254,8 @@ def command_for(library: Missing, manager: str | None) -> str | None:
         return None
     if library.kind == "compiler":  # one whose folder is said must be there: a package puts it elsewhere
         return _compiler_command(library.name, manager)
+    if library.kind == "runtime":
+        return INSTALLS[manager].format(f"/usr/lib64/{library.name}") if manager == "dnf" else None
     if library.kind == "command":
         package = _OF_A_SCRIPT[library.name][_MANAGERS.index(manager)]
         return INSTALLS[manager].format(package) if package else None

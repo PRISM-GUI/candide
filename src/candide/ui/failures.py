@@ -17,6 +17,7 @@ from candide.core.ansi import strip_ansi
 from candide.core.build_system import SET_UP
 from candide.core.files import read_regular
 from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, missing_library, named_in, placed_in
+from candide.core.packages_named import modules_not_found
 from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
@@ -25,6 +26,7 @@ from candide.plugins.configure_messages import first_reason, says_where
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
 from candide.plugins.meson_jobs import NOT_INSTALLED
 from candide.plugins.meson_wraps import Wrap, fails_in
+from candide.plugins.pnpm_scripts import held_back
 from candide.plugins.pytest_tests import CHANNEL as TESTS_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 
@@ -39,7 +41,7 @@ _BUTTONS = {  # of each panel's line: what it is shown for, and the button
     "run": (("fl_run_lacks", "fl_run_get"), ("fl_run_program", "fl_run_debug")),
     "build": (("fl_build_lacks", "fl_build_get"), ("fl_build_old", "fl_build_update"), ("fl_build_named", "fl_build_file"), ("fl_build_c", "fl_build_allow")),
 }
-_TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|ctest(\.exe)?)\b")
+_TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|g?make (?:\S+ )*(?:test|check)$|ctest(\.exe)?)\b")
 _BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|arduino-cli(\.exe)? compile|(npm|pnpm|yarn|bun) run)(\.exe)?\b")
 _MAKE_STOPPED = re.compile(r"(?:[^\s:]+:\d+|g?make(?:\[\d+\])?): \*\*\* (?!missing separator)(.+?)\.?  Stop\.$")
 _LINKER_STOPPED = re.compile(r"(?:^|[/\\])(?:ld(?:[.-]\w+)*|collect2)(?:\.exe)?: error: (?!ld returned)(.+)")
@@ -253,6 +255,10 @@ class FailureSide:
             return f"{what}: {reason[:_LONGEST]}"
         if of_linker := next((found[1] for line in map(strip_ansi, lines) if (found := _LINKER_STOPPED.search(line[:_LONGEST * 10]))), ""):
             return f"The linker says: {_FOLDERS.sub('', of_linker)[:_LONGEST]}"
+        if modules := modules_not_found(lines):
+            return f"{what}: Python has no module {modules[0]}"
+        if names := held_back(lines):
+            return f"The packages are installed, but pnpm did not run the install scripts of {', '.join(names)}"[:_LONGEST]
         key = self.w._keys.get("window.next_problem", "")
         placed = any(map(_IN_A_FILE.search, map(strip_ansi, lines))) if what == "The build failed" else what == _NOT_SET_UP and says_where(lines)
         return f"{what}. {key} goes to the first error" if key and placed else what

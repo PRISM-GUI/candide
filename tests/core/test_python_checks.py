@@ -12,6 +12,7 @@ from candide.core.python_checks import CompiledNames, is_a_guess, names_a_module
         ("pyproject.toml", "[tool.ruff]\nline-length = 100\n", False),
         ("pyproject.toml", "[tool.basedpyright]\ntypeCheckingMode = 'basic'\n", True),
         ("pyproject.toml", "[tool.mypy]\nstrict = true\n", True),
+        ("pyproject.toml", "[tool.ty.rules]\nunresolved-attribute = 'ignore'\n", False),
         ("pyproject.toml", "tool = 3\n", False),
         ("pyproject.toml", "[tool.mypy\n", False),
         ("pyrightconfig.json", "{}", True),

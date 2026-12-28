@@ -244,6 +244,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - In a project that sets up pyright, the problems are those pyright reports, in the files it has checked: 3 in the largest file of attrs instead of 1,312.
 - The line of a failure says what the linker says, or which program a script of the build or of the tests did not find, with the command that installs it;
   it names the key to the first error only when the output has one.
+- When pnpm installs the packages of a project and holds back the install scripts of some, as esbuild's or sharp's, one line offers to allow them; before, the
+  installation was said to have failed, and stopped there.
+- A project that uses ty is not judged by another type checker.
 - When the first set-up of a CMake or Meson project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.
 - **Projects of STM32CubeIDE** (a `.cproject`, with no Makefile nor CMake): one click writes the CMake files that build them, with the project's own sources, flags, definitions and linker script. They are built, loaded and debugged as any other project for a board. ST's own examples for the STM32F4 build this way.
 - **An Arduino library's examples** are built and loaded against the library's own files: "Build > Sketch…" picks the one, and its board is kept outside the library.
