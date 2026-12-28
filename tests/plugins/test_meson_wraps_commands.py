@@ -224,3 +224,42 @@ def test_a_failing_wrap_update_says_why_instead_of_done(project):
     project.fake.outputs.write_text(json.dumps({"wrap update": {"out": "ERROR: cannot reach WrapDB", "code": 1}}))
     with pytest.raises(RuntimeError, match="cannot reach WrapDB"):
         project.core.commands.run("meson.wrap_update", name="zlib")
+
+
+def test_a_purge_that_failed_is_not_hidden_by_a_download_that_worked(project):
+    _activate(project)
+    project.fake.outputs.write_text(json.dumps({"subprojects purge": {"out": "cannot purge zlib", "code": 1}}))
+
+    ok, out = project.core.commands.run("meson.wrap_redownload", name="zlib")
+
+    assert ok is False
+    assert "cannot purge zlib" in out
+    assert _calls(project.fake) == [["subprojects", "purge", "--confirm", "zlib"]]
+
+
+def test_a_wrap_that_fails_keeps_what_an_earlier_one_dropped(project):
+    (project.root / "subprojects" / "aaa.wrap").write_text("[wrap-file]\ndirectory = aaa\nwrapdb_version = 1.0\ndiff_files = a.diff\n")
+    (project.root / "subprojects" / "zzz.wrap").write_text("[wrap-git]\ndirectory = zzz\nurl = https://x/zzz\nrevision = main\n")
+    project.fake.after.mkdir()
+    (project.fake.after / "aaa.wrap").write_text("[wrap-file]\ndirectory = aaa\nwrapdb_version = 1.3.1\n")
+    project.fake.outputs.write_text(json.dumps({"subprojects update zzz": {"out": "ERROR: cannot reach WrapDB", "code": 1}}))
+    _activate(project)
+
+    with pytest.raises(RuntimeError, match="cannot reach WrapDB"):
+        project.core.commands.run("meson.wrap_update")
+
+    assert project.core.commands.run("meson.wrap_lost") == {"aaa": {"wrap-file": {"diff_files": "a.diff"}}}
+
+
+def test_a_restore_that_could_not_be_written_keeps_the_keys_to_try_again(project):
+    (project.root / "subprojects" / "zlib.wrap").write_text("[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.0\ndiff_files = a.diff\n")
+    project.fake.after.mkdir()
+    (project.fake.after / "zlib.wrap").write_text("[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.3.1\n")
+    _activate(project)
+    project.core.commands.run("meson.wrap_update", name="zlib")
+    (project.root / "subprojects" / "zlib.wrap").unlink()
+
+    with pytest.raises(OSError):
+        project.core.commands.run("meson.wrap_restore", name="zlib")
+
+    assert project.core.commands.run("meson.wrap_lost") == {"zlib": {"wrap-file": {"diff_files": "a.diff"}}}

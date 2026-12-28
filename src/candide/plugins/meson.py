@@ -2,6 +2,7 @@ import importlib.util
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import sys
 from collections.abc import Callable, Sequence
@@ -142,10 +143,10 @@ class MesonPlugin(SetUpPlugin):
     def _build_argv(self, folder: pathlib.Path, targets: list[str]) -> list[str]:
         return [*meson_program(), "compile", "-C", str(folder), *self._jobs_asked(), *targets]
 
-    def _on_active(self, argv_of, *how, **more) -> RunResult:
+    def _on_active(self, argv_of, cancellable: bool, then=None, cwd: pathlib.Path | None = None, **how) -> RunResult:
         """A run may configure the folder again, and the commands of the files change with it."""
-        before = self._commands_made()
-        result = super()._on_active(argv_of, *how, **more)
+        folder, before = self._core.workspace.active_build, self._commands_made()
+        result = super()._on_active(argv_of, cancellable, then, cwd, **({} if folder is None else {"read": self._reader(folder.path)}), **how)
         if self._commands_made() != before:
             self._core.post(self._core.workspace.tell_model)
         return result
@@ -161,10 +162,6 @@ class MesonPlugin(SetUpPlugin):
         log = lambda: self._core.runner.read_text(folder / "meson-logs" / "meson-log.txt") or ""
         info = lambda: json_of(self._core.runner.read_text, folder / "meson-info" / "meson-info.json")
         return lambda line: [shown for each in with_the_log(line, log) for shown in with_the_error(each, info)]
-
-    def _on_active(self, argv_of, cancellable: bool, then=None, cwd: pathlib.Path | None = None, **how) -> RunResult:
-        folder = self._core.workspace.active_build
-        return super()._on_active(argv_of, cancellable, then, cwd, **({} if folder is None else {"read": self._reader(folder.path)}), **how)
 
     def _set_up_again(self, how: str, folder: pathlib.Path) -> list[str]:
         """Meson looks for the project where it runs, not where the folder says it is."""
@@ -317,7 +314,7 @@ class MesonPlugin(SetUpPlugin):
             dropped = lost_keys(before, after)
             if dropped:
                 lost[wrap.name] = dropped
-        self.lost_wrap_keys.update(lost)
+                self.lost_wrap_keys[wrap.name] = dropped  # kept now: a wrap that fails next must not lose them
         return lost
 
     def wrap_lost(self) -> dict[str, dict[str, dict[str, str]]]:
@@ -326,11 +323,12 @@ class MesonPlugin(SetUpPlugin):
 
     def wrap_restore(self, name: str) -> bool:
         """Write the keys an update dropped back into the wrap file; True if any were kept."""
-        kept = self.lost_wrap_keys.pop(name, None)
+        kept = self.lost_wrap_keys.get(name)
         if not kept:
             return False
         path = self._with_wraps() / "subprojects" / f"{name}.wrap"
         save_text(path, restore_keys(path.read_text(encoding="utf-8"), kept))
+        self.lost_wrap_keys.pop(name, None)  # only once written: a failure leaves what a retry needs
         return True
 
     def wrap_search(self, query: str) -> list[str]:
@@ -347,6 +345,8 @@ class MesonPlugin(SetUpPlugin):
     def wrap_redownload(self, name: str) -> tuple[bool, str]:
         """Re-download a subproject's copy (purged first: this Meson has no `--redownload`)."""
         purge = self._wrap_run([*meson_program(), "subprojects", "purge", "--confirm", name])
+        if purge.cancelled or purge.exit_code != 0:  # else a download that worked would hide it
+            return False, "\n".join(purge.lines)
         download = self._wrap_run([*meson_program(), "subprojects", "download", name])
         return download.exit_code == 0, "\n".join(purge.lines) + "\n" + "\n".join(download.lines)
 
@@ -374,7 +374,7 @@ class MesonPlugin(SetUpPlugin):
     def _only_for(self, folder: pathlib.Path, names: list[str]) -> list[str]:
         """So that a build makes what the tests `names` run, and no more."""
         files = files_of_tests(folder, names, self._core.runner.read_text) if names else []
-        return [f"--ninja-args={files}"] if files else []
+        return [f"--ninja-args={shlex.join(files)}"] if files else []
 
     def _counts_lines(self, model: BuildModel) -> bool:
         return any(option.name == "b_coverage" and option.value is True for option in model.options)

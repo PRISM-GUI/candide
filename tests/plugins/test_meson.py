@@ -1,5 +1,7 @@
+import json
 import pathlib
 import shutil
+import types
 
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
@@ -8,8 +10,10 @@ from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
 from candide.core.panels import Panels
+from candide.core.runner import LocalRunner
 from candide.core.workspace import Workspace
 from candide.plugins import meson
+from conftest import write_program
 
 FIXTURE = pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project"
 
@@ -107,3 +111,29 @@ def test_a_symlinked_saved_choice_is_no_choice(tmp_path):
     )
 
     assert meson.MesonPlugin._saved(plugin) == {}
+
+
+def test_a_run_that_rewrote_the_commands_of_the_files_tells_the_model(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    core = _core(root)
+    meson.activate(core)
+    told = []
+    core.workspace.observe_model(lambda: told.append(True))
+    commands = root / "builddir" / "compile_commands.json"
+    (tmp_path / "bin").mkdir()
+    fake = write_program(tmp_path / "bin", "meson", f"open({str(commands)!r}, 'w').write('[]')\n")
+    monkeypatch.setattr(meson, "meson_program", lambda: [str(fake)])
+
+    assert core.commands.run("meson.reconfigure").exit_code == 0
+    assert told
+
+
+def test_the_files_of_the_tests_go_to_ninja_as_one_string(tmp_path):
+    folder = tmp_path / "builddir"
+    (folder / "meson-info").mkdir(parents=True)
+    targets = [{"name": "app", "id": "app@exe", "type": "executable", "filename": [str(folder / "app")]}]
+    (folder / "meson-info" / "intro-targets.json").write_text(json.dumps(targets))
+    (folder / "meson-info" / "intro-tests.json").write_text(json.dumps([{"name": "basic", "depends": ["app@exe"]}]))
+    plugin = types.SimpleNamespace(_core=types.SimpleNamespace(runner=LocalRunner()))
+
+    assert meson.MesonPlugin._only_for(plugin, folder, ["basic"]) == ["--ninja-args=app"]

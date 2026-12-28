@@ -232,6 +232,8 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
         self._kept.mkdir(parents=True, exist_ok=True)
         if self._entries:
             (self._kept / _COMMANDS).write_text(json.dumps(list(self._entries.values()), indent=1), encoding="utf-8")
+        else:  # else the files that are gone would still be said compiled, here and when opened again
+            (self._kept / _COMMANDS).unlink(missing_ok=True)
         known = {"version": self._version, **dataclasses.asdict(self._database), "read_as": self._read_as, "made": [dataclasses.asdict(made) for made in self._made.values()]}
         (self._kept / _KNOWN).write_text(json.dumps(known), encoding="utf-8")
 

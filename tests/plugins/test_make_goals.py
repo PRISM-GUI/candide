@@ -69,3 +69,9 @@ def test_the_tests_a_run_names():
         "test_wraps": "OK", "test_full": "FAIL", "test_add": "FAIL", "test_parse": "OK", "test_print": "FAIL",
     }
     assert found["test_full"].message == "Expected 3 Was 4" and found["test_full"].place == ("test/test_ring.c", 50)
+
+
+def test_a_failure_wins_over_the_skip_of_the_same_test():
+    lines = ["ok 1 - closes it # SKIP no net", "not ok 1 - closes it"]
+
+    assert [(one.name, one.result) for one in make_goals.tests_said(lines)] == [("closes it", "FAIL")]

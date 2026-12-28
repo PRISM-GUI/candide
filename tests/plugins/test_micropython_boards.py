@@ -502,6 +502,32 @@ def test_the_names_are_given_back_once_the_plugin_is_stopped(tmp_path, board):
     assert core.micropython is None and not core.board_names.there
 
 
+def test_a_project_that_another_plugin_builds_for_has_no_micropython_plugin(tmp_path):
+    root = tmp_path / "sketch"
+    root.mkdir()
+    (root / "sketch.ino").write_text("void setup() {}\n")
+    (root / "main.py").write_text("import machine\n")
+    core = new_core(root)
+
+    stop = micropython_plugin.activate(core)
+
+    assert core.micropython is None
+    stop()
+
+
+def test_a_plugin_that_did_not_activate_keeps_the_names_of_another_plugins_board(tmp_path):
+    root = tmp_path / "sketch"
+    root.mkdir()
+    (root / "sketch.ino").write_text("void setup() {}\n")
+    core = new_core(root)
+    core.board_names.say(lambda path: True, None, [root], has_its_own=True)
+
+    stop = micropython_plugin.activate(core)
+    stop()
+
+    assert core.board_names.there
+
+
 def test_the_folders_of_the_project_that_the_board_searches_are_said(tmp_path, board):
     root = _project(tmp_path)
     (root / "lib").mkdir(exist_ok=True)

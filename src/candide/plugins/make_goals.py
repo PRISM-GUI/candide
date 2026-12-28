@@ -6,6 +6,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
+from candide.plugins.build_model import FAILED
+
 TESTS = ("check", "test", "tests", "runtests", "run-tests", "unittest", "unit-test", "unittests")  # what a Makefile calls them, the best known first
 _GOAL = re.compile(r"[A-Za-z][\w+-]*")  # not a file
 _RULE = re.compile(r"^(?P<name>[^\s#:=][^:=]*?)\s*::?(?!=)")
@@ -104,7 +106,7 @@ def tests_said(lines: Iterable[str]) -> list[Said]:
         if match is None:
             continue
         said = _said(match.groupdict(), match["result"])
-        if said.name not in found or found[said.name].result == "OK":
+        if said.name not in found or found[said.name].result == "OK" or (said.result in FAILED and found[said.name].result not in FAILED):
             found[said.name] = said
     return list(found.values())
 

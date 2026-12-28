@@ -70,9 +70,9 @@ class MicroPythonPlugin:
         self._naming = threading.Lock()  # a look and what installs the names say them on threads of their own
         self._wants_names = False  # whether the editor could read the board's modules, with stubs it does not have
         self._unwatch: Callable[[], None] = lambda: None
-        core.micropython = self
         if self._another_builds_it():
             return
+        core.micropython = self
         core.commands.command("micropython.load", always_asks=True)(self.load)
         core.commands.command("micropython.cancel")(self.cancel)
         core.commands.command("micropython.install", mutating=True)(self.install)
@@ -88,9 +88,9 @@ class MicroPythonPlugin:
         if self._shown:
             self._core.board.show(None)
             self._shown = False
-        self._core.board_names.forget()
-        if self._core.micropython is self:
+        if self._core.micropython is self:  # else these names are the ones another plugin lent the project
             self._core.micropython = None
+            self._core.board_names.forget()
         self._jobs.cancel_all()
         if self._tool_checks in self._core.tool_checks:
             self._core.tool_checks.remove(self._tool_checks)

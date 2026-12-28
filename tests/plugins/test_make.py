@@ -299,3 +299,17 @@ def test_what_only_a_real_build_can_tell(opened, tmp_path):
     assert core.commands.run("make.build").command.endswith(" V=1")
     until(lambda: program().type == "executable")
     assert "V=1" not in core.commands.run("make.build").command
+
+
+@needs_make
+def test_the_files_that_are_gone_are_no_longer_said_compiled(opened, tmp_path):
+    core = opened(write(tmp_path, DEMO))
+    _looked_at(core)
+    until(lambda: core.workspace.active_build and core.workspace.active_build.compile_commands)
+
+    (tmp_path / "main.c").unlink()
+    (tmp_path / "lib" / "ring.c").unlink()
+    core.commands.run("make.reconfigure")
+
+    (folder,) = core.workspace.build_systems[0].folders()
+    assert folder.compile_commands is None

@@ -6,7 +6,7 @@ import shutil
 
 from candide.core.runner import LocalRunner
 from candide.plugins.build_model import Compiler, Library, Option, Target, Test, TestResult, importable_from, option_text, python_paths, runs_pytest
-from candide.plugins.meson_model import declared_line, read_model
+from candide.plugins.meson_model import declared_line, files_of_tests, read_model
 
 FIXTURE = pathlib.Path(__file__).parent.parent / "fixtures" / "meson_project" / "builddir"
 
@@ -183,3 +183,13 @@ def test_the_runs_of_a_repeated_test_are_one_result_the_failed_one(tmp_path):
     lines = [json.dumps({"name": "p:now and then", "result": result, "duration": seconds}) for result, seconds in runs]
     (tmp_path / "meson-logs" / "testlog.json").write_text("\n".join(lines))
     assert _model(tmp_path).results == (TestResult("now and then", "FAIL", 2.0, runs=2),)
+
+
+def test_the_files_of_a_test_named_from_the_folder_are_kept(tmp_path):
+    folder = tmp_path / "builddir"
+    (folder / "meson-info").mkdir(parents=True)
+    targets = [{"name": "app", "id": "app@exe", "type": "executable", "filename": ["app"]}]
+    (folder / "meson-info" / "intro-targets.json").write_text(json.dumps(targets))
+    (folder / "meson-info" / "intro-tests.json").write_text(json.dumps([{"name": "basic", "depends": ["app@exe"]}]))
+
+    assert files_of_tests(folder, ["basic"], LocalRunner().read_text) == ["app"]

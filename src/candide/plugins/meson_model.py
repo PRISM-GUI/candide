@@ -66,8 +66,15 @@ def files_of_tests(folder: pathlib.Path, names: list[str], read_text: ReadText) 
     info = folder / "meson-info"
     made = {target.id: target.filenames for target in _targets(json_list(read_text, info / "intro-targets.json"))}
     tests = [item for item in json_list(read_text, info / "intro-tests.json") if isinstance(item, dict) and item.get("name") in names]
-    files = [pathlib.Path(file) for test in tests for id in test.get("depends", []) for file in made.get(str(id), ())]
-    return sorted({file.relative_to(folder).as_posix() for file in files if file.is_relative_to(folder)})
+    files = [_in_folder(folder, file) for test in tests for id in test.get("depends", []) for file in made.get(str(id), ())]
+    return sorted({file.relative_to(folder).as_posix() for file in files if file is not None})
+
+
+def _in_folder(folder: pathlib.Path, file: str) -> pathlib.Path | None:
+    """A target's file as a path of the folder: Meson names it from the folder, or in full."""
+    path = pathlib.Path(file)
+    path = path if path.is_absolute() else folder / path
+    return path if path.is_relative_to(folder) else None
 
 
 def _targets(items: list) -> list[Target]:
