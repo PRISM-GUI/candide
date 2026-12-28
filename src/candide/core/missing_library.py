@@ -21,7 +21,7 @@ _SAID = (
     ("cmake", re.compile(r"CMake Error at \S*FindPackageHandleStandardArgs\.cmake:\d+ \(message\): Could NOT find (\S+)")),
     ("pkgconfig", re.compile(r"The following required packages were not found: - ([^\s<>=!]+)")),
     ("pkgconfig", re.compile(r"configure: error: Package requirements \(.{1,2000}?\) were not met: No package '([^']+)' found")),
-    ("pkgconfig", re.compile(r"Package '([^']+)' was not found\b")),  # pkgconf 2, of one or in its search path
+    ("pkgconfig", re.compile(r"Package '?([^'\s]+)'? was not found\b")),  # pkgconf 2, of one or in its search path
     ("pkgconfig", re.compile(r"The system library `([^`]+)` required by crate")),
     ("pkgconfig", re.compile(r"\w headers not found; install (?:lib)?(\w+) development package")),  # GLFW's
     ("program", re.compile(r"ERROR: Unknown compiler\(s\): \[\['(cython)'")),
@@ -33,6 +33,7 @@ _SAID = (
     ("compiler", re.compile(r"error: linker `([^`]+)` not found")),
     ("program", re.compile(r"error: could not execute process `(\S+)[^`]*` \(never executed\)")),
     ("program", re.compile(r"(?:: |Can't exec \")((?:aclocal|auto(?:make|conf|reconf|header)|libtoolize)(?:-[\d.]+)?)(?:: (?:command )?not found|\": No such file)")),
+    ("program", re.compile(r"\b([ny]asm) not found or too old|Found no assembler Minimum version is (?P<other>nasm)")),  # the configure of FFmpeg and of x264
     ("static", re.compile(r"ERROR: \S+ static library '([^']+)' not found")),
     ("library", re.compile(r"ERROR: \S+ (?:shared (?:or static )?)?library '([^']+)' not found")),
     ("library", re.compile(r"(?:cannot find -l|unable to find library -l|library not found for -l|mold: fatal: library not found: |\bld: library ')([\w.+-]+)")),
@@ -288,7 +289,7 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return _own_header(own[1]) if own[1] else Missing("valac", "command")
     if _OF_XV6 in said:
         return Missing("riscv64-linux-gnu-gcc", "compiler")
-    found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
+    found = next(((kind, match[1] or match["other"]) for kind, words in _SAID if (match := words.search(said))), None)
     if found is None:
         name = next((name for name in (*_NO_COMMAND.findall(said), *_OF_ENV.findall(said), *_OF_MAKE.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
         return Missing(name, "command") if name else None

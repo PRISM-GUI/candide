@@ -49,7 +49,7 @@ _LINKER_STOPPED = re.compile(r"(?:^|[/\\])(?:ld(?:[.-]\w+)*|collect2)(?:\.exe)?:
 _IN_A_FILE = re.compile(r"\.\w{1,6}[:(]\d")  # an error at a line, whatever the tool
 _FOLDERS = re.compile(r"(?:[^\s/\\:(]*[/\\])+(?=[^\s/\\])")
 _NO_TEST = re.compile(r"collected 0 items\s*$")
-_SETS_UP = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? (setup|configure)|cmake(\.exe)?['\"]? (-S|--preset|--fresh|-[DU]))\b")
+_SETS_UP = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? (setup|configure)|cmake(\.exe)?['\"]? (-S|--preset|--fresh|-[DU])|configure$)\b")
 
 
 def what_failed(channel: str, command: str) -> str:

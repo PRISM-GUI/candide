@@ -265,12 +265,13 @@ Not released yet. It needs prism-gui 0.1.18.
 - `make: flex: No such file or directory` is said as what it is: the program to install, with its command. So is the library that a Python package lacks when it is compiled.
 - Forty more libraries are known by their package in Debian, Fedora, Arch and Homebrew: libcap, ncurses, readline, ALSA, systemd, libelf, GMP, OpenCV…
 - A script of `package.json` that fails because the packages are not installed yet says so.
+- The plugins that a project's pytest settings require (`required_plugins`) are offered when they are not installed.
 - In a Python program translated with gettext, `_` is not said to be undefined.
 - A failed JavaScript test is shown at a line of the project, not at one of the packages it uses.
 - The tests of a project with vitest 1 or 2 run: they stopped at an option that only vitest 3 knows.
 - Until a C or C++ project is set up, a file whose `config.h` is not there yet shows that one error, not the twenty that come of it.
 - C and C++ files no longer keep their errors after a build that made the headers they lacked, as those of GLib.
-- "Build" runs `configure` first also in projects that use gnulib, as crun. A Python project with a `package.json` for a formatter alone is no longer
+- "Build" runs `configure` first also in projects that use gnulib, as crun, and in those whose Makefile only reads what it writes, as FFmpeg. A Python project with a `package.json` for a formatter alone is no longer
   taken for a Node project.
 - A folder that holds PlatformIO projects, and is none itself, says so in one line and opens the one you choose in its own window.
 - A project that uses ty is not judged by another type checker.

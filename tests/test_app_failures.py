@@ -34,6 +34,7 @@ pytestmark = pytest.mark.timeout(60)
         ("build", "make tests/a.o", "The command failed"),
         ("build", "/usr/bin/gmake -j8", "The build failed"),
         ("build", "make all", "The build failed"),
+        ("build", "sh ./configure", "The build could not be set up"),
         ("tests", "python -m pytest", "The tests failed"),
         ("run", "python a.py", "The program failed"),
     ],

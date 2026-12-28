@@ -56,6 +56,7 @@ _NEEDS = {
     "pytest-cov": "Coverage needs pytest-cov, which is not installed for {}",
     "pytest-django": "The tests of a Django project need pytest-django, which is not installed for {}",
 }
+_REQUIRED = re.compile(r"^ERROR: Missing required plugins: (pytest[-_][\w-]{1,60}|[\w-]{1,60}[-_]pytest)")  # one at a time: the next run says the others
 _INTERNAL = re.compile(r"INTERNALERROR> (.*)")
 _FRAME = re.compile(r'\s*File "([^"\n]+)", line (\d+)')
 _FAILED_START = (3, 4)  # pytest's internal error, and options it refuses
@@ -266,7 +267,7 @@ class PytestPlugin:
         missing = _missing(finished, told)
         if missing == "pytest" and django_env(self._core.workspace.root, self._core.workspace.files()):
             missing = "pytest-django"  # which brings pytest
-        problem = _NEEDS[missing].format(python) if missing else _problem(finished, told, self._core.workspace.root)
+        problem = _NEEDS.get(missing, f"The project asks for {missing}, which is not installed for {{}}").format(python) if missing else _problem(finished, told, self._core.workspace.root)
         if problem:
             lacking = () if missing else self._modules_not_found(finished.lines)  # of a conftest.py
             return TestRun(finished.exit_code, finished.cancelled, finished.seconds, "", problem=problem, missing=missing, elsewhere=self._elsewhere(), not_found=lacking)
@@ -405,6 +406,8 @@ def _missing(finished: Finished, told: list[dict]) -> str:
         return "pytest"
     if any("unrecognized arguments:" in line and "--cov" in line for line in finished.lines):
         return "pytest-cov"
+    if required := next(filter(None, map(_REQUIRED.match, map(strip_ansi, finished.lines))), None):
+        return required[1]
     if not told and _is_too_old(finished.lines):
         return _NEWER
     if _lacks_pytest_django(told) and _failed_without_django_settings(told):

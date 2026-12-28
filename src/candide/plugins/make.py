@@ -22,7 +22,7 @@ from candide.core.facts import Fact
 from candide.core.files import read_regular
 from candide.core.imports import CPP_SUFFIXES
 from candide.core.trust import user_state
-from candide.core.workspace import BuildFolder, CompileCommands, is_vendored, vendored_part
+from candide.core.workspace import BuildFolder, CompileCommands, is_network_path, is_vendored, vendored_part
 from candide.plugins import make_goals
 from candide.plugins.clang_tidy_check import ClangTidyCheck
 from candide.plugins.build_model import GOAL, MAX_OUTPUT_CHARS, BuildModel, Target, Test, TestResult
@@ -48,6 +48,9 @@ _HOST = re.compile(r"(?:gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(?:-[\d.]+)?")
 _NOTHING_DONE = re.compile(r"^\S*make\S*: (?:Nothing to be done for|.* is up to date\.)")
 _GROUPS_OUTPUT = 4  # the first version with --output-sync
 _MOST_OF_A_MAKEFILE = 20_000_000  # bytes
+# Files that `configure` writes and a Makefile written by hand reads, as FFmpeg's: make, or that Makefile, says when one is not there.
+_READ_NOT_FOUND = re.compile(r"^\S+:\d+: (\S+): No such file or directory$|: \*\*\* No rule to make target '([^']+)'|\b((?:[\w./-]*/)?config\.(?:mak|mk))\b")
+_IS_CONFIGURED = re.compile(r"(?:^|/)[\w.-]*(?:config[\w.-]*|\.(?:mak|mk|inc))$")
 _PLAIN = {"LC_ALL": "C"}  # what is read is in English
 
 
@@ -55,6 +58,14 @@ def makefile_of(root: pathlib.Path) -> str:
     """Not the one of gnulib, which only says that `configure` was not run, when it is the only one."""
     there = [name for name in FILES if (root / name).is_file()]
     return "" if there == [FILES[0]] and (root / _CONFIGURED_BY[0]).is_file() else next(iter(there), "")
+
+
+def waits_for_configure(root: pathlib.Path, lines: Iterable[str]) -> bool:
+    """Whether make failed with these `lines` because the project's `configure` was not run."""
+    if not (root / CONFIGURE).is_file():
+        return False
+    found = (match[1] or match[2] or match[3] for line in lines if (match := _READ_NOT_FOUND.search(line[:500])))
+    return any(_IS_CONFIGURED.search(path) and not is_network_path(path) and not (root / path).exists() for path in found)
 
 
 def _kept_for(root: pathlib.Path) -> pathlib.Path:
@@ -314,15 +325,23 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
         self._check_trusted()
         if not makefile_of(self._root) and ((set_up := self.configure()).exit_code != 0 or set_up.cancelled):
             return set_up
+        result, lines = self._make_once(words, whole)
+        if result.exit_code != 0 and not result.cancelled and waits_for_configure(self._root, lines):
+            set_up = self.configure()
+            result = self._make_once(words, whole)[0] if set_up.exit_code == 0 and not set_up.cancelled else set_up
+        note = self._core.firmware.note(self._root) if self._core.firmware is not None and result.exit_code == 0 else ""
+        return dataclasses.replace(result, note=", ".join(filter(None, [result.note, note])))
+
+    def _make_once(self, words: list[str], whole: bool) -> tuple[RunResult, tuple[str, ...]]:
+        """And what it printed."""
         messages = MakeMessages(self._root)
         with self._making:
             knows_all = self._ask_make() if self.outdated() else self._plan()  # before it is built: what is up to date says nothing
             tells = [] if knows_all else ["V=1"]  # by custom, each command is then printed in full
-            result = self._run(lambda _folder: self._argv(*words, *tells), messages, whole=whole)[0]
+            result, ended = self._run(lambda _folder: self._argv(*words, *tells), messages, whole=whole)
             self._add(planned(messages.printed, str(self._root)))
         self._core.post(self._tell)
-        note = self._core.firmware.note(self._root) if self._core.firmware is not None and result.exit_code == 0 else ""
-        return dataclasses.replace(result, note=", ".join(filter(None, [result.note, note])))
+        return result, ended.lines if ended is not None else ()
 
     def configure(self) -> RunResult:
         """Run the project's `configure`, made first when a clone does not have it."""

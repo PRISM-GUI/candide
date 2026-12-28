@@ -108,6 +108,12 @@ def test_a_project_that_refuses_the_old_paths_of_pytest(make):
     assert _results(core) == {"test_a.py::test_x": "OK", "test_a.py::test_y": "FAIL"}
 
 
+def test_a_plugin_that_the_project_requires_is_named(make):
+    core = make({"test_a.py": "def test_x(): pass\n", "pytest.ini": "[pytest]\nrequired_plugins = pytest-notthere>=1.0 pytest-nor-this\n"})
+    answer = core.commands.run("tests.run")
+    assert answer.missing in ("pytest-notthere", "pytest-nor-this") and str(answer).startswith(f"The project asks for {answer.missing}, which is not installed for ")
+
+
 def test_one_who_asks_pytest_for_the_tests_of_a_build_is_told_where_they_are(make):
     from candide.plugins.build_model import BuildModel
     from candide.plugins.build_model import Test as OfBuild

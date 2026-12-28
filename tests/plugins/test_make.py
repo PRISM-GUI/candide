@@ -190,6 +190,20 @@ def test_a_project_with_a_configure_runs_it_first(opened, tmp_path, more):
     assert until(lambda: any(target.name == "app" for target in core.commands.run("make.model").targets))
 
 
+READS = "include config.mak\nall: ; @echo built $(WHAT)\n"
+SAYS = "-include config.mak\nifeq ($(WHAT),)\nall: ; @echo Please set WHAT in config.mak before running make.; exit 1\nelse\nall: ; @echo built $(WHAT)\nendif\n"
+
+
+@needs_make
+@pytest.mark.parametrize("makefile", [READS, SAYS, "all: Makefile.inc\n\t@cat Makefile.inc\n"])
+def test_a_makefile_written_by_hand_that_reads_what_configure_writes(opened, tmp_path, makefile):
+    core = opened(write(tmp_path, {"Makefile": makefile, "configure": "echo WHAT=it > config.mak\necho WHAT=it > Makefile.inc\n", "a.c": ""}))
+    assert core.commands.run("make.build").exit_code == 0 and (tmp_path / "config.mak").is_file()
+    (tmp_path / "configure").write_text("touch ran_again\n")
+    (tmp_path / "Makefile").write_text("all: gone.c\n")
+    assert core.commands.run("make.build").exit_code != 0 and not (tmp_path / "ran_again").exists()
+
+
 def _runs_when_read(mark):
     """What an agent, or a merge, may write: the shell runs it though nothing is built."""
     return f"$(shell touch {mark})\n{DEMO['Makefile']}\nmore: app\n"
