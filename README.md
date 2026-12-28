@@ -103,7 +103,7 @@ Against a local PRISM build: `pip install -e . --no-deps`, then run with
 The app bundles are built by `packaging/appimage/build.sh`, `packaging/macos/make_dmg.sh` and
 `packaging/windows/make_installer.sh` (the `bundles` workflow runs them on every version tag).
 
-A new feature is described in [docs/manual](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/README.md); this page
+[AGENTS.md](https://github.com/PRISM-GUI/candide/blob/main/AGENTS.md) says where things are and what a review checks. A new feature is described in [docs/manual](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/README.md); this page
 only names it.
 
 ## License
