@@ -1008,6 +1008,29 @@ def test_a_failing_layout_save_does_not_skip_close(tmp_path):
     assert closed == [True]
 
 
+def test_a_side_that_cannot_close_does_not_keep_the_core_open(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    core = open_workspace(tmp_path)
+    window = build_window(core)
+    closed = []
+    close_core = core.close
+
+    def record():
+        closed.append(True)
+        close_core()
+
+    def explode():
+        raise OSError("cannot close")
+
+    core.close = record
+    window._spelling.close = explode
+
+    with pytest.raises(OSError):
+        window.close()
+
+    assert closed == [True]
+
+
 def test_a_close_error_does_not_hide_the_run_error(tmp_path, monkeypatch):
     from candide import __main__
 

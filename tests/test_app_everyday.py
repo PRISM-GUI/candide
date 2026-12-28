@@ -45,6 +45,20 @@ def test_the_status_bar_tells_the_place_in_characters(window):
         app.wait_until(lambda: window.caret_place.value == "Ln 1, Col 3", 5)
 
 
+def test_the_clear_of_a_news_that_passed_leaves_the_newer_one_shown(window):
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._apply_status("the first news"))
+        passed = window._news_leaves
+        passed.cancel()
+        _on_logic_thread(window, app, lambda: window.status_events.send("the second news"))
+        app.wait_until(lambda: window.server.value == "the second news", 5)
+        passed.function()  # what a timer does when it fires: it posts the clear of its news
+        cleared = []
+        window._post(lambda: cleared.append(True))
+        app.wait_until(lambda: cleared, 5)
+        assert window.server.value == "the second news"
+
+
 def test_a_problem_of_another_file_shows_and_opens(window):
     at = Position(1, 2)
     fact = Fact("diagnostic", Location("src/b.txt", Range(at, at)), "test", None, "bad", data={"severity": "error"})

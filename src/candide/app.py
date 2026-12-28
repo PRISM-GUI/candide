@@ -205,7 +205,7 @@ _STOP_SECONDS = 5  # for a busy window to say whether it would lose something
 _CHOOSE_SERVER = "language.choose_server"
 _INSTALL_SERVER = "language.install_server"
 _UPDATE_SERVERS = "language.update_servers"
-# these two set the status themselves, on the UI thread, when they switch servers
+# these three set the status themselves, on the UI thread, when they switch servers
 _SETS_OWN_STATUS = (_CHOOSE_SERVER, _WINDOW_PICTURE, _TIME)
 _INSTALLED = {_INSTALL_SERVER: "The language server is installed", "debug.install_adapter": "The debugger is installed"}
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
@@ -503,14 +503,18 @@ class _Window(prism.Model):
     def current_path(self) -> str | None:
         return self._path
 
+    def _current_document(self):
+        """The document of the current file, else None."""
+        return self._documents.get(self._path) if self._path else None
+
     @property
     def current_text(self) -> str:
-        document = self._documents.get(self._path) if self._path is not None else None
+        document = self._current_document()
         return document.text if document is not None else ""
 
     @property
     def current_language(self) -> str:
-        document = self._documents.get(self._path) if self._path is not None else None
+        document = self._current_document()
         return document.language if document is not None else ""
 
     @property
@@ -643,38 +647,27 @@ class _Window(prism.Model):
             self.core.panels.remove(name)
 
     def _menu_chosen(self, label: str) -> None:
-        if label == "Save":
-            self._save()
-        elif label == "New Project\u2026":
-            self._new_project.show_list()
-        elif label == "Open Folder\u2026":
-            prism.choose_files(self._folder_picked, kind="folder", title="Open Folder")
-        elif label == "Open Recent\u2026":
-            self._choose_recent_folder()
-        elif label == "Go to File\u2026":
-            self._quick.show()
-        elif label == "Command Palette\u2026":
-            self._quick.show(PROMPT)
-        elif label == "Find in Files\u2026":
-            self._search.show()
-        elif label == "Replace in Files\u2026":
-            self._search.show(replacing=True)
-        elif label == "Settings\u2026":
-            self._settings.show()
-        elif label == "Update from Template":
-            self._new_project.update_project()
-        elif label == "Set Up Tools\u2026":
-            self._setup.show()
-        elif label == "New File\u2026":
-            self._files.new_file()
-        elif label == "Compare With\u2026":
-            self._comparison.ask(self.current_path)
-        elif label == "Compare With Clipboard":
-            self._comparison.with_clipboard()
-        elif label == "Deleted Files\u2026":
-            self._kept.show_deleted()
-        else:
+        action = {
+            "Save": self._save,
+            "New Project\u2026": self._new_project.show_list,
+            "Open Folder\u2026": lambda: prism.choose_files(self._folder_picked, kind="folder", title="Open Folder"),
+            "Open Recent\u2026": self._choose_recent_folder,
+            "Go to File\u2026": self._quick.show,
+            "Command Palette\u2026": lambda: self._quick.show(PROMPT),
+            "Find in Files\u2026": self._search.show,
+            "Replace in Files\u2026": lambda: self._search.show(replacing=True),
+            "Settings\u2026": self._settings.show,
+            "Update from Template": self._new_project.update_project,
+            "Set Up Tools\u2026": self._setup.show,
+            "New File\u2026": self._files.new_file,
+            "Compare With\u2026": lambda: self._comparison.ask(self.current_path),
+            "Compare With Clipboard": self._comparison.with_clipboard,
+            "Deleted Files\u2026": self._kept.show_deleted,
+        }.get(label)
+        if action is None:
             self._tabs.chosen(label)
+        else:
+            action()
 
     def _folder_picked(self, folders: list[str], error: str) -> None:
         if error:
@@ -884,13 +877,13 @@ class _Window(prism.Model):
 
     def _show_lines_history(self) -> None:
         """Of the selection, or of the caret's line."""
-        document = self._documents.get(self._path) if self._path else None
+        document = self._current_document()
         if document is not None and self._path not in self._library:
             self._show_history(self._path, selected_lines(document.selection), document.text)
 
     def _ask_about_selection(self) -> None:
         """Whole lines; the caret's when nothing is selected."""
-        document = self._documents.get(self._path) if self._path else None
+        document = self._current_document()
         if document is None or self.core.agents is None:
             return
         first, last = selected_lines(document.selection)
@@ -959,20 +952,20 @@ class _Window(prism.Model):
         if self._closed:
             return
         self.core.settled.set()
-        for unsubscribe in self._unsubscribers:
-            unsubscribe()
-        self._debug.close()
-        self._page_pictures.stop()
-        self._rst_pages.stop()
-        self._looks.stop()
-        self._spelling.close()
-        self._suggestions.close()
-        self._papers.close()
-        if self._symbols is not None:
-            self._symbols.close()
-        if self._diagram_tabs is not None:
-            self._diagram_tabs.close()
         try:
+            for unsubscribe in self._unsubscribers:
+                unsubscribe()
+            self._debug.close()
+            self._page_pictures.stop()
+            self._rst_pages.stop()
+            self._looks.stop()
+            self._spelling.close()
+            self._suggestions.close()
+            self._papers.close()
+            if self._symbols is not None:
+                self._symbols.close()
+            if self._diagram_tabs is not None:
+                self._diagram_tabs.close()
             for last in (self._kept_edits.stop, self._kept_layout.save_layout, self._folded.stop):
                 try:
                     last()
@@ -1300,12 +1293,11 @@ class _Window(prism.Model):
             self._meson.open_terminal()
         elif label == "Preset\u2026":
             self._meson.choose_preset()
-        elif label == "Build Folder\u2026":
-            names = self._meson.call("folders") or []
+        elif label in _FOLDER_CHOICES:
             self._choose(
-                names,
+                self._meson.call("folders") or [],
                 lambda name: self._run_command(self._meson.command("select"), name=name),
-                "Which build folder is used from now on?",
+                _FOLDER_CHOICES[label],
             )
         elif label == "Board\u2026":
             self._arduino.choose_board()
@@ -1317,18 +1309,6 @@ class _Window(prism.Model):
             self._arduino.choose_example()
         elif label == "Sketch\u2026":
             self._arduino.choose_sketch()
-        elif label == "Build Profile\u2026":
-            self._choose(
-                self._meson.call("folders") or [],
-                lambda name: self._run_command(self._meson.command("select"), name=name),
-                "Which profile is built and tested from now on?",
-            )
-        elif label == "Go Module\u2026":
-            self._choose(
-                self._meson.call("folders") or [],
-                lambda name: self._run_command(self._meson.command("select"), name=name),
-                "Which module is built and tested from now on?",
-            )
 
     def _cells_chosen(self, label: str) -> None:
         if label == "Save as a Notebook":
@@ -1341,46 +1321,30 @@ class _Window(prism.Model):
             self._scripts.act(label)
 
     def _run_chosen(self, label: str) -> None:
-        if label == "Run File":
-            self._runs.file()
-        elif label == "Run Target\u2026":
-            self._runs.choose_target()
-        elif label == "Run Options\u2026":
-            self._runs.show()
-        elif label == "My Commands\u2026":
-            self._own_commands.choose()
-        elif label == "Profile File":
-            self._profile.profile_file()
-        elif label == "Profile Target\u2026":
-            self._profile.choose_target()
-        elif label == "Profile Compile Time":
-            self._profile.compile_time()
-        elif label == "What Fills a Program\u2026":
-            self._profile.choose_sizes()
-        elif label == "Stack of a Program\u2026":
-            self._profile.choose_stack()
-        elif label == "Time It\u2026":
-            self._timing.choose()
-        elif label == "Show Its Window\u2026":
-            self._window_tab.choose()
-        elif label == "Simulate":
-            self._waves.simulate()
-        elif label == "Find Memory Errors\u2026":
-            self._watched_runs.choose()
-        elif label == "Prove Assertions":
-            self._waves.prove()
-        elif label == "New Test Bench":
-            self._waves.new_bench()
-        elif label == "Run Selected Lines":
-            self._scripts.act(label)
-        elif label == "Run Again":
-            self._runs.again()
-        elif label in _TEST_ITEMS:
-            self._on_tests(_TEST_ITEMS[label])
-        elif label == "Python Environment\u2026":
-            self._python.show()
-        elif label == "Stop":
-            self._run_command("window.stop", worker=self.core.builder)
+        action = {
+            "Run File": self._runs.file,
+            "Run Target\u2026": self._runs.choose_target,
+            "Run Options\u2026": self._runs.show,
+            "My Commands\u2026": self._own_commands.choose,
+            "Profile File": self._profile.profile_file,
+            "Profile Target\u2026": self._profile.choose_target,
+            "Profile Compile Time": self._profile.compile_time,
+            "What Fills a Program\u2026": self._profile.choose_sizes,
+            "Stack of a Program\u2026": self._profile.choose_stack,
+            "Time It\u2026": self._timing.choose,
+            "Show Its Window\u2026": self._window_tab.choose,
+            "Simulate": self._waves.simulate,
+            "Find Memory Errors\u2026": self._watched_runs.choose,
+            "Prove Assertions": self._waves.prove,
+            "New Test Bench": self._waves.new_bench,
+            "Run Selected Lines": lambda: self._scripts.act(label),
+            "Run Again": self._runs.again,
+            **{label: functools.partial(self._on_tests, act) for label, act in _TEST_ITEMS.items()},
+            "Python Environment\u2026": lambda: self._python.show(),
+            "Stop": lambda: self._run_command("window.stop", worker=self.core.builder),
+        }.get(label)
+        if action is not None:
+            action()
 
     def _on_tests(self, act) -> None:
         if self._tests is None:
@@ -1430,7 +1394,7 @@ class _Window(prism.Model):
 
     def _copy_github_link(self) -> None:
         """To the selected lines, or the caret's."""
-        document, path = self._documents.get(self._path), self._path
+        document, path = self._current_document(), self._path
         if document is None or path in self._library or self._github is None:
             return
         text, lines = document.text, selected_lines(document.selection)
@@ -1475,14 +1439,14 @@ class _Window(prism.Model):
         self._indents[path] = indent
 
     def _find(self, method: str, *args, **keywords) -> None:
-        document = self._documents.get(self._path) if self._path else None
+        document = self._current_document()
         if document is not None:
             getattr(document, method)(*args, **keywords)
 
     def _step_history(self, step: str) -> None:
         if self._neovim.step_history(step):
             return
-        document = self._documents.get(self._path) if self._path else None
+        document = self._current_document()
         if document is not None and not getattr(document, step)():
             self.status.value = f"Nothing to {step}"
 
@@ -1501,7 +1465,7 @@ class _Window(prism.Model):
             self.status.value = "Put the caret on the name of a function first"
 
     def _at_caret(self, act) -> None:
-        document = self._documents.get(self._path)
+        document = self._current_document()
         if document is not None:
             act(document, document.caret[0])
 
@@ -1520,24 +1484,19 @@ class _Window(prism.Model):
         return tab_items(name, self.open_files.to_list(), kept=self._kept.is_shown(name))
 
     def _tab_menu_chosen(self, name: str, label: str) -> None:
-        if label == "Close saved":
-            self._close_saved()
-        elif label == "Close all":
-            self._tabs.close_all()
-        elif label == "Reopen closed tab":
-            self._tabs.reopen()
-        elif label == "Move to the other side":
-            self._move_tab(name)
-        elif label == TAKE_BACK:
-            self._kept.take_back_shown(name)
-        elif label == "Discard edits":
-            self._review.discard(name)
-        elif label == "Copy path":
-            copy_text(str(self.core.workspace.root / name))
-        elif label == "Copy relative path":
-            copy_text(name)
-        elif label == "Show in Files":
-            self._git._show_in_files(name)
+        action = {
+            "Close saved": self._close_saved,
+            "Close all": self._tabs.close_all,
+            "Reopen closed tab": self._tabs.reopen,
+            "Move to the other side": lambda: self._move_tab(name),
+            TAKE_BACK: lambda: self._kept.take_back_shown(name),
+            "Discard edits": lambda: self._review.discard(name),
+            "Copy path": lambda: copy_text(str(self.core.workspace.root / name)),
+            "Copy relative path": lambda: copy_text(name),
+            "Show in Files": lambda: self._git._show_in_files(name),
+        }.get(label)
+        if action is not None:
+            action()
 
     def _close_saved(self) -> None:
         names = self.open_files.to_list()
@@ -1581,7 +1540,7 @@ class _Window(prism.Model):
             self._copy_selection(cut=label == "Cut")
 
     def _copy_selection(self, cut: bool) -> None:
-        document = self._documents.get(self._path) if self._path else None
+        document = self._current_document()
         if document is None:
             return
         start, end = document.selection
@@ -1738,35 +1697,20 @@ class _Window(prism.Model):
         return {key: lambda: None for item in menus.items() if item.needs in ("notebook", "cells") and (key := self._keys.get(item.id))}
 
     def _build_document(self, vb, path: str) -> None:
-        if path == START_KEY:
-            self._start.build(vb)
-            return
-        if path == TRENDS_KEY:
-            self._trends.build(vb)
-            return
-        if path == MODULES_KEY:
-            self._modules.build(vb)
-            return
-        if path == ASSEMBLY_KEY:
-            self._assembly.build(vb)
-            return
-        if path == WAVES_KEY:
-            self._waves.build(vb)
-            return
-        if path == BLOCKS_KEY:
-            self._blocks.build(vb)
-            return
-        if path == CHIP_KEY:
-            self._chip.build(vb)
-            return
-        if path == PROFILE_KEY:
-            self._profile.build(vb)
-            return
-        if path == WINDOW_KEY:
-            self._window_tab.build(vb)
-            return
-        if path == TIMING_KEY:
-            self._timing.build(vb)
+        build = {
+            START_KEY: self._start.build,
+            TRENDS_KEY: self._trends.build,
+            MODULES_KEY: self._modules.build,
+            ASSEMBLY_KEY: self._assembly.build,
+            WAVES_KEY: self._waves.build,
+            BLOCKS_KEY: self._blocks.build,
+            CHIP_KEY: self._chip.build,
+            PROFILE_KEY: self._profile.build,
+            WINDOW_KEY: self._window_tab.build,
+            TIMING_KEY: self._timing.build,
+        }.get(path)
+        if build is not None:
+            build(vb)
             return
         if is_page_key(path) or is_value_key(path):
             self._file_pages.build_tab(vb, path)
@@ -2298,9 +2242,14 @@ class _Window(prism.Model):
         """News, that goes by itself: what is still wrong is in Set Up Tools."""
         self.server.value = message
         self._news_leaves.cancel()
-        self._news_leaves = threading.Timer(NEWS_SECONDS, lambda: self._post(lambda: setattr(self.server, "value", "")))
+        self._news_leaves = threading.Timer(NEWS_SECONDS, lambda: self._post(lambda: self._clear_server(message)))
         self._news_leaves.daemon = True
         self._news_leaves.start()
+
+    def _clear_server(self, message: str) -> None:
+        """Of the news that said it: one that came since stays."""
+        if self.server.value == message:
+            self.server.value = ""
 
     def _unsaved_changed(self, path: str) -> None:
         self._kept_edits.changed(path)
@@ -2350,7 +2299,7 @@ class _Window(prism.Model):
             self._place.moved(path, self._documents[path], names=not self._neovim.lights_names(path))
 
     def _say_call(self) -> None:
-        document = self._documents.get(self._path)
+        document = self._current_document()
         said = document is not None and self._path not in self._library and self._place.say_call(self._path, document)
         if not said and not self._notebooks.say_call():
             self.status.value = "The caret is not among a call's arguments"
@@ -2393,6 +2342,12 @@ _BUILD_COMMANDS = {
 
 
 _NEED_FOLDER = {*_BUILD_COMMANDS, "Check the Code", "Build Target\u2026", "Run Test\u2026", "Build Folder\u2026", "Build Profile\u2026", "Go Module\u2026", "Install\u2026", "Compare Build Folders\u2026"}
+
+_FOLDER_CHOICES = {
+    "Build Folder\u2026": "Which build folder is used from now on?",
+    "Build Profile\u2026": "Which profile is built and tested from now on?",
+    "Go Module\u2026": "Which module is built and tested from now on?",
+}
 
 
 def build_window(core: Core, initial=None) -> prism.Model:
