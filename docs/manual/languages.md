@@ -24,7 +24,8 @@
 | Markdown | none; the Outline shows the headings | Candide aligns the tables | |
 | reStructuredText | none; the Outline shows the headings | | |
 
-In a Python project, Candide reports type errors when the project sets up a type checker (`[tool.pyright]`, `[tool.mypy]`, `ty.toml`…). In the others it reports
+In a Python project, Candide reports type errors when the project sets up a type checker (`[tool.pyright]`, `[tool.mypy]`, `ty.toml`…); one that sets up pyright gets
+pyright's rules, in the files it says to check. In the others it reports
 what is surely wrong: a name that does not exist, an import that is not found, a missing argument, a forgotten `await`. Settings > "Report the type errors of every
 Python project" gives all of them everywhere.
 

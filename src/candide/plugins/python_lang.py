@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import copy
+import dataclasses
 import functools
 import pathlib
 import sys
@@ -14,8 +15,9 @@ from candide.core.core import Core
 from candide.core.files import project_text
 from candide.core.languages import Server
 from candide.core.location import Location
-from candide.core.python_checks import CONFIGURATIONS, CompiledNames, EVERYTHING, QUIET, is_a_guess, names_a_module, uses_a_type_checker
+from candide.core.python_checks import CONFIGURATIONS, CompiledNames, EVERYTHING, QUIET, is_a_guess, is_sure, names_a_module, uses_a_type_checker
 from candide.core.python_classes import subclasses
+from candide.core.pyright_settings import PyrightSettings, pyright_settings
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, project_python
 from candide.plugins.build_model import importable_from
@@ -45,6 +47,7 @@ class PythonLanguage(LspLanguage):
         self._stopping = threading.Event()
         self._reader = concurrent.futures.ThreadPoolExecutor(1)
         self._everything = _wants_everything(core)
+        self._asked = pyright_settings(core.workspace.root)
         super().__init__(core, Spec(LANGUAGE, settings=self._settings))
         self._unsubscribe_settings = core.settings.observe(lambda _settings: self._follow_the_wish())
 
@@ -55,6 +58,7 @@ class PythonLanguage(LspLanguage):
     def _files_changed(self, paths: set[str]) -> None:
         super()._files_changed(paths)
         if not CONFIGURATIONS.isdisjoint(paths):
+            self._asked = pyright_settings(self._core.workspace.root)
             self._follow_the_wish()
 
     def _follow_the_wish(self) -> None:
@@ -63,14 +67,21 @@ class PythonLanguage(LspLanguage):
             self._reader.submit(self.restart)
 
     def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
-        if not self._everything:
+        read = functools.partial(project_text, self._core.workspace.root, self._core.documents.texts())
+        if self._asked is not None:
+            items = _as_pyright(items, self._asked, read(path) or "")
+        if not self._everything or not self._checks(path):
             files = self._core.workspace.files()
-            compiled = CompiledNames(files, functools.partial(project_text, self._core.workspace.root, self._core.documents.texts()))
+            compiled = CompiledNames(files, read)
             items = [
                 item for item in items
-                if not is_a_guess(item.message) and not names_a_module(item.message, files) and not compiled.may_hold(item.message, path, item.range.start.line)
+                if is_sure(item.code) and not is_a_guess(item.message) and not names_a_module(item.message, files) and not compiled.may_hold(item.message, path, item.range.start.line)
             ]
         super()._publish_diagnostics(path, version, items)
+
+    def _checks(self, path: str) -> bool:
+        """Whether the project has its types checked in this file, or the user in all."""
+        return self._asked is None or self._core.settings.current.python_types or self._asked.looks_at(path)
 
     def stop(self) -> None:
         self._unsubscribe_settings()
@@ -90,6 +101,11 @@ class PythonLanguage(LspLanguage):
         workspace, texts = self._core.workspace, self._core.documents.texts()
         read = functools.partial(project_text, workspace.root, texts)
         return subclasses(workspace.files(), read, loc.path, loc.range.start.line, self._stopping.is_set)
+
+
+def _as_pyright(items: list[Diagnostic], asked: PyrightSettings, text: str) -> list[Diagnostic]:
+    kept = (item for item in items if not asked.leaves_out(item.code, text))
+    return [dataclasses.replace(item, severity="hint") if asked.only_hints(item.code) else item for item in kept]
 
 
 def _wants_everything(core: Core) -> bool:

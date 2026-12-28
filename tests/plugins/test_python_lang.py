@@ -300,6 +300,32 @@ def test_a_trusted_projects_own_python_is_the_checkers(tmp_path):
     core.close()
 
 
+def test_a_project_that_sets_up_pyright_is_not_judged_by_the_rules_of_another_checker(tmp_path):
+    from candide.lsp.session import Diagnostic
+    from candide.plugins.python_lang import PythonLanguage
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "pyproject.toml").write_text("[tool.pyright]\ninclude = ['src']\n")
+    core = _core(tmp_path)
+    plugin = PythonLanguage(core)
+    plugin.restart = lambda: None
+    at = Range(Position(0, 0), Position(0, 1))
+    rules = [("warning", "reportAny"), ("warning", "reportUnusedVariable"), ("error", "reportReturnType"), ("error", "reportUndefinedVariable"), ("error", "")]
+
+    def told(path):
+        plugin._publish_diagnostics(path, 1, [Diagnostic(at, severity, "x", rule) for severity, rule in rules])
+        return [(fact.data["code"], fact.data["severity"]) for fact in core.facts.of(path, "diagnostic")]
+
+    try:
+        assert sorted(told("src/a.py")) == [("", "error"), ("reportReturnType", "error"), ("reportUndefinedVariable", "error"), ("reportUnusedVariable", "hint")]
+        assert sorted(told("tests/a.py")) == [("", "error"), ("reportUndefinedVariable", "error")]
+        (tmp_path / "pyproject.toml").write_text("[tool.pyright]\ntypeCheckingMode = 'strict'\n")
+        plugin._files_changed({"pyproject.toml"})
+        assert len(told("tests/a.py")) == len(rules)
+    finally:
+        core.close()
+
+
 def _checker(core, plugin) -> dict:
     server = next(s for s in core.languages.for_path("a.py").servers if s.name == "basedpyright")
     return plugin._settings(core, None, server)["basedpyright"]["analysis"]

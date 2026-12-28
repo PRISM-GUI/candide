@@ -52,6 +52,11 @@ def uses_a_type_checker(root: pathlib.Path) -> bool:
     )
 
 
+def is_sure(rule: str) -> bool:
+    """Whether a problem of this rule is told in every project; one without a rule is of the syntax."""
+    return rule in _SURE or not rule.startswith("report")
+
+
 def is_a_guess(message: str) -> bool:
     return message.startswith(_GUESSES)
 
