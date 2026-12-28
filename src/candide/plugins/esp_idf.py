@@ -90,7 +90,7 @@ def _by_script(path: pathlib.Path, environment: Mapping[str, str], home: pathlib
 
 
 def environment(install: Install, path: str) -> dict[str, str]:
-    """What its commands need, over `path`, the PATH there is. Runs ESP-IDF's own program, for half a second."""
+    """What its commands need, over `path`, the PATH there is. Runs ESP-IDF's own program, for up to a minute."""
     if install.python_env is None:
         raise IdfError(f"ESP-IDF in {install.path} was not installed to the end: run its {_INSTALL}")
     said = _variables(_export(install))

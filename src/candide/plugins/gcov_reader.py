@@ -77,7 +77,7 @@ def main(project: str, folder: str, report: str, *gcov: str) -> None:
         count = len(chunks)
         answers = list(pool.map(_read, [list(gcov)] * count, [project] * count, [folder] * count, chunks))
     lines = merged([runs for runs, _error in answers], project, folder)
-    if not lines:
+    if not lines or any(error and not runs for runs, error in answers):
         errors = [error for _runs, error in answers if error]
         sys.exit(errors[0].splitlines()[-1] if errors else "no line of the project was counted")
     told = {

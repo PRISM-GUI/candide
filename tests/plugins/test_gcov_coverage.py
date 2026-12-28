@@ -2,11 +2,12 @@
 
 import json
 import shutil
+import sys
 
 import pytest
 
 from candide.core.core import open_workspace
-from candide.plugins import gcov_coverage
+from candide.plugins import gcov_coverage, gcov_reader
 from candide.plugins.gcov_reader import lines_run, merged
 from candide.plugins.gcov_coverage import gcov_of, meson_compiler
 
@@ -110,6 +111,35 @@ int twice<int>(int):
         -:    0:Source:../subprojects/lib/b.c
         1:    1:int b;
 """
+
+
+GCOV_THAT_READS_ONE_CHUNK = """\
+import sys
+
+if any(argument.endswith("8.gcno") for argument in sys.argv[1:]):
+    print("a.gcno:cannot open notes file", file=sys.stderr)
+    raise SystemExit(1)
+print("        -:    0:Source:../src/a.c")
+print("        1:    1:int main(void) { return 0; }")
+"""
+
+
+def test_a_chunk_of_objects_gcov_could_not_read_is_said_rather_than_left_out(tmp_path):
+    project = tmp_path / "project"
+    build = project / "build"
+    (project / "src").mkdir(parents=True)
+    (project / "src" / "a.c").write_text("int main(void) { return 0; }\n", encoding="utf-8")
+    build.mkdir()
+    for at in range(9):  # two chunks of at most eight objects: one reads, the other does not
+        (build / f"{at}.gcno").write_bytes(b"")
+    gcov = tmp_path / "gcov.py"
+    gcov.write_text(GCOV_THAT_READS_ONE_CHUNK, encoding="utf-8")
+    report = tmp_path / "coverage.json"
+
+    with pytest.raises(SystemExit) as stopped:
+        gcov_reader.main(str(project), str(build), str(report), sys.executable, str(gcov))
+
+    assert "cannot open notes file" in str(stopped.value) and not report.exists()
 
 
 def test_gcovs_text_as_lines_of_the_projects_own_files(tmp_path):

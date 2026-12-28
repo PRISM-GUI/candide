@@ -490,15 +490,8 @@ class DiagramsPlugin:
         self._shown_observers.append(callback)
         return lambda: self._shown_observers.remove(callback) if callback in self._shown_observers else None
 
-    def _notify_shown(self, diagram: str) -> None:
-        for callback in list(self._shown_observers):
-            try:
-                callback(diagram)
-            except Exception:
-                _log.exception("a diagram observer failed")
-
-    def _notify(self, diagram: str) -> None:
-        for callback in list(self._observers):
+    def _notify(self, diagram: str, shown: bool = False) -> None:
+        for callback in list(self._shown_observers if shown else self._observers):
             try:
                 callback(diagram)
             except Exception:
@@ -542,7 +535,7 @@ class DiagramsPlugin:
                 self._use(diagram)
         self._notify(diagram)
         if not reshow:
-            self._notify_shown(diagram)
+            self._notify(diagram, shown=True)
         return True
 
     def _start(self, state: _State, shown: Shown) -> None:

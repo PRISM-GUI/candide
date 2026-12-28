@@ -130,8 +130,8 @@ def _as_saved(file: pathlib.Path, text: str) -> str:
 
 
 def blame_argv(path: str, first: int = 1, last: int | None = None) -> list[str]:
-    lines = f"{int(first)}," if last is None else f"{int(first)},{int(last)}"
     """Of what is read on the standard input. `path` is taken as it is, not as a pattern."""
+    lines = f"{int(first)}," if last is None else f"{int(first)},{int(last)}"
     return ["git", "blame", *_HOW, "--contents", "-", "-L", lines, "--", path]
 
 

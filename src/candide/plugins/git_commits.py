@@ -87,12 +87,12 @@ class GitMoves:
     def copy(self, sha: str, parents: int) -> tuple[bool, str]:
         if self._has(sha):
             return False, "This commit is on the branch already"
-        return self._run(["git", "cherry-pick", *_first_parent(parents), *_named(sha)])
+        return self._git.action(["git", "cherry-pick", *_first_parent(parents), *_named(sha)])
 
     def undo(self, sha: str, parents: int) -> tuple[bool, str]:
         if not self._has(sha):
             return False, "This commit is not on the branch"
-        return self._run(["git", "revert", "--no-edit", *_first_parent(parents), *_named(sha)])
+        return self._git.action(["git", "revert", "--no-edit", *_first_parent(parents), *_named(sha)])
 
     def tag(self, name: str, sha: str) -> tuple[bool, str]:
         if name.startswith("-") or self._git._run(["git", "check-ref-format", f"refs/tags/{name}"])[0] != 0:
@@ -102,9 +102,9 @@ class GitMoves:
 
     def leaving(self, sha: str) -> Leaving:
         others = [f"--exclude={self._branch()}", "--branches", "--remotes", "--tags"]
-        own = self._count(f"{sha}..HEAD")
-        pushed = own - self._count("HEAD", "--not", sha, "--remotes")
-        return Leaving(own, self._count("HEAD", "--not", sha, *others), pushed > 0, tuple(self._replaced(sha)))
+        own = self._git.count(f"{sha}..HEAD")
+        pushed = own - self._git.count("HEAD", "--not", sha, "--remotes")
+        return Leaving(own, self._git.count("HEAD", "--not", sha, *others), pushed > 0, tuple(self._replaced(sha)))
 
     def reset(self, sha: str, how: str) -> tuple[bool, str]:
         """`how`: SOFT, MIXED or HARD."""
@@ -124,16 +124,8 @@ class GitMoves:
     def _has(self, sha: str) -> bool:
         return self._git._run(["git", "merge-base", "--is-ancestor", *_named(sha), "HEAD"])[0] == 0
 
-    def _count(self, *what: str) -> int:
-        code, out, _ = self._git._run(["git", "rev-list", "--count", *what])
-        return int(out) if code == 0 else 0
-
     def _names(self, argv: list[str]) -> list[str]:
         return [name for name in self._git._run(argv)[1].split("\0") if name]
-
-    def _run(self, argv: list[str]) -> tuple[bool, str]:
-        ok, output = self._git._action(argv, HOOK_SECONDS)
-        return ok, output if ok else plain(output)
 
 
 def _first_parent(parents: int) -> list[str]:

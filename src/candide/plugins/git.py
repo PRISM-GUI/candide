@@ -245,8 +245,7 @@ class Git:
             if name.startswith("-") or name not in self._run(["git", "remote"])[1].splitlines():
                 return False, f"This project has no server named {name!r} (git remote add)"
             where = ["-u", "--", name, "HEAD"]
-        ok, output = self._action(["git", "push", *where], HOOK_SECONDS)
-        return ok, output if ok else plain(output)
+        return self.action(["git", "push", *where])
 
     def stage(self, path: str) -> tuple[bool, str]:
         return self._action(["git", "add", "--", named(path)])
@@ -269,6 +268,16 @@ class Git:
 
     def commit(self, message: str) -> tuple[bool, str]:
         return self._action(["git", "commit", "-m", message], HOOK_SECONDS)
+
+    def action(self, argv: list[str]) -> tuple[bool, str]:
+        """What may run the user's hooks; a failure's text as the window says it."""
+        ok, output = self._action(argv, HOOK_SECONDS)
+        return ok, output if ok else plain(output)
+
+    def count(self, *what: str) -> int:
+        """How many commits `git rev-list --count` counts of `what`; 0 when git cannot tell."""
+        code, out, _ = self._run(["git", "rev-list", "--count", *what])
+        return int(out) if code == 0 else 0
 
     def _log(self, revision_range: str, limit: int) -> list[Commit]:
         code, out, _ = self._run(

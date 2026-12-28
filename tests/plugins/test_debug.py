@@ -224,6 +224,15 @@ def test_a_debugger_that_is_not_installed_says_so(tmp_path, log):
     assert core.commands.run("debug.file", path="a.py") == "No debugger for Python is installed"
 
 
+def test_a_language_that_did_not_load_gets_an_answer_not_a_crash(tmp_path):
+    core = _core(tmp_path)
+    core.languages._languages = [each for each in core.languages._languages if each.name != "python"]
+
+    said = core.debug_kernel("Kernel", lambda _port: None, lambda: None, lambda: None)
+
+    assert isinstance(said, NoDebugger) and said == "No debugger for Python is installed"
+
+
 def test_a_cpp_file_cannot_be_debugged_directly_only_through_its_target(tmp_path, log):
     (tmp_path / "main.cpp").write_text("int main() {}\n", encoding="utf-8")
     core = _core(tmp_path, "cpp", {"request": "launch", "program": "{exe}", "cwd": "{build}"})

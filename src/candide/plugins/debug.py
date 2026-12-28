@@ -8,6 +8,7 @@ import pathlib
 import shutil
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from candide.core import debug_adapters, processes
 from candide.core.ansi import OWN_COLOURS
@@ -60,11 +61,25 @@ def not_installed(language: str) -> NoDebugger:
     return NoDebugger(f"No debugger for {language} is installed")
 
 
-def language_of_running(core: Core, program: processes.Running) -> Language:
+def language_of_running(core: Core, program: processes.Running) -> Language | None:
     """Whose debugger joins it. A program does not say what it was written in: the project's build does."""
     if not program.is_python and (built := language_of_build(core)) is not None and any(each.attach for each in built.debuggers):
         return built
     return core.languages.get("python" if program.is_python else "cpp")
+
+
+@dataclass(frozen=True)
+class Start:
+    """What a session of the Debug panel starts with, its adapter and its program aside."""
+
+    tab: str = ""
+    env: dict[str, str] | None = None
+    on_board: bool = False
+    joined: bool = False
+    outside: bool = False
+    chip: Chip | str | None = None
+    waits: Callable[[int], None] | None = None
+    stop_at: tuple[str, int] | None = None
 
 
 class DebugPlugin:
@@ -158,7 +173,7 @@ class DebugPlugin:
             launch["module"], env = module.name, module.importable(env)
         launch, cwd = self._as_wanted(path, launch, root, env)
         title = f"Debugging {path}" + (f" with {launch['python']}" if "python" in launch else "")
-        return self._begin(adapter, launch, cwd, title, self._terminal_for(path, adapter, pathlib.PurePath(path).name))
+        return self._begin(adapter, launch, cwd, title, Start(tab=self._terminal_for(path, adapter, pathlib.PurePath(path).name)))
 
     def test(self, id: str) -> str | None:
         """Debug pytest tests, given as tests.run takes them (`file::test`, a file...)."""
@@ -206,7 +221,7 @@ class DebugPlugin:
         folder = folder_of(model, target)
         context = {"exe": str(executable), "build": str(folder), "root": str(self._core.workspace.root)}
         launch, cwd = self._as_wanted(of_target(target), debug_adapters.fill(adapter.launch, context), folder, {})
-        return self._begin(adapter, launch, cwd, f"Debugging {target}", self._terminal_for(of_target(target), adapter, target))
+        return self._begin(adapter, launch, cwd, f"Debugging {target}", Start(tab=self._terminal_for(of_target(target), adapter, target)))
 
     def build_test(self, name: str) -> str | None:
         """Build the program a test of Meson, CMake or Cargo runs, then debug it as the test: with its arguments, folder and
@@ -247,12 +262,16 @@ class DebugPlugin:
         if why := processes.refusal():
             return why
         language = language_of_running(self._core, program)
+        if language is None:
+            return not_installed("Python" if program.is_python else "C++")
         joining = [each for each in language.debuggers if each.attach]
         if (adapter := next((each for each in joining if debug_adapters.resolve(each) is not None), None)) is None:
             return not_installed(language.display_name)
         said = {key: pid if value == "{pid}" else value for key, value in adapter.attach.items()}
         title = f"Debugging {program.name[:_MOST_TITLE]} ({pid})"
-        return self._begin(adapter, {"request": "attach", **said}, self._core.workspace.root, title, joined=True, outside=not processes.is_started_here(pid))
+        return self._begin(
+            adapter, {"request": "attach", **said}, self._core.workspace.root, title, Start(joined=True, outside=not processes.is_started_here(pid))
+        )
 
     def crashes(self) -> list[Crash]:
         """The project's programs that crashed and left a core file, the last first."""
@@ -276,21 +295,21 @@ class DebugPlugin:
         if not is_core_file(core):
             return f"{core.name} is not the core file of a program"
         language = self._core.languages.get("cpp")
-        reading = [each for each in language.debuggers if each.helper in ("gdb", "lldb")]
+        reading = [each for each in (language.debuggers if language else []) if each.helper in ("gdb", "lldb")]
         if (adapter := next((each for each in reading if debug_adapters.resolve(each) is not None), None)) is None:
-            return not_installed(language.display_name)
+            return not_installed(language.display_name if language else "C++")
         launch = {"request": "attach", "coreFile": str(core)}
-        return self._begin(adapter, launch, self._core.workspace.root, f"The crash of {path or pid}", joined=True, outside=is_outside)
+        return self._begin(adapter, launch, self._core.workspace.root, f"The crash of {path or pid}", Start(joined=True, outside=is_outside))
 
     def kernel(self, title: str, waits: Callable[[int], None], again: Callable[[], None], stop: Callable[[], None], stop_at: tuple[str, int] | None = None) -> str | Callable[[], None]:
         """Debug code of a kernel, which connects to the port `waits` is told. `again`: starts over. `stop`: what Stop does. Returns what ends this session, and
         no other, or why there is none."""
         language = self._core.languages.get("python")
-        if (adapter := debug_adapters.first_available(language)) is None:
-            return not_installed(language.display_name)
+        if (adapter := debug_adapters.first_available(language) if language else None) is None:
+            return not_installed(language.display_name if language else "Python")
         launch = {"type": "python", "request": "attach", "listen": {"host": "127.0.0.1", "port": 0}, "justMyCode": True}
         self._again = lambda: again() if CALLER.get() is None else "Not restarted: notebook.run_script runs a cell, and asks the user"
-        self._begin(adapter, launch, self._core.workspace.root, title, joined=True, waits=waits, stop_at=stop_at)
+        self._begin(adapter, launch, self._core.workspace.root, title, Start(joined=True, waits=waits, stop_at=stop_at))
         self._ending = stop
         return self._session.stop
 
@@ -301,7 +320,7 @@ class DebugPlugin:
         Returns what ends this session, and no other."""
         if again:
             self._again = functools.partial(self._ask_again, again)
-        self._begin(adapter, launch, self._core.workspace.root, title, env=env, on_board=True, chip=chip)
+        self._begin(adapter, launch, self._core.workspace.root, title, Start(env=env, on_board=True, chip=chip))
         return self._session.stop
 
     def _ask_again(self, command: str, **arguments) -> str | None:
@@ -314,17 +333,17 @@ class DebugPlugin:
         root, language = self._core.workspace.root, self._core.languages.get("javascript")
         if not Trust().trusts(root):
             return f"{script.name} is the project's code: trust this folder first"
-        if why := debug_adapters.refusal(language):
+        if why := debug_adapters.refusal(language) if language else "":
             return why
-        if (adapter := debug_adapters.first_available(language)) is None:
-            return not_installed(language.display_name)
+        if (adapter := debug_adapters.first_available(language) if language else None) is None:
+            return not_installed(language.display_name if language else "JavaScript")
         launch = debug_adapters.fill(adapter.launch, {"path": "", "root": str(root), "node": script.command[0]})
         del launch["program"]
         cwd, env = pathlib.Path(script.folder), {**({} if options else OWN_COLOURS), **dict(script.environment)}
         launch |= {"runtimeArgs": list(script.command[1:]), "cwd": str(cwd), "env": env}
         if options:
             launch, cwd = self._as_wanted(options, launch, cwd, env)
-        return self._begin(adapter, launch, cwd, f"Debugging {script.name}", self._terminal_for(options, adapter, tab) if options else "")
+        return self._begin(adapter, launch, cwd, f"Debugging {script.name}", Start(tab=self._terminal_for(options, adapter, tab) if options else ""))
 
     def _terminal_for(self, program: str, adapter: Debugger, tab: str) -> str:
         """The tab its program is to run in, "" when the user does not want one or there is none."""
@@ -661,41 +680,37 @@ class DebugPlugin:
             return f"Not started: {build}"
         return None
 
-    def _begin(
-        self, adapter: Debugger, launch: dict, cwd, title: str, tab: str = "", env: dict[str, str] | None = None, on_board: bool = False,
-        joined: bool = False, outside: bool = False, chip: Chip | str | None = None, waits: Callable[[int], None] | None = None,
-        stop_at: tuple[str, int] | None = None,
-    ) -> None:
-        """`joined`: it runs already, maybe from the Run panel: that one is not stopped then."""
+    def _begin(self, adapter: Debugger, launch: dict, cwd, title: str, start: Start = Start()) -> None:
+        """`start.joined`: it runs already, maybe from the Run panel: that one is not stopped then."""
         argv = debug_adapters.resolve(adapter)
-        self._is_outside = self._is_outside or outside
+        self._is_outside = self._is_outside or start.outside
         if self._session is not None:
             self._session.stop()
-        if not joined:
+        if not start.joined:
             self._stop_run()
         run = self._core.output.start(title, channel=RUN_CHANNEL, cwd=pathlib.Path(cwd))
         session = DebugSession(
             argv,
             cwd,
-            env,
-            debug_adapters.with_views(adapter, {**launch, **adapter.in_terminal} if tab else launch),
+            start.env,
+            debug_adapters.with_views(adapter, {**launch, **adapter.in_terminal} if start.tab else launch),
             self._core.breakpoints,
             self._core.workspace.root,
             lambda state: self._changed(run, session, state),
             lambda lines: None if session.ended else self._core.output.write(run, lines),
             self._core.exception_filters,
-            functools.partial(self._run_in_terminal, tab) if tab else None,
-            reads_only=on_board,
+            functools.partial(self._run_in_terminal, start.tab) if start.tab else None,
+            reads_only=start.on_board,
             helper=adapter.helper,
-            waits=waits,
-            stop_at=stop_at,
+            waits=start.waits,
+            stop_at=start.stop_at,
             stops=adapter.stops,
-            **({"registers_at": functools.partial(registers_at, chip)} if on_board else {}),
+            **({"registers_at": functools.partial(registers_at, start.chip)} if start.on_board else {}),
         )
-        self._session, self._on_board, self._joined, self._ending = session, on_board, joined, None
-        self._core.debugger.source = WithBoard(session, chip) if on_board else session
+        self._session, self._on_board, self._joined, self._ending = session, start.on_board, start.joined, None
+        self._core.debugger.source = WithBoard(session, start.chip) if start.on_board else session
         session.start()
-        self._is_outside = outside  # not sooner: until then the last session's state shows
+        self._is_outside = start.outside  # not sooner: until then the last session's state shows
 
     def _run_in_terminal(self, tab: str, argv: list[str], cwd: pathlib.Path, env: dict[str, str]) -> None:
         show = self._core.run_in_terminal

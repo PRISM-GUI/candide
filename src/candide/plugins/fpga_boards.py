@@ -82,6 +82,10 @@ class _Job:
         return ("--write", f"{self.made}{PLACED}", "--freq", str(self.clock), "--report", self.report)
 
 
+def _gowin_words(chip: dict[str, str]) -> tuple[str, ...]:
+    return ("--device", chip["device"], "--vopt", f"family={chip['part']}")
+
+
 def _gowin(job: _Job):
     part = job.chip["part"]
     return ".fs", (
@@ -89,6 +93,10 @@ def _gowin(job: _Job):
         (job.program("nextpnr-himbaechel"), "-q", *chip_words("gowin", job.chip), "--vopt", f"cst={job.pins}", "--json", f"{job.made}.json", *job.placed),
         (job.program("gowin_pack"), "-c", "-d", part, "-o", f"{job.made}.fs", f"{job.made}{PLACED}"),
     )
+
+
+def _ecp5_words(chip: dict[str, str]) -> tuple[str, ...]:
+    return (f"--{chip['size']}", "--package", chip["package"], "--speed", chip["speed"])
 
 
 def _ecp5(job: _Job):
@@ -100,6 +108,10 @@ def _ecp5(job: _Job):
     )
 
 
+def _gatemate_words(chip: dict[str, str]) -> tuple[str, ...]:
+    return (f"--device={chip['device']}",)
+
+
 def _gatemate(job: _Job):
     return ".bit", (
         job.yosys(f"synth_gatemate{job.design.top_option} -luttree -nomx8"),
@@ -107,6 +119,10 @@ def _gatemate(job: _Job):
          "--vopt", f"out={job.made}.txt", "--json", f"{job.made}.json", *job.placed),
         (job.program("gmpack"), f"{job.made}.txt", f"{job.made}.bit"),
     )
+
+
+def _ice40_words(chip: dict[str, str]) -> tuple[str, ...]:
+    return (f"--{chip['size']}", "--package", chip["package"])
 
 
 def _ice40(job: _Job):
@@ -124,6 +140,7 @@ def _ice40(job: _Job):
 class _Family:
     steps: Callable[[_Job], tuple[str, tuple]]
     chip: frozenset[str]  # what a board says of a chip
+    chip_words: Callable[[dict[str, str]], tuple[str, ...]]  # as nextpnr takes it
     logic: str  # nextpnr's names for what a design uses most, and for the blocks of memory
     memory: str
     programs: tuple[str, ...]
@@ -137,19 +154,19 @@ def _options(names: str) -> frozenset[str]:
 
 _FAMILIES = {
     "gowin": _Family(
-        _gowin, frozenset({"synth", "device", "part"}), "LUT4", "BSRAM", ("yosys", "nextpnr-himbaechel", "gowin_pack"),
+        _gowin, frozenset({"synth", "device", "part"}), _gowin_words, "LUT4", "BSRAM", ("yosys", "nextpnr-himbaechel", "gowin_pack"),
         _options("noflatten retime nodffe nobram nolutram nowidelut noabc9 abc9 no-rw-check nodsp noalu noiopads strict-gw5a-dffs setundef"),
     ),
     "ecp5": _Family(
-        _ecp5, frozenset({"size", "package", "speed"}), "TRELLIS_COMB", "DP16KD", ("yosys", "nextpnr-ecp5", "ecppack"),
+        _ecp5, frozenset({"size", "package", "speed"}), _ecp5_words, "TRELLIS_COMB", "DP16KD", ("yosys", "nextpnr-ecp5", "ecppack"),
         _options("noflatten dff retime nodffe nobram nolutram nowidelut noabc9 abc9 abc2 no-rw-check nodsp noccu2 asyncprld noiopad cmp2softlogic"),
     ),
     "gatemate": _Family(
-        _gatemate, frozenset({"device"}), "CPE_LT", "RAM_HALF", ("yosys", "nextpnr-himbaechel", "gmpack"),
+        _gatemate, frozenset({"device"}), _gatemate_words, "CPE_LT", "RAM_HALF", ("yosys", "nextpnr-himbaechel", "gmpack"),
         _options("noflatten dff retime nobram noaddf nomult nomx8 nomx4 luttree noiopad noclkbuf abc_new"),
     ),
     "ice40": _Family(
-        _ice40, frozenset({"size", "package"}), "ICESTORM_LC", "ICESTORM_RAM", ("yosys", "nextpnr-ice40", "icepack"),
+        _ice40, frozenset({"size", "package"}), _ice40_words, "ICESTORM_LC", "ICESTORM_RAM", ("yosys", "nextpnr-ice40", "icepack"),
         _options("noflatten dff retime nocarry nodffe nobram spram dsp noabc no-rw-check"), loader=ICEPROG,
     ),
 }
@@ -167,13 +184,7 @@ def placer(family: str) -> str:
 
 def chip_words(family: str, chip: dict[str, str]) -> tuple[str, ...]:
     """What chooses the chip, as nextpnr takes it: a build and the whole chip's outline both need it, and nothing else of a design."""
-    if family == "ice40":
-        return (f"--{chip['size']}", "--package", chip["package"])
-    if family == "ecp5":
-        return (f"--{chip['size']}", "--package", chip["package"], "--speed", chip["speed"])
-    if family == "gowin":
-        return ("--device", chip["device"], "--vopt", f"family={chip['part']}")
-    return (f"--device={chip['device']}",)  # GateMate
+    return _FAMILIES[family].chip_words(chip)
 
 
 def folder_of(board: Board) -> str:

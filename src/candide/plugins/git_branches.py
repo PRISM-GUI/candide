@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from candide.plugins.git import HOOK_SECONDS, Git
+from candide.plugins.git import Git
 from candide.plugins.git_answers import plain
 from candide.plugins.git_log import Branch, _named
 
@@ -42,22 +42,22 @@ class GitBranches:
         self._git = git
 
     def merge(self, branch: Branch) -> tuple[bool, str]:
-        return self._run(["git", "merge", "-m", merge_message(branch, self._git.status().branch), *_named(branch.ref)])
+        return self._git.action(["git", "merge", "-m", merge_message(branch, self._git.status().branch), *_named(branch.ref)])
 
     def rebase(self, onto: Branch) -> tuple[bool, str]:
-        return self._run(["git", "rebase", *_named(onto.ref)])
+        return self._git.action(["git", "rebase", *_named(onto.ref)])
 
     def pushed_since(self, onto: Branch) -> int:
         """How many commits a rebase onto `onto` makes again that a server has already."""
         (ref,) = _named(onto.ref)
-        return self._count(f"{ref}..HEAD") - self._count("HEAD", "--not", ref, "--remotes")
+        return self._git.count(f"{ref}..HEAD") - self._git.count("HEAD", "--not", ref, "--remotes")
 
     def pull(self, how: str = "") -> tuple[bool, str]:
         """MERGE or REBASE; "": as git is set to, else only when that needs no choice. Raises WentApart."""
         if how:
-            return self._run(["git", "pull", *_HOW[how]])
+            return self._git.action(["git", "pull", *_HOW[how]])
         if self._says_how():
-            return self._run(["git", "pull", "--no-edit"])
+            return self._git.action(["git", "pull", "--no-edit"])
         ok, output = self._git.fetch()
         if not ok:
             return ok, output
@@ -66,7 +66,7 @@ class GitBranches:
             raise WentApart(status.branch, status.upstream, status.ahead, status.behind)
         if not status.upstream:
             return False, plain("There is no tracking information")
-        return self._run(["git", "merge", "--ff-only", "@{u}"])
+        return self._git.action(["git", "merge", "--ff-only", "@{u}"])
 
     def always(self, how: str) -> None:
         """For the pulls of this project from now on, those of a terminal too."""
@@ -86,20 +86,12 @@ class GitBranches:
     def replace(self, there: Replaced) -> tuple[bool, str]:
         """Unless the server's branch has moved since."""
         lease = f"--force-with-lease={there.ref}:{there.sha}"
-        return self._run(["git", "push", lease, "--", there.remote, f"HEAD:{there.ref}"])
+        return self._git.action(["git", "push", lease, "--", there.remote, f"HEAD:{there.ref}"])
 
     def _says_how(self) -> bool:
         """Whether the user's settings, or the project's, tell a pull what to do when both sides moved."""
         names = r"^(pull\.(rebase|ff)|branch\..*\.rebase)$"
         return self._git._run(["git", "config", "--get-regexp", names])[0] == 0
-
-    def _run(self, argv: list[str]) -> tuple[bool, str]:
-        ok, output = self._git._action(argv, HOOK_SECONDS)
-        return ok, output if ok else plain(output)
-
-    def _count(self, *what: str) -> int:
-        code, out, _ = self._git._run(["git", "rev-list", "--count", *what])
-        return int(out) if code == 0 else 0
 
 
 def _commits(count: int) -> str:
