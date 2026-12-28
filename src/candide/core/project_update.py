@@ -115,4 +115,6 @@ def _said(problem: str) -> str:
 
 def _names(root: Path, *asked: str) -> list[str]:
     done = subprocess.run(["git", *_GIT_SAFE, "-C", str(root), *asked, "-z"], capture_output=True, text=True)
+    if done.returncode:
+        raise NewProjectError(f"The project was updated, but git could not say what changed: {done.stderr.strip()[:300]}")
     return [name for name in done.stdout.split("\0") if name]

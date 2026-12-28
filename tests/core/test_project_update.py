@@ -85,6 +85,9 @@ def test_a_project_that_names_no_release_is_not_updated(tmp_path, release):
 @pytest.mark.parametrize("release", ["v1", "1.0", "v0.1.16", "v2.0rc1"])
 def test_releases_as_projects_name_them(tmp_path, release):
     (tmp_path / ".copier-answers.yml").write_text(f"_src_path: gh:PRISM-GUI/PRISM\n_commit: {release!r}\n")
+    git = ("git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.com")
+    for words in (("init",), ("add", "."), ("commit", "-m", "made")):
+        subprocess.run([*git, *words], check=True, capture_output=True)
     ran = []
     update(tmp_path, lambda source: False, run=lambda *_args, **said: ran.append(said["unsafe"]))
     assert ran == [True]
@@ -162,3 +165,8 @@ def test_an_app_that_does_not_pin_a_release_is_left_so(app):
     release(template, "v0.2.0", a__txt="two\n")
     assert update(folder, lambda source: False).conflicts == ()
     assert '"prism-gui"' in (folder / "pyproject.toml").read_text()
+
+
+def test_a_git_command_that_fails_is_not_taken_for_no_change(tmp_path):
+    with pytest.raises(NewProjectError, match="was updated, but git could not say what changed"):
+        project_update._names(tmp_path, "diff", "--name-only", "HEAD")
