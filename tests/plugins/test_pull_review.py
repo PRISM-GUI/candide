@@ -78,6 +78,15 @@ def test_an_older_version_is_read_after_a_force_push(pulled, tmp_path):
     assert pull.head == now.head and len(pull.files) == 4
 
 
+def test_the_commit_github_named_is_fetched_though_the_pull_request_moved(pulled):
+    env, now, _start = pulled
+    _git(env.root, "push", "-f", "alice", "main:refs/pull/9/head")
+    _git(env.root, "reflog", "expire", "--expire=now", "--all")
+    _git(env.root, "gc", "--prune=now")  # the commit only the remote has is gone from here
+    pull = read_pull(GitHub(env.root), 9, now, now.head)
+    assert pull.head == now.head and len(pull.files) == 4
+
+
 def test_a_repository_that_is_no_remote_is_refused(pulled):
     env, now, _start = pulled
     with pytest.raises(RuntimeError, match="no git remote is eve/x"):

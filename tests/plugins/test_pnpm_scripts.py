@@ -15,11 +15,21 @@ Error: ERR_PNPM_IGNORED_BUILDS
 """
 
 
+MIXED = """\
+Error: ERR_PNPM_IGNORED_BUILDS
+
+  \u00d7 installing dependencies
+  \u2570\u2500\u25b6 Ignored build scripts: sharp@0.34.5
+  help: Run "pnpm approve-builds" to pick which dependencies should be allowed to run scripts.
+\u2009ERR_PNPM_FETCH_404\u2009 GET https://registry.npmjs.org/no-such: Not Found - 404
+"""
+
+
 def test_the_packages_whose_scripts_did_not_run_are_named():
     assert held_back(SAID.splitlines()) == ("@parcel/watcher", "bcrypt", "sharp")
     assert held_back(SAID.splitlines()[:6]) == ("@parcel/watcher", "bcrypt", "sharp")
 
 
-@pytest.mark.parametrize("said", ["", "Error: ERR_PNPM_OUTDATED_LOCKFILE", "Ignored build scripts: sharp@1", "Error: ERR_PNPM_IGNORED_BUILDS"])
+@pytest.mark.parametrize("said", ["", "Error: ERR_PNPM_OUTDATED_LOCKFILE", "Ignored build scripts: sharp@1", "Error: ERR_PNPM_IGNORED_BUILDS", MIXED])
 def test_another_failure_names_none(said):
     assert held_back(said.splitlines()) == ()

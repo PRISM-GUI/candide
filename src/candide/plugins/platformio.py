@@ -309,6 +309,8 @@ class PlatformioPlugin(BuildPlugin):
         suites: list[str] = []
         for name in names:
             found = sorted({test.suite for test in self._written if _means(test, name)})
+            if not found and (met := self._met.get(name)) is not None:
+                found = [platformio_tests.suite_of(met.path) or name]
             if not found:
                 raise PlatformioError(f"no test named {name!r}")
             suites.extend(suite for suite in found if suite not in suites)

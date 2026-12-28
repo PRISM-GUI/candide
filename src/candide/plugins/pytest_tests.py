@@ -5,6 +5,7 @@ facts: the Tests panel, the Problems panel and the Trends tab read them."""
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pathlib
 import re
@@ -37,6 +38,7 @@ from candide.plugins.pytest_settings import django_env, imported_in_one_python, 
 from candide.plugins.run import built_first, python_env
 
 CHANNEL = "tests"
+_LOGGER = logging.getLogger(__name__)
 _OTHER_AST = re.compile(r"required field \"\w+\" missing from \w+|module 'ast' has no attribute|No module named 'imp'")
 _TEST_FOLDERS = ("tests", "test")
 COVERAGE_SOURCE = "pytest.coverage"
@@ -418,7 +420,10 @@ class PytestPlugin:
 
     def _changed(self) -> None:
         for callback in list(self._observers):
-            callback()
+            try:
+                callback()
+            except Exception:
+                _LOGGER.exception("an observer of the tests failed")
 
 
 def _packages(files: Iterable[str]) -> set[str]:

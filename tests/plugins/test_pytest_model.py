@@ -63,6 +63,11 @@ def test_tests_that_fail_at_one_place_for_one_reason_are_one_problem():
     assert problems(tests[:2])["pack.py"][0].message == "test_b and 1 other test: ImportError: no"
 
 
+def test_a_problem_names_a_test_whose_parameter_holds_a_double_colon():
+    (problem,) = problems([_test("a.py::test_b[x::y]", "FAIL", message="no")])["a.py"]
+    assert problem.message == "test_b[x::y]: no"
+
+
 def test_only_the_tests_asked_for_can_be_gone():
     known = {id: _test(id) for id in ("a.py::one", "a.py::two", "b.py::three")}
     assert set(without_gone(known, {"a.py::one"}, ["a.py"])) == {"a.py::one", "b.py::three"}
@@ -121,6 +126,11 @@ def test_the_section_of_one_failed_test():
 def test_two_failed_tests_of_one_name_are_not_told_apart():
     twice = _PRINTED[:-2] + _PRINTED[1:]
     assert section_of(twice, "test_a.py::test_bad") == ""
+
+
+def test_a_parameter_whose_text_holds_a_double_colon_finds_its_section():
+    printed = _PRINTED.replace("TestB.test_c[a-1]", "TestB.test_c[a::1]")
+    assert section_of(printed, "t/test_a.py::TestB::test_c[a::1]").splitlines()[1:] == ["the other"]
 
 
 _SOURCE = '''import pytest

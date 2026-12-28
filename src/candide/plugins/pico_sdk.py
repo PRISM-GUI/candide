@@ -57,11 +57,17 @@ def is_pico(cmake: str) -> bool:
             return True
         if (word := _BLOCK.match(line)) is None:
             continue
-        if word[1].lower() == "if":
-            asked.append(_WHEN_ASKED.search(line) is not None and _NOT.search(line) is None)
-        elif asked and asked.pop() is not None and word[1].lower() != "endif":
-            asked.append(False)
+        arm = word[1].lower()
+        if arm == "if":
+            asked.append(_when_asked(line))
+        elif asked and asked.pop() is not None and arm != "endif":
+            asked.append(arm == "elseif" and _when_asked(line))
     return False
+
+
+def _when_asked(line: str) -> bool:
+    """Whether a block asks for the SDK's own variables, and for nothing else."""
+    return _WHEN_ASKED.search(line) is not None and _NOT.search(line) is None
 
 
 def brings_its_own(cmake: str, environment: Mapping[str, str] = os.environ, home: pathlib.Path | None = None) -> bool:

@@ -54,7 +54,7 @@ _NEXT_PART = re.compile(r"={3,} .+ ={3,}")
 def section_of(lines: Iterable[str], id: str) -> str:
     """What pytest printed about one failed test: its code, the values and the traceback. "" when it is not
     there, or when tests of two files have that name: pytest's titles do not tell them apart."""
-    name = ".".join(id.split("::")[1:])
+    name = ".".join(_levels_of(id)[1:])
     titles = (name, f"ERROR at setup of {name}", f"ERROR at teardown of {name}") if name else (f"ERROR collecting {id}",)
     found, inside = [], False
     for line in lines:
@@ -73,14 +73,21 @@ def file_of(id: str) -> str:
     return id.partition("::")[0]
 
 
-def parts(id: str) -> list[str]:
-    """The id of each level: the file, its classes, the test, then its parameters."""
+def _levels_of(id: str) -> list[str]:
+    """The id of each level: the file, its classes, the test, then its parameters with the last."""
     head, bracket, parameters = id.partition("[")
     if "::" not in head:  # a file with a bracket in its name
-        head, bracket, parameters = id, "", ""
+        head, bracket = id, ""
     names = head.split("::")
-    levels = ["::".join(names[: count + 1]) for count in range(len(names))]
-    return [*levels, id] if bracket and parameters else levels
+    if bracket:
+        names[-1] = f"{names[-1]}[{bracket}{parameters}"
+    return ["::".join(names[: count + 1]) for count in range(len(names))]
+
+
+def parts(id: str) -> list[str]:
+    """The id of each level: the file, its classes, the test, then its parameters."""
+    levels = _levels_of(id)
+    return [*levels, id] if id != levels[-1] else levels
 
 
 def under(id: str, chosen: str) -> bool:
@@ -222,7 +229,7 @@ def problems(tests: Iterable[Test]) -> dict[str, list[Fact]]:
     for test in tests:
         if test.bad:
             place = test.failed_at or (test.path, test.line)
-            together.setdefault((*place, test.message or test.result), []).append(test.id.rpartition("::")[2])
+            together.setdefault((*place, test.message or test.result), []).append(_levels_of(test.id)[-1])
     by_path: dict[str, list[Fact]] = {}
     for (path, line, said), names in together.items():
         fact = Fact("diagnostic", Location(path, _at(line)), FAILURES, None, f"{_first_of(names)}: {said}", data={"severity": "error"})

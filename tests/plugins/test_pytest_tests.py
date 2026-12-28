@@ -97,6 +97,17 @@ def test_every_result_of_a_run_and_where_each_failure_is(make):
     assert "not two" in problem.message and problem.data == {"severity": "error"}
 
 
+def test_an_observer_that_fails_does_not_stop_the_results_of_the_run(make):
+    core = make({"test_a.py": "def test_x(): pass\n\ndef test_y(): pass\n"})
+
+    def fails() -> None:
+        raise RuntimeError("a panel failed")
+
+    core.tests.observe(fails)
+    core.commands.run("tests.run")
+    assert _results(core) == {"test_a.py::test_x": "OK", "test_a.py::test_y": "OK"}
+
+
 def test_a_test_that_reads_what_a_program_prints_is_not_given_colours_it_did_not_ask_for(make):
     from candide.core.ansi import COLOUR_ENV
 

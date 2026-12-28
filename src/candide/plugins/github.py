@@ -242,6 +242,13 @@ class GitHub:
         ]
         return list(dict.fromkeys([target.remote, *opens_in]))
 
+    def remote_of(self, repository: str) -> str:
+        """The git remote of `repository`, "owner/name"; RuntimeError when no remote is it."""
+        for name, url in self._remotes().items():
+            if "/".join(remote_owner(url) or ()).lower() == repository.lower():
+                return name
+        raise RuntimeError(f"no git remote is {repository}")
+
     def _repository(self, name: str) -> Repository:
         return parse_repository(self._read("repo", "view", name, "--json", _REPO_FIELDS))
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from candide.plugins.changed_files import PullFile, PullHunk, changed_files
 from candide.plugins.git import Git
 from candide.plugins.github import GitHub
-from candide.plugins.github_model import PullCommits, remote_owner
+from candide.plugins.github_model import PullCommits
 
 _NETWORK_SECONDS = 120.0
 _CONTEXT = 3  # GitHub takes comments on a change and this many lines around it
@@ -36,10 +36,10 @@ class Pull:
 def read_pull(github: GitHub, number: int, now: PullCommits, head: str) -> Pull:
     """The pull request as it was at its commit `head`; `now` is what GitHub says of it."""
     git = Git(github.root)
-    remote = _remote_of(github, now.repository)
+    remote = github.remote_of(now.repository)
     fetch = ["git", "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", remote]
-    older = [head] if head != now.head else []  # a force push may have left it out of the branch
-    code, _, err = git._run([*fetch, f"refs/pull/{number}/head", now.base, *older], _NETWORK_SECONDS)
+    # The commit GitHub named, as it is: a force push may have left it out of the branch.
+    code, _, err = git._run([*fetch, f"refs/pull/{number}/head", now.base, head], _NETWORK_SECONDS)
     if code != 0:
         raise RuntimeError(err.strip() or "git fetch failed")
     code, out, _ = git._run(["git", "merge-base", now.base, head])
@@ -65,10 +65,3 @@ def _span(hunk: PullHunk) -> tuple[int, int]:
     if hunk.new_count == 0:  # between two lines
         return hunk.new_start + 1, hunk.new_start
     return hunk.new_start, hunk.new_start + hunk.new_count - 1
-
-
-def _remote_of(github: GitHub, repository: str) -> str:
-    for name, url in github._remotes().items():
-        if "/".join(remote_owner(url) or ()).lower() == repository.lower():
-            return name
-    raise RuntimeError(f"no git remote is {repository}")

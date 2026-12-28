@@ -372,6 +372,20 @@ def test_one_test_runs_its_whole_suite(tmp_path, tools):
     core.close()
 
 
+def test_a_case_only_a_run_tells_of_runs_its_suite(tmp_path, tools):
+    report = json.loads(json.dumps(REPORT))
+    case = {"name": "test_from_a_macro", "status": "PASSED", "message": None, "stdout": None, "duration": 0, "exception": None}
+    report["test_suites"][0]["test_cases"].append({**case, "source": {"file": "test/test_sum/test_main.cpp", "line": 3}})
+    (tools / "report.json").write_text(json.dumps(report))
+    core = opened(made_with_tests(tmp_path))
+    core.commands.run("platformio.test")
+    found = {test.name for test in core.commands.run("platformio.model").tests}
+    assert "test/test_sum/test_main.cpp::test_from_a_macro" in found
+    core.commands.run("platformio.test_one", name="test/test_sum/test_main.cpp::test_from_a_macro")
+    assert _asked(tools)[-1].endswith("--filter test_sum")
+    core.close()
+
+
 def test_an_unknown_test_is_refused(tmp_path, tools):
     core = opened(made_with_tests(tmp_path))
     with pytest.raises(PlatformioError, match="no test named"):
