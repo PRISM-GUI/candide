@@ -17,8 +17,8 @@
 | CSS, SCSS, Less | vscode-css-language-server | the server, prettier | |
 | QML | qmlls, from PySide6 or from Qt | the server | "Run File" shows the page in its window |
 | CMake's files | neocmakelsp | gersemi | |
-| Verilog, SystemVerilog | slang-server | verible | [simulation, boards](boards.md#fpga-modules) |
-| VHDL | vhdl_ls | `ghdl fmt` | [simulation, boards](boards.md#fpga-modules) |
+| Verilog, SystemVerilog | slang-server | verible | [simulation, boards](fpga.md) |
+| VHDL | vhdl_ls | `ghdl fmt` | [simulation, boards](fpga.md) |
 | Meson's files | none that is still maintained | `meson format` | |
 | XML, SVG | none; the Outline shows the elements | xmllint | |
 | Markdown | none; the Outline shows the headings | Candide aligns the tables | |
@@ -41,22 +41,6 @@ servers fetch the schema a file names, the Dockerfiles' asks Docker Hub for the 
 Without texlab too, the list after `\ref{` offers the labels of the project's papers, after `\cite{` the keys of the bibliography with their titles, and
 after `\input{` or `\includegraphics{` the files. The Outline shows the sections.
 
-The QML server comes with PySide6, which Candide installs for itself (about 250 MB). With modules PySide6 has not, choose `qmlls`, that of the Qt on your PATH. "Run File" on a
-page takes the viewer of the project's PySide6, else that of an installed Qt, else Candide's. A module the project makes is known once it is built, by the `.qmlls.ini` CMake writes.
-
-"Run File" on a Dockerfile or Containerfile makes its image with podman or docker, in a folder you trust. The files it copies are looked for in its own folder,
-then in those above it: `docker/Dockerfile` that copies `src` is built from the project's folder. `images/base/Dockerfile` makes the image `base`, `docker/Dockerfile.dev` of `mango` makes `mango:dev`.
-When a step fails, the reason is on its line.
-Once the image is made, one line offers to run it. The ports it exposes are open on this computer only (80 at
-8080, or the next free one), and the Run panel says where each answers.
-
-"Run File" on an HTML page serves it on this computer and opens it in the browser, in a folder you trust. The page's modules and its `fetch` work there, as on
-a web site: it reads the files of the project around it, and no other site may, nor another user of the computer: the address the Run panel shows has the key. When you save the page or a file it uses, it shows itself again. Stop ends it.
-
-"Run File" on a Python web application serves it as its framework does while one develops: Django's `manage.py` (`runserver`), a file with a Flask or a FastAPI
-application that nothing in it starts, or a Streamlit page. It loads again what you change, and one line offers to open it in the browser. "Debug File" serves it too and stops at your
-breakpoints. With arguments of your own in "Run Options…", the file runs as any other.
-
 "Run File" (Ctrl+Shift+F10) on a `.tex` or `.bib` file makes the PDF of its paper, in a folder you trust, and shows it beside the text. "Run Again" makes
 it again; the pages stay where you were. What is wrong is in Problems, on its line.
 
@@ -67,6 +51,28 @@ Right-click a line, "Show in the PDF": the page goes to it. Ctrl+click in the PD
 
 latexmk is used when it is there, with the project's `latexmkrc`; else [tectonic](https://tectonic-typesetting.github.io), one program that downloads
 the packages a paper needs. "File > Set Up Tools…" says how to get one. `% !TeX program = lualatex` or `xelatex` chooses the engine for latexmk.
+
+## QML
+
+The QML server comes with PySide6, which Candide installs for itself (about 250 MB). With modules PySide6 has not, choose `qmlls`, that of the Qt on your PATH. "Run File" on a
+page takes the viewer of the project's PySide6, else that of an installed Qt, else Candide's. A module the project makes is known once it is built, by the `.qmlls.ini` CMake writes.
+
+## Dockerfiles
+
+"Run File" on a Dockerfile or Containerfile makes its image with podman or docker, in a folder you trust. The files it copies are looked for in its own folder,
+then in those above it: `docker/Dockerfile` that copies `src` is built from the project's folder. `images/base/Dockerfile` makes the image `base`, `docker/Dockerfile.dev` of `mango` makes `mango:dev`.
+When a step fails, the reason is on its line.
+Once the image is made, one line offers to run it. The ports it exposes are open on this computer only (80 at
+8080, or the next free one), and the Run panel says where each answers.
+
+## Web pages and web applications
+
+"Run File" on an HTML page serves it on this computer and opens it in the browser, in a folder you trust. The page's modules and its `fetch` work there, as on
+a web site: it reads the files of the project around it, and no other site may, nor another user of the computer: the address the Run panel shows has the key. When you save the page or a file it uses, it shows itself again. Stop ends it.
+
+"Run File" on a Python web application serves it as its framework does while one develops: Django's `manage.py` (`runserver`), a file with a Flask or a FastAPI
+application that nothing in it starts, or a Streamlit page. It loads again what you change, and one line offers to open it in the browser. "Debug File" serves it too and stops at your
+breakpoints. With arguments of your own in "Run Options…", the file runs as any other.
 
 ## Rust
 

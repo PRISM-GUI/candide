@@ -1,4 +1,6 @@
-# Tests, runs, profiles and trends
+# Tests, profiles and trends
+
+
 
 ## Tests
 
@@ -68,73 +70,17 @@ clang), and forgets those of the runs before.
 
 Once the tests are listed, a saved test file is looked at again by itself, in a folder you trust.
 
-## Memory errors, leaks and data races
+## Is it faster?
 
-"Run > Find Memory Errors…" is for C and C++ programs that Meson or CMake builds, for Go projects, whose own detector of races looks, and
-for Rust projects, which run in Miri. For C and C++ it asks what to watch:
+"Run > Profile > Time It…" runs the shown file again and again, or a program of the build that you pick, and says in the Time tab how long it takes: the middle one of
+all runs. The table has the time before beside it, and what changed: "1.8× faster", "3% slower", or "about the same" when chance could make it, or it is less than 5%:
+a computer is that much faster or slower from one minute to the next. So: time it,
+change the code, "Time Again". Each time is kept in `.candide` with its commit, and "Compared with" chooses another one, such as that of the commit you started from.
 
-- **All tests, for memory errors.** They are built once more with the compiler's checks (AddressSanitizer and UndefinedBehaviorSanitizer), in
-  a folder of their own, `build-memory`, with the options and compilers of your build folder. Memory used after it was freed, access outside a
-  block, leaks, numbers that overflow: each is a problem on the line of your code, and the arrow beside it opens where the memory was
-  freed and where it was asked for.
-- **All tests, for data races** between threads (ThreadSanitizer), in `build-threads`.
-- **One program under valgrind**, when it is installed ("File > Set Up Tools" says how). Nothing is built again, but the program runs about twenty times slower.
-  It also finds values that were never set. One test alone: right-click it in the Tests panel, "Find Memory Errors".
+A program made with a benchmark library has a line for each of its benchmarks: Google Benchmark, nanobench, Criterion, Rust's own and Go's. An interpreter or a
+program that starts slowly hides a small difference: time what does the work many times, in a benchmark. Close what keeps the machine busy first.
 
-In a Go project it runs all the tests with go's own detector (`go test -race`), which finds data races between goroutines. Each race is a problem
-on the line of your code, and the arrow beside it says what the other goroutine did and where each of them was started. It needs a C compiler:
-"File > Set Up Tools" says how to get one.
-
-In a Rust project it runs all the tests in Miri, Rust's interpreter, which finds undefined behaviour and data races between threads. Such a test
-fails on your line, with where the memory was allocated, freed or used before. Once every test passes it also says which memory was never freed.
-Miri stops the whole run at the first thing it finds, so Candide runs the tests again without those that have a result. A test that it
-cannot run, as one that calls a function of a C library, is skipped. Only a nightly toolchain has Miri: "File > Set Up Tools…"
-installs it. It is slow, and its times do not count in Trends.
-
-The new folder becomes the active one: "Build", "Run" and "Debug" use it too until you go back, which one line offers. A program that you run or
-a test that fails there says its errors in Problems in the same way, and so does any build folder of yours made with `b_sanitize` or `-fsanitize`.
-What you set yourself in `ASAN_OPTIONS`, `UBSAN_OPTIONS` or `TSAN_OPTIONS` is respected. Windows' compiler has only the first of these checks.
-
-## Likely mistakes
-
-"Build > Check the Code" asks Cargo's clippy, `go vet` or, for a project that Meson or CMake builds, clang-tidy. That one takes seconds for each file, so Candide asks which:
-those changed since the last commit, the open one, or the whole project, several at once. What it finds is in Problems and stays there until the
-file is checked again. The project's `.clang-tidy` says what to look for. Without one Candide looks for likely mistakes and slow code,
-and leaves out matters of taste. A file that uses what only GCC has may not be read whole; the status bar says for how many. "File > Set Up Tools" installs clang-tidy.
-Most of what it finds comes with the change clang-tidy itself proposes: Quick Fix at the caret, or a right click on its row in Problems, makes it, and so does
-"Fix all 200 of performance-unnecessary-value-param" for the same mistake everywhere in the project. A line you changed since the check is left alone; the status bar says how many.
-Build afterwards: clang-tidy is now and then wrong itself, for example when it writes `std::cmp_equal` without the `#include` it needs.
-
-## Errors in templates
-
-An error inside a library's template is shown on the line of your code that uses it, `std::sort(all.begin(), all.end())` for example, and once however many times
-the compiler says it. The arrow beside it in Problems opens what the compiler noted: first why, such as "no match for operator<", then the way from
-your line to the library's, then the candidates. A click on one goes there.
-
-When a program does not link, each missing function is in Problems once, at the first line that uses it, with the other uses. When a file of the project defines
-it, the message names that file: it is not among the sources of the program, or it is C that C++ was not told of. A variable defined twice, a library
-that is not there and a firmware too large for its chip are said in the same way.
-
-## Running with arguments
-
-A Python file that imports from its own package (`from . import main`) runs, is debugged and is profiled as a part of it, as `python -m package.file` does: Python refuses
-such imports in a file run by its path.
-
-"Run > Run Options…" says how the shown file, or a target of the build, runs: its arguments (as in a shell; under the form, each one as
-the program gets it), its variables (`LOG=debug`), its folder, and whether it runs, is debugged and profiled in the Terminal panel, for a program that asks for
-something to be typed. `{file}` stands for the shown file, `{project}` for the project's folder, and what a program ran with before is in a list.
-It is kept for each program in `.candide/run_options.kept`, follows a file that is renamed, and Run, Debug and
-Profile all use it. Agents read it with `run.options`, and change it with `run.set_options` once you agree.
-
-## Your own commands
-
-"Run > My Commands…" keeps what you would type again and again in a terminal: build the manual, start a server, copy to another machine.
-Give it a name, the line as in your shell, and a folder if it is not the project's. From then on it is in that list and in the command
-palette, with what it runs. Its lines go to the Run panel, or it runs in the Terminal panel when it asks for something. "Run Again" and "Stop" work
-as for a program. `{file}` stands for the shown file and `{project}` for the project's folder; a script it starts finds them in `CANDIDE_FILE` and `CANDIDE_PROJECT`. In a line for another shell, write the variable, in single quotes: `sh -c 'cat "$CANDIDE_FILE"'`. The project's Python environment is active.
-
-A right click in the list changes or removes a command. They are kept in `.candide/commands.kept`, and run only in a folder you trust. Agents
-see them with `run.own_commands` and run one with `run.own`, once you agree.
+An agent has it as `run.time` and `run.timings`, once you agree.
 
 ## Profiles
 
@@ -186,36 +132,12 @@ write; "When each step ran" shows them along time, a row for each level. A `.fol
 write. The last ten profiles are kept in `.candide/profiles`. Agents measure with `run.profile_file` and `run.profile_target`, once you agree,
 and read `run.hottest`.
 
-## Is it faster?
+## Monitor
 
-"Run > Profile > Time It…" runs the shown file again and again, or a program of the build that you pick, and says in the Time tab how long it takes: the middle one of
-all runs. The table has the time before beside it, and what changed: "1.8× faster", "3% slower", or "about the same" when chance could make it, or it is less than 5%:
-a computer is that much faster or slower from one minute to the next. So: time it,
-change the code, "Time Again". Each time is kept in `.candide` with its commit, and "Compared with" chooses another one, such as that of the commit you started from.
-
-A program made with a benchmark library has a line for each of its benchmarks: Google Benchmark, nanobench, Criterion, Rust's own and Go's. An interpreter or a
-program that starts slowly hides a small difference: time what does the work many times, in a benchmark. Close what keeps the machine busy first.
-
-An agent has it as `run.time` and `run.timings`, once you agree.
-
-## The window of a PRISM program
-
-"Run > Show Its Window…" shows, beside the code, the window of a program made with [PRISM](https://prism-gui.readthedocs.io): the Python file that is shown when it
-imports `prism`, else a program of the build, which you pick. Candide builds it and runs it without opening anything; PRISM draws the window aside, writes its
-picture once nothing moves in it, and ends. The arguments, variables and folder of "Run > Run Options…" count.
-
-Tick "Widgets", beside the title, and a tree of the widgets stands at the left of the picture: each has a row, under the widget that holds it, with the last
-part of its name and its size. The widget of the selected row is outlined in the picture. A double click on a row goes to its code, as a click in the picture does: a widget hidden under others has a row too.
-
-It is drawn again each time you save a file of the project, as long as the tab is open and "After each save" is ticked. When the program no longer builds or starts, the
-tab says why over the last picture there was. Two lists beside the title draw it at another size, as a narrow window, and with PRISM's light or dark theme (prism-gui
-0.1.18 or later); the program itself is not changed. The item is in the menu when the project or the shown file uses PRISM.
-
-Rest the pointer on a widget of the picture: it is outlined, with its name in the code (`Lab::rate`, `Lab.rate`). Click it: the line that makes it. In a C++ program
-the names come from reflection (GCC 16 with `-freflection`, which PRISM's build turns on by itself).
-
-An agent can look at the interface it writes: `run.window_picture` gives it the picture and the place of each widget in it, once you agree. What an agent writes is not run by itself: the
-window is drawn again when *you* save.
+What each program started here uses, with its children: builds, tests, runs, agents, language servers. Curves of
+the last hour, peaks, disk use, and Stop; the peaks of the days before are in the Trends tab. A notification when one takes half of the machine's memory or keeps a core busy for 30
+minutes (`memory_alert_percent` and `cpu_alert_minutes` in the settings file). Agents can read all of it.
+Memory that several processes share is split between them on Linux; elsewhere it counts in each.
 
 ## Trends
 

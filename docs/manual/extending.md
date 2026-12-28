@@ -12,7 +12,7 @@ Yours go in its settings folder, beside `settings.toml`: `~/.config/candide` on 
 | a microcontroller board | `boards/mcu/NAME.toml` | [Candide's own](../../src/candide/boards/mcu) |
 | an FPGA board | `boards/NAME.toml` | [Candide's own](../../src/candide/boards) |
 | an agent | `agents/NAME.toml` | [Candide's own](../../src/candide/agents) |
-| a chart of the Trends tab | `charts.toml` | [Tests, runs, profiles and trends](tests-and-runs.md) |
+| a chart of the Trends tab | `charts.toml` | [Trends](tests-and-runs.md#trends) |
 | anything else | `plugins/NAME.py` | [below](#a-plugin-in-python) |
 
 A file with the name of one of Candide's takes its place: to change one, copy it and edit the copy.

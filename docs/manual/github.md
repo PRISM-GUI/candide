@@ -1,7 +1,63 @@
-# GitHub
+# Git and GitHub
 
-Candide uses GitHub's own [`gh`](https://cli.github.com) program: install it and run `gh auth login`
-once. Candide never sees your password or token.
+
+
+## Git
+
+The Git panel stages, commits, pulls, pushes, switches and makes branches, with diffs in tabs and
+change bars in the editor. With nothing staged, its button commits every change. The GitHub panel lists, checks out and opens pull requests, through `gh`.
+A right click > "Copy GitHub Link" copies the address of the selected lines, at the last commit GitHub has: it goes on showing the same lines when the file changes.
+
+A commit that the project's own hooks refuse is not lost in the status bar: all they said is in the Run panel, and what they found is in
+the Problems, on their lines; your message stays in its box, and
+nothing is staged that was not before. A project that has a `.pre-commit-config.yaml` but no hook in this copy is
+offered to have each commit checked, and [pre-commit](https://pre-commit.com) is written into its `.git/hooks/pre-commit`. Git > Check
+the Changes as a Commit runs the same checks without committing: on the files changed since the last commit, or on every file of the
+project.
+
+The workflows in `.github/workflows` are read as one types them: [actionlint](https://github.com/rhysd/actionlint) underlines what is
+wrong in them, and lists it in the Problems panel, before the workflow is pushed. Candide offers to install it for itself the first time
+such a file is opened. A key that does not exist, an input an action does not have, a `needs:` of no job, a runner's name it does not
+know are what it says. In a trusted folder it also follows the project's `.github/actionlint.yaml`, and reads its own actions and the scripts of the steps.
+
+- *Part of a file.* In a file's diff, "Stage" and "Discard" stand above each change; a right click, or Ctrl+Alt+A and Ctrl+Alt+Z,
+  does it for the selected lines. A notebook goes cell by cell.
+- *The last commit.* The "…" menu of the Changes tab amends it (its message comes back in the box) or undoes it. When the server has it
+  already, Candide asks first, and the next push asks before it replaces it there.
+- *Its message.* "Ask an agent for the message…", in the same menu: the agent reads what is staged and how the last commits are written, and its
+  message comes in the box. You read it and commit; what you typed there meanwhile stays.
+- *Conflicts.* They are the first rows of the Changes tab. In the editor, each has "Take yours", "Take theirs", "Take both" and "Ask an
+  agent…" above it, with the branches' names, the right way round in a rebase too; Alt+F5 goes to the next one. A line above
+  the changes says what is under way (a merge, a rebase and how far it is), with Continue, Skip and Abort. A notebook has "Merge cell by
+  cell": what each side changed, moved or ran again comes together, and only a cell that both changed asks which text to keep, or an agent to solve that one.
+  A notebook is merged cell by cell; when both sides changed its kernel or a cell's tags, it says whose were kept, and "Take the Other Side" swaps them.
+- *Taking it back.* After a branch is deleted, merged or reset, or commits are joined, moved or amended, "Take back" is the first item of
+  the pane's "…" menu.
+- *Branches.* A click on the branch's name lists them; a right click on one merges it into yours, rebases yours onto it, renames it or
+  deletes it. Commits that are nowhere else are counted before they go, and the server's branch has a question of its own. When you and
+  the server both have new commits, a pull asks: merge or rebase, this time or always in this project.
+- *Submodules.* A project may keep others inside of it, which a clone leaves empty. One line above the files offers to fetch them, and
+  after a pull or a change of branch, to move them to the commit the project now asks for. A submodule where you work is left alone.
+- *Set aside.* "Set changes aside…" in the same menu puts them away with a name (git's stash); they stay in the list, to look at, take
+  back or drop. When they are in the way of a checkout, one line offers to carry them along.
+- *Who wrote this line.* The status bar says it for the caret's line; a click opens the commit in the History tab. "View > In the Editor >
+  Who Wrote Each Line" says it for all of them, left of the line numbers.
+- *From an older commit.* A right click in the History tab copies it to your branch, undoes it with a new commit, tags it, or resets the
+  branch to it. One on a commit with a tag pushes the tag or deletes it; "Push all tags…" is in the "…" menu.
+- What throws away lines (Discard, Drop, Abort, a hard reset) puts the files in the local history first, and says which ones it cannot keep.
+
+More: [GitHub](github.md).
+
+## History
+
+The Git panel's second tab: the project's commits as a graph of its branches, at once on 100,000 commits, with a search over all of them.
+The chosen commit shows its message and files; right-click to see its diff, check it out, start a branch there or ask an
+agent about it. Right-click a file for its own history, through its renames. A click on the bar over time above the list goes to
+that day, week or month; so does a date typed in the search (`2025-11`, `2025-11-03`), then Enter.
+"Change this commit…", in the same menu, gives an older commit another message, joins it with the one before it, moves it by one or takes it out of the
+branch; it says so first when the server has it already. To join several, "Mark" one, then right-click the other end.
+For one file or for the lines you selected ("History of these lines"), it also says how many commits changed them and who made
+them (`git.churn` for agents).
 
 ## Start window
 
