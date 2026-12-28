@@ -52,7 +52,9 @@ _PLAIN = {"LC_ALL": "C"}  # what is read is in English
 
 
 def makefile_of(root: pathlib.Path) -> str:
-    return next((name for name in FILES if (root / name).is_file()), "")
+    """Not the one of gnulib, which only says that `configure` was not run, when it is the only one."""
+    there = [name for name in FILES if (root / name).is_file()]
+    return "" if there == [FILES[0]] and (root / _CONFIGURED_BY[0]).is_file() else next(iter(there), "")
 
 
 def _kept_for(root: pathlib.Path) -> pathlib.Path:

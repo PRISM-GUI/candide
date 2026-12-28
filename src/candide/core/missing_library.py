@@ -22,6 +22,7 @@ _SAID = (
     ("pkgconfig", re.compile(r"The following required packages were not found: - ([^\s<>=!]+)")),
     ("pkgconfig", re.compile(r"configure: error: Package requirements \(.{1,2000}?\) were not met: No package '([^']+)' found")),
     ("pkgconfig", re.compile(r"Package '([^']+)' was not found\b")),  # pkgconf 2, of one or in its search path
+    ("pkgconfig", re.compile(r"The system library `([^`]+)` required by crate")),
     ("pkgconfig", re.compile(r"\w headers not found; install (?:lib)?(\w+) development package")),  # GLFW's
     ("program", re.compile(r"ERROR: Unknown compiler\(s\): \[\['(cython)'")),
     ("compiler", re.compile(r"ERROR: Unknown compiler\(s\): \[\['([^']+)'\]\]")),
@@ -58,6 +59,7 @@ _PACKAGES = {
     "mpi": ("openmpi-devel", "libopenmpi-dev", "openmpi", "open-mpi"),
     "zlib": ("zlib-ng-compat-devel", "zlib1g-dev", "zlib", "zlib"),
     "openssl": ("openssl-devel", "libssl-dev", "openssl", "openssl@3"),
+    "lua": ("lua-devel", "liblua5.4-dev", "lua", "lua"),
     "curl": ("libcurl-devel", "libcurl4-openssl-dev", "curl", "curl"),
     "eigen3": ("eigen3-devel", "libeigen3-dev", "eigen", "eigen"),
     "fftw3": ("fftw-devel", "libfftw3-dev", "fftw", "fftw"),
@@ -180,7 +182,8 @@ _ASKED = re.compile(
     r"^\s*pkg_(?:check_modules|search_module)\s*\(\s*\w+(?:\s+(?:QUIET|REQUIRED|IMPORTED_TARGET|GLOBAL|NO_CMAKE_PATH|NO_CMAKE_ENVIRONMENT_PATH))*\s+\"?([^\s\"<>=)]+)",
     re.MULTILINE,
 )
-_FIND_LIBRARY = re.compile(r"^\s*find_library\s*\(\s*\w+\s+(?:NAMES\s+)?\"?([a-z][\w.+-]*)", re.MULTILINE)
+_LACKING = re.compile(r"Could NOT find \S+ \(missing: ([^)]{1,500})\)")
+_FIND_LIBRARY = re.compile(r"^\s*find_library\s*\(\s*(\w+)\s+(?:NAMES\s+)?\"?([a-z][\w.+-]*)", re.MULTILINE)
 _SET = re.compile(r"^\s*set\s*\(\s*(\w+)\s+\"?([\w.+-]+)\"?\s*\)", re.MULTILINE)
 
 
@@ -260,7 +263,8 @@ def asked_of_pkg_config(library: Missing, lines: Iterable[str], read: Callable[[
     text = read(module[1]) or ""
     asked = _ASKED.search(text)
     if asked is None:
-        return Missing(found[1], "library") if (found := _FIND_LIBRARY.search(text)) else library
+        lacking = next((each[1] for each in _LACKING.finditer(said) if each[1]), "").split()
+        return next((Missing(each[2], "library") for each in _FIND_LIBRARY.finditer(text) if each[1] in lacking), library)
     name = next((each[2] for each in _SET.finditer(text) if asked[1] == f"${{{each[1]}}}"), asked[1]) if asked[1].startswith("$") else asked[1]
     return Missing(name, "pkgconfig") if _PLAIN.fullmatch(name) else library
 

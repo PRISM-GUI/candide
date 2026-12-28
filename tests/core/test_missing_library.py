@@ -67,6 +67,7 @@ BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\
         (["meson.build:17:3: ERROR: C header 'shadow/subid.h' not found"], Missing("shadow/subid.h", "include"), "apt", None),
         (["meson.build:7:3: ERROR: C++ header 'openssl/err.h' not found"], Missing("openssl", "header"), "apt", "sudo apt install libssl-dev"),
         (["meson.build:1:0: ERROR: Unknown compiler(s): [['cython'], ['cython3']]"], Missing("cython", "program"), "dnf", "sudo dnf install /usr/bin/cython"),
+        (["  The system library `tss2-sys` required by crate `tss-esapi-sys` was not found."], Missing("tss2-sys", "pkgconfig"), "dnf", "sudo dnf install 'pkgconfig(tss2-sys)'"),
         (["meson.build:1:0: ERROR: Could not execute Vala compiler: valac"], Missing("valac", "command"), "dnf", "sudo dnf install vala"),
         (["/bin/sh: 1: dtc: not found"], Missing("dtc", "command"), "apt", "sudo apt install device-tree-compiler"),
         (["sh: xxd: command not found"], Missing("xxd", "command"), "brew", None),
@@ -198,8 +199,9 @@ MODULE_OF_CURL = ["CMake Error at /usr/share/cmake/Modules/FindPackageHandleStan
     ("pkg_check_modules(PSL ${unknown})", "sudo dnf install 'cmake(Libpsl)'"),
     ("pkg_check_modules(PSL x;id)", "sudo dnf install 'cmake(Libpsl)'"),
     ("find_path(A b.h)", "sudo dnf install 'cmake(Libpsl)'"),
-    ("find_path(A b.h)\nfind_library(PSL_LIBRARY\n    NAMES psl\n    HINTS ${X}/lib)", "sudo dnf install /usr/lib64/libpsl.so"),
-    ("find_library(PSL_LIBRARY ${names})", "sudo dnf install 'cmake(Libpsl)'"),
+    ("find_path(A b.h)\nfind_library(LIBPSL_LIBRARY\n    NAMES psl\n    HINTS ${X}/lib)", "sudo dnf install /usr/lib64/libpsl.so"),
+    ("find_library(PSL_MATH m)", "sudo dnf install 'cmake(Libpsl)'"),
+    ("find_library(LIBPSL_LIBRARY ${names})", "sudo dnf install 'cmake(Libpsl)'"),
     (None, "sudo dnf install 'cmake(Libpsl)'"),
 ])  # fmt: skip
 def test_what_a_module_of_cmake_looks_for_goes_by_its_other_name(module, command):

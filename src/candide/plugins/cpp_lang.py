@@ -15,6 +15,7 @@ from candide.core.build_system import OF_C, build_system
 from candide.core.core import Core
 from candide.core.files import read_regular
 from candide.core.manual_pages import manual_page
+from candide.core.output import OutputEvent
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins import clang_tidy_check, esp_idf
@@ -34,6 +35,7 @@ _COMMANDS = "compilationDatabaseChanges"  # clangd's own: https://clangd.llvm.or
 # know. The compiler that builds the project is the one to say whether they are right.
 _UNUSED_INCLUDES, _MOST_SETTINGS = b"UnusedIncludes", 100_000
 _OF_THE_COMMAND = ("drv_unknown_argument", "drv_unsupported_opt", "-Wunknown-warning-option", "-Wunused-command-line-argument")
+_NO_HEADER, _LACKS_ONE = "pp_file_not_found", "' file not found"  # the second in a header that is there
 
 
 class CppLanguage(LspLanguage):
@@ -41,10 +43,20 @@ class CppLanguage(LspLanguage):
         self._commands = FileCommands(core, self._tell_commands, partial(_compilers, core))
         self._told: LspSession | None = None  # the newest session, also while it starts
         super().__init__(core, spec)
+        self._unsubscribe_output = core.output.observe(self._ran)
 
     def stop(self) -> None:
+        self._unsubscribe_output()
         self._commands.stop()
         super().stop()
+
+    def _ran(self, event: OutputEvent) -> None:
+        """Any thread. A build may have made the headers that were missing."""
+        if event.kind != "finish" or event.channel != "build" or self._running is None:
+            return
+        for path in list(self._open):
+            if any((fact.data or {}).get("code") == _NO_HEADER or _LACKS_ONE in fact.message for fact in self._core.facts.of(path, "diagnostic") if fact.source == self._spec.source):
+                self._running.read_again(path)
 
     def _document_event(self, event: str, document: Document | None) -> None:
         if document is not None and document.language == self._spec.language and self._core.documents.is_file(document.path):

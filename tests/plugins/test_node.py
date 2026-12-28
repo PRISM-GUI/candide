@@ -14,6 +14,7 @@ from candide.core import npm
 from candide.core.build_system import build_system
 from candide.core.core import open_workspace
 from candide.plugins import node as node_plugin
+from candide.plugins.node import is_node_project
 from candide.plugins.node_tests import of_report
 from candide.plugins.toolchain import ToolError
 
@@ -550,3 +551,12 @@ def test_a_project_built_by_another_has_no_build_folder_of_node(tmp_path, opened
     core.wait_until_posted()
     assert "node.model" in {command.name for command in core.commands.list()}
     assert core.workspace.active_build is None
+
+
+@pytest.mark.parametrize(("scripts", "is_one"), [({"prettier": "prettier ."}, False), ({}, False), ({"test": "karma"}, False), ({"build": "vite build"}, True)])
+def test_a_python_project_with_a_formatter_of_node_is_not_one_of_node(tmp_path, scripts, is_one):
+    """As datasette and Sphinx."""
+    write(tmp_path, {"package.json": json.dumps({"scripts": scripts}), "pyproject.toml": "[project]\nname = 'p'\n"})
+    assert is_node_project(tmp_path) == is_one
+    (tmp_path / "pyproject.toml").unlink()
+    assert is_node_project(tmp_path)

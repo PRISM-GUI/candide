@@ -288,6 +288,14 @@ class LspSession:
             document = types.VersionedTextDocumentIdentifier(uri=self._uri(path), version=version)
             self._deliver(client, lambda client: client.text_document_did_change(types.DidChangeTextDocumentParams(document, [change])))
 
+    def read_again(self, path: str) -> None:
+        """For clangd, which goes on thinking that a header it did not find is not there: a document that opens again is read anew."""
+        with self._documents_lock:
+            client, sent = self._client, self._sent_to.get(path)
+            if client is not None and sent is not None and sent[0] == client.generation:
+                self._did_close(client, path)
+                self._did_open(client, path, self._documents[path][0], sent[1], sent[2])
+
     def _follows_edits(self) -> bool:
         sync = self._capabilities and self._capabilities.text_document_sync
         kind = sync.change if isinstance(sync, types.TextDocumentSyncOptions) else sync

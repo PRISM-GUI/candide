@@ -34,6 +34,7 @@ from candide.plugins.node_tests import JEST, MOCHA, NODE, REACT, VITEST, Framewo
 from candide.plugins.toolchain import ToolchainPlugin, ToolError, commands_of
 
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml", "go.mod", "go.work")
+_OF_PYTHON = ("pyproject.toml", "setup.py")
 _REPORTER = pathlib.Path(__file__).with_name("node_reporter.mjs")
 _MOCHA_REPORTER = pathlib.Path(__file__).with_name("mocha_reporter.cjs")
 _GO, _CARGO = "go.mod", "Cargo.toml"
@@ -486,12 +487,24 @@ def is_node_project(root: pathlib.Path) -> bool:
     """Its own, or those of folders below when the project's own says nothing of what builds it."""
     if any((root / other).is_file() for other in _OTHERS):
         return False
+    if (root / FILE).is_file() and any((root / other).is_file() for other in _OF_PYTHON) and not _builds(root / FILE):
+        return False
     return (root / FILE).is_file() or (not any(folders_with(other, root) for other in (_GO, _CARGO)) and any(_has_scripts(root / folder / FILE) for folder in folders_with(FILE, root)))
 
 
+def _builds(manifest: pathlib.Path) -> bool:
+    """Beside a Python project, a package.json is often there for a formatter or for the tests of a page alone."""
+    return not {"build", "dev", "start"}.isdisjoint(_scripts_of(manifest))
+
+
 def _has_scripts(manifest: pathlib.Path) -> bool:
+    return bool(_scripts_of(manifest))
+
+
+def _scripts_of(manifest: pathlib.Path) -> dict:
     said = read_json(manifest, _MOST_BYTES, allow_symlink=False)
-    return isinstance(said, dict) and bool(said.get("scripts"))
+    scripts = said.get("scripts") if isinstance(said, dict) else None
+    return scripts if isinstance(scripts, dict) else {}
 
 
 def activate(core) -> Callable[[], None] | None:

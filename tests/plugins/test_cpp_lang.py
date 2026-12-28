@@ -144,6 +144,23 @@ def test_the_flags_come_from_the_active_build_folder(core, tmp_path):
     assert _wait(lambda: not undeclared()), "the build folder's flags were not used"
 
 
+@needs_clangd
+@pytest.mark.timeout(90)
+def test_a_header_that_a_build_made_is_seen(core, tmp_path):
+    """As those of GLib: clangd does not look for it again by itself."""
+    (tmp_path / "there.h").write_text('#include "made.h"\n')
+    (tmp_path / "a.cpp").write_text('#include "there.h"\nint main() { return MADE; }\n')
+    core.documents.open("a.cpp")
+    errors = lambda: {fact.message.split("\n")[0] for fact in core.facts.of("a.cpp", "diagnostic") if (fact.data or {}).get("severity") == "error"}  # noqa: E731
+    assert _wait(errors)
+    run = core.output.start("ninja -C b", "build")
+    (tmp_path / "made.h").write_text("#define MADE 1\n")
+    time.sleep(1.0)
+    assert errors()
+    core.output.finish(run, "done", "ok")
+    assert _wait(lambda: not errors())
+
+
 def test_a_missing_clangd_is_one_status_line(tmp_path):
     languages = Languages(
         [
