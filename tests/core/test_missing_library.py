@@ -70,6 +70,7 @@ BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\
         (["  Xinerama headers not found; install libxinerama development package"], Missing("xinerama", "pkgconfig"), "dnf", "sudo dnf install libXcursor-devel libXi-devel libXinerama-devel libXrandr-devel"),
         (["  XKB headers not found; install X11 development package"], Missing("X11", "pkgconfig"), "apt", "sudo apt install libx11-dev"),
         (["a.c:1:10: fatal error: X11/extensions/Xrandr.h: No such file or directory"], Missing("xrandr", "header"), "pacman", "sudo pacman -S libxcursor libxi libxinerama libxrandr"),
+        (["  GnuTLS not found! Please install gnutls development packages or set", "  LWS_GNUTLS_LIBRARIES"], Missing("gnutls", "pkgconfig"), "apt", "sudo apt install libgnutls28-dev"),
         (["./autogen.sh: line 15: aclocal: command not found"], Missing("aclocal", "program"), "dnf", "sudo dnf install autoconf automake libtool"),
         (["autogen.sh: 3: autoreconf: not found"], Missing("autoreconf", "program"), "apt", "sudo apt install autoconf automake libtool"),
         (["Can't exec \"libtoolize\": No such file or directory at /usr/bin/autoreconf line 1"], Missing("libtoolize", "program"), "brew", "brew install autoconf automake libtool"),

@@ -417,6 +417,12 @@ def test_a_lock_of_uv_beside_what_only_poetry_says_is_not_followed(tmp_path):
     assert not found.by_uv and "requests>=2.31,<3.0" in creation(tmp_path, found, uv="uv")[1]
 
 
+def test_a_lock_of_uv_beside_groups_that_only_poetry_has_is_not_followed(tmp_path):
+    (tmp_path / "uv.lock").write_text("")
+    found = _project(tmp_path, '[project]\nname = "demo"\ndependencies = ["a"]\n[tool.poetry.group.test.dependencies]\npytest = "^9.0"\n')
+    assert not found.by_uv and creation(tmp_path, found, uv="uv", with_=("test",))[-1][-3:] == ["-r", "pyproject.toml", "pytest>=9.0,<10.0"]
+
+
 def test_a_project_that_poetry_says_is_no_package_is_not_installed(tmp_path):
     said = '[project]\nname = "demo"\ndependencies = ["a"]\n[tool.poetry]\npackage-mode = false\n[build-system]\nrequires = ["poetry-core"]\nbuild-backend = "poetry.core.masonry.api"\n'
     found = _project(tmp_path, said)

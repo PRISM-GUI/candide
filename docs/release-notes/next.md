@@ -297,6 +297,7 @@ Not released yet. It needs prism-gui 0.1.18.
   A package that names its index is taken from that one alone. Its file stays Poetry's: `poetry add` writes it.
 - A library that can be built for the Pico among others, as libwebsockets, is no longer taken for a Pico project.
 - Tests that need `poetry`, `tox`, `nox`, `hatch`, `pre-commit` or `twine` name it, with the command that installs it.
+- A project with a `uv.lock` whose groups are in Poetry's table only gets them too: uv alone refuses them.
 - A C project with a little Go or JavaScript in a folder below (crun) is built by its own Makefile, and a C library that Zephyr can use too (wolfSSL) from its top.
 - A program that the tests start and that is not installed (`podman`, `git`, `make`…) is named with its command. A `conftest.py` written for a pytest before 9 is said so, and that pytest is offered.
 - **Modules that only the system's own Python has** (`rpm`, `gi`, `dnf`, `selinux`, `libvirt`, `systemd`…): when the tests of a project on Fedora, Debian or Arch lack one, one line makes its environment again with `/usr/bin/python3`, which sees the packages of the system, or names the package of the system that brings it, with the command that installs it.

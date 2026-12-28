@@ -158,7 +158,9 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
     if not isinstance(table, dict) and not setup and all(name.startswith(_OF_TESTS) for name in files) and not workspace:
         return None
     declared = isinstance(table, dict)
-    by_uv = (isinstance(raw.get("project"), dict) or workspace) and (root / "uv.lock").is_file()  # what only Poetry says, uv does not read
+    poetry_groups = _poetry_groups(said, raw)
+    known_to_uv = (isinstance(raw.get("project"), dict) or workspace) and not poetry_groups  # what only Poetry says, uv does not read
+    by_uv = known_to_uv and (root / "uv.lock").is_file()
     by_poetry = poetry.by_poetry(raw)
     system = said.get("build-system")
     backend = str(system.get("build-backend", "")) if isinstance(system, dict) else ""
@@ -171,7 +173,7 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
         package=poetry.is_package(root, raw) if by_poetry else setup or (bool(backend) and not poetry.is_none(raw)),
         declared=declared,
         by_poetry=by_poetry,
-        poetry_groups=_poetry_groups(said, raw),
+        poetry_groups=poetry_groups,
         indexes=() if by_uv else tuple(part for option in poetry.sources(raw) for part in option.split(" ", 1)),
         pinned=() if by_uv else poetry.pinned(raw),
         refusal="" if by_uv else poetry.refusal(raw),
@@ -324,7 +326,7 @@ def creation(
     python, of_the_system = (["--python", version] if version else []), ["--python", system] if system else []
     first = _seeing_the_system(uv, folder, system, keep)
     if project.by_uv:
-        chosen = [*(of_the_system or python), *(["--all-packages"] if project.workspace else []), *_each("--extra", extras), *_each("--group", [*groups, *kept])]
+        chosen = [*(of_the_system or python), *(["--all-packages"] if project.workspace else []), *_each("--extra", extras), *_each("--group", groups)]
         alone = [uv, "sync", *(["--inexact"] if keep else []), *chosen, "--no-install-workspace" if project.workspace else "--no-install-project"]
         builders = [[uv, "pip", "install", "--python", FOLDER, *project.builders]] if project.builders else []
         if not itself:
@@ -361,8 +363,6 @@ def _from_their_index(install: list[str], project: PythonProject, places: Iterab
 
 def _asked_groups(project: PythonProject, names: list[str]) -> tuple[list[str], list[str]]:
     """The groups that `--group` can ask, and those only Poetry keeps, whose needs go in the command themselves."""
-    if project.by_uv:  # uv sync reads the file by itself
-        return names, []
     kept = [name for name in names if name in project.poetry_groups]
     return [name for name in names if name not in kept], kept
 

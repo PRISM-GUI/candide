@@ -23,7 +23,7 @@ _SAID = (
     ("pkgconfig", re.compile(r"configure: error: Package requirements \(.{1,2000}?\) were not met: No package '([^']+)' found")),
     ("pkgconfig", re.compile(r"Package '?([^'\s]+)'? was not found\b")),  # pkgconf 2, of one or in its search path
     ("pkgconfig", re.compile(r"The system library `([^`]+)` required by crate")),
-    ("pkgconfig", re.compile(r"\w headers not found; install (?:lib)?(\w+) development package")),  # GLFW's
+    ("pkgconfig", re.compile(r"\w (?:headers )?not found[;!] (?:Please )?install (?:lib)?(\w+) development package")),  # GLFW's, libwebsockets'
     ("program", re.compile(r"ERROR: Unknown compiler\(s\): \[\['(cython)'")),
     ("compiler", re.compile(r"ERROR: Unknown compiler\(s\): \[\['([^']+)'\]\]")),
     ("compiler", re.compile(r"The CMAKE_\w+_COMPILER: (\S[^:]*?) is not a full path (?:to an existing compiler tool|and was not found)")),
