@@ -538,8 +538,8 @@ _NOT_IN_MENUS = {
 def said(name: str) -> str:
     """The command `name` in the user's words: its menu item, or the name itself."""
     # The ids are Meson's, whatever builds the project: the users' key files name them.
-    by_meson = re.sub(rf"^({'|'.join(build_system.TITLES)})\.", "meson.", name)
-    menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(build_system.COMMANDS) else "", _ITEM_OF.get(name, by_meson))
+    by_meson = re.sub(rf"^({'|'.join(build_system.names())})\.", "meson.", name)
+    menu_id = _SAID_AS.get(name.partition(".")[2] if name.startswith(build_system.of_builds()) else "", _ITEM_OF.get(name, by_meson))
     return next((item.text.replace("&", "").rstrip("\u2026") for item in items() if item.id in (name, menu_id)), _NOT_IN_MENUS.get(name) or _NOT_IN_MENUS.get(by_meson, name))
 
 

@@ -100,7 +100,7 @@ HINTS = {
 
 # Where a worktree session differs: the user's Build panel shows the folder's builds only.
 _IN_THE_ANSWER = ("the results show in the user's Build panel", "the results come back in the tool's answer")
-WORKTREE_HINTS = {name: HINTS[name].replace(*_IN_THE_ANSWER) for name in COMPILED}
+WORKTREE_HINTS = {name: HINTS[name].replace(*_IN_THE_ANSWER) for name in COMPILED if name in HINTS}
 
 
 def preamble(

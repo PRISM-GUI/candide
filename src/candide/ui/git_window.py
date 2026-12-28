@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from typing import NamedTuple
 
-from candide.core.build_system import TITLES, TOOLCHAINS, build_system
+from candide.core.build_system import TOOLCHAINS, build_system, title_of
 from candide.core.file_moves import moved
 from candide.core.notebook import Notebook
 from candide.core.notebook_merge import Kept
@@ -69,7 +69,7 @@ _OFF = "Git is off: activate to trust this folder"
 
 def trust_question(builds: str | None) -> str:
     """`builds`: the build system, which may run what the project brings as soon as it looks at it."""
-    first = f" {TITLES[builds]} runs programs that a project brings as soon as it looks at it." if builds in TOOLCHAINS else ""
+    first = f" {title_of(builds)} runs programs that a project brings as soon as it looks at it." if builds in TOOLCHAINS else ""
     return (
         "Trust this folder? It turns on git, GitHub, the agents and the language servers. These, builds and tests may run programs that the project names."
         f"{first} Trust it only if you know where it came from."

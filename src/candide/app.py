@@ -24,9 +24,9 @@ from candide.core import (
 from candide.core.build_system import (
     NO_TARGETS,
     NOTHING_TO_BUILD,
-    TITLES,
     WITH_TARGETS,
     WITH_TESTS,
+    title_of,
 )
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -344,7 +344,7 @@ class _Window(prism.Model):
         self._arduino = ArduinoSide(self)
         system = self._meson.system
         if system in WITH_TARGETS:
-            core.panels.add(system, TITLES[system], self._meson.build_panel, area="right", icon=panel_icons.MESON)
+            core.panels.add(system, title_of(system), self._meson.build_panel, area="right", icon=panel_icons.MESON)
         self._waves = WavesSide(self)
         self._blocks = BlocksSide(self)
         self._chip = ChipSide(self)
@@ -474,6 +474,9 @@ class _Window(prism.Model):
         self._terminals.start()
         if self._github is not None:
             self._github.start()
+        if core.plugin_failures:
+            name, why = core.plugin_failures[0]
+            self._post(lambda: core.set_status(f"{name} is not used: {why}"))
         self._syntax_downloads = self._syntax_asked = False
         self._syntax.start_syntax()
         self._settings_changed(core.settings.current)  # PRISM starts dark, with a page's margins

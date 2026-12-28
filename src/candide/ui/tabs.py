@@ -24,7 +24,7 @@ _NOT_READING = ("cancel", "select", "use_board", "lacking", "libraries", "instal
 
 def reads_files(command: str) -> bool:
     """Whether `command` runs, tests, debugs or builds what is on the disk."""
-    return command in _READERS or (command.startswith(build_system.COMMANDS) and command.partition(".")[2] not in _NOT_READING)
+    return command in _READERS or (command.startswith(build_system.of_builds()) and command.partition(".")[2] not in _NOT_READING)
 
 
 def question(unsaved: list[str]) -> str:

@@ -9,7 +9,7 @@ import pathlib
 from collections.abc import Callable
 
 from candide.core import build_limit
-from candide.core.build_system import NOTHING_TO_BUILD, SET_UP, TITLES, TOOLCHAINS, build_command, build_system
+from candide.core.build_system import NOTHING_TO_BUILD, SET_UP, TOOLCHAINS, build_command, build_system, title_of
 from candide.core.settings import SettingsError
 from candide.core.trust import Trust
 from candide.plugins.meson import meson_program
@@ -300,7 +300,7 @@ class MesonSide:
         if self.system not in TOOLCHAINS or model is None:
             return folder_summary(model)
         if self.wants_trust:
-            return f"{TITLES[self.system]} runs programs that the project brings."
+            return f"{title_of(self.system)} runs programs that the project brings."
         if self.system == "go" and len(self.call("folders") or []) > 1:
             return f"The programs of the module {self.w.core.workspace.active_build.name}"
         return {"cargo": f"Builds {profile_said(model.folder.name)}", "go": "The project's programs", "node": "The scripts of package.json", "make": "The programs and the commands of the Makefile"}[self.system]
@@ -478,7 +478,7 @@ class MesonSide:
 
     @property
     def system(self) -> str | None:
-        """One of TITLES, or None."""
+        """One of the build systems, or None."""
         return build_system(self.w.core)
 
     def command(self, action: str) -> str:

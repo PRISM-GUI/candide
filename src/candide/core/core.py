@@ -11,7 +11,7 @@ from candide.core.board import ProjectBoard
 from candide.core.board_names import BoardNames
 from candide.core.bookmarks import Bookmarks
 from candide.core.breakpoints import Breakpoints
-from candide.core.build_system import TITLES
+from candide.core import build_system
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.debugger import Debugger
@@ -42,7 +42,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 NO_WINDOW = "no window is open"
-STOPS = (*(f"{system}.cancel" for system in TITLES), "run.stop", "tests.stop", "debug.stop", "micropython.cancel")
+_STOPS = ("run.stop", "tests.stop", "debug.stop", "micropython.cancel")  # beside what stops a build
 
 
 class NoWindow(RuntimeError):
@@ -222,7 +222,7 @@ class Core:
 
     def stop_work(self) -> None:
         """Ends the builds, tests, runs and debug session now rather than live until they do."""
-        self.run_each(STOPS)
+        self.run_each((*(f"{system}.cancel" for system in build_system.names()), *_STOPS))
         self.builder.shutdown(wait=True, cancel_futures=True)
 
     def close(self) -> None:
@@ -304,7 +304,8 @@ def open_workspace(root: pathlib.Path, host: Core | None = None, opening: bool =
         line_marks.keep(core.breakpoints, persist_dir / "breakpoints.kept", root, breakpoints.is_valid)
         line_marks.keep(core.bookmarks, persist_dir / "bookmarks.kept", root, bookmarks.is_valid)
         _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.kept")
-    _loaded, core.plugin_failures = load_plugins(core)
+    _loaded, failures = load_plugins(core)
+    core.plugin_failures = [*languages.wrong, *core.plugin_failures, *failures]
     workspace.watch()
     if host is None:  # an agent's worktree is reviewed as a whole
         from candide.plugins.local_history import keep_history  # it is made of plugins

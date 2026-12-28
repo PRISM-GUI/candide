@@ -11,14 +11,13 @@ import tomllib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from candide.core.trust import user_settings
+from candide.core.extensions import files_of
 from candide.plugins.firmware import Memory
 from candide.plugins.fpga_boards import BoardError
 
 FILE = "board.toml"
 STM32, ESP32, RP2 = "stm32", "esp32", "rp2"  # the last: Raspberry Pi's RP2040 and RP2350
 ZEPHYR = "zephyr"  # a board of Zephyr's own: west loads it, whatever its chip is
-_BUNDLED = pathlib.Path(__file__).parent.parent / "boards" / "mcu"
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 _USB = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
 _IDF = re.compile(r"^[^#\n]*include\s*\([^)\n]*/tools/cmake(?:v2)?/(?:project|idf)\.cmake", re.MULTILINE)
@@ -189,7 +188,7 @@ def _readable() -> list[str]:
 
 def _files() -> dict[str, pathlib.Path]:
     """By name; the user's own take the place of Candide's."""
-    return {path.stem: path for folder in (_BUNDLED, user_settings() / "boards" / "mcu") for path in sorted(folder.glob("*.toml"))}
+    return files_of("boards/mcu")
 
 
 def _board(name: str, said: dict) -> Board:

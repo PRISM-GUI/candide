@@ -5,6 +5,7 @@ import tomllib
 
 import pytest
 
+from candide.core.extensions import files_of
 from candide.core.trust import user_settings
 from candide.plugins import mcu_boards
 from candide.plugins.fpga_boards import BoardError
@@ -19,7 +20,7 @@ def test_every_board_reads_and_says_where_it_was_read():
     assert names() == sorted([*STM32, *ESP32, *PICO])
     for name in names():
         board = read_board(name)
-        said = tomllib.loads((mcu_boards._BUNDLED / f"{name}.toml").read_text())
+        said = tomllib.loads((files_of("boards/mcu")[name]).read_text())
         assert board.title and board.family == ("esp32" if name in ESP32 else "rp2" if name in PICO else "stm32")
         assert said["read_in"] and all(url.startswith("https://") for url in said["read_in"])
 
@@ -86,7 +87,7 @@ def _own(text, name="mine"):
 
 
 def test_the_users_own_board_takes_the_place_of_candides():
-    file = mcu_boards._BUNDLED / "blackpill_f411.toml"
+    file = files_of("boards/mcu")["blackpill_f411"]
     _own(file.read_text().replace('"dfu-util"', '"openocd"\nscripts = ["interface/stlink.cfg", "target/stm32f4x.cfg"]'), "blackpill_f411")
     assert read_board("blackpill_f411").scripts == ("interface/stlink.cfg", "target/stm32f4x.cfg")
 
@@ -108,7 +109,7 @@ def test_the_users_own_board_takes_the_place_of_candides():
     ],
 )
 def test_a_board_that_says_something_else_is_refused(old, new):
-    text = (mcu_boards._BUNDLED / "nucleo_f446re.toml").read_text()
+    text = (files_of("boards/mcu")["nucleo_f446re"]).read_text()
     assert old in text
     _own(text.replace(old, new))
     with pytest.raises(BoardError, match="mine.toml"):
@@ -140,4 +141,4 @@ def test_its_chip_is_the_first_configuration_to_name_one():
 
 
 def test_the_files_come_with_candide():
-    assert mcu_boards._BUNDLED.is_relative_to(pathlib.Path(mcu_boards.__file__).parent.parent)
+    assert files_of("boards/mcu")["pico"].is_relative_to(pathlib.Path(mcu_boards.__file__).parent.parent)

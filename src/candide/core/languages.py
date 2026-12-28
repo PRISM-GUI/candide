@@ -1,12 +1,13 @@
+import dataclasses
 import fnmatch
 import pathlib
 import sys
-import tomllib
 from dataclasses import dataclass, field
 
 from candide.core import released
+from candide.core.extensions import files_of, is_own, read_all
 
-_BUNDLED = pathlib.Path(__file__).parent.parent / "languages"
+FOLDER = "languages"
 
 
 @dataclass(frozen=True)
@@ -112,21 +113,35 @@ def _is_gdb_on_a_mac(debugger: Debugger) -> bool:
     return sys.platform == "darwin" and debugger.helper == "gdb"
 
 
-def _load(path: pathlib.Path) -> Language:
-    data = tomllib.loads(path.read_text())
+def _language(name: str, data: dict) -> Language:
+    data = {"name": name, **data}
     servers = [Server(**entry) for entry in data.pop("servers", [])]
     debuggers = [each for each in (Debugger(**entry) for entry in data.pop("debuggers", [])) if not _is_gdb_on_a_mac(each)]
     formatters = [Formatter(**entry) for entry in data.pop("formatters", [])]
     return Language(**data, servers=servers, formatters=formatters, debuggers=debuggers)
 
 
+def _careful(language: Language) -> Language:
+    """Nobody checked what the programs of a user's own language do in a folder that is not trusted: they wait until it is."""
+    waiting = {part: [dataclasses.replace(each, trusted_only=True) for each in getattr(language, part)] for part in ("servers", "formatters")}
+    return dataclasses.replace(language, **waiting)
+
+
 class Languages:
+    wrong: list[tuple[str, str]] = []  # the files of the user that cannot be used, each with why
+
     def __init__(self, languages: list[Language]):
         self._languages = languages
 
     @classmethod
     def load_builtin(cls) -> "Languages":
-        return cls([_load(path) for path in sorted(_BUNDLED.glob("*.toml"))])
+        """And the user's own; those first, for a pattern that one of ours has too."""
+        found, wrong = read_all(FOLDER, _language)
+        files = files_of(FOLDER)
+        in_order = sorted(found, key=lambda name: (not is_own(FOLDER, files[name]), name))
+        made = cls([found[name] if not is_own(FOLDER, files[name]) else _careful(found[name]) for name in in_order])
+        made.wrong = wrong
+        return made
 
     def for_path(self, path: str) -> Language | None:
         name = pathlib.Path(path).name

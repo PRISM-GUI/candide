@@ -11,7 +11,7 @@ import tomllib
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 
-from candide.core.trust import user_settings
+from candide.core.extensions import files_of
 from candide.plugins.chip_reader import PLACED, REPORT
 from candide.plugins.fpga_pins import Pins, read_pins
 from candide.plugins.hdl_design import YOSYS, Reading
@@ -21,7 +21,6 @@ LOADER = "openFPGALoader"
 ICEPROG = "iceprog"  # knows the boards of the iCE40 without a name, those with a single serial port too
 _MOST_SAID = 5
 _OURS = {"-top": 1, "-json": 1, "-family": 1, "-device": 1, "-edif": 1, "-vlog": 1, "-vout": 1}  # of the synthesis, with how many words after it
-_BUNDLED = pathlib.Path(__file__).parent.parent / "boards"
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 _USB = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
 _KEYS = {"title", "family", "loader", "clock", "usb", "chips"}
@@ -307,7 +306,7 @@ def read_board(name: str) -> Board:
 
 def _files() -> dict[str, pathlib.Path]:
     """By name; the user's own take the place of Candide's."""
-    return {path.stem: path for folder in (_BUNDLED, user_settings() / "boards") for path in sorted(folder.glob("*.toml"))}
+    return files_of("boards")
 
 
 def _board(name: str, said: dict) -> Board:

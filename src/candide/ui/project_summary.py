@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from candide.core.build_system import TITLES
+from candide.core.build_system import title_of
 from candide.ui import panel_icons
 from candide.ui.action_lines import Line
 from candide.ui.meson_panel import profile_said
@@ -38,11 +38,11 @@ class ProjectSummary:
         if system is None:
             return None
         if system == "fpga":
-            return Line(TITLES[system], "simulate its test benches", panel_icons.BUILD, w._waves.simulate)
+            return Line(title_of(system), "simulate its test benches", panel_icons.BUILD, w._waves.simulate)
         if w._meson.wants_trust:
-            return Line(TITLES[system], "trust this folder to build it", panel_icons.MESON, w._git.ask_trust)
+            return Line(title_of(system), "trust this folder to build it", panel_icons.MESON, w._git.ask_trust)
         folder, firmware = w.core.workspace.active_build, w.core.firmware
-        title = w.core.board.now.title if w.core.board.now else TITLES[system]
+        title = w.core.board.now.title if w.core.board.now else title_of(system)
         if system in ("arduino", "platformio"):
             return Line(title, "build it, then Build > Load into the Board", panel_icons.MESON, lambda: w._build_chosen("Build"))
         if folder is None and firmware is not None and firmware.sets_itself_up():
