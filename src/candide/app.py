@@ -1931,9 +1931,9 @@ class _Window(prism.Model):
         source.set_language(highlight_of(self.core, path))
         source.set_sections_by_indent()
         source.kept_heads = self._kept_heads(path)
-        if not library:
-            self._folded.fold_again(source, path)
         name = self._names[path] = OpenName(path)
+        if not library:
+            self._folded.opened(source, name)
         breakpoint_marks.attach(source, name, self.core.breakpoints, self.core.bookmarks)
         self._documents[path] = source
         self._neovim.attach(path)

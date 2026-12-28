@@ -1,15 +1,14 @@
 import os
 import pathlib
 import subprocess
-import tomllib
 from collections.abc import Collection
 from dataclasses import dataclass, fields
 from functools import partial
 
 from candide.core import npm, programs, tools
+from candide.core.extensions import read_all
 
 _STATUS_SECONDS = 10
-_BUNDLED = pathlib.Path(__file__).parent.parent / "agents"
 
 
 @dataclass(frozen=True)
@@ -32,19 +31,24 @@ class AgentMissing(str):
 
 
 def load_agents() -> list[AgentSpec]:
-    specs = [_load(path) for path in sorted(_BUNDLED.glob("*.toml"))]
-    return sorted(specs, key=lambda spec: spec.name)
+    return read_agents()[0]
 
 
-def _load(path: pathlib.Path) -> AgentSpec:
-    data = tomllib.loads(path.read_text())
+def read_agents() -> tuple[list[AgentSpec], list[tuple[str, str]]]:
+    """And the files of the user that cannot be used, each with why."""
+    specs, wrong = read_all("agents", _spec)
+    return sorted(specs.values(), key=lambda spec: spec.name), wrong
+
+
+def _spec(name: str, said: dict) -> AgentSpec:
+    data = {"name": name, **said}
     allowed = {field.name for field in fields(AgentSpec)}
     unknown = set(data) - allowed
     if unknown:
-        raise ValueError(f"{path.name}: unknown keys: {', '.join(sorted(unknown))}")
+        raise ValueError(f"unknown keys: {', '.join(sorted(unknown))}")
     missing = {"name", "title", "command"} - set(data)
     if missing:
-        raise ValueError(f"{path.name}: missing keys: {', '.join(sorted(missing))}")
+        raise ValueError(f"missing keys: {', '.join(sorted(missing))}")
     return AgentSpec(**{key: tuple(value) if isinstance(value, list) else value for key, value in data.items()})
 
 

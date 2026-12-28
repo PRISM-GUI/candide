@@ -83,22 +83,14 @@ def test_install_agent_os_error_becomes_install_error():
         install_agent(claude, run=broken_run)
 
 
-def test_unknown_key_in_an_agent_file_is_an_error(tmp_path, monkeypatch):
-    (tmp_path / "bad.toml").write_text(
-        'name = "bad"\ntitle = "Bad"\ncommand = ["bad"]\nbogus = true\n'
-    )
-    monkeypatch.setattr(agents, "_BUNDLED", tmp_path)
+@pytest.mark.parametrize("more, why", [('command = ["bad"]\nbogus = true\n', "unknown keys: bogus"), ("", "missing keys: command")])
+def test_an_agent_file_that_is_wrong_says_why(tmp_path, monkeypatch, more, why):
+    monkeypatch.setenv("CANDIDE_CONFIG_DIR", str(tmp_path))
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents" / "bad.toml").write_text(f'title = "Bad"\n{more}')
 
-    with pytest.raises(ValueError, match="bad.toml"):
-        load_agents()
-
-
-def test_missing_field_in_an_agent_file_is_an_error(tmp_path, monkeypatch):
-    (tmp_path / "partial.toml").write_text('name = "partial"\ntitle = "Partial"\n')
-    monkeypatch.setattr(agents, "_BUNDLED", tmp_path)
-
-    with pytest.raises(ValueError, match="partial.toml"):
-        load_agents()
+    specs, wrong = agents.read_agents()
+    assert wrong == [("agents/bad.toml", why)] and "claude" in [spec.name for spec in specs]
 
 
 def test_a_missing_vibe_says_how_to_install_it():

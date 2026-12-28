@@ -1,11 +1,20 @@
+"""The plugins: what this Candide's packages declare as entry points, then the user's own files, `plugins/*.py` beside settings.toml.
+Each has `activate(core)`, which may give back what to call when the project closes."""
+
 import importlib.metadata
+import importlib.util
 import logging
+import pathlib
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
+
+from candide.core.extensions import own_folder
 
 if TYPE_CHECKING:
     from candide.core.core import Core
 
 _LOGGER = logging.getLogger(__name__)
+FOLDER = "plugins"
 
 
 def load_plugins(
@@ -13,16 +22,31 @@ def load_plugins(
 ) -> tuple[list[str], list[tuple[str, str]]]:
     loaded = []
     failures: list[tuple[str, str]] = []
-    for entry_point in importlib.metadata.entry_points(group="candide.plugins"):
-        if names is not None and entry_point.name not in names:
+    for name, load in _found():
+        if names is not None and name not in names:
             continue
         try:
-            teardown = entry_point.load()(core)
+            teardown = load()(core)
         except Exception as error:
-            _LOGGER.exception("plugin %s failed", entry_point.name)
-            failures.append((entry_point.name, str(error)))
+            _LOGGER.exception("plugin %s failed", name)
+            failures.append((name, str(error)))
             continue
         if callable(teardown):
             core.add_teardown(teardown)
-        loaded.append(entry_point.name)
+        loaded.append(name)
     return loaded, failures
+
+
+def _found() -> Iterator[tuple[str, Callable]]:
+    """The name of each, and what gives its `activate`."""
+    for entry_point in importlib.metadata.entry_points(group="candide.plugins"):
+        yield entry_point.name, entry_point.load
+    for path in sorted(own_folder(FOLDER).glob("*.py")):
+        yield f"{FOLDER}/{path.name}", lambda path=path: _activate_of(path)
+
+
+def _activate_of(path: pathlib.Path) -> Callable:
+    spec = importlib.util.spec_from_file_location(f"candide_own_{path.stem}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.activate

@@ -106,8 +106,7 @@ def test_the_tree_finds_the_open_file_in_a_large_project(tmp_path):
     window.close()
 
 
-def test_what_is_folded_is_written_soon_for_a_candide_that_is_killed(folder, monkeypatch):
-    monkeypatch.setattr("candide.ui.folded_code._EVERY", 0.1)
+def test_what_is_folded_is_written_soon_for_a_candide_that_is_killed(folder):
     (folder / "a.py").write_text("def f():\n    x\n\ndef g():\n    z\n")
     file = folder / ".candide" / "closed_sections.kept"
     kept = lambda: json.loads(file.read_text()) if file.exists() else {}

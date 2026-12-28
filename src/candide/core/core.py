@@ -5,13 +5,13 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from candide.core import bookmarks, breakpoints, line_marks
+from candide.core import bookmarks, breakpoints, build_system, line_marks
+from candide.core.agents import read_agents
 from candide.core.ansi import strip_ansi
 from candide.core.board import ProjectBoard
 from candide.core.board_names import BoardNames
 from candide.core.bookmarks import Bookmarks
 from candide.core.breakpoints import Breakpoints
-from candide.core import build_system
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.debugger import Debugger
@@ -305,7 +305,7 @@ def open_workspace(root: pathlib.Path, host: Core | None = None, opening: bool =
         line_marks.keep(core.bookmarks, persist_dir / "bookmarks.kept", root, bookmarks.is_valid)
         _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.kept")
     _loaded, failures = load_plugins(core)
-    core.plugin_failures = [*languages.wrong, *core.plugin_failures, *failures]
+    core.plugin_failures = [*languages.wrong, *read_agents()[1], *core.plugin_failures, *failures]
     workspace.watch()
     if host is None:  # an agent's worktree is reviewed as a whole
         from candide.plugins.local_history import keep_history  # it is made of plugins

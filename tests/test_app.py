@@ -1005,7 +1005,7 @@ def test_a_failing_layout_save_does_not_skip_close(tmp_path):
     window._kept_layout.save_layout = explode
     window.close()
 
-    assert closed == [True] and window._folded._stopped.is_set()  # its thread holds the window
+    assert closed == [True]
 
 
 def test_a_close_error_does_not_hide_the_run_error(tmp_path, monkeypatch):
