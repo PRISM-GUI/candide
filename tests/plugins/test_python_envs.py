@@ -192,13 +192,32 @@ def test_an_old_package_is_built_with_an_older_setuptools(envs, monkeypatch):
     pip = envs.folder.parent / "uv"
     pip.write_text(
         '#!/bin/sh\nif [ -n "$UV_BUILD_CONSTRAINT" ]; then cat "$UV_BUILD_CONSTRAINT"; exit 0; fi\n'
-        "echo \"       ModuleNotFoundError: No module named 'pkg_resources'\"; exit 1\n"
+        "echo 'error: The build backend returned an error'; echo \"       ModuleNotFoundError: No module named 'pkg_resources'\"; exit 1\n"
     )
     pip.chmod(0o755)
-    monkeypatch.setattr(python_envs, "creation", lambda *_a, **_k: [[sys.executable, "-c", MAKE, "--clear"], [str(pip), "pip", "install", "x"]])
+    monkeypatch.setattr(python_envs, "creation", lambda *_a, **_k: [[sys.executable, "-c", MAKE, "--clear"], [str(pip), "pip", "install", "--python", "p", "x"]])
     assert envs.create().startswith("Python 3.")
     said = "\n".join(envs._core.output.last("build")[1])
     assert "once more with setuptools<82" in said and said.count("setuptools<82") == 2
+
+
+def test_what_an_old_package_uses_to_be_built_is_put_in_first(envs, monkeypatch):
+    """As pycocotools: numpy, then Cython."""
+    (envs.folder / "requirements.txt").write_text("numpy<3\nold\n")
+    asked = envs.folder.parent / "asked"
+    pip = envs.folder.parent / "uv"
+    pip.write_text(
+        f'#!/bin/sh\necho "$UV_NO_BUILD_ISOLATION|$*" >> "{asked}"\ncase "$*" in *wheel*) exit 0;; esac\necho "error: The build backend returned an error"\n'
+        f"""grep -q "wheel numpy" "{asked}" || {{ echo "ModuleNotFoundError: No module named 'numpy'"; exit 1; }}\n"""
+        f"""grep -q "wheel cython" "{asked}" || {{ echo "ModuleNotFoundError: No module named 'Cython'"; exit 1; }}\n"""
+    )
+    pip.chmod(0o755)
+    monkeypatch.setattr(python_envs, "creation", lambda *_a, **_k: [[sys.executable, "-c", MAKE, "--clear"], [str(pip), "pip", "install", "--python", "p", "x"]])
+    assert envs.create().startswith("Python 3.")
+    install = "pip install --python p"
+    assert asked.read_text().splitlines() == [
+        f"|{install} x", f"|{install} setuptools<82 wheel numpy<3", f"1|{install} x", f"|{install} setuptools<82 wheel cython", f"1|{install} x",
+    ]
 
 
 def test_a_python_that_uv_no_longer_has_is_not_proposed(envs, monkeypatch):

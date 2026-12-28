@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from typing import NamedTuple
 
-from candide.core import build_limit, python_workspace, ready_made
+from candide.core import build_limit, old_builds, python_workspace, ready_made
 from candide.core.ansi import strip_ansi
 from candide.core.core import Core
 from candide.core.missing_library import command_for, wrapped_library
@@ -26,7 +26,7 @@ from candide.core.python_env import (
 )
 from candide.core.python_folder import packages_side_by_side, python_folder
 from candide.core.python_needs import Installed, changed_at, is_noted, is_outdated, needs_of, read_note, write_note
-from candide.core.python_packages import lacking
+from candide.core.python_packages import lacking, wanted_as
 from candide.core.setup import package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python
@@ -41,8 +41,7 @@ _SECONDS = 2.0  # between two looks at the project's folder
 _LAST_SECONDS = 5.0  # what is being made has to stop when the project closes
 _KEY = "python"
 _LAST = 400  # lines of a failed installation in which the missing library is named
-_NO_PKG_RESOURCES = "ModuleNotFoundError: No module named 'pkg_resources'"
-_OLDER_SETUPTOOLS = "setuptools<82"  # the last that has it, for the old packages that are built with it
+_MOST_LACKED = 4  # of what old packages use to be built and do not ask for: put in one after the other
 _INSTALLED = "The project's dependencies are installed"
 
 
@@ -328,8 +327,8 @@ class PythonEnvs:
         self.lacks, self.too_old, self.to_fetch = None, None, ""
         for argv in commands:
             finished = self._run_one(argv, env)
-            if finished.exit_code != 0 and argv[1:3] == ["pip", "install"] and any(_NO_PKG_RESOURCES in line for line in finished.lines):
-                finished = self._with_older_setuptools(argv, env)
+            if finished.exit_code != 0 and argv[1:4] == ["pip", "install", "--python"]:
+                finished = self._as_old_packages_need(argv, env, finished)
             if finished.exit_code != 0:
                 self.lacks = None if finished.cancelled else _lacks(finished)
                 self.to_fetch = "" if finished.cancelled else ready_made.python_to_fetch(map(strip_ansi, finished.lines))
@@ -348,12 +347,33 @@ class PythonEnvs:
     def _goes_on(self) -> bool:
         return not self._cancelled and not self._stopped
 
+    def _as_old_packages_need(self, argv: list[str], env: dict[str, str], finished: Finished) -> Finished:
+        """Once more, with what a setup.py uses and does not ask for already in the environment, where it is then built.
+        https://docs.astral.sh/uv/concepts/projects/config/#build-isolation"""
+        there: list[str] = []
+        while finished.exit_code != 0 and self._goes_on() and len(there) < _MOST_LACKED:
+            lacked = old_builds.lacked_while_built(finished.lines)
+            if lacked == old_builds.OF_SETUPTOOLS and not there:
+                there.append(lacked)
+                finished = self._with_older_setuptools(argv, env)
+                continue
+            project = self.project() or PythonProject()
+            if lacked is None or lacked in there or not of_pypi(self.root, self.folder, project, [lacked]):
+                break
+            there.append(lacked)
+            asked = next((need for need in wanted_as(self.root, project, lacked) if "@" not in need), lacked)
+            brought = self._run_one([*argv[:5], old_builds.SETUPTOOLS, "wheel", asked], env, (f"A package is built with {lacked}, and does not say so: put in first",))
+            if brought.exit_code != 0:
+                break
+            finished = self._run_one(argv, {**env, "UV_NO_BUILD_ISOLATION": "1"})
+        return finished
+
     def _with_older_setuptools(self, argv: list[str], env: dict[str, str]) -> Finished:
         """Once more. https://docs.astral.sh/uv/reference/environment/#uv_build_constraint"""
         with tempfile.TemporaryDirectory(prefix="candide-") as folder:
             constraint = pathlib.Path(folder, "build.txt")
-            constraint.write_text(f"{_OLDER_SETUPTOOLS}\n", encoding="utf-8")
-            why = f"An old package is built with pkg_resources, which setuptools no longer has: once more with {_OLDER_SETUPTOOLS}"
+            constraint.write_text(f"{old_builds.SETUPTOOLS}\n", encoding="utf-8")
+            why = f"An old package is built with pkg_resources, which setuptools no longer has: once more with {old_builds.SETUPTOOLS}"
             return self._run_one(argv, {**env, "UV_BUILD_CONSTRAINT": str(constraint)}, (why,))
 
     def _ready_for(self, name: str, version: str) -> str:
