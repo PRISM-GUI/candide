@@ -13,6 +13,7 @@ import sys
 import pytest
 
 REPORT = "CANDIDE_PYTEST_REPORT"
+PLACE = "CANDIDE_PYTEST_PLACE"  # which of the folders this pytest runs, when several run one after another
 ONE_PROCESS = "CANDIDE_PYTEST_ONE_PROCESS"  # a debugger follows this process only
 REPEAT = "CANDIDE_PYTEST_REPEAT"  # as many times at most, until a test fails
 BUILT = "CANDIDE_BUILT"  # what the build makes: before the sources of the same package, in the folder pytest runs in
@@ -113,7 +114,7 @@ class _Reporter:
                 self._write(kind="result", id=report.nodeid, path=path, line=line, **test)
 
     def pytest_sessionfinish(self, session):
-        self._write(kind="end", stopped=bool(session.shouldstop or session.shouldfail))
+        self._write(kind="end", stopped=bool(session.shouldstop or session.shouldfail), place=os.environ.get(PLACE, ""))
         self._file.close()
 
     def _line(self, location):

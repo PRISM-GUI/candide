@@ -11,7 +11,7 @@ import os
 import pathlib
 import re
 import shlex
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 
 from candide.core import django_project
 from candide.core.files import read_regular
@@ -40,6 +40,22 @@ def named_as_tests(root: pathlib.Path) -> Callable[[str], bool]:
     """What the project calls its files of tests: its own words, else the usual names and `tests.py`."""
     patterns = _names_said(root) or (*USUAL, *_ALONE)
     return lambda file: file.endswith(".py") and _is_named(file, patterns)
+
+
+def imported_in_one_python(root: pathlib.Path, files: Collection[str]) -> bool:
+    """The project's own settings say that its tests are taken in by one Python: it says where they are (`testpaths`), or
+    that it imports them by their names (`--import-mode=importlib`). `files`: the project's; pytest leaves out paths that are not there."""
+    paths = _said(root, "testpaths")
+    if any(_is_there(path, files) for path in (paths if isinstance(paths, list) else str(paths).split()) if isinstance(path, str)):
+        return True
+    said = _said(root, "addopts")
+    options = " ".join(map(str, said)) if isinstance(said, list) else str(said)
+    return "--import-mode=importlib" in options.replace("--import-mode ", "--import-mode=")
+
+
+def _is_there(path: str, files: Collection[str]) -> bool:
+    path = path.removeprefix("./").rstrip("/")
+    return path in ("", ".") or any(character in path for character in "*?[") or any(file == path or file.startswith(f"{path}/") for file in files)
 
 
 def _is_named(file: str, patterns: Iterable[str]) -> bool:

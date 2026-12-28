@@ -14,6 +14,12 @@ a double-click goes to the line that failed; a right-click debugs it. "Run > Run
 (Ctrl+Alt+T) runs the one you are writing. The failures are in the Problems panel too, and agents
 have the same commands (`tests.run`, `tests.run_failed`, `tests.list`, `debug.test`).
 
+Repositories that hold several Python projects side by side, each with a `tests` package of its own (bodhi's `bodhi-client/`
+and `bodhi-server/`, copr's `python/` and `frontend/`, mock's), have their tests run once in each of those folders, one after
+another, as one run: one line in the Run panel, one answer, one Stop. The names of the tests are those of the opened folder
+(`bodhi-client/tests/test_base.py::test_one`), and each folder reads its own pytest settings. A project whose tests one Python
+can import runs as before, with the same command.
+
 Of a Makefile, the tests are what `make check` or `make test` runs. Once run, each test that the output names has its row: those of automake, Unity, Check,
 CMocka, GoogleTest and TAP.
 

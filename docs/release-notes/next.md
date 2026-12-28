@@ -262,6 +262,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - The tests of a JavaScript project are found also when it has no script called `test`, as what Vue's own tool makes (`test:unit`), or one that starts several
   things at once.
 - The tests of a project that tells pytest to leave out its old kind of paths (`-p no:legacypath`), as Astropy does, run: Candide needed them.
+- **The tests of Python projects side by side in one repository** (bodhi's `bodhi-client/` and `bodhi-server/`, copr's `python/` and `frontend/`, mock's) run: one Python cannot import two `tests` packages, so pytest runs once in each folder that has one, one after another, as one run in the Tests panel, with the names, the settings, the coverage and the failures of each.
 - `make: flex: No such file or directory` is said as what it is: the program to install, with its command. So is the library that a Python package lacks when it is compiled.
 - Seventy more libraries are known by their package in Debian, Fedora, Arch and Homebrew: libcap, ncurses, readline, ALSA, systemd, libelf, GMP, OpenCV…
 - A script of `package.json` that fails because the packages are not installed yet says so.

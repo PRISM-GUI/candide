@@ -3,6 +3,9 @@
 import importlib.util
 import json
 import os
+import pathlib
+import subprocess
+import sys
 import threading
 import time
 
@@ -59,7 +62,7 @@ def make(tmp_path):
 
     def core(files=None):
         for name, text in (files or {"test_a.py": SUITE, "helper.py": HELPER}).items():
-            (tmp_path / name).parent.mkdir(exist_ok=True)
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / name).write_text(text, encoding="utf-8")
         cores.append(open_workspace(tmp_path))
         return cores[-1]
@@ -570,3 +573,302 @@ def test_a_django_project_whose_tests_pass_needs_nothing(make):
     core = make({**TINY_DJANGO, "manage.py": MANAGE, "test_a.py": "def test_x(): pass\n"})
     answer = core.commands.run("tests.run")
     assert (answer.missing, answer.summary) == ("", "1 passed")
+
+
+def _side_by_side(*names):
+    """The files of projects side by side, each with a `tests` package of its own: a `conftest.py` with a fixture of the
+    same name, and a `test_base.py`."""
+    files = {}
+    for name in names:
+        files[f"{name}/pyproject.toml"] = f'[project]\nname = "{name}"\n'
+        files[f"{name}/tests/__init__.py"] = ""
+        files[f"{name}/tests/conftest.py"] = f"import pytest\n\n\n@pytest.fixture\ndef where():\n    return {name!r}\n"
+        files[f"{name}/tests/test_base.py"] = f"def test_one(where):\n    assert where == {name!r}\n\n\ndef test_two():\n    pass\n"
+    return files
+
+
+SIDE = _side_by_side("bodhi-client", "bodhi-server")
+
+
+def test_the_tests_of_two_projects_side_by_side_run_in_their_own_folders(make):
+    core = make(SIDE)
+    answer = core.commands.run("tests.run")
+    assert _results(core) == {
+        "bodhi-client/tests/test_base.py::test_one": "OK",
+        "bodhi-client/tests/test_base.py::test_two": "OK",
+        "bodhi-server/tests/test_base.py::test_one": "OK",
+        "bodhi-server/tests/test_base.py::test_two": "OK",
+    }
+    assert (answer.summary, answer.exit_code, answer.problem) == ("4 passed", 0, "")
+
+
+def test_the_running_output_says_which_place_runs_and_names_its_files_from_the_top(make):
+    from candide.core.ansi import strip_ansi
+
+    files = dict(SIDE)
+    files["bodhi-server/tests/test_base.py"] += "\n\ndef test_bad():\n    assert 1 == 2\n"
+    core = make(files)
+    core.commands.run("tests.run")
+    start, lines, _summary = core.output.last(pytest_tests.CHANNEL)
+    assert start.title == "python -m pytest in bodhi-client and bodhi-server"
+    assert "── bodhi-server ──" in lines
+    assert any(strip_ansi(line).startswith("bodhi-server/tests/test_base.py:") for line in lines)
+
+
+def test_one_test_of_one_of_them_runs_alone(make):
+    core = make(SIDE)
+    answer = core.commands.run("tests.run", ids=["bodhi-server/tests/test_base.py::test_one"])
+    assert answer.summary == "1 passed"
+    assert [id for id, result in _results(core).items() if result] == ["bodhi-server/tests/test_base.py::test_one"]
+
+
+def test_a_failure_says_its_place_in_problems(make):
+    files = dict(SIDE)
+    files["bodhi-client/tests/test_base.py"] += "\n\ndef test_bad():\n    assert 1 == 2\n"
+    core = make(files)
+    answer = core.commands.run("tests.run")
+    assert answer.summary == "1 failed, 4 passed"
+    (problem,) = core.facts.of("bodhi-client/tests/test_base.py", "diagnostic")
+    assert "test_bad" in problem.message and problem.message.endswith("1 == 2")
+    assert any(failure.startswith("bodhi-client/tests/test_base.py::test_bad: ") for failure in answer.failures)
+
+
+def test_the_failed_one_runs_again_in_its_place(make):
+    files = dict(SIDE)
+    files["bodhi-server/tests/test_base.py"] += "\n\ndef test_bad():\n    assert 1 == 2\n"
+    core = make(files)
+    core.commands.run("tests.run")
+    answer = core.commands.run("tests.run_failed")
+    assert (answer.summary, answer.exit_code) == ("1 failed", 1)
+    assert core.tests.known()["bodhi-server/tests/test_base.py::test_bad"].result == "FAIL"
+
+
+COVERED_AGAIN = "def used():\n    return 1\n\n\ndef unused():\n    return 2\n"
+
+
+def test_coverage_tells_the_lines_of_a_file_of_each_place(make):
+    pytest.importorskip("pytest_cov")
+    files = dict(SIDE)
+    files["bodhi-client/client.py"] = COVERED_AGAIN
+    files["bodhi-server/server.py"] = COVERED_AGAIN
+    files["bodhi-client/tests/test_base.py"] += "\n\ndef test_used():\n    from client import used\n    used()\n"
+    files["bodhi-server/tests/test_base.py"] += "\n\ndef test_used():\n    from server import used\n    used()\n"
+    core = make(files)
+    answer = core.commands.run("tests.run", coverage=True)
+    (client,) = core.facts.of("bodhi-client/client.py", "coverage")
+    (server,) = core.facts.of("bodhi-server/server.py", "coverage")
+    assert client.data["missed"] == [5] and server.data["missed"] == [5]
+    assert "% of the lines run" in str(answer)
+
+
+def test_a_test_file_that_is_gone_leaves_after_a_whole_run(make, tmp_path):
+    files = dict(SIDE)
+    files["bodhi-client/tests/test_gone.py"] = "def test_gone():\n    pass\n"
+    core = make(files)
+    core.commands.run("tests.run")
+    assert "bodhi-client/tests/test_gone.py::test_gone" in _results(core)
+    (tmp_path / "bodhi-client" / "tests" / "test_gone.py").unlink()
+    assert core.commands.run("tests.run").summary == "4 passed"
+    assert "bodhi-client/tests/test_gone.py::test_gone" not in _results(core)
+
+
+def test_each_place_reads_the_settings_of_its_own_project(make):
+    files = dict(SIDE)
+    files["bodhi-client/pyproject.toml"] = '[project]\nname = "bodhi-client"\n\n[tool.pytest.ini_options]\naddopts = "--strict-markers"\nmarkers = ["slow: takes a while"]\n'
+    files["bodhi-server/pyproject.toml"] = '[project]\nname = "bodhi-server"\n\n[tool.pytest.ini_options]\naddopts = "--strict-markers"\nmarkers = ["quick: runs at once"]\n'
+    files["bodhi-client/tests/test_base.py"] += "\n\nimport pytest\n\n\n@pytest.mark.slow\ndef test_slow():\n    pass\n"
+    files["bodhi-server/tests/test_base.py"] += "\n\nimport pytest\n\n\n@pytest.mark.quick\ndef test_quick():\n    pass\n"
+    core = make(files)
+    answer = core.commands.run("tests.run")
+    assert (answer.summary, answer.problem) == ("6 passed", "")
+
+
+def test_a_changed_test_file_of_a_place_is_looked_at_again(make, tmp_path):
+    core = make(SIDE)
+    Trust().trust(tmp_path)
+    core.commands.run("tests.run")
+    (tmp_path / "bodhi-server" / "tests" / "test_base.py").write_text("def test_new():\n    pass\n", encoding="utf-8")
+    core.tests._files_changed({"bodhi-server/tests/test_base.py"})
+    _until(lambda: "bodhi-server/tests/test_base.py::test_new" in _results(core))
+
+
+def test_what_is_found_is_named_from_the_opened_folder(make):
+    core = make(SIDE)
+    answer = core.commands.run("tests.find")
+    assert str(answer).startswith("4 tests found") and len(_results(core)) == 4
+
+
+def _finished():
+    from candide.plugins.meson_jobs import Finished
+
+    return Finished(0, False, 0.1, ())
+
+
+def _plan_of(argv):
+    return json.loads(pathlib.Path(argv[-1]).read_text(encoding="utf-8"))
+
+
+def test_a_project_that_one_python_takes_runs_pytest_as_it_always_did(make, monkeypatch):
+    core = make({"test_a.py": "def test_x(): pass\n", "tests/__init__.py": "", "tests/test_b.py": "def test_y(): pass\n"})
+    ran = []
+
+    def run(_key, argv, cwd, **how):
+        ran.append((argv, how))
+        return _finished()
+
+    monkeypatch.setattr(core.tests._jobs, "run", run)
+    core.commands.run("tests.run")
+    ((argv, how),) = ran
+    assert argv[0] == sys.executable and argv[1:5] == ["-m", "pytest", "-p", "candide_pytest"]
+    assert "--rootdir=." in argv and "--continue-on-collection-errors" in argv
+    assert how["title"] == "" and how["read"] is None
+    assert not any("candide_places" in each for each in argv)
+
+
+def test_a_project_that_needs_places_gives_each_one_the_arguments_it_needs(make, monkeypatch):
+    core = make(SIDE)
+    ran = []
+
+    def run(_key, argv, cwd, **how):
+        ran.append((argv, how, _plan_of(argv)))  # its folder goes when the run ends
+        return _finished()
+
+    monkeypatch.setattr(core.tests._jobs, "run", run)
+    core.commands.run("tests.run")
+    ((argv, how, plan),) = ran
+    root = core.workspace.root
+    assert argv[:2] == [sys.executable, str(pytest_tests._PLACES)]
+    assert plan["root"] == str(root) and [place["folder"] for place in plan["places"]] == ["bodhi-client", "bodhi-server"]
+    assert f"--rootdir={root}" in plan["argv"] and "--rootdir=." not in plan["argv"]
+    assert plan["places"][0]["arguments"] == []  # the other place is not below this one
+    assert how["title"] == "python -m pytest in bodhi-client and bodhi-server"
+    assert how["read"] is not None
+
+
+def test_a_place_that_holds_another_leaves_it_out(make, monkeypatch):
+    core = make({
+        "a/pytest.ini": "[pytest]\n",
+        "a/tests/__init__.py": "",
+        "a/tests/test_base.py": "def test_x(): pass\n",
+        "a/b/pyproject.toml": '[project]\nname = "b"\n',
+        "a/b/tests/__init__.py": "",
+        "a/b/tests/test_base.py": "def test_x(): pass\n",
+    })
+    ran = []
+
+    def run(_key, argv, cwd, **how):
+        ran.append(_plan_of(argv))
+        return _finished()
+
+    monkeypatch.setattr(core.tests._jobs, "run", run)
+    core.commands.run("tests.run")
+    (plan,) = ran
+    assert [place["folder"] for place in plan["places"]] == ["a", "a/b"]
+    assert plan["places"][0]["arguments"] == [f"--ignore={core.workspace.root / 'a/b'}"]
+    assert plan["places"][1]["arguments"] == []
+
+
+def test_a_place_that_cannot_start_is_named_and_the_others_forget_what_is_gone(make):
+    core = make(SIDE | {"bodhi-client/tests/test_old.py": "import nothing_like_this\n"})
+    core.commands.run("tests.run")
+    assert _results(core)["bodhi-client/tests/test_old.py"] == "ERROR"
+    root = core.workspace.root
+    (root / "bodhi-client/tests/test_old.py").write_text("def test_now(): pass\n")
+    (root / "bodhi-server/tests/conftest.py").write_text("import another_like_it\n")
+    answer = core.commands.run("tests.run")
+    assert answer.problem == "" and answer.partial == "pytest could not run in bodhi-server: ModuleNotFoundError: No module named 'another_like_it'"
+    assert answer.not_found == ("another_like_it",)
+    results = _results(core)
+    assert "bodhi-client/tests/test_old.py" not in results and results["bodhi-client/tests/test_old.py::test_now"] == "OK"
+    assert "bodhi-server/tests/test_base.py::test_one" in results  # nothing was heard of it: it is not gone
+
+
+@pytest.mark.parametrize(("paths", "folders"), [('["tests"]', 2), ('["bodhi-client", "bodhi-server"]', 0), ('["bodhi-*"]', 0)])
+def test_the_places_of_tests_that_the_project_names_count_when_they_are_there(make, paths, folders):
+    """Pytest itself leaves out those that are not, and looks everywhere."""
+    core = make(SIDE | {"pyproject.toml": f"[tool.pytest.ini_options]\ntestpaths = {paths}\n"})
+    assert len(core.tests._places(core.tests._test_files())) == folders
+
+
+def test_a_folder_with_a_place_below_runs_each_test_once(make):
+    core = make({
+        "a/pytest.ini": "[pytest]\n", "a/tests/__init__.py": "", "a/tests/test_base.py": "def test_a(): pass\n", "a/b/test_y.py": "def test_y(): pass\n",
+        "a/b/c/pytest.ini": "[pytest]\n", "a/b/c/tests/__init__.py": "", "a/b/c/tests/test_base.py": "def test_c(): pass\n",
+    })
+    assert core.commands.run("tests.run", ids=["a/b"]).summary == "2 passed"
+    assert {id for id, result in _results(core).items() if result == "OK"} == {"a/b/test_y.py::test_y", "a/b/c/tests/test_base.py::test_c"}
+
+
+def test_one_place_alone_is_told_as_the_command_a_person_reads(make, monkeypatch):
+    core = make(SIDE)
+    ran = []
+
+    def run(_key, argv, cwd, **how):
+        ran.append(how)
+        return _finished()
+
+    monkeypatch.setattr(core.tests._jobs, "run", run)
+    core.commands.run("tests.run", ids=["bodhi-client/tests/test_base.py::test_one"])
+    assert ran[0]["title"] == "cd bodhi-client && python -m pytest tests/test_base.py::test_one"
+
+
+def test_the_shown_lines_name_the_files_from_the_opened_folder(tmp_path):
+    (tmp_path / "bodhi-client" / "tests").mkdir(parents=True)
+    (tmp_path / "bodhi-client" / "tests" / "test_base.py").write_text("def test_one():\n    assert 0\n")
+    read = pytest_tests._showing_paths(tmp_path, ("bodhi-client", "bodhi-server"))
+    assert read("── bodhi-client ──") == ["── bodhi-client ──"]
+    assert read("tests/test_base.py:2: AssertionError") == ["bodhi-client/tests/test_base.py:2: AssertionError"]
+    assert read("\x1b[31mtests/test_base.py\x1b[0m:2: AssertionError") == [
+        "\x1b[31mbodhi-client/tests/test_base.py\x1b[0m:2: AssertionError"
+    ]
+    assert read("tests/nowhere.py:2: AssertionError") == ["tests/nowhere.py:2: AssertionError"]  # no such file there
+    assert read("collected 1 item") == ["collected 1 item"]
+    read("── tests ──")  # a test printed it: there is no such place
+    assert read("tests/test_base.py:2: AssertionError") == ["bodhi-client/tests/test_base.py:2: AssertionError"]
+
+
+WRITES_AND_EXITS = (
+    "import os, sys\n"
+    "open(os.environ['CANDIDE_TEST_LOG'], 'a').write(os.path.basename(os.getcwd()) + ' ' + sys.argv[1] + chr(10))\n"
+    "sys.exit(int(sys.argv[1]))\n"
+)
+
+
+def _places_script(tmp_path, places):
+    """Runs the script with a program that writes where it runs and ends as told, one (folder, code) a place; no pytest here."""
+    log = tmp_path / "log.txt"
+    for folder, _code in places:
+        (tmp_path / folder).mkdir(exist_ok=True)
+    told = [{"folder": folder, "arguments": [code], "env": {"CANDIDE_TEST_LOG": str(log)}} for folder, code in places]
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"argv": [sys.executable, "-c", WRITES_AND_EXITS], "root": str(tmp_path), "places": told}), encoding="utf-8")
+    of_windows = {**os.environ, "PYTHONIOENCODING": "cp1252"}  # what a pipe has there; Candide reads UTF-8
+    done = subprocess.run([sys.executable, str(pytest_tests._PLACES), str(plan)], capture_output=True, text=True, encoding="utf-8", env=of_windows)
+    return done, log.read_text().splitlines() if log.exists() else []
+
+
+def test_the_script_runs_each_place_in_its_own_folder_one_after_another(tmp_path):
+    done, lines = _places_script(tmp_path, [("a", "0"), ("b", "5")])
+    assert (done.returncode, lines) == (0, ["a 0", "b 5"])
+    assert done.stdout.index("── a ──") < done.stdout.index("── b ──")
+
+
+def test_the_script_runs_the_opened_folder_itself(tmp_path):
+    done, lines = _places_script(tmp_path, [("", "0")])
+    assert (done.returncode, lines) == (0, [f"{tmp_path.name} 0"])
+    assert "── . ──" in done.stdout
+
+
+def test_the_script_gives_the_code_of_the_first_place_that_failed(tmp_path):
+    done, lines = _places_script(tmp_path, [("a", "5"), ("b", "1"), ("c", "0")])
+    assert (done.returncode, lines) == (1, ["a 5", "b 1", "c 0"])
+
+
+def test_the_script_gives_five_when_no_place_had_a_test(tmp_path):
+    done, _lines = _places_script(tmp_path, [("a", "5"), ("b", "5")])
+    assert done.returncode == 5
+
+
+def test_the_script_stops_at_a_place_that_is_interrupted(tmp_path):
+    done, lines = _places_script(tmp_path, [("a", "0"), ("b", "2"), ("c", "0")])
+    assert (done.returncode, lines) == (2, ["a 0", "b 2"])

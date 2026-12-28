@@ -4,6 +4,7 @@ facts: the Tests panel, the Problems panel and the Trends tab read them."""
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import re
@@ -11,7 +12,7 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 
 from candide.core.ansi import OWN_COLOURS, strip_ansi
@@ -23,7 +24,7 @@ from candide.core.python_env import pyproject_of, read_project
 from candide.core.python_folder import python_folder
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored, project_python, vendored_folders, worktree_owner
-from candide.plugins import coverage_model
+from candide.plugins import coverage_model, pytest_places
 from candide.plugins.build_model import shown_path
 from candide.plugins.hdl_cocotb import are_tests
 from candide.plugins.hdl_project import VERILOG, VHDL, language_of
@@ -32,7 +33,7 @@ from candide.plugins.maturin import rust_modules
 from candide.plugins.pytest_model import (
     FAILURES, SOURCE, Test, counts, fact_of, file_of, from_facts, modules_not_found, problems, records, reported, without_gone,
 )
-from candide.plugins.pytest_settings import django_env, named_as_tests, python_files_option, text_of
+from candide.plugins.pytest_settings import django_env, imported_in_one_python, named_as_tests, python_files_option, text_of
 from candide.plugins.run import built_first, python_env
 
 CHANNEL = "tests"
@@ -42,6 +43,12 @@ COVERAGE_SOURCE = "pytest.coverage"
 FIND_CHANNEL = "tests.find"  # in no panel: thousands of names
 _PYTEST_SECTION = re.compile(r"^\[(?:tool:)?pytest\]", re.MULTILINE)
 _REPORTER = pathlib.Path(__file__).parent.parent / "pytest_reporter"
+_PLACES = _REPORTER / "candide_places.py"  # runs pytest in each place, in the project's Python
+_ANNOUNCED = re.compile(r"── (.+) ──")  # says which place runs now, and is that of the place "" as "."
+_PATH_AT_START = re.compile(r"(\S+?):\d")
+_COLOURS = re.compile(r"\x1b\[[0-9;]*m")
+_GOING_ON = ["--continue-on-collection-errors"]  # one broken file must not hide the others
+_PROJECT_FILES = ("pyproject.toml", "setup.py", "setup.cfg", "pytest.ini", "tox.ini")
 _USUAL_NAME = re.compile(r"(test_.*|.*_test|conftest)\.py")
 _POLL_SECONDS = 0.25
 _ENDS_SECONDS = 3.0  # a search that was cancelled
@@ -81,6 +88,7 @@ class TestRun:
     not_found: tuple[str, ...] = ()  # the modules some of the tests failed without
     elsewhere: str = ""  # when pytest has none: what runs the tests of the build
     runs: int = 0  # how many times tests that were to repeat did; 0 when they were not
+    partial: str = ""  # a place of several whose pytest did not start, while the others ran
 
     def __str__(self) -> str:
         """One line for the status bar."""
@@ -91,7 +99,8 @@ class TestRun:
         lacking = f". Not installed: {', '.join(self.not_found)}" if self.not_found else ""
         elsewhere = f". {self.elsewhere}" if self.elsewhere else ""
         runs = f", {said_of_runs(self.runs, bool(self.failures))}" if self.runs else ""
-        return f"{self.summary or 'no tests'}{covered}{runs} ({ending}){lacking}{elsewhere}"
+        partial = f". {self.partial}" if self.partial else ""
+        return f"{self.summary or 'no tests'}{covered}{runs} ({ending}){lacking}{elsewhere}{partial}"
 
 
 class PytestPlugin:
@@ -223,40 +232,115 @@ class PytestPlugin:
     ) -> TestRun:
         root = self._core.workspace.root
         python = str(project_python(root))
+        files = self._test_files()
+        places = self._places(files)
+        running = pytest_places.shared_out(places, chosen)
+        with tempfile.TemporaryDirectory(prefix="candide-tests-") as folder:
+            where = pathlib.Path(folder)
+            report = where / "report.jsonl"
+            report.touch()
+            env = _env(self._core, report)
+            if repeat > 1:
+                env["CANDIDE_PYTEST_REPEAT"] = str(repeat)
+            if running:  # one Python cannot take them all: pytest runs in each place, as one run for the one who reads
+                argv, title, covered = self._places_command(where, root, python, options, chosen, places, running, files, coverage)
+                read = _showing_paths(root, running)
+            else:
+                argv, title, covered = self._one_command(where, root, python, options, chosen, coverage)
+                read = None
+                if coverage:
+                    env["COVERAGE_FILE"] = str(where / "coverage")  # not in the project
+            started = time.time()
+            with _Following(report, self._merge) as following:
+                finished = self._jobs.run(
+                    channel, argv, root, cancellable=True, env=env, channel=channel, title=title, read=read
+                )
+            lines = self._covered(covered, started) if coverage else []
+            told = self._ended(
+                finished, following.records, chosen, python, lines, ran=channel == CHANNEL, places=places, running=tuple(running)
+            )
+            return replace(told, runs=_times_run(following.records)) if repeat > 1 and not told.problem else told
+
+    def _test_files(self) -> list[str]:
+        """The files of the project that hold its tests: not somebody else's code, and none of a simulator's."""
+        root = self._core.workspace.root
+        files = self._core.workspace.files()
+        named = named_as_tests(root)
+        not_ours = set(_of_a_simulator(root, files))
+        return [file for file in files if named(file) and not is_vendored(file) and file not in not_ours]
+
+    def _places(self, files: list[str]) -> tuple[str, ...]:
+        """Where pytest runs, when one Python cannot import the tests of the project: () when it can."""
+        everything = self._core.workspace.files()
+        if imported_in_one_python(self._core.workspace.root, everything):
+            return ()
+        return pytest_places.places(files, _packages(everything), _projects(everything))
+
+    def _one_command(
+        self, where: pathlib.Path, root: pathlib.Path, python: str, options: list[str], chosen: tuple[str, ...], coverage: bool
+    ) -> tuple[list[str], str, list[tuple[str, pathlib.Path]]]:
+        """The command that runs pytest once, from the opened folder, as it always did."""
         # --rootdir: else a test's name would depend on the tests asked for.
-        going_on = ["--continue-on-collection-errors"]  # one broken file must not hide the others
-        argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", "--color=yes", *going_on, *options]
+        argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", "--color=yes", *_GOING_ON, *options]
         argv += configured_below(root)
         argv += python_files_option(root, self._core.workspace.files())
         if not chosen:
             argv += [f"--ignore={path}" for path in (*vendored_folders(root), *_of_a_simulator(root, self._core.workspace.files()))]
-        with tempfile.TemporaryDirectory(prefix="candide-tests-") as folder:
-            report = pathlib.Path(folder) / "report.jsonl"
-            report.touch()
-            covered = pathlib.Path(folder) / "coverage.json"
-            env = _env(self._core, report)
-            if repeat > 1:
-                env["CANDIDE_PYTEST_REPEAT"] = str(repeat)
+        covered: list[tuple[str, pathlib.Path]] = []
+        if coverage:
+            report = where / "coverage.json"
+            argv += ["--cov", f"--cov-report=json:{report}", "--cov-fail-under=0"]
+            covered.append(("", report))
+        return [*argv, *chosen], "", covered
+
+    def _places_command(
+        self,
+        where: pathlib.Path,
+        root: pathlib.Path,
+        python: str,
+        options: list[str],
+        chosen: tuple[str, ...],
+        places: tuple[str, ...],
+        running: dict[str, list[str]],
+        files: list[str],
+        coverage: bool,
+    ) -> tuple[list[str], str, list[tuple[str, pathlib.Path]]]:
+        """The command that runs pytest in each place, one after another, through the script of Candide."""
+        common = [python, "-m", "pytest", "-p", "candide_pytest", f"--rootdir={root}", "--color=yes", *_GOING_ON, *options]
+        told, covered = [], []
+        for index, (place, arguments) in enumerate(running.items()):
+            own = [*arguments, *python_files_option(root / place, _in_place(place, files))]
+            own += [f"--ignore={path}" for path in self._ignored_below(root, place, places, all_of_it=not chosen)]
+            environment = {"CANDIDE_PYTEST_PLACE": place}
             if coverage:
-                argv += ["--cov", f"--cov-report=json:{covered}", "--cov-fail-under=0"]
-                env["COVERAGE_FILE"] = str(pathlib.Path(folder) / "coverage")  # not in the project
-            started = time.time()
-            with _Following(report, self._merge) as following:
-                finished = self._jobs.run(
-                    channel, [*argv, *chosen], root, cancellable=True, env=env, channel=channel
-                )
-            lines = self._covered(covered, started) if coverage else []
-            told = self._ended(finished, following.records, chosen, python, lines, ran=channel == CHANNEL)
-            return replace(told, runs=_times_run(following.records)) if repeat > 1 and not told.problem else told
+                report = where / f"coverage-{index}.json"
+                own += ["--cov", f"--cov-report=json:{report}", "--cov-fail-under=0"]
+                environment["COVERAGE_FILE"] = str(where / f"coverage-{index}")  # not in the project
+                covered.append((place, report))
+            told.append({"folder": place, "arguments": own, "env": environment})
+        plan = where / "places.json"
+        plan.write_text(json.dumps({"argv": common, "root": str(root), "places": told}), encoding="utf-8")
+        return [python, str(_PLACES), str(plan)], _title(running), covered
+
+    def _ignored_below(self, root: pathlib.Path, place: str, places: Iterable[str], all_of_it: bool) -> list[str]:
+        """What a place leaves out: the other places below it, and, when `all_of_it` runs, somebody else's code and a simulator's files."""
+        inside = _inside(place)
+        others = [*vendored_folders(root), *_of_a_simulator(root, self._core.workspace.files())] if all_of_it else []
+        paths = [*others, *(other for other in places if other != place)]
+        return sorted({str(root / path) for path in paths if inside(path)})
 
     def _modules_not_found(self, lines: Iterable[str]) -> tuple[str, ...]:
         return packages_named.modules_not_found(map(strip_ansi, lines), rust_modules(python_folder(self._core.workspace.root)))
 
-    def _covered(self, report: pathlib.Path, started: float) -> list[Fact]:
+    def _covered(self, covered: list[tuple[str, pathlib.Path]], started: float) -> list[Fact]:
+        """The lines that the places' own reports name, each one read from the folder it ran in."""
         root = self._core.workspace.root
-        lines = coverage_model.from_coverage_py(self._core.runner.read_text(report) or "")
+        told = [
+            _named_from_the_place(place, coverage_model.from_coverage_py(self._core.runner.read_text(report) or ""))
+            for place, report in covered
+        ]
         return coverage_model.coverage_facts(
-            lines, root, coverage_model.texts_unchanged_since(root, started), COVERAGE_SOURCE
+            coverage_model.together(told), root, coverage_model.texts_unchanged_since(root, started), COVERAGE_SOURCE
         )
 
     def _merge(self, news: list[dict]) -> None:
@@ -266,24 +350,31 @@ class PytestPlugin:
         self._changed()
 
     def _ended(
-        self, finished: Finished, told: list[dict], chosen: tuple[str, ...], python: str, lines: list[Fact], ran: bool
+        self, finished: Finished, told: list[dict], chosen: tuple[str, ...], python: str, lines: list[Fact], ran: bool,
+        places: tuple[str, ...] = (), running: tuple[str, ...] = (),
     ) -> TestRun:
+        """`places`: where the project's tests run when one Python cannot take them all; `running`: those that this run asked."""
         missing = _missing(finished, told)
         if missing == "pytest" and django_env(self._core.workspace.root, self._core.workspace.files()):
             missing = "pytest-django"  # which brings pytest
-        problem = _NEEDS[missing].format(python) if missing else _problem(finished, told, self._core.workspace.root)
+        ends = [record for record in told if record["kind"] == "end"]
+        # A place that could not start says nothing of the tests of the others: those are kept, and said apart.
+        silent = [] if finished.cancelled else sorted(set(running) - {record.get("place", "") for record in ends})
+        problem = _NEEDS[missing].format(python) if missing else _problem(finished, told, self._core.workspace.root, began=bool(running and ends))
         if problem:
             lacking = () if missing else _plugins_required(finished, told) or self._modules_not_found(finished.lines)  # of a conftest.py
             return TestRun(finished.exit_code, finished.cancelled, finished.seconds, "", problem=problem, missing=missing, elsewhere=self._elsewhere(), not_found=lacking)
         seen = {id for record in told for id in _ids(record)}
-        whole = not finished.cancelled and any(r["kind"] == "end" and not r["stopped"] for r in told)
+        through = set() if finished.cancelled else {record.get("place", "") for record in ends if not record["stopped"]}
+        whole = bool(through) and through >= set(running)
         before = self.known()
         if not ran:  # a file that does not load just now keeps its tests and their results
             broken = {record["id"] for record in told if record["kind"] == "broken"}
             seen |= {id for id in before if file_of(id) in broken}
-        if whole:
+        if through:
             with self._lock:
-                self._tests = without_gone(self._tests, seen, chosen)
+                not_asked = set() if whole else {id for id in self._tests if pytest_places.place_of(places, file_of(id)) not in through}
+                self._tests = without_gone(self._tests, seen | not_asked, chosen)
             self._changed()
         known = self.known()
         changed = seen | (before.keys() - known.keys())
@@ -300,11 +391,14 @@ class PytestPlugin:
             )
         shown = results if ran else [test for id, test in known.items() if id in seen]
         failed = [test for test in results if test.bad]
+        said = [line for place in silent for line in _said_in(place, running, finished.lines)]
         summary = counts(shown) if ran else f"{len(shown)} test{'s' if len(shown) != 1 else ''} found"
         return TestRun(
             finished.exit_code, finished.cancelled, finished.seconds, summary, tuple(map(_told, failed[:_TOLD])),
-            coverage=coverage_model.total(lines), not_found=modules_not_found(failed, rust_modules(python_folder(self._core.workspace.root))),
-            elsewhere="" if shown else self._elsewhere(),
+            coverage=coverage_model.total(lines), not_found=tuple(dict.fromkeys((
+                *modules_not_found(failed, rust_modules(python_folder(self._core.workspace.root))), *self._modules_not_found(said),
+            ))),
+            elsewhere="" if shown else self._elsewhere(), partial=_places_problem(silent, running, finished.lines),
         )
 
     def _elsewhere(self) -> str:
@@ -325,6 +419,97 @@ class PytestPlugin:
     def _changed(self) -> None:
         for callback in list(self._observers):
             callback()
+
+
+def _packages(files: Iterable[str]) -> set[str]:
+    """The folders that an `__init__.py` makes a package: pytest imports what is in them by its name."""
+    return {file.removesuffix("/__init__.py") for file in files if file.endswith("/__init__.py")}
+
+
+def _projects(files: Iterable[str]) -> set[str]:
+    """The folders that say how a project is made or tested; "" is the opened folder."""
+    return {file.rpartition("/")[0] for file in files if file.rpartition("/")[2] in _PROJECT_FILES}
+
+
+def _in_place(place: str, files: Iterable[str]) -> list[str]:
+    """The files of `files` that are in `place`, named from it."""
+    return list(files) if not place else [file[len(place) + 1 :] for file in files if file.startswith(f"{place}/")]
+
+
+def _inside(place: str) -> Callable[[str], bool]:
+    """Whether a path of the project is in `place`; every one of them is in the opened folder."""
+    return lambda path: not place or path == place or path.startswith(f"{place}/")
+
+
+def _named(names: Iterable[str]) -> str:
+    """The names in a sentence: "a, b and c"."""
+    names = list(names)
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _title(running: dict[str, list[str]]) -> str:
+    """The command as a person reads it: where it runs, or in which places."""
+    if len(running) == 1:
+        place, arguments = next(iter(running.items()))
+        command = f"cd {place} && python -m pytest" if place else "python -m pytest"
+        return f"{command} {' '.join(arguments)}" if arguments else command
+    return f"python -m pytest in {_named(name or '.' for name in running)}"
+
+
+def _announced(line: str, places: Collection[str]) -> str | None:
+    """The place that the script says runs now; a test may print a line that looks the same."""
+    found = _ANNOUNCED.fullmatch(strip_ansi(line).strip())
+    place = "" if found is None or found[1] == "." else found[1]
+    return place if found is not None and place in places else None
+
+
+def _showing_paths(root: pathlib.Path, places: Collection[str]) -> Callable[[str], list[str]]:
+    """What to show of a line: the files that the pytest of a place names as the opened folder does, so that a click opens them."""
+    running = ""
+    there: dict[tuple[str, str], bool] = {}
+
+    def read(line: str) -> list[str]:
+        nonlocal running
+        text = strip_ansi(line)
+        if (announced := _announced(line, places)) is not None:
+            running = announced
+            return [line]
+        path = _named_at_start(text)
+        if not running or not path or not _there(root, running, path, there):
+            return [line]
+        at = _text_start(line)  # after the colour codes: the look is kept
+        return [f"{line[:at]}{running}/{line[at:]}"]
+
+    return read
+
+
+def _named_at_start(text: str) -> str:
+    """The path a line begins with, as pytest prints `tests/test_x.py:12: ...`; "" when it begins with another word."""
+    match = _PATH_AT_START.match(text)
+    return match[1] if match is not None else ""
+
+
+def _there(root: pathlib.Path, place: str, path: str, known: dict[tuple[str, str], bool]) -> bool:
+    """Whether `path` is a file of the project, in that place."""
+    key = (place, path)
+    if key not in known:
+        known[key] = (root / place / path).is_file()
+    return known[key]
+
+
+def _text_start(line: str) -> int:
+    """Where the words of a line begin, after the colour codes that begin it."""
+    at = 0
+    while (found := _COLOURS.match(line, at)) is not None:
+        at = found.end()
+    return at
+
+
+def _named_from_the_place(place: str, lines: coverage_model.Lines) -> coverage_model.Lines:
+    """Coverage names its files from the folder pytest ran in: here they come from the opened folder."""
+    if not place:
+        return lines
+    return {(name if os.path.isabs(name) else f"{place}/{name}".replace(os.sep, "/")): value for name, value in lines.items()}
 
 
 def _times_run(told: list[dict]) -> int:
@@ -444,16 +629,41 @@ def _is_too_old(lines: Iterable[str]) -> bool:
     return any(f"_pytest{sep}assertion{sep}" in line for line in lines for sep in "/\\") and any(_OTHER_AST.search(line) for line in lines)
 
 
-def _problem(finished: Finished, told: list[dict], root: pathlib.Path) -> str:
+def _problem(finished: Finished, told: list[dict], root: pathlib.Path, began: bool = False) -> str:
+    """`began`: one of several places got as far as running."""
     if finished.cancelled:
         return ""
     if stopped := _stopped_by(finished.lines, root):
         return f"pytest could not run: {stopped}"
-    if finished.exit_code in _FAILED_START or not told:
-        said = [strip_ansi(line).removeprefix("E  ") for line in finished.lines if line.strip()]
-        errors = [line for line in said if "error:" in line.lower()]
-        return f"pytest could not run: {(errors or said or ['it said nothing'])[-1].strip()}"
+    if (finished.exit_code in _FAILED_START and not began) or not told:
+        return f"pytest could not run: {_failed_to_run(finished.lines)}"
     return ""
+
+
+def _failed_to_run(lines: Iterable[str]) -> str:
+    """What pytest said when it did not run: the last line about an error, else its last line."""
+    said = [strip_ansi(line).removeprefix("E  ") for line in lines if line.strip()]
+    errors = [line for line in said if "error:" in line.lower()]
+    return (errors or said or ["it said nothing"])[-1].strip()
+
+
+def _places_problem(silent: list[str], places: Collection[str], lines: Iterable[str]) -> str:
+    """The places whose pytest did not start while the others ran, with what the first one said."""
+    if not silent:
+        return ""
+    others = f" and {len(silent) - 1} more" if len(silent) > 1 else ""
+    return f"pytest could not run in {silent[0] or 'the opened folder'}{others}: {_failed_to_run(_said_in(silent[0], places, lines))}"
+
+
+def _said_in(place: str, places: Collection[str], lines: Iterable[str]) -> list[str]:
+    """What the pytest of one place printed, `places` having run one after another."""
+    said, there = [], False
+    for line in lines:
+        if (announced := _announced(line, places)) is not None:
+            there = announced == place
+        elif there:
+            said.append(line)
+    return said
 
 
 def _stopped_by(lines: Iterable[str], root: pathlib.Path) -> str:
