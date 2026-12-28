@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable
 from candide.core.python_env import PythonProject
 from candide.core.python_packages import asked_by
 from candide.plugins.hdl_project import (
-    FILE, PYTHON, Project, ReadText, classes_of, describes_hardware, in_language, is_source, simulates,
+    FILE, PYTHON, Project, ReadText, classes_of, describes_hardware, in_language, is_source, simulates, time_in_units,
 )
 
 HELPER = pathlib.Path(__file__).parent.parent / "hdl_helper" / "candide_hdl.py"
@@ -22,7 +22,6 @@ PLATFORM = "board:Platform"  # ...and what fpga.toml calls it
 _BOARDS = pathlib.Path(__file__).parent.parent / "templates" / "fpga_board"
 _PROCESSOR = re.compile(r"\bSoC(?:Core|Mini)\b")
 _MOST_MODULES = 20  # of a design whose top module is not found
-_FEMTOSECONDS = {"fs": 1, "ps": 10**3, "ns": 10**6, "us": 10**9, "ms": 10**12, "s": 10**15}
 
 
 def library_of(root: pathlib.Path, project: PythonProject | None) -> str:
@@ -42,7 +41,7 @@ def board_text(library: str, board: str, chip: str) -> str:
 
 
 def simulate_step(root: pathlib.Path, sources: list[str], bench: str, waves: str, stop: str, program: Callable[[str], str]) -> tuple[str, ...]:
-    until = ("--stop", str(_femtoseconds(stop))) if stop else ()
+    until = ("--stop", str(time_in_units(stop, "fs"))) if stop else ()
     return (*_helper(root, sources, program), "simulate", *until, bench, waves)
 
 
@@ -56,11 +55,6 @@ def design_step(
 
 def _helper(root: pathlib.Path, sources: list[str], program: Callable[[str], str]) -> tuple[str, ...]:
     return (program(PROGRAM), "-u", str(HELPER), *(part for folder in import_folders(root, sources) for part in ("--path", folder)))
-
-
-def _femtoseconds(time: str) -> int:
-    number, unit = re.fullmatch(r"(\d+) ?(\w+)", time).groups()
-    return int(number) * _FEMTOSECONDS[unit]
 
 
 def makes_a_processor(texts: Iterable[str]) -> bool:

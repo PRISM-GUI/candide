@@ -64,6 +64,13 @@ def test_the_ports_declared_below_the_header_are_read_too():
     assert old.ports == (Port("clk", "in", ""), Port("reset", "in", ""), Port("d", "in", "[N-1:0]"), Port("q", "out", "[N-1:0]"))
 
 
+def test_a_file_that_has_no_endmodule_yet_is_read_to_its_last_line():
+    text = "module counter (clk, d);\n  parameter N = 4;\n  input clk;\n  output [N-1:0] d;"
+    header = header_of("counter.v", text, "counter")
+    assert header.values == (("N", "", "4"),)
+    assert header.ports == (Port("clk", "in", ""), Port("d", "out", "[N-1:0]"))
+
+
 def test_the_ports_of_an_entity():
     counter = header_of("a.vhd", COUNTER, "counter")
     assert counter.values == (("WIDTH", "positive", "4"), ("FAST", "boolean", "false"))

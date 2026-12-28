@@ -26,6 +26,7 @@ MOST_FILES = 5_000
 VHDL_RULES = ("--std=08", "-fsynopsys", "-frelaxed")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TIME = re.compile(r"(\d{1,12}) ?(fs|ps|ns|us|ms|s)")
+_UNITS = {"fs": -15, "ps": -12, "ns": -9, "us": -6, "ms": -3, "s": 0}  # of a time of fpga.toml: its exponent in seconds
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 _PLATFORM = re.compile(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*")
 _KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str, "platform": str, "proof_steps": int, "libraries": dict}
@@ -169,6 +170,13 @@ def is_header(path: str) -> bool:
 def include_arguments(files: Iterable[str]) -> list[str]:
     """The folders of `files`, once each, for a program that looks there for what they include."""
     return [f"-I{place}" for place in dict.fromkeys(path.rpartition("/")[0] or "." for path in files)]
+
+
+def time_in_units(time: str, unit: str) -> int:
+    """How many `unit` is a time of fpga.toml, "1 ms"; the fraction of one is left out."""
+    number, said = re.fullmatch(r"(\d+) ?(\w+)", time).groups()
+    apart = _UNITS[said] - _UNITS[unit]
+    return int(number) * 10**apart if apart >= 0 else int(number) // 10**-apart
 
 
 def in_language(paths: Iterable[str], language: str) -> list[str]:

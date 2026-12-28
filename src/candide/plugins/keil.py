@@ -61,10 +61,10 @@ class KeilProject:
 
 
 class _Files(NamedTuple):
-    """The sources GCC builds, the libraries that ARM's linker needs, and whether one of the sources is C++."""
+    """The sources GCC builds, a note for each library that ARM's linker needs, and whether one of the sources is C++."""
 
     sources: list[str]
-    libraries: list[str]
+    notes: list[str]
     cpp: bool
 
 
@@ -86,7 +86,7 @@ def read_keil_project(text: str, find: Callable[[str], str | None]) -> KeilProje
     declared = _files(target, places)
     includes = _includes(target, places)
     rte = [found for one in _rte_files(root) if (found := places.file(one, noted=False)) is not None]
-    notes += [*declared.libraries, *_packages(root), *places.notes()]
+    notes += [*declared.notes, *_packages(root), *places.notes()]
     return KeilProject(
         name=_text_of(target, ".//TargetCommonOption/OutputName") or _text_of(target, "TargetName"),
         device=device,
@@ -229,19 +229,19 @@ def _options_of_arms_compiler(target: Element) -> list[str]:
 
 
 def _files(target: Element, places: _Places) -> _Files:
-    """The sources GCC builds, the names of the libraries that ARM's linker needs, and whether a source is C++."""
+    """The sources GCC builds, a note for each library that ARM's linker needs, and whether a source is C++."""
     sources: list[str] = []
-    libraries: list[str] = []
+    notes: list[str] = []
     cpp = False
     for name, kind, said in _declared_files(target):
         if kind == _LIBRARY:
-            libraries.append(f"The library {name} was made for ARM's linker: it is left out")
+            notes.append(f"The library {name} was made for ARM's linker: it is left out")
         elif kind in _SOURCES:
             cpp = cpp or kind == _CPP_SOURCE
             found = places.file(said)
             if found is not None:
                 sources.append(found)
-    return _Files(sources, libraries, cpp)
+    return _Files(sources, notes, cpp)
 
 
 def _declared_files(target: Element) -> Iterator[tuple[str, str, str]]:

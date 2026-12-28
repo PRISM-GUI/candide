@@ -179,13 +179,7 @@ class HttpPlugin:
 
     def _text_in(self, folder: str, name: str) -> str | None:
         """What that file of that folder holds, or None: it is not there, it is not the project's, or it cannot be read."""
-        root, path = self._core.workspace.root, _joined(folder, name)
-        if not files.is_own_file(root, path):
-            return None
-        try:
-            return files.read_regular(root / path, _MOST_FILE, allow_symlink=False).decode("utf-8", errors="replace")
-        except OSError:
-            return None
+        return files.read_own_text(self._core.workspace.root, _joined(folder, name), _MOST_FILE)
 
     def _body_file(self, path: str, request: http_file.Request) -> bytes:
         """The bytes of the file the body names: it is relative to the `.http` file, and must be one of the project's."""

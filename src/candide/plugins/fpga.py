@@ -16,7 +16,7 @@ from itertools import chain
 
 from candide.core import fpga_tools
 from candide.core.board import Board as ProjectsBoard
-from candide.core.files import is_own_file, read_regular, write_atomic
+from candide.core.files import is_own_file, read_own_text, write_atomic
 from candide.core.programs import find
 from candide.core.project_changes import is_ours
 from candide.core.python_env import read_project as read_python_project
@@ -177,12 +177,7 @@ def _headers(core) -> dict[str, str]:
 
 def _own_source(root: pathlib.Path, path: str) -> str:
     """"" for one reached through a link, which could lead out of the project, and for one too large to be written by hand."""
-    if not is_own_file(root, path):
-        return ""
-    try:
-        return read_regular(root / path, _MOST_SOURCE_BYTES, allow_symlink=False).decode("utf-8", errors="replace")
-    except OSError:
-        return ""
+    return read_own_text(root, path, _MOST_SOURCE_BYTES) or ""
 
 
 def _converter_checks(core) -> list[Check]:

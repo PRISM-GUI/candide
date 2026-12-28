@@ -4,7 +4,6 @@ Migen. Each step is a command line, run from the project's folder."""
 from __future__ import annotations
 
 import pathlib
-import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from itertools import chain
@@ -13,11 +12,10 @@ from candide.plugins import hdl_cocotb
 from candide.plugins.hdl_bench import Conversion, prepared
 from candide.plugins.hdl_libraries import Libraries
 from candide.plugins.hdl_mixed import Step, entities_of
-from candide.plugins.hdl_project import PYTHON, STOP, VERILOG, VHDL, VHDL_RULES, Bench, ProjectError, ReadText, include_arguments, in_language
+from candide.plugins.hdl_project import PYTHON, STOP, VERILOG, VHDL, VHDL_RULES, Bench, ProjectError, ReadText, include_arguments, in_language, time_in_units
 from candide.plugins.hdl_python import PROGRAM, import_folders, simulate_step
 
 FOLDER = "build/sim"
-_PICOSECONDS = {"fs": 0, "ps": 1, "ns": 10**3, "us": 10**6, "ms": 10**9, "s": 10**12}
 
 
 @dataclass(frozen=True)
@@ -110,8 +108,7 @@ def _by_icarus(bench: Bench, files: list[str], stop: str, program, folder: str, 
 def _waves_module(bench: str, waves: str, stop: str) -> str:
     """Beside the test bench, so that it need not say where its waves go. Compiled first: after a file that lacks its last
     `endmodule`, the error would be said to be here. So it leaves no directive to the next files."""
-    number, unit = re.fullmatch(r"(\d+) ?(\w+)", stop).groups()
-    picoseconds = max(int(number) * _PICOSECONDS[unit], 1)
+    picoseconds = max(time_in_units(stop, "ps"), 1)
     return f"""`timescale 1ps / 1ps
 module candide_waves;
   initial begin

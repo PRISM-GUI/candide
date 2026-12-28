@@ -80,7 +80,7 @@ def _module(code: str, name: str) -> Header:
         return Header(name, (), values)
     close = closing(code, opening.end())
     said = _split(code[opening.end() : close], ",")
-    body = code[close:end]
+    body = code[close : end if end >= 0 else len(code)]
     values = values or tuple((each[1], "", each[2].strip()) for line in re.findall(r"^\s*parameter\b([^;]*);", body, re.MULTILINE) for each in _PARAMETER.finditer(line))
     if not any(_DIRECTION.match(each) for each in said):  # the ports are declared below, as Verilog did before 2001
         said = [each for line in re.findall(r"^\s*((?:input|output|inout)\b[^;]*);", body, re.MULTILINE) for each in _split(line, ",")] or said

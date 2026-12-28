@@ -9,7 +9,7 @@ import posixpath
 from collections.abc import Collection
 
 from candide.core.core import Core
-from candide.core.files import is_own_file, read_regular
+from candide.core.files import read_own_text
 from candide.core.workspace import is_vendored, names_a_project_file
 from candide.plugins.cube_projects import files_there, write_all, written
 from candide.plugins.keil import KeilError, read_keil_project
@@ -171,12 +171,7 @@ class KeilProjects:
 
     def _text(self, path: str) -> str | None:
         """The text of a file of the project, or None when it is not one that Candide reads."""
-        if not names_a_project_file(path) or not is_own_file(self._root, path):
-            return None
-        try:
-            return read_regular(self._root / path, _MOST_BYTES, allow_symlink=False).decode("utf-8", errors="replace")
-        except OSError:
-            return None
+        return read_own_text(self._root, path, _MOST_BYTES) if names_a_project_file(path) else None
 
 
 def activate(core: Core) -> None:

@@ -154,6 +154,17 @@ def project_text(root: pathlib.Path, texts: dict[str, str], path: str) -> str | 
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def read_own_text(root: pathlib.Path, path: str, max_bytes: int) -> str | None:
+    """The text of a file of the project, or None: one reached through a link may lead out of it, and one that cannot be
+    read is not known."""
+    if not is_own_file(root, path):
+        return None
+    try:
+        return read_regular(root / path, max_bytes, allow_symlink=False).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+
+
 def set_aside(path: pathlib.Path) -> None:
     """Before writing over a file that could not be read: what is in it may still matter to the user."""
     if path.exists():

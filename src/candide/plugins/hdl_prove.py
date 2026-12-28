@@ -16,7 +16,8 @@ from dataclasses import dataclass, field, replace
 
 from candide.plugins.hdl_bench import set_aside
 from candide.plugins.hdl_libraries import Libraries
-from candide.plugins.hdl_project import VERILOG, VHDL, VHDL_RULES, Bench, ProjectError, ReadText, language_of, modules_with_ports, module_at, without_comments
+from candide.plugins.hdl_mixed import to_verilog
+from candide.plugins.hdl_project import VERILOG, VHDL, Bench, ProjectError, ReadText, language_of, modules_with_ports, module_at, without_comments
 from candide.plugins.hdl_simulation import FOLDER
 from candide.plugins.meson_jobs import Finished
 
@@ -246,7 +247,7 @@ class Prover:
         runs, places, own = [], {}, None
         if proof.language == VHDL:
             made = f"{folder}/design.v"
-            runs.append(self._run((self._program("ghdl"), "synth", *VHDL_RULES, "-fpsl", f"--workdir={folder}", "--out=verilog", f"-o={made}", *libraries.arguments(files, proof.unit), "-e", proof.unit), self._root))
+            runs.append(self._run(to_verilog(self._program("ghdl"), proof.unit, tuple(files), libraries, folder, made, "-fpsl"), self._root))
             if runs[-1].cancelled or runs[-1].exit_code != 0:
                 return self._proved(runs, list(runs[-1].lines), (), folder, self._root)
             text, places = as_claims((self._root / made).read_text(encoding="utf-8"))
