@@ -17,7 +17,7 @@ from candide.plugins.pytest_tests import FIND_CHANNEL
 from candide.plugins.run import RUN_CHANNEL
 from candide.ui import hints, panel_icons
 from candide.ui.clipboard import copy_text
-from candide.ui.console import History, code_lines, output_lines
+from candide.ui.console import code_lines, output_lines
 from candide.ui.console_log import ConsoleLog
 from candide.ui.context_menus import selected_text
 
@@ -32,7 +32,6 @@ class ConsoleSide:
     def __init__(self, window):
         self.w = window
         self._kernel = None
-        self._history = History()
         # Its own worker: a slow cell must not hold up the palette's commands.
         self._runner = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-console")
         self._run_cwd: pathlib.Path | None = None
@@ -44,7 +43,7 @@ class ConsoleSide:
         self.run_log = self.log_for(window.run_lines, self.run_bases, window.run_output_menu)
         self.kernel_log = self.log_for(window.console_lines, self._kernel_bases, window.console_menu)
         window.console_input.on_submit(self.submit)
-        window.console_input.on_key(self.key)
+        window.console_input.keep_history()
         panels = window.core.panels
         panels.add("console", "Console", lambda vb: window._scripts.build_console(vb), area="bottom", icon=panel_icons.CONSOLE)
         panels.add(SCRIPTING, "Candide Console", self._build_console, area="bottom", icon=panel_icons.SCRIPTING)
@@ -156,7 +155,6 @@ class ConsoleSide:
     def submit(self, code: str) -> None:
         if not code.strip():
             return
-        self._history.add(code)
         self.w.console_input.value = ""
         self.kernel_log.reset_colour()
         self.kernel_log.write_rows(code_lines(code))
@@ -178,15 +176,6 @@ class ConsoleSide:
         except Exception as error:
             _LOGGER.exception("the console failed")
             self.kernel_log.write([f"console error: {error}"], tone="error")
-
-    def key(self, key: str) -> bool:
-        if key == "Up":
-            self.w.console_input.value = self._history.older(self.w.console_input.value)
-        elif key == "Down":
-            self.w.console_input.value = self._history.newer()
-        else:
-            return False
-        return True
 
     def close(self) -> None:
         if self._kernel is not None:

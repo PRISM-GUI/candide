@@ -851,6 +851,19 @@ def _paused_prog(window, app):
     app.wait_until(lambda: window._documents["prog.py"].paused_line() is not None, 5)
 
 
+def _in_the_debug_console(app, window, *lines):
+    """The keyboard in the console's line, and `lines` entered."""
+
+    def there():
+        window._reveal_panel("debug_console")
+        window.debug_console_input.focus()
+
+    _on_logic_thread(app, window, there)
+    for line in lines:
+        app.type_text(line)
+        app.press_keys("Enter")
+
+
 def _on_logic_thread(app, window, ask):
     answers = []
     window._post(lambda: answers.append(ask()))
@@ -1065,15 +1078,14 @@ def test_up_and_down_recall_the_console_history(prog_project):
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            window._debug._console_submit("x")
-            window._debug._console_submit("point")
+            _in_the_debug_console(app, window, "x", "point")
             app.wait_until(lambda: len(window.debug_console_lines.text.splitlines()) == 4, 10)
 
-            window._debug._console_key("Up")
+            app.press_keys("Up")
             assert window.debug_console_input.value == "point"
-            window._debug._console_key("Up")
+            app.press_keys("Up")
             assert window.debug_console_input.value == "x"
-            window._debug._console_key("Down")
+            app.press_keys("Down")
             assert window.debug_console_input.value == "point"
     finally:
         window.close()
@@ -1366,12 +1378,12 @@ def test_down_after_up_brings_back_the_line_being_typed(prog_project):
     try:
         with prism.headless(window, timeout=20) as app:
             _paused_prog(window, app)
-            window._debug._console_submit("x")
-            window.debug_console_input.value = "dra"
+            _in_the_debug_console(app, window, "x")
+            app.type_text("dra")
 
-            window._debug._console_key("Up")
+            app.press_keys("Up")
             assert window.debug_console_input.value == "x"
-            window._debug._console_key("Down")
+            app.press_keys("Down")
 
             assert window.debug_console_input.value == "dra"
     finally:

@@ -18,7 +18,6 @@ from candide.plugins.run import language_of_build
 from candide.ui import hints, menus, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.context_menus import selected_text
-from candide.ui.console import History
 from candide.ui.crashes_window import show_crashes
 from candide.ui.debug_panel import open_thread
 from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception, with_note
@@ -83,7 +82,6 @@ class DebugSide:
         self.console_log = window._consoles.log_for(
             window.debug_console_lines, window._consoles.run_bases, window.debug_console_menu
         )
-        self._history = History()
         self._marked = None  # the call stack tree node the user or the stop selected
         self._breakpoint_at: tuple[str, int, str] | None = None  # what the breakpoint prompt sets
         self._value_at: tuple[str, tuple[int, str], str, tuple] | None = None  # what the value prompt changes: the expression, its row, the value it had, and when
@@ -113,7 +111,7 @@ class DebugSide:
         window.breakpoint_text.on_submit(self._breakpoint_submitted)
         window.value_text.on_submit(self._value_submitted)
         window.debug_console_input.on_submit(self._console_submit)
-        window.debug_console_input.on_key(self._console_key)
+        window.debug_console_input.keep_history()
         window.watch_input.on_submit(self._watch_submit)
         window.watches_menu.on_choice(self._watches_chosen)
         window.watches_menu.on_open(lambda: self._value_menu(self._chosen_watch(), ["Add watch", "Remove watch", "Remove all watches"]))
@@ -679,7 +677,6 @@ class DebugSide:
         expression = text.strip()
         if not expression:
             return
-        self._history.add(expression)
         self.w.debug_console_input.value = ""
         self.console_log.write([f"> {expression}"], tone="muted")
         if self.w.core.debugger.state.status != "paused":
@@ -695,17 +692,6 @@ class DebugSide:
         self.console_log.write_rows(rows)
         if error is None:
             self._values_changed()
-
-    def _console_key(self, key: str) -> bool:
-        if key == "Up":
-            self.w.debug_console_input.value = self._history.older(
-                self.w.debug_console_input.value
-            )
-        elif key == "Down":
-            self.w.debug_console_input.value = self._history.newer()
-        else:
-            return False
-        return True
 
     def _watch_submit(self, text: str) -> None:
         if text.strip():

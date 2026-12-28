@@ -1858,10 +1858,6 @@ def _console_run(app, window, code):
     _ask_on_logic_thread(app, window, lambda: window._consoles.submit(code))
 
 
-def _console_key(app, window, key):
-    _ask_on_logic_thread(app, window, lambda: window._consoles.key(key))
-
-
 def test_the_console_runs_a_line_and_shows_its_value_and_output(tmp_path):
     window = _window_with_files(tmp_path, ["a.py"])
     try:
@@ -1884,14 +1880,16 @@ def test_the_console_shows_an_error_and_up_recalls_the_line(tmp_path):
     window = _window_with_files(tmp_path, ["a.py"])
     try:
         with prism.headless(window, timeout=30) as app:
-            _console_run(app, window, "1 / 0")
+            _ask_on_logic_thread(app, window, window._consoles.show_scripting)
+            app.type_text("1 / 0")
+            app.press_keys("Enter")
             app.wait_until(
                 lambda: "ZeroDivisionError" in window.console_lines.text,
                 20,
             )
-            _console_key(app, window, "Up")
+            app.press_keys("Up")
             assert window.console_input.value == "1 / 0"
-            _console_key(app, window, "Down")
+            app.press_keys("Down")
             assert window.console_input.value == ""
     finally:
         window.close()
