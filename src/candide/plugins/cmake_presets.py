@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import pathlib
+import posixpath
 from dataclasses import dataclass
 
 from candide.core.files import is_own_file, read_json
@@ -37,12 +38,13 @@ def read_presets(root: pathlib.Path) -> list[Preset]:
     return found
 
 
-def with_own_toolchain(root: pathlib.Path) -> str:
+def with_own_toolchain(root: pathlib.Path, project: pathlib.Path | None = None) -> str:
     """The first configure preset that builds with a toolchain file of the project: without it, CMake would take the compiler of this computer
-    for code that is made for a board. "" for none; one that not every computer can use is passed over."""
+    for code that is made for a board. "" for none; one that not every computer can use is passed over. `project`: the
+    opened folder, when the presets are those of one below it, whose file may be beside it."""
     presets = _said(root)["configure"]
     fit = (name for name, preset in presets.items() if not preset.get("hidden") and not _has_condition(presets, name))
-    return next((name for name in fit if (file := _toolchain(presets, name)) and _is_in(root, file)), "")
+    return next((name for name in fit if (file := _toolchain(presets, name)) and _is_in(root, project or root, file)), "")
 
 
 def _has_condition(presets: dict[str, dict], name: str) -> bool:
@@ -60,9 +62,10 @@ def _toolchain(presets: dict[str, dict], name: str) -> str:
     return ""
 
 
-def _is_in(root: pathlib.Path, file: str) -> bool:
-    path = file.replace("${sourceDir}", ".").replace("\\", "/").removeprefix("./")
-    return "$" not in path and names_a_project_file(path) and is_own_file(root, path) and (root / path).is_file()
+def _is_in(root: pathlib.Path, project: pathlib.Path, file: str) -> bool:
+    path = file.replace("${sourceDir}", ".").replace("\\", "/")
+    path = posixpath.normpath(posixpath.join(root.relative_to(project).as_posix(), path))
+    return "$" not in path and names_a_project_file(path) and is_own_file(project, path) and (project / path).is_file()
 
 
 def _said(root: pathlib.Path) -> dict[str, dict[str, dict]]:

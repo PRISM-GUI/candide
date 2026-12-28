@@ -56,6 +56,17 @@ def _asking(folder, *presets):
     return with_own_toolchain(folder)
 
 
+def test_the_toolchain_of_a_project_below_may_be_beside_it(tmp_path):
+    below = tmp_path / "projects/uart"
+    below.mkdir(parents=True)
+    said = {"name": "BluePill", "toolchainFile": "${sourceDir}/../../arm.cmake"}
+    (tmp_path / "arm.cmake").touch()
+    _asking(below, said)
+    assert with_own_toolchain(below, tmp_path) == "BluePill"
+    assert with_own_toolchain(below) == ""
+    assert with_own_toolchain(below, tmp_path / "projects") == ""
+
+
 def test_the_preset_to_begin_with_brings_the_project_s_own_toolchain(tmp_path):
     """As STM32CubeMX writes them: without it the code for the board was compiled for this computer."""
     hidden = {"name": "default", "hidden": True, "toolchainFile": "${sourceDir}/cmake/arm.cmake"}

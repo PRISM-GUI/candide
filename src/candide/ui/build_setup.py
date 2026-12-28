@@ -33,6 +33,7 @@ class SetupForm:
         self._source = ""  # the folder to set up, "" for the only one
         self._after: Callable[[], object] | None = None  # what waits for the folder of the open form
         self._rows: dict[str, tuple] = {}  # a machine file: its name, and the button that takes it out again
+        self._waits = self._saw_folders = False  # whether it was submitted while the project was read; and with the choice of the folder in sight
         self._shown = 0  # how many times: an answer asked for an earlier one is dropped
         window.setup_by_meson.value = side.system != "cmake"
         window.setup_cross_title.value = "Toolchain file" if side.system == "cmake" else "Machine it builds for (cross files)"
@@ -96,6 +97,7 @@ class SetupForm:
     def show(self, then: Callable[[], object] | None = None) -> None:
         w = self.w
         self._after = then
+        self._waits = False
         self._shown += 1
         w.setup_buildtype.value = BUILDTYPES[0]
         self._source = ""
@@ -128,6 +130,10 @@ class SetupForm:
                 _LOGGER.warning("cannot read what the project offers", exc_info=True)
                 self.w.setup_said.value = ""
 
+            waited, self._waits = self._waits, False
+            if waited and self.w.setup_popup.open and (self._saw_folders or not self.w.setup_has_sources.value):
+                self.submit()  # else the choice of the folder has just come up
+
         future.add_done_callback(lambda _done: self.w._post(arrived))
 
     def _offer(self, choices: SetupChoices) -> None:
@@ -135,6 +141,9 @@ class SetupForm:
         self._offer_sources(choices.sources)
         w.setup_add_native.options = [*choices.native_files, _ANOTHER]
         w.setup_add_cross.options = [*choices.cross_files, _ANOTHER]
+        if choices.cross and not w.setup_cross.to_list():
+            w.setup_cross.push(choices.cross)
+            self._files_changed()
         w.setup_has_presets.value = bool(choices.presets)
         w.setup_preset.options = [_NO_PRESET, *choices.presets]
         w.setup_preset.value = choices.preset or _NO_PRESET
@@ -217,6 +226,9 @@ class SetupForm:
 
     def submit(self) -> None:
         w = self.w
+        if w.setup_said.value == _READING:
+            self._waits, self._saw_folders = True, w.setup_has_sources.value
+            return
         w.setup_popup.open = False
         command, asked = self._asked()
         made = w._run_command(command, worker=w.core.builder, **asked)

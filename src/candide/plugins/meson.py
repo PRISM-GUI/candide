@@ -17,7 +17,7 @@ from candide.plugins.build_plugin import result_of
 from candide.plugins.build_model import BuildModel, ReadText, json_list, json_of, python_paths
 from candide.plugins.set_up_plugin import SetUpPlugin
 from candide.plugins.configure_messages import with_the_log
-from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, machine_files, meson_options, options_given
+from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, cross_to_begin_with, machine_files, meson_options, options_given
 from candide.plugins.meson_model import files_of_tests, python_of, read_model
 from candide.plugins.meson_wraps import (
     Wrap,
@@ -273,13 +273,14 @@ class MesonPlugin(SetUpPlugin):
             return SetupChoices()
         source = chosen(sources, source or sources[0])
         native, cross = machine_files(self._core.workspace.files(), self._own_text)
-        if not Trust().trusts(self._core.workspace.root):
-            return SetupChoices((), native, cross, sources=sources)
         file = named_in(source, "meson.build")
+        first = cross_to_begin_with(self._own_text(file) or "", cross)
+        if not Trust().trusts(self._core.workspace.root):
+            return SetupChoices((), native, cross, sources=sources, cross=first)
         argv = [*meson_program(), "introspect", "--buildoptions", file]
         said = self._jobs.run("choices", argv, self._core.workspace.root, cancellable=False, channel=WRAPS_CHANNEL)
         options = meson_options(next((line for line in said.lines if line.startswith("[")), ""), self._own_text(file) or "")
-        return SetupChoices(options, native, cross, sources=sources)
+        return SetupChoices(options, native, cross, sources=sources, cross=first)
 
     def wraps(self) -> list[Wrap]:
         """The project's wraps (its `subprojects/*.wrap` files)."""

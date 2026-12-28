@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import shutil
+import threading
 import tomllib
 from types import SimpleNamespace
 
@@ -40,6 +41,19 @@ def test_the_form_opens_when_there_is_nowhere_to_build(window, ask):
         _on_logic_thread(window, app, lambda: ask(window))
         assert window.setup_popup.open and not window.quick_open.open
         assert window.status.value == "Nothing is built yet: first choose how"
+
+
+def test_the_form_begins_with_the_cross_file_the_project_cannot_do_without(window, tmp_path):
+    """As libopencm3, which is made for boards only."""
+    (tmp_path / "meson.build").write_text("project('p', 'c')\nassert(meson.is_cross_build(), 'only for boards')\n")
+    (tmp_path / "cross").mkdir()
+    (tmp_path / "cross/arm.ini").write_text("[binaries]\nc = 'arm-none-eabi-gcc'\n[host_machine]\nsystem = 'none'\n")
+    window._workspace_changed([str(tmp_path / "cross/arm.ini")])
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: "cross/arm.ini" in window.core.workspace.files(), 5)
+        _on_logic_thread(window, app, lambda: window._meson.show_setup())
+        app.wait_until(lambda: window.setup_cross.to_list() == ["cross/arm.ini"] and window.setup_has_cross.value, 10)
+        assert window._meson.form._asked()[1]["cross_files"] == ["cross/arm.ini"]
 
 
 def test_enter_in_the_form_makes_the_folder(window, monkeypatch):
@@ -235,6 +249,33 @@ def test_the_folder_to_set_up_is_chosen_when_there_are_several(tmp_path):
             app.wait_until(lambda: window.setup_name.value == "one/build-debug", 5)
             _on_logic_thread(window, app, lambda: (setattr(window.setup_popup, "open", False), window._open("two/main.cpp"), window._meson.show_setup()))
             app.wait_until(lambda: window.setup_name.value == "two/build-debug", 5)  # that of the file one reads
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize("several", [False, True])
+def test_a_form_submitted_while_the_project_is_read_waits_for_it(tmp_path, monkeypatch, several):
+    """Of several folders to set up, the user sees the choice first: a build without one was refused."""
+    for name in ("one", "two") if several else (".",):
+        (tmp_path / name).mkdir(exist_ok=True)
+        (tmp_path / name / "CMakeLists.txt").write_text("project(p CXX)\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    ran, read, run = [], threading.Event(), window.core.commands.run
+    monkeypatch.setattr(window.core.commands, "run", lambda command, /, **given: (command == "cmake.setup_choices" and read.wait(20), run(command, **given))[1])
+    window._run_command = lambda command, /, **given: ran.append((command, given.get("source"))) or concurrent.futures.Future()
+    try:
+        with prism.headless(window, timeout=20) as app:
+            _on_logic_thread(window, app, lambda: window._meson.show_setup())
+            _on_logic_thread(window, app, lambda: window._meson.form.submit())
+            assert ran == [] and window.setup_popup.open
+            read.set()
+            if several:
+                app.wait_until(lambda: window.setup_has_sources.value and not window.setup_said.value.startswith("Reading"), 5)
+                assert ran == [] and window.setup_popup.open
+                _on_logic_thread(window, app, lambda: window._meson.form.submit())
+            app.wait_until(lambda: ran, 5)
+            assert ran[0][0] == "cmake.setup" and not window.setup_popup.open
     finally:
         window.close()
 

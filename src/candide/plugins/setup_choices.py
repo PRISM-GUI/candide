@@ -24,6 +24,7 @@ _MOST_LOOKED_AT = 300
 _SECTION = re.compile(r"^\[(binaries|built-in options|host_machine)\]", re.MULTILINE)
 _GIVEN = re.compile(r"\bproject\s*\([^)]*?\bdefault_options\s*:\s*([\[{][^\]}]*)")
 _PAIR = re.compile(r"'([\w.]+)=([^']*)'|'([\w.]+)'\s*:\s*'?([^',}\s]*)")
+_CROSS_ONLY = re.compile(r"^[ \t]*assert[ \t]*\(\s*meson\.is_cross_build[ \t]*\(", re.MULTILINE)
 _TOOLCHAIN = re.compile(r"^\s*set\s*\(\s*(?:CMAKE_SYSTEM_NAME|CMAKE_(?:C|CXX|ASM)_COMPILER)\b", re.MULTILINE | re.IGNORECASE)
 _CMAKE_CALL = re.compile(r"^[ \t]*(option|set|set_property)[ \t]*\(", re.MULTILINE | re.IGNORECASE)
 _ASKS = r"\b(?:dependency|find_library|find_installation|find_package|find_dependency|pkg_check_modules|pkg_search_module)\s*\("
@@ -39,6 +40,7 @@ class SetupChoices:
     presets: tuple[str, ...] = ()  # CMake's
     sources: tuple[str, ...] = ()  # the folders that can be set up, "." for the top
     preset: str = ""  # the one to begin with: it brings the compiler the project is made for
+    cross: str = ""  # the cross file to begin with: Meson refuses the project without one
 
 
 def meson_options(introspected: str, build_file: str = "") -> tuple[Option, ...]:
@@ -84,6 +86,11 @@ def machine_files(paths: Iterable[str], read: ReadFile) -> tuple[tuple[str, ...]
         if sections:
             (cross if "host_machine" in sections else native).append(path)
     return tuple(native), tuple(cross)
+
+
+def cross_to_begin_with(build_file: str, cross_files: tuple[str, ...]) -> str:
+    """The project's one, when its meson.build stops unless it is given one."""
+    return cross_files[0] if len(cross_files) == 1 and _CROSS_ONLY.search(build_file) else ""
 
 
 def toolchain_files(paths: Iterable[str], read: ReadFile) -> tuple[str, ...]:

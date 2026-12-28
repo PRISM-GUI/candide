@@ -364,7 +364,7 @@ class CMakePlugin(SetUpPlugin):
         above = "" if source in ("", TOP) else f"{chosen(sources, source)}/"
         options = cmake_options((path for path in files if path.startswith(above)), self._own_text)
         home = self._root / self._with_presets(source)
-        return SetupChoices(options, (), toolchain_files(files, self._own_text), tuple(_named(home)), sources, with_own_toolchain(home))
+        return SetupChoices(options, (), toolchain_files(files, self._own_text), tuple(_named(home)), sources, with_own_toolchain(home, self._root))
 
     def test(self, names: list[str] | None = None, repeat: int = 1) -> RunResult:
         """Build the active folder, then run its tests with ctest, or only those of `names`; their results become facts.

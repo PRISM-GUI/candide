@@ -283,6 +283,11 @@ Not released yet. It needs prism-gui 0.1.18.
 - The reason a Go test failed with testify is shown ("Not equal: expected: 1 actual: 2") in place of "fail".
 - A JavaScript project without a `build` script is built by its `compile` one, as the extensions of Visual Studio Code.
 - **Projects of Keil µVision** (a `.uvprojx`, or the older `.uvproj`, which µVision makes on Windows for many boards of STM32 and GD32 chips): one click writes the CMake files that build them with GCC, with the linker script that the memories of the chip make, the startup file of the project in the words of GCC, the words of ARM's compiler that GCC lacks, and FreeRTOS's port for GCC when the project has it. They are built, loaded and debugged as any other project for a board.
+- Candide answers several times faster while it reads a project in the background: a form that took 5 seconds to fill on a repository of 5,000 files takes half a second.
+- "Set Up" pressed while the form still reads the project waits for it; of several folders, the choice comes up first.
+- GCC's "sorry, unimplemented" and "internal compiler error" are errors in Problems.
+- The set-up form begins with what a project cannot do without: the cross file of a Meson project that is only made for boards (libopencm3), and the CMake preset of one of
+  several projects side by side, whose toolchain file is beside them.
 - A build that stops on the empty folder of a git submodule says so, and no longer names a library to install.
 - With Go 1.25 and later, the failures of Ginkgo's tests are shown at their line again: that version breaks the colours of what tests print.
 - A C project with a little Go or JavaScript in a folder below (crun) is built by its own Makefile, and a C library that Zephyr can use too (wolfSSL) from its top.

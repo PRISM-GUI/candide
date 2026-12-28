@@ -35,6 +35,13 @@ def test_warnings_count_and_a_fatal_error_is_an_error():
     assert fatal.location.path == "b.c"
 
 
+def test_what_gcc_cannot_do_is_an_error():
+    """As for a chip without a floating point unit, with a GCC made for one that has it."""
+    said, crashed = _facts("../a.c:41:9: sorry, unimplemented: Thumb-1 'hard-float' VFP ABI", "../a.c:5:1: internal compiler error: Segmentation fault")
+    assert (said.data["severity"], said.message) == ("error", "Thumb-1 'hard-float' VFP ABI")
+    assert (crashed.data["severity"], crashed.message) == ("error", "Segmentation fault")
+
+
 def test_a_note_belongs_to_the_diagnostic_above_it():
     (fact,) = _facts(
         "../a.c:3:5: error: conflicting types for 'f'",

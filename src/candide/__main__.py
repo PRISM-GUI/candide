@@ -29,6 +29,8 @@ from candide.ui.manager_window import manager_window
 from candide.ui.start_window import start_window
 
 _LOGGER = logging.getLogger(__name__)
+_TURN_SECONDS = 0.0005  # of a thread that computes, before another gets Python's lock. With Python's own 5 ms, a thread that reads files, or the window's,
+# waits that long after every read while the background work goes on: a form that reads a project took 5 s and not 0.5 s
 _STARTING_SECONDS = 30.0  # a background project that opens its door
 _PROMPT_SECONDS = 1.0  # a disk that is well answers sooner
 _STOPPING_SECONDS = 15.0  # a project that closes its agents and tools
@@ -36,6 +38,7 @@ _STOPPING_SECONDS = 15.0  # a project that closes its agents and tools
 
 def main(argv=None):
     complete_path()
+    sys.setswitchinterval(_TURN_SECONDS)
     warnings.filterwarnings("ignore", category=SyntaxWarning)  # of the code that is open: Candide reads it often, on several threads
     parser = argparse.ArgumentParser(
         prog="candide", description="A code editor where AI agents are peers."

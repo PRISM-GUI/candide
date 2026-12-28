@@ -17,9 +17,10 @@ from candide.plugins.link_facts import link_facts
 SOURCE = "meson.build"
 
 _DRIVE = r"(?:[A-Za-z]:(?=[\\/]))?"
+_AS_ERRORS = dict.fromkeys(("fatal error", "internal compiler error", "sorry, unimplemented"), "error")
 COMPILER_LINE = re.compile(
     rf"^(?P<file>{_DRIVE}[^:\s][^:]*):(?P<line>\d+):(?:(?P<col>\d+):)? "
-    r"(?P<severity>[Ff]atal error|[Ee]rror|[Ww]arning|note): (?P<message>.*)$"  # with capitals: GNU's assembler
+    r"(?P<severity>[Ff]atal error|internal compiler error|sorry, unimplemented|[Ee]rror|[Ww]arning|note): (?P<message>.*)$"  # with capitals: GNU's assembler
 )
 MSVC_LINE = re.compile(
     rf"^(?P<file>{_DRIVE}[^:\s][^:]*)\((?P<line>\d+)(?:,(?P<col>\d+))?\)\s?: "
@@ -86,7 +87,7 @@ def diagnostics(
             if facts and (note := _bulleted(lines, number, build_folder, root)):
                 _add_notes(facts[-1], [note])
             continue
-        severity = match["severity"].lower().removeprefix("fatal ")
+        severity = _AS_ERRORS.get(match["severity"].lower(), match["severity"].lower())
         counts[severity] += 1
         if severity != "note":
             too_many = counts[severity] > MOST_OF_A_KIND

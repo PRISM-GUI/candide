@@ -1,7 +1,7 @@
 import json
 
 from candide.plugins.build_model import Option
-from candide.plugins.setup_choices import asks_for, cmake_options, machine_files, meson_options, toolchain_files
+from candide.plugins.setup_choices import asks_for, cmake_options, cross_to_begin_with, machine_files, meson_options, toolchain_files
 
 FILES = {
     "meson.build": "project('a')\n",
@@ -29,6 +29,13 @@ set(LIST a b CACHE STRING "Two")
 def test_the_machine_files_of_a_project():
     assert machine_files(FILES, FILES.get) == (("clang.ini",), ("cross/f7.ini",))
     assert toolchain_files(FILES, FILES.get) == ("cmake/arm.cmake",)
+
+
+def test_the_cross_file_a_project_cannot_do_without():
+    only = "project('a', 'c')\n\nassert(meson.is_cross_build(), 'libopencm3 must be cross-compiled')\n"
+    assert cross_to_begin_with(only, ("cross/f7.ini",)) == "cross/f7.ini"
+    assert cross_to_begin_with(only, ("a.ini", "b.ini")) == "" == cross_to_begin_with(only, ())
+    assert cross_to_begin_with("project('a')\n# assert(meson.is_cross_build())\nif meson.is_cross_build()\nendif\n", ("a.ini",)) == ""
 
 
 def test_the_options_cmake_files_declare():
