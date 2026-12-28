@@ -193,6 +193,9 @@ class FailureSide:
         if library and python is not None and python.will_bring(library.name):
             self._gets, self.w.fl_build_lacks.value = "", False
             return f"{library.name} is not found: it comes with the project's Python environment, which is not made yet"
+        if library and (submodule := self.w._git.submodules.that_brings(library.name)):
+            self._gets, self.w.fl_build_lacks.value = "", False
+            return f"{library.name} is not found: the submodule {submodule} brings it, and is not fetched yet"
         ours = python.bringing(library.name) if library and python is not None else ""
         firmware = self.w.core.firmware
         ours = ours or (firmware.command_for(library.name) if library and library.kind == "compiler" and firmware is not None else "")

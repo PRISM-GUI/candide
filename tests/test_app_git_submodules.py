@@ -43,3 +43,15 @@ def test_what_cannot_be_fetched_goes_to_a_terminal(cloned, monkeypatch):
         window.of_yes.value += 1
         app.wait_until(lambda: typed, 5)
         assert typed[0].command == "git submodule update --init --recursive"
+
+
+def test_a_header_that_an_empty_one_brings_is_not_to_be_installed(cloned):
+    with shown(cloned) as (window, app):
+        app.wait_until(_offered(window, "keeps another one in lib"), 10)
+        output = window.core.output
+        run = output.start("ninja -C b", "build")
+        output.write(run, ["a.cpp:1:10: fatal error: lib/lib.h: No such file or directory", "    1 | #include <lib/lib.h>"])
+        output.finish(run, "exited with code 1", "error")
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == "lib/lib.h is not found: the submodule lib brings it, and is not fetched yet"
+        assert not window.fl_build_lacks.value

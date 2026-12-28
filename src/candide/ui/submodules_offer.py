@@ -44,6 +44,11 @@ class SubmodulesOffer:
         else:
             offers.withdraw(BEHIND)
 
+    def that_brings(self, library: str) -> str:
+        """The one left empty that has the library, by its folder's name; "" when none does."""
+        wanted = library.partition("/")[0].lower()
+        return next((path for path in self._seen.missing if path.rpartition("/")[2].lower() == wanted), "")
+
     def _update(self) -> None:
         paths = [*self._seen.missing, *self._seen.behind]
         self._busy = True
