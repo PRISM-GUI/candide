@@ -201,11 +201,12 @@ def test_an_upgrade_keeps_the_environment_to_itself_while_another_pip_run_waits(
     upgrade = threading.Thread(target=tools.upgrade, args=(["ty"], pip))
     upgrade.start()
     assert upgrading.wait(5)
+    before = list(pip.calls)
 
     install = threading.Thread(target=tools.install, args=("ty", pip))
     install.start()
     time.sleep(0.1)
-    assert not any("import pip" in call for call in pip.calls), "the install began while the upgrade ran"
+    assert pip.calls == before, "the install began while the upgrade ran"
 
     release.set()
     upgrade.join(5)

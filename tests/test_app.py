@@ -3144,6 +3144,9 @@ class _RecordingMap:
     def show(self, folder=""):
         self.folders.append(folder)
 
+    def build(self, vb):
+        pass
+
 
 def test_the_editor_menu_module_map_opens_the_current_files_folder(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")

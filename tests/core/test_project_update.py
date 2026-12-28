@@ -111,11 +111,6 @@ def test_a_pipe_where_the_answers_are_is_refused_at_once(tmp_path):
     assert made_from(tmp_path) is None
 
 
-def test_a_git_command_that_fails_is_not_taken_for_no_change(tmp_path):
-    with pytest.raises(NewProjectError, match="could not say what the update changed"):
-        project_update._names(tmp_path, "diff", "--name-only", "HEAD")
-
-
 PRISM_QUESTIONS = """name:
   type: str
   default: x

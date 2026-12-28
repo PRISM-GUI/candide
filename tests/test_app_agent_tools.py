@@ -99,13 +99,13 @@ def test_the_terminals_text_is_read_where_the_window_is(window, monkeypatch):
     class _Term:
         @property
         def text(self):
-            seen.append(threading.current_thread())
+            seen.append(threading.get_ident())
             return "one\ntwo\n"
 
     with prism.headless(window, timeout=20) as app:
         monkeypatch.setattr(window._terminals, "in_front", lambda: _Term())
         here = []
-        window._post(lambda: here.append(threading.current_thread()))
+        window._post(lambda: here.append(threading.get_ident()))
         app.wait_until(lambda: bool(here), 5)
 
         assert _ran(app, window, "window.terminal_text", lines=1) == "two"
