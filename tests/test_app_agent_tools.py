@@ -1,5 +1,7 @@
 """What an agent asks of the window: window.context, window.show_file, window.output."""
 
+import threading
+
 import prism
 import pytest
 
@@ -75,3 +77,36 @@ def test_reading_the_terminal_asks_the_user(window):
     asks = {info.name: info.mutating for info in window.core.commands.list()}
     assert asks["window.terminal_text"]
     assert not asks["window.context"] and not asks["window.show_file"] and not asks["window.output"]
+
+
+def test_a_file_closed_with_unsaved_edits_is_no_more_open(window):
+    with prism.headless(window, timeout=20) as app:
+        window.open_file("a.py")
+        window.open_file("b.py")
+        app.wait_until(lambda: window.current_path == "b.py", 5)
+        window._post(lambda: window._documents["b.py"].replace((0, 0), (0, 1), "w"))
+        app.wait_until(lambda: "b.py" in window._modified, 5)
+        window._post(lambda: window.open_files.erase(window.open_files.to_list().index("b.py")))
+        app.wait_until(lambda: window.open_files.to_list() == ["a.py"], 5)
+
+        assert _ran(app, window, "window.context")["open_files"] == ["a.py"]
+        assert _ran(app, window, "window.context")["unsaved"] == ["b.py"]
+
+
+def test_the_terminals_text_is_read_where_the_window_is(window, monkeypatch):
+    seen = []
+
+    class _Term:
+        @property
+        def text(self):
+            seen.append(threading.current_thread())
+            return "one\ntwo\n"
+
+    with prism.headless(window, timeout=20) as app:
+        monkeypatch.setattr(window._terminals, "in_front", lambda: _Term())
+        here = []
+        window._post(lambda: here.append(threading.current_thread()))
+        app.wait_until(lambda: bool(here), 5)
+
+        assert _ran(app, window, "window.terminal_text", lines=1) == "two"
+        assert seen == [here[0]]

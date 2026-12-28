@@ -69,6 +69,19 @@ def test_the_offer_comes_for_a_workflow_and_installs_the_program(window, monkeyp
     assert asked == ["actionlint-py", "shellcheck-py"]
 
 
+def test_the_offer_goes_once_the_program_is_installed_another_way(window):
+    app = window.app
+    window.there[0] = None
+    window._post(lambda: window._open(".github/workflows/ci.yml"))
+    app.wait_until(lambda: window.of_there.value, 20)
+    window.there[0] = window.actionlint  # installed otherwise, as from Set Up Tools
+    window._post(lambda: window._open("a.py"))
+    app.wait_until(lambda: window.current_path == "a.py", 20)
+    window._post(lambda: window._open(".github/workflows/ci.yml"))
+    app.wait_until(lambda: window.current_path == ".github/workflows/ci.yml", 20)
+    app.wait_until(lambda: not window.of_there.value, 10)
+
+
 def test_what_it_says_is_under_the_words_of_the_workflow(window, monkeypatch):
     app, shown = window.app, []
     document = prism._prism_ext.BoundDocument

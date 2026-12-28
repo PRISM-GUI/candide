@@ -91,3 +91,21 @@ def test_add_searches_wrapdb_and_installs_the_chosen_one(project):
         app.wait_until(lambda: window.quick_open.open, 5)
         window._post(lambda: window._quick.open_row(0))
         app.wait_until(lambda: ["wrap", "install", "fmt"] in _calls(fake), 5)
+
+
+def test_a_wrap_of_a_subproject_source_has_its_patch_files_checked_there(tmp_path, monkeypatch):
+    write_fake_meson(tmp_path, monkeypatch)
+    root, source = tmp_path / "proj", tmp_path / "proj" / "sub"
+    (source / "subprojects" / "packagefiles" / "zlib").mkdir(parents=True)
+    (source / "meson.build").write_text("project('sub')\n")
+    (source / "subprojects" / "zlib.wrap").write_text(
+        "[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.3.1\npatch_directory = zlib\n"
+    )
+    (source / "subprojects" / "packagefiles" / "zlib" / "a.patch").write_text("a\n")
+    (source / "subprojects" / "zlib").mkdir()  # downloaded, without its copy of the patch file
+    window = build_window(open_workspace(root))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: _labels(window) == ["zlib 1.3.1 · patch files differ"], 5)
+    finally:
+        window.close()

@@ -17,11 +17,15 @@ class WorkflowsOffer:
 
     def look(self, path: str | None) -> None:
         """A workflow shown in the editor is offered the program."""
-        if path is None or not is_workflow(path) or path in self._seen:
+        if path is None or not is_workflow(path):
+            return
+        if not self._wanted():
+            self.w._offers.withdraw(KEY)  # installed meanwhile, another way
+            return
+        if path in self._seen:
             return
         self._seen.add(path)
-        if self._wanted():
-            self.w._offers.make(Offer(KEY, _OFFER, "Install", self._install, "No, thanks", first=True))
+        self.w._offers.make(Offer(KEY, _OFFER, "Install", self._install, "No, thanks", first=True))
 
     def forget(self, path: str) -> None:
         """A tab closed: the offer goes with the last workflow."""

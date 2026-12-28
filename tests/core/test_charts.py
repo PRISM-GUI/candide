@@ -98,6 +98,11 @@ def test_a_querys_own_plot_takes_its_number_columns():
     assert numeric_columns([]) == ()
 
 
+def test_a_number_column_is_kept_when_the_first_row_has_no_value():
+    rows = [{"path": "a.c", "seconds": None}, {"path": "b.c", "seconds": 2.0}]
+    assert numeric_columns(rows) == ("seconds",)
+
+
 def test_a_row_reads_as_one_line():
     row = {"taken": datetime.datetime(2026, 12, 22, 9, 5), "commit": "0123456789ab", "seconds": 1.23456, "result": "OK"}
     assert labels([row, {"path": "a.c", "seconds": 1234.5, "commit": ""}]) == [

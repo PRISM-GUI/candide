@@ -57,6 +57,15 @@ def test_a_program_is_timed_and_compared_with_the_time_before(window):
     assert "faster" in window.status.value and len(window.ti_before.options) == 1
 
 
+def test_a_program_chosen_during_a_run_is_timed_after_it(window):
+    (window.core.workspace.root / "other.py").write_text("import time\ntime.sleep(0.01)\n")
+    _see(window, "app.py")
+    window._post(lambda: window._timing.time("app.py"))
+    window._post(lambda: window._timing.time("other.py"))
+    window.app.wait_until(lambda: bool(window._timing._measures) and window._timing._measures[0].program == "other.py", 60)
+    assert window.ti_title.value.startswith("other.py, ")
+
+
 def test_what_goes_wrong_is_said_and_a_page_is_no_program(window):
     (window.core.workspace.root / "wait").write_text("no number")
     _see(window, "app.py")

@@ -63,6 +63,7 @@ class TimingSide:
         self.w = window
         self._program = ""  # a file's path or a target, as run_options names it
         self._running = False
+        self._again = False  # another program was chosen since the run under way began
         self._measures: list[timings.Measure] = []  # of the program, the newest first
         self._by_name: dict[str, timings.Measure] = {}  # those the shown one can be compared with
         window.ti_again.observe(lambda _clicks: self._time())
@@ -110,9 +111,12 @@ class TimingSide:
         return w._path if language is not None and language.run and not is_of_build else None
 
     def _time(self) -> None:
-        if self._running or not self._program:
+        if not self._program:
             return
-        self._running, program = True, self._program
+        if self._running:  # the run under way ends here: it comes after
+            self._again = True
+            return
+        self._running, self._again, program = True, False, self._program
         w = self.w
         w.ti_title.value = f"{_name(program)}: running it again and again\u2026"
         done = w._run_command(COMMAND, worker=w.core.builder, program=program)
@@ -133,23 +137,27 @@ class TimingSide:
 
     def _show(self, program: str, measures: list[timings.Measure], said: str) -> None:
         w, self._running = self.w, False
-        if program != self._program:
-            return
-        w.ti_said.value, w.ti_has_said.value = said, bool(said)
-        if not measures:
-            w.ti_title.value = w.status.value = f"{_name(program)}: not timed"
-            w.ti_there.value = False
-            return
-        self._measures = measures
-        self._by_name = {_told(measure): measure for measure in reversed(measures[1:])}
-        names = list(reversed(self._by_name))
-        w.ti_before.options = names or [_NONE_BEFORE]
-        w.ti_before.value = names[0] if names else _NONE_BEFORE
-        w.ti_there.value = True
-        self._list()
-        whole = timings.compared(measures[0], self._chosen())[0]
-        change = timings.said_change(whole)
-        w.status.value = f"{_name(program)} takes {timings.said_time(whole.seconds)}" + (f": {change}" if change else "")
+        if program == self._program:
+            w.ti_said.value, w.ti_has_said.value = said, bool(said)
+            if measures:
+                self._measures = measures
+                self._by_name = {_told(measure): measure for measure in reversed(measures[1:])}
+                names = list(reversed(self._by_name))
+                w.ti_before.options = names or [_NONE_BEFORE]
+                w.ti_before.value = names[0] if names else _NONE_BEFORE
+                w.ti_there.value = True
+                self._list()
+                whole = timings.compared(measures[0], self._chosen())[0]
+                change = timings.said_change(whole)
+                w.status.value = f"{_name(program)} takes {timings.said_time(whole.seconds)}" + (f": {change}" if change else "")
+            else:
+                w.ti_title.value = w.status.value = f"{_name(program)}: not timed"
+                w.ti_there.value = False
+        if self._again and self._is_open():
+            self._time()
+
+    def _is_open(self) -> bool:
+        return TIMING_KEY in self.w.open_files.to_list()
 
     def _chosen(self) -> timings.Measure | None:
         return self._by_name.get(self.w.ti_before.value)

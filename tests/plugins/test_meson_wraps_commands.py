@@ -12,7 +12,7 @@ from candide.core.documents import Documents
 from candide.core.facts import Facts
 from candide.core.languages import Languages
 from candide.core.panels import Panels
-from candide.core.workspace import Workspace
+from candide.core.workspace import BuildFolder, Workspace
 from candide.plugins import meson as meson_module
 from conftest import write_fake_meson
 
@@ -263,3 +263,27 @@ def test_a_restore_that_could_not_be_written_keeps_the_keys_to_try_again(project
         project.core.commands.run("meson.wrap_restore", name="zlib")
 
     assert project.core.commands.run("meson.wrap_lost") == {"zlib": {"wrap-file": {"diff_files": "a.diff"}}}
+
+
+def test_the_keys_dropped_in_one_folder_are_not_offered_for_another(tmp_path, monkeypatch):
+    fake = write_fake_meson(tmp_path, monkeypatch)
+    root = tmp_path / "proj"
+    for name in ("a", "b"):
+        (root / name / "subprojects").mkdir(parents=True)
+        (root / name / "meson.build").write_text(f"project('{name}')\n")
+    (root / "a" / "subprojects" / "zlib.wrap").write_text("[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.0\ndiff_files = a.diff\n")
+    (root / "b" / "subprojects" / "zlib.wrap").write_text("[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.3.1\n")
+    fake.after.mkdir()
+    (fake.after / "zlib.wrap").write_text("[wrap-file]\ndirectory = zlib\nwrapdb_version = 1.3.1\n")
+    core = _core(root)
+    meson_module.activate(core)
+    assert core.commands.run("meson.wrap_update", name="zlib") == {"zlib": {"wrap-file": {"diff_files": "a.diff"}}}
+
+    build = root / "b" / "builddir"
+    (build / "meson-info").mkdir(parents=True)
+    (build / "meson-info" / "meson-info.json").write_text(json.dumps({"directories": {"source": str(root / "b")}}))
+    core.workspace.set_active_build(BuildFolder(build, "b/builddir", None, []))
+
+    assert core.commands.run("meson.wrap_lost") == {}
+    assert core.commands.run("meson.wrap_restore", name="zlib") is False
+    assert "diff_files" not in (root / "b" / "subprojects" / "zlib.wrap").read_text()

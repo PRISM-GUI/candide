@@ -82,9 +82,9 @@ class WrapsSide:
         return "meson.wraps" in {info.name for info in self.w.core.commands.list()}
 
     def _run(self):
-        commands, root = self.w.core.commands, self.w.core.workspace.root
+        commands = self.w.core.commands
         wraps = commands.run("meson.wraps")
-        stale = {wrap.name: stale_copies(root, wrap) for wrap in wraps}
+        stale = {wrap.name: stale_copies(wrap.path.parent.parent, wrap) for wrap in wraps}
         return wraps, stale, commands.run("meson.wrap_lost")
 
     def _show(self, read) -> None:

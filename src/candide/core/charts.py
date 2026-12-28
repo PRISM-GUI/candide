@@ -56,7 +56,7 @@ def layered(built_in: list[Chart], own: list[Chart]) -> dict[str, Chart]:
 
 def numeric_columns(rows: list[dict]) -> tuple[str, ...]:
     """What a query without a chart plots: its number columns."""
-    return tuple(name for name, value in (rows[0] if rows else {}).items() if _is_number(value))
+    return tuple(name for name in (rows[0] if rows else {}) if any(_is_number(row.get(name)) for row in rows))
 
 
 def series(chart: Chart, rows: list[dict]) -> list[Series]:

@@ -58,8 +58,13 @@ class WindowTools:
 
     def terminal_text(self, lines: int = 100) -> str:
         """The last lines of the terminal the user has in front."""
-        term = self.read(self.w._terminals.in_front)
-        return "no terminal is open" if term is None else _last(term.text, lines) or "empty"
+
+        def front() -> str | None:
+            term = self.w._terminals.in_front()
+            return None if term is None else _last(term.text, lines)
+
+        text = self.read(front)
+        return "no terminal is open" if text is None else text or "empty"
 
     def _context(self) -> dict:
         w = self.w
@@ -70,7 +75,7 @@ class WindowTools:
             start, end = document.selection
             chosen = "" if start == end else selected_text(document.text, (start, end))
             here |= {"line": document.caret[0] + 1, "selected": chosen[:_MOST_SELECTED]}
-        return here | {"open_files": sorted(w._documents), "unsaved": sorted(w._modified)}
+        return here | {"open_files": sorted(path for path in w.open_files.to_list() if path in w._documents), "unsaved": sorted(w._modified)}
 
     def read(self, read):
         answer: concurrent.futures.Future = concurrent.futures.Future()

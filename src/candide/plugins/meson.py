@@ -102,9 +102,9 @@ class MesonPlugin(SetUpPlugin):
     file = "meson.build"
 
     def __init__(self, core):
-        # Wrap name -> section -> key -> value an update dropped, until restored: kept across
-        # updates, or updating another wrap would silently forget them.
-        self.lost_wrap_keys: dict[str, dict[str, dict[str, str]]] = {}
+        # The folder the active build is made from -> wrap name -> section -> key -> value an update
+        # dropped, until restored: kept across updates, or updating another wrap would silently forget them.
+        self.lost_wrap_keys: dict[pathlib.Path, dict[str, dict[str, dict[str, str]]]] = {}
         super().__init__(core, MesonBuild(core.workspace.root, core.runner.read_text, self.sources))
         self._register({
             "machine_template": (self.machine_template, True),
@@ -314,21 +314,26 @@ class MesonPlugin(SetUpPlugin):
             dropped = lost_keys(before, after)
             if dropped:
                 lost[wrap.name] = dropped
-                self.lost_wrap_keys[wrap.name] = dropped  # kept now: a wrap that fails next must not lose them
+                self._lost_for()[wrap.name] = dropped  # kept now: a wrap that fails next must not lose them
         return lost
+
+    def _lost_for(self) -> dict[str, dict[str, dict[str, str]]]:
+        """The keys the updates dropped in the folder the active build is made from, by wrap."""
+        return self.lost_wrap_keys.setdefault(self._with_wraps(), {})
 
     def wrap_lost(self) -> dict[str, dict[str, dict[str, str]]]:
         """The keys updates dropped and nobody restored yet, by wrap."""
-        return dict(self.lost_wrap_keys)
+        return dict(self._lost_for())
 
     def wrap_restore(self, name: str) -> bool:
         """Write the keys an update dropped back into the wrap file; True if any were kept."""
-        kept = self.lost_wrap_keys.get(name)
+        lost = self._lost_for()
+        kept = lost.get(name)
         if not kept:
             return False
         path = self._with_wraps() / "subprojects" / f"{name}.wrap"
         save_text(path, restore_keys(path.read_text(encoding="utf-8"), kept))
-        self.lost_wrap_keys.pop(name, None)  # only once written: a failure leaves what a retry needs
+        lost.pop(name)  # only once written: a failure leaves what a retry needs
         return True
 
     def wrap_search(self, query: str) -> list[str]:
