@@ -263,7 +263,7 @@ Not released yet. It needs prism-gui 0.1.18.
   things at once.
 - The tests of a project that tells pytest to leave out its old kind of paths (`-p no:legacypath`), as Astropy does, run: Candide needed them.
 - `make: flex: No such file or directory` is said as what it is: the program to install, with its command. So is the library that a Python package lacks when it is compiled.
-- Forty more libraries are known by their package in Debian, Fedora, Arch and Homebrew: libcap, ncurses, readline, ALSA, systemd, libelf, GMP, OpenCV…
+- Seventy more libraries are known by their package in Debian, Fedora, Arch and Homebrew: libcap, ncurses, readline, ALSA, systemd, libelf, GMP, OpenCV…
 - A script of `package.json` that fails because the packages are not installed yet says so.
 - Files such as `test-requirements.txt` and `dev-requirements.txt` are offered for the Python environment, like `requirements-test.txt`.
 - The plugins that a project's pytest settings require (`required_plugins`) are offered when they are not installed and the project names them among its packages too.

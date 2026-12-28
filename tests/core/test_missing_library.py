@@ -35,6 +35,8 @@ BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\
         (["nasm not found or too old. Please install/update nasm or use --disable-x86asm"], Missing("nasm", "program"), "dnf", "sudo dnf install nasm"),
         (["Found no assembler", "Minimum version is nasm-2.13"], Missing("nasm", "program"), "brew", "brew install nasm"),
         (["Package libkmod was not found in the pkg-config search path."], Missing("libkmod", "pkgconfig"), "dnf", "sudo dnf install 'pkgconfig(libkmod)'"),
+        (['  Could not find a package configuration file provided by "ECM" (requested'], Missing("ECM", "cmake"), "dnf", "sudo dnf install extra-cmake-modules"),
+        (['  Could not find a package configuration file provided by "FFmpeg" (requested'], Missing("FFmpeg", "cmake"), "dnf", "sudo dnf install ffmpeg-free-devel"),
         (["  Failed to find the glu.h header file."], Missing("glu", "header"), "dnf", "sudo dnf install mesa-libGLU-devel"),
         (["a.c:1:10: fatal error: GL/glu.h: No such file or directory"], Missing("glu", "header"), "apt", "sudo apt install libglu1-mesa-dev"),
         (["/bin/sh: line 1: hash: latexmk: not found"], Missing("latexmk", "command"), "dnf", "sudo dnf install latexmk"),
@@ -81,8 +83,8 @@ BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\
         (["error: command 'x86_64-linux-gnu-gcc' failed: No such file or directory"], Missing("x86_64-linux-gnu-gcc", "command"), "apt", "sudo apt install build-essential"),
         (["         Package 'pangocairo' was not found", "Traceback (most recent call last):"], Missing("pangocairo", "pkgconfig"), "dnf", "sudo dnf install pango-devel"),
         (["  = note: mold: fatal: library not found: pq", "collect2: error: ld returned 1 exit status"], Missing("pq", "library"), "dnf", "sudo dnf install /usr/lib64/libpq.so"),
-        (["meson.build:17:3: ERROR: C header 'shadow/subid.h' not found"], Missing("shadow/subid.h", "include"), "dnf", "sudo dnf install /usr/include/shadow/subid.h"),
-        (["meson.build:17:3: ERROR: C header 'shadow/subid.h' not found"], Missing("shadow/subid.h", "include"), "apt", None),
+        (["meson.build:17:3: ERROR: C header 'acme/thing.h' not found"], Missing("acme/thing.h", "include"), "dnf", "sudo dnf install /usr/include/acme/thing.h"),
+        (["meson.build:17:3: ERROR: C header 'acme/thing.h' not found"], Missing("acme/thing.h", "include"), "apt", None),
         (["meson.build:7:3: ERROR: C++ header 'openssl/err.h' not found"], Missing("openssl", "header"), "apt", "sudo apt install libssl-dev"),
         (["meson.build:1:0: ERROR: Unknown compiler(s): [['cython'], ['cython3']]"], Missing("cython", "program"), "dnf", "sudo dnf install /usr/bin/cython"),
         (["  The system library `tss2-sys` required by crate `tss-esapi-sys` was not found."], Missing("tss2-sys", "pkgconfig"), "dnf", "sudo dnf install 'pkgconfig(tss2-sys)'"),
@@ -210,31 +212,31 @@ def test_the_file_of_the_project_that_says_a_folder_that_is_not_there():
     assert placed_in(texts, "arm-none-eabi-as", texts.get) == placed_in(texts, "/path/gcc", texts.get) == ""
 
 
-MODULE_OF_CURL = ["CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:290 (message):", "  Could NOT find Libpsl (missing: LIBPSL_LIBRARY)",
+MODULE_OF_CURL = ["CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:290 (message):", "  Could NOT find Libqsl (missing: LIBQSL_LIBRARY)",
     "Call Stack (most recent call first):", "  /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:654 (_FPHSA_FAILURE_MESSAGE)",
-    "  CMake/FindLibpsl.cmake:66 (find_package_handle_standard_args)", "  CMakeLists.txt:1376 (find_package)"]  # fmt: skip
+    "  CMake/FindLibqsl.cmake:66 (find_package_handle_standard_args)", "  CMakeLists.txt:1376 (find_package)"]  # fmt: skip
 
 
 @pytest.mark.parametrize(("module", "command"), [
-    ('set(_libpsl_pc_requires "libpsl")\nif(X)\n  pkg_check_modules(_libpsl ${_libpsl_pc_requires})', "sudo dnf install 'pkgconfig(libpsl)'"),
-    ("pkg_check_modules(PSL QUIET IMPORTED_TARGET libpsl>=0.21 other)", "sudo dnf install 'pkgconfig(libpsl)'"),
-    ("  pkg_search_module(PSL REQUIRED libpsl)", "sudo dnf install 'pkgconfig(libpsl)'"),
-    ("pkg_check_modules(PSL ${unknown})", "sudo dnf install 'cmake(Libpsl)'"),
-    ("pkg_check_modules(PSL x;id)", "sudo dnf install 'cmake(Libpsl)'"),
-    ("find_path(A b.h)", "sudo dnf install 'cmake(Libpsl)'"),
-    ("find_path(A b.h)\nfind_library(LIBPSL_LIBRARY\n    NAMES psl\n    HINTS ${X}/lib)", "sudo dnf install /usr/lib64/libpsl.so"),
-    ("find_library(PSL_MATH m)", "sudo dnf install 'cmake(Libpsl)'"),
-    ("find_library(LIBPSL_LIBRARY ${names})", "sudo dnf install 'cmake(Libpsl)'"),
-    (None, "sudo dnf install 'cmake(Libpsl)'"),
+    ('set(_libqsl_pc_requires "libqsl")\nif(X)\n  pkg_check_modules(_libqsl ${_libqsl_pc_requires})', "sudo dnf install 'pkgconfig(libqsl)'"),
+    ("pkg_check_modules(QSL QUIET IMPORTED_TARGET libqsl>=0.21 other)", "sudo dnf install 'pkgconfig(libqsl)'"),
+    ("  pkg_search_module(QSL REQUIRED libqsl)", "sudo dnf install 'pkgconfig(libqsl)'"),
+    ("pkg_check_modules(QSL ${unknown})", "sudo dnf install 'cmake(Libqsl)'"),
+    ("pkg_check_modules(QSL x;id)", "sudo dnf install 'cmake(Libqsl)'"),
+    ("find_path(A b.h)", "sudo dnf install 'cmake(Libqsl)'"),
+    ("find_path(A b.h)\nfind_library(LIBQSL_LIBRARY\n    NAMES qsl\n    HINTS ${X}/lib)", "sudo dnf install /usr/lib64/libqsl.so"),
+    ("find_library(QSL_MATH m)", "sudo dnf install 'cmake(Libqsl)'"),
+    ("find_library(LIBQSL_LIBRARY ${names})", "sudo dnf install 'cmake(Libqsl)'"),
+    (None, "sudo dnf install 'cmake(Libqsl)'"),
 ])  # fmt: skip
 def test_what_a_module_of_cmake_looks_for_goes_by_its_other_name(module, command):
     asked = []
     found = asked_of_pkg_config(missing_library(MODULE_OF_CURL), MODULE_OF_CURL, lambda path: asked.append(path) or module)
-    assert command_for(found, "dnf") == command and asked == ["CMake/FindLibpsl.cmake"]
+    assert command_for(found, "dnf") == command and asked == ["CMake/FindLibqsl.cmake"]
 
 
 def test_a_library_whose_package_is_known_needs_no_other_name():
-    lines = [line.replace("Libpsl", "CURL") for line in MODULE_OF_CURL]
+    lines = [line.replace("Libqsl", "CURL") for line in MODULE_OF_CURL]
     assert command_for(asked_of_pkg_config(missing_library(lines), lines, lambda _path: "pkg_check_modules(A b)"), "dnf") == "sudo dnf install libcurl-devel"
 
 

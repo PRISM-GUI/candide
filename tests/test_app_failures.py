@@ -58,6 +58,8 @@ def _run(window, title, channel, tone, line="a.txt:1: error: \x1b[31mbad\x1b[0m"
     ("collect", "collect2: error: ld returned 1 exit status", "build", "The command failed"),
     ("make test", "\x1b[1mcollected 0 items\x1b[0m", "tests", "pytest found no test"),
     ("make test", "ModuleNotFoundError: No module named 'toml'", "tests", "The tests failed: Python has no module toml"),
+    ("npm run build", "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'esbuild' imported from /p/build.js", "build", "Node says: Cannot find package 'esbuild'"),
+    ("npm run build", "Error: Cannot find module './x/y'", "build", "Node says: Cannot find module './x/y'"),
     ("npm run test", "/bin/sh: line 1: openssl: command not found", "tests", "openssl is not found: sudo dnf install openssl"),
 ])
 def test_why_it_failed_is_said_when_the_output_tells(window, monkeypatch, title, line, panel, said):  # noqa: F811
