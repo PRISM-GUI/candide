@@ -151,6 +151,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Two `:q` in the same instant end Neovim; the status bar says how to start it again.
 - Undo is Neovim's while its keys are on. What was typed before they were turned on cannot be taken back meanwhile.
 
+## MicroPython
+
+- CircuitPython is not known: its files are read as MicroPython's, and its boards are not in the list. Tried on an emulated Pico only, never
+  on a board. On Windows, Stop ends the connection but not the program on the board. The modules of the board have no completion, and what it
+  writes is not read as its program's lines when it crashes.
+
 ## Set Up Tools
 
 - With Homebrew's Python, the tools' environment links to `opt/python@3.15`, which stays from one update to the next: tried with made-up folders only, not on a Mac.

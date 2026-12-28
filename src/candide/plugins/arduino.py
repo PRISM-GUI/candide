@@ -16,13 +16,13 @@ import time
 from collections.abc import Iterator
 from dataclasses import replace
 
+from candide.core import serial_port
 from candide.core.board import Board as ProjectsBoard
 from candide.core.board_addresses import BoardAddresses
 from candide.core.build_sources import is_a_part_of_esp_idf
 from candide.core.facts import Fact
 from candide.core.files import is_own_file, read_regular, write_atomic, write_bytes_atomic
 from candide.core.programs import find
-from candide.core.serial_port import port_of, ports
 from candide.core.setup import Check, Typed, install, package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
@@ -181,7 +181,7 @@ class ArduinoPlugin(BuildPlugin):
         """The boards a sketch can be for, those plugged in first, then the usual ones and those of the platforms arduino-cli has:
         names for arduino.use_board."""
         there = installed_boards(self._ask(["board", "listall", "--json"]))
-        plugged = {port.usb for port in ports() if port.usb}
+        plugged = {port.usb for port in serial_port.ports() if port.usb}
         found = {board.fqbn: board for board in [*there, *usual_boards().values()]}
         in_order = [*usual_boards(), *(board.fqbn for board in there)]
         here = [fqbn for fqbn in in_order if plugged & set(found[fqbn].usb)]
@@ -324,14 +324,11 @@ class ArduinoPlugin(BuildPlugin):
 
     def _port(self) -> str:
         """The one open in the Board panel, else the board's own, else the only one."""
-        if device := self._core.serial.device:
-            return device
-        there, board = ports(), self._known_board()
-        found = port_of(board.usb, there) or (there[0] if len(there) == 1 else None)
-        if found is None:
-            why = "no serial port is plugged in" if not there else "several serial ports are plugged in: open the board's in the Board panel"
-            raise ArduinoError(f"where is the {board.title}? {why[0].upper()}{why[1:]}")
-        return found.device
+        board = self._known_board()
+        try:
+            return serial_port.the_port(board.title, board.usb, self._core.serial.device)
+        except ValueError as error:
+            raise ArduinoError(str(error)) from error
 
     @contextlib.contextmanager
     def _sketch(self) -> Iterator[pathlib.Path]:

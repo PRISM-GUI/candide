@@ -263,3 +263,31 @@ A board is a file of plain data. For another one of your own, copy
 [one of Candide's](../../src/candide/boards/mcu) into `boards/mcu/` beside your `settings.toml`. For a Black Pill with an ST-LINK on its four pins, copy
 `blackpill_f411.toml` there and write in it `usb = "0483:3748"`, `loader = "openocd"` and `scripts = ["interface/stlink.cfg", "target/stm32f4x.cfg"]`. `debug` names
 OpenOCD's files to debug a board with, when they are not those that load it.
+
+## MicroPython
+
+Open a folder whose files are written in MicroPython, for a Pico or an ESP32: nothing to build, nothing to set up. Plug the board in, open
+the file, and "Run > Run File" runs it on the board, as the board runs it: its `print` is in the Run panel, its traceback too, with the
+names of your files, and "Run > Stop" stops it there (on Windows it only ends the connection). A program that asks for something with `input()` runs in the
+Terminal panel, where your keys go to the board: turn "Run it in the Terminal panel" on in "Run > Run Options…". A file of the same project that is written for this computer runs here as before: one of the tests or the examples that imports no module
+of the board, or one that imports what only a computer has (`argparse`, `subprocess`, `numpy`…).
+
+"Build > Load into the Board" copies the project to the board, where it starts when the board is plugged in again. What is copied is
+the program and what may be its data, whether it reads it or not, at their paths in the project: `.py` and `.mpy` files and `.json`, `.txt`, `.csv`, `.html`, `.css`,
+`.js`, `.bin`, `.dat`, `.raw`, `.bmp`, `.pbm`, `.ppm`, `.png`, `.jpg`, `.gif`, `.ico`, `.wav`, `.mid`, `.fnt`, `.pf`, `.xml`, `.svg`, `.yaml`,
+`.toml`, `.ini`, `.cfg`, `.der` and `.crt` ones. A folder `src/` that holds the `main.py` is the base: its own paths go to the board's top. Left out: the tests, the
+examples, the documentation, the build folders, the virtual environments, anything behind a name that begins with a dot, the
+`.pyi`, `.key` and `.pem` files, and what lies at the top of the base for this computer alone (`setup.py`, `conftest.py`,
+`requirements.txt`, `package.json`, `test_*.py`…). More than 500 files, or 4 MB, is more than a board takes: Candide says so, and
+copies nothing. A file of the project that you have not saved is saved first, by the window, as before a build.
+
+Candide knows a file for a board by what it imports at its top level: `machine`, `rp2`, `esp32`, `utime`, `framebuf`
+or another module only a board has. The project is for a board when its `main.py` or `boot.py` is such a file, or a third of its Python files, its tests and examples left out. What such a file imports is followed through the project, so a `main.py` that imports `sensor`
+which imports `machine` is enough. A module the project has itself (`machine.py`) is its own, and says nothing. A project that
+another plugin builds for a board keeps its board: one with a `platformio.ini`, an `idf_component.yml` or a sketch. In one with a `CMakeLists.txt`, a `Makefile`,
+a `Cargo.toml` or a `meson.build` only the `main.py` or `boot.py` tells. A board appears in the Board panel as soon as such a file is written and saved.
+
+The board is reached with [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html), which Candide installs for itself
+in one click: "File > Set Up Tools…" names it when it is missing. With several boards plugged in, open the port of the one to load in
+the Board panel; without one, the port of a usual board is taken, else the only one. A port that may not be opened, on Linux, is said
+with the line that allows it once.

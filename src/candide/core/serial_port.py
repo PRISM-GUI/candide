@@ -90,6 +90,19 @@ def port_of(usb: tuple[str, ...], there: list[Port]) -> Port | None:
     return max(own, key=lambda port: port.interface, default=there[0] if len(there) == 1 and not there[0].usb else None)
 
 
+def the_port(title: str, usb: tuple[str, ...], open_one: str = "") -> str:
+    """The port of the board a plugin loads: `open_one`, the one open in the Board panel; else the board's own; else the only one
+    plugged in. ValueError, in words, when there is none."""
+    if open_one:
+        return open_one
+    there = ports()
+    found = port_of(usb, there) or (there[0] if len(there) == 1 else None)
+    if found is None:
+        why = "no serial port is plugged in" if not there else "several serial ports are plugged in: open the board's in the Board panel"
+        raise ValueError(f"where is the {title}? {why[0].upper()}{why[1:]}")
+    return found.device
+
+
 def _usb_of(folder: pathlib.Path) -> str:
     return f"{_word(folder / 'idVendor')}:{_word(folder / 'idProduct')}"
 

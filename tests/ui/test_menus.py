@@ -59,6 +59,7 @@ def test_the_words_of_a_cmake_command_are_the_menus():
         "tests.run", "tests.run_failed", "tests.find", "tests.stop", "language.install_server", "language.choose_server",
         "language.update_servers", "meson.setup", "meson.configure", "meson.select", "cmake.build_preset", "meson.build_target",
         "python.create_environment", "project.update", "window.stop", "mcu.build_for", "image.run",
+        "micropython.load", "micropython.install",
     ],
 )
 def test_what_the_window_runs_has_words(command):

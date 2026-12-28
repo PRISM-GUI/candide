@@ -67,7 +67,7 @@ class BoardSide:
                 vb.hstack(lambda: (vb.widget(w.bo_title), vb.spacer(), vb.widget(w.bo_plugged))),
                 vb.hstack(
                     lambda: (
-                        vb.widget(w.bo_build),
+                        vb.visible_if(w.bo_builds, lambda: vb.widget(w.bo_build)),
                         vb.visible_if(w.bo_loads, lambda: vb.widget(w.bo_load)),
                         vb.visible_if(w.bo_flashes, lambda: vb.widget(w.bo_flash)),
                         vb.visible_if(w.bo_choice, lambda: vb.widget(w.bo_choose)),
@@ -101,7 +101,7 @@ class BoardSide:
         w.bo_choice.value = w._menu_bar.needs()["boards"]
         if board is None:
             w.bo_title.value, w.bo_note.value = "This project names no board", ""
-            w.bo_loads.value = w.bo_flashes.value = False
+            w.bo_builds.value = w.bo_loads.value = w.bo_flashes.value = False
             return
         if w.bo_title.value != board.title:
             w.bo_title.value = board.title
@@ -109,7 +109,7 @@ class BoardSide:
                 w.bo_speed.options = [str(each) for each in sorted({*SPEEDS, board.speed})]
             w.bo_speed.value = str(board.speed)
         w.bo_note.value = board.note
-        w.bo_loads.value, w.bo_flashes.value = bool(board.load), bool(board.flash)
+        w.bo_builds.value, w.bo_loads.value, w.bo_flashes.value = bool(board.build), bool(board.load), bool(board.flash)
         w.let_in_panel(PANEL)
         if self._looker is None:
             self._looker = threading.Thread(target=self._look, name="candide-board", daemon=True)

@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from candide.core import serial_port
 from candide.core.serial_port import Port
 from candide.core.trust import Trust
 from candide.plugins import arduino
@@ -52,7 +53,7 @@ def opened(root, kept=None):
 
 @pytest.fixture
 def core(tmp_path, tools, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(arduino, "ports", lambda: [Port("/dev/ttyACM3", "2341:0043", "Arduino Uno")])
+    monkeypatch.setattr(serial_port, "ports", lambda: [Port("/dev/ttyACM3", "2341:0043", "Arduino Uno")])
     core = opened(library(tmp_path), tmp_path / "kept")
     yield core
     core.close()

@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import contextlib
+import contextvars
 import functools
 import itertools
 import json
@@ -948,7 +949,7 @@ class _Window(prism.Model):
                 refused: concurrent.futures.Future = concurrent.futures.Future()
                 refused.set_exception(error)
                 return refused
-        return worker.submit(self.core.commands.run, name, **args)
+        return worker.submit(contextvars.copy_context().run, self.core.commands.run, name, **args)
 
     def _say_how_far(self, said: str) -> None:
         """Of the command that runs; not over what was said since."""
@@ -3646,6 +3647,7 @@ def build_window(core: Core, initial=None) -> prism.Model:
         bo_flash = prism.button("Write to Flash\u2026", primary=False, tooltip="Build, and keep it in the board for its next starts")
         bo_choose = prism.button("Board\u2026", primary=False, tooltip="Say which board the project is for")
         bo_choice = prism.field(False)  # the user may say it
+        bo_builds = prism.field(False)
         bo_loads = prism.field(False)
         bo_flashes = prism.field(False)
         bo_port = prism.choice([])

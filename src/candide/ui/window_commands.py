@@ -3,6 +3,7 @@ agent learns its tools when it starts, and windows come and go. Without a window
 
 from __future__ import annotations
 
+import contextvars
 import inspect
 
 from candide.core.commands import CALLER
@@ -367,7 +368,8 @@ def _posting(core: Core, action, doc: str, instead: str = ""):
         window = core.window
         if window is None:
             return NO_WINDOW
-        return None if window._post(lambda: action(window)) else NO_WINDOW
+        asked_by = contextvars.copy_context()  # an agent's stays one: some commands refuse it
+        return None if window._post(lambda: asked_by.run(action, window)) else NO_WINDOW
 
     run.__doc__ = doc
     return run
@@ -391,7 +393,7 @@ def _stopping(core: Core):
     def stop() -> str:
         """Stop the running program, the running tests, the debugged program and the build of a
         target, whichever is there."""
-        answers = core.run_each(("run.stop", "tests.stop", "debug.stop"))
+        answers = core.run_each(("run.stop", "tests.stop", "debug.stop", "micropython.cancel"))
         return "stopped" if "stopped" in answers else "Nothing is running"
 
     return stop

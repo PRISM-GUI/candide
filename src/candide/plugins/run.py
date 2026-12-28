@@ -193,7 +193,10 @@ class RunPlugin:
         this time only; without them, those the user keeps for it (run.options)."""
         language = self._core.languages.for_path(path)
         if language is not None and (make := self._core.makers.get(language.name)) is not None:
-            return self.repeatable(lambda: make(path))
+            answer = self.repeatable(lambda: make(path), again=lambda: self.file(path, arguments))
+            if answer is not None:
+                return answer
+            return self._go(lambda: self.program_of_file(path, arguments), path)  # the file is none of its business
         made_by_build = language is not None and (not language.run or language is language_of_build(self._core))
         if made_by_build and (target := target_made_of(self._core, path)):
             return self.target(target, arguments)
@@ -405,15 +408,15 @@ class RunPlugin:
             stop_answered()
         return self._jobs.cancel_all() or building or aside is not None or stop_answered is not None
 
-    def _go(self, make: Callable[[], Program | str]) -> str:
-        """Run Again makes it again: with the options of then."""
+    def _go(self, make: Callable[[], Program | str], name: str = "") -> str:
+        """Run Again makes it again: with the options of then. `name`: of what the user may want in the Terminal panel."""
         program = make()
         if isinstance(program, str):
             return program
-        self._last = lambda: self._go(make)
-        return exit_line(self.run(program))
+        self._last = lambda: self._go(make, name)
+        return exit_line(self.answered(name, program) if name else self.run(program))
 
-    def repeatable(self, act: Callable[[], str], again: Callable[[], str] | None = None) -> str:
+    def repeatable(self, act: Callable[[], str | None], again: Callable[[], str] | None = None) -> str | None:
         """What Run Again does from now on; `again`: when that is not quite the same."""
         self._last = again or act
         return act()

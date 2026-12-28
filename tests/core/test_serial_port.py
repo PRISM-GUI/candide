@@ -9,7 +9,7 @@ import time
 import pytest
 
 from candide.core import serial_port
-from candide.core.serial_port import Lines, Port, SerialMonitor, is_plugged, port_of, ports
+from candide.core.serial_port import Lines, Port, SerialMonitor, is_plugged, port_of, ports, the_port
 
 posix = pytest.mark.skipif(not serial_port._POSIX, reason="no termios there")
 
@@ -64,6 +64,25 @@ def test_a_mac_says_the_names_only(tmp_path):
     there = ports("darwin", tmp_path)
     assert [port.device for port in there] == [str(tmp_path / "cu.usbserial-1")]
     assert port_of(("0403:6010",), there) == there[0]
+
+
+def test_the_port_of_a_board_is_the_one_open_then_its_own_then_the_only_one(monkeypatch):
+    pico, ftdi = Port("/dev/ttyACM0", "2e8a:0005", "Pico"), Port("/dev/ttyUSB0", "0403:6001", "FTDI")
+    monkeypatch.setattr(serial_port, "ports", lambda: [ftdi, pico])
+    assert the_port("Pico", ("2e8a:0005",), "/dev/ttyUSB7") == "/dev/ttyUSB7"  # opened in the Board panel
+    assert the_port("Pico", ("2e8a:0005",)) == pico.device
+    monkeypatch.setattr(serial_port, "ports", lambda: [ftdi])
+    assert the_port("Pico", ("2e8a:0005",)) == ftdi.device  # the only one plugged in
+
+
+@pytest.mark.parametrize(
+    ("there", "why"),
+    [([], "No serial port is plugged in"), ([Port("/dev/a", "1:1"), Port("/dev/b", "2:2")], "open the board's in the Board panel")],
+)
+def test_a_board_whose_port_is_not_found_is_said_in_words(monkeypatch, there, why):
+    monkeypatch.setattr(serial_port, "ports", lambda: there)
+    with pytest.raises(ValueError, match=f"where is the Pico.*{why}"):
+        the_port("Pico", ("2e8a:0005",))
 
 
 def test_bytes_become_lines_as_they_come():

@@ -15,6 +15,7 @@ _READERS = frozenset(
         "debug.file", "debug.target", "debug.test", "debug.build_test", "debug.restart",
         "run.profile_file", "run.profile_target", "run.profile_test", "run.profile_build_test", "run.profile_compiling", "run.sizes",
         "run.window_picture", "run.time",
+        "micropython.load",
         "commit_checks.run",
     }
 )

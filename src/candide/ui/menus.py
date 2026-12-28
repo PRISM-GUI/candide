@@ -472,6 +472,8 @@ _NOT_IN_MENUS = {
     "meson.select": "Choosing the build folder",
     "arduino.use_board": "Choosing the board",
     "arduino.use_sketch": "Choosing the sketch",
+    "micropython.load": "Copying to the board",
+    "micropython.install": "Installing mpremote",
     "fpga.use_board": "Choosing the board",
     "platformio.use_board": "Choosing the environment",
     "fpga.new_bench": "Writing a test bench",

@@ -9,6 +9,7 @@ import pytest
 from conftest import write_program
 
 from candide.app import build_window
+from candide.core.commands import CALLER
 from candide.core.core import open_workspace
 from candide.core.refused import is_refused
 from candide.core.trust import Trust
@@ -105,6 +106,17 @@ def test_a_build_that_failed_offers_nothing(window, project):
     made(window)
     app.wait_until(lambda: len(asked(bin)) == 1, 30)
     assert "is made" not in offered(window)
+
+
+def test_an_agent_that_asks_the_window_to_run_a_file_stays_an_agent(window, as_agent):
+    window, app, _bin = window
+    callers = []
+    window.core.makers["dockerfile"] = lambda path: callers.append(CALLER.get()) or "made"
+    window._post(lambda: window._open("docker/Dockerfile"))
+    app.wait_until(lambda: window.current_path == "docker/Dockerfile", 10)
+    as_agent(window.core, "window.run_file")
+    app.wait_until(lambda: callers, 10)
+    assert callers == [1]
 
 
 def test_an_agent_that_makes_an_image_is_offered_nothing(window, as_agent):

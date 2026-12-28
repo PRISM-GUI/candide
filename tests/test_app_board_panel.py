@@ -60,7 +60,10 @@ def test_a_project_without_a_board_has_no_board_panel(tmp_path, opened):
     window._post(lambda: window.core.board.show(Board("Mine", load="mine.load")))
     window.app.wait_until(lambda: "panel.board" in window._menu_bar._there(), 10)
     assert window.bo_title.value == "Mine" and window.bo_loads.value and not window.bo_flashes.value and not window.bo_choice.value
+    assert not window.bo_builds.value, "no build command: the Build button is not there"
     assert "board" in window._menu_bar._there() and "flash" not in window._menu_bar._there()
+    window._post(lambda: window.core.board.show(Board("Mine", build="mine.build", load="mine.load")))
+    window.app.wait_until(lambda: window.bo_builds.value, 10)
 
 
 @pytest.mark.parametrize("speed", [250000, 74880, 9600])

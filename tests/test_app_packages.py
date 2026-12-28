@@ -20,7 +20,7 @@ echo "$@" >> "$(dirname "$0")/asked"
 make() { mkdir -p "$site/$1-$2.dist-info"; printf 'Metadata-Version: 2.1\\nName: %s\\nVersion: %s\\n' "$1" "$2" > "$site/$1-$2.dist-info/METADATA"; }
 case "$*" in
   *"list --outdated"*) echo '[{"name": "flask", "version": "1", "latest_version": "3"}]';;
-  *"install --upgrade flask"*) rm -r "$site/flask-1.dist-info"; make flask 3;;
+  *"install flask --upgrade"*) rm -r "$site/flask-1.dist-info"; make flask 3;;
   *"install nope") echo "ERROR: No matching distribution found for nope"; exit 1;;
   *"install numpy>=2") make numpy 2.5;;
   *"uninstall -y numpy") rm -r "$site/numpy-2.5.dist-info";;

@@ -41,7 +41,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 NO_WINDOW = "no window is open"
-STOPS = (*(f"{system}.cancel" for system in TITLES), "run.stop", "tests.stop", "debug.stop")
+STOPS = (*(f"{system}.cancel" for system in TITLES), "run.stop", "tests.stop", "debug.stop", "micropython.cancel")
 
 
 class NoWindow(RuntimeError):
@@ -106,7 +106,7 @@ class Core:
         self.fact_readers: dict[str, Callable[[], bool]] = {}
         self.local_history = None  # what the files were before; None when it cannot be kept
         self.build_environments: dict[str, Callable[[], dict[str, str]]] = {}  # by build system: what its programs run with; ValueError when none may run
-        self.makers: dict[str, Callable[[str], str]] = {}  # by language: what Run File does with a file that is no program
+        self.makers: dict[str, Callable[[str], str | None]] = {}  # by language: what Run File does with a file that is no program, None for one that is not its business
         # An image the user's Run File just made, by the path of its Dockerfile, told on the thread that made it: a window offers to run it.
         self.made_images: list[Callable[[str], None]] = []
         self.papers = None  # makes the PDF of LaTeX papers

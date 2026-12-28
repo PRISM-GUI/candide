@@ -7,6 +7,7 @@ import sys
 import pytest
 
 from candide.core.new_project import generate
+from candide.core import serial_port
 from candide.core.serial_port import Port
 from candide.core.setup import Page, Typed
 from candide.core.templates import own_templates
@@ -100,7 +101,7 @@ def opened(root):
 
 @pytest.fixture
 def core(tmp_path, tools, monkeypatch):
-    monkeypatch.setattr(arduino, "ports", lambda: [Port("/dev/ttyACM3", "2341:0043", "Arduino Uno")])
+    monkeypatch.setattr(serial_port, "ports", lambda: [Port("/dev/ttyACM3", "2341:0043", "Arduino Uno")])
     core = opened(made(tmp_path))
     yield core
     core.close()
@@ -186,7 +187,7 @@ def test_load_builds_first_and_writes_to_the_boards_port(core, tools):
     ("there", "why"), [([], "No serial port is plugged in"), ([Port("/dev/a", "1:1"), Port("/dev/b", "2:2")], "open the board's in the Board panel")]
 )
 def test_a_board_that_is_not_found_is_said_before_anything_is_built(core, tools, monkeypatch, there, why):
-    monkeypatch.setattr(arduino, "ports", lambda: there)
+    monkeypatch.setattr(serial_port, "ports", lambda: there)
     with pytest.raises(ArduinoError, match=f"where is the Arduino Uno.*{why}"):
         core.commands.run("arduino.load")
     assert _asked(tools) == []

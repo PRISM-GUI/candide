@@ -99,7 +99,7 @@ class RunSide:
 
     def _run(self, program: str) -> None:
         w, target = self.w, _target(program)
-        if self._options(program).terminal and prism.has_terminal and w.core.programs is not None:
+        if self._options(program).terminal and prism.has_terminal and w.core.programs is not None and not self._has_a_maker(program):
             self.start_in_terminal(_label(program), lambda: self._program(program))
             return
         self.not_in_terminal()
@@ -108,6 +108,11 @@ class RunSide:
         ran = w._run_command(command, worker=w.core.builder, **about)
         if target is None and w._python is not None:
             ran.add_done_callback(lambda _done: w._post(lambda: self._offer_modules(program)))
+
+    def _has_a_maker(self, program: str) -> bool:
+        """What the file is for decides where it runs: a program for a board goes to the Terminal panel by itself."""
+        language = self.w.core.languages.for_path(program) if _target(program) is None else None
+        return language is not None and language.name in self.w.core.makers
 
     def _offer_modules(self, path: str) -> None:
         """What a Python file failed without, when it says so last. One that names what it needs has uv install it."""

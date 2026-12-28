@@ -96,6 +96,16 @@ def test_a_program_that_asks_runs_in_the_terminal_and_again_in_the_same_tab(wind
     window._post(lambda: side.terminal("asks.py").stop())
 
 
+@pytest.mark.skipif(not prism.has_terminal, reason="no terminal in this build of PRISM")
+def test_a_program_that_asks_has_its_terminal_in_a_project_for_a_board_too(window):
+    window.core.makers["python"] = lambda _path: None  # it is for this computer
+    window.core.run_options.keep("asks.py", RunOptions(terminal=True))
+    _choose(window, "asks.py", "Run File")
+    side = window._terminals
+    window.app.wait_until(lambda: window.tm_tabs.to_list() == ["asks.py"] and "Who?" in side.terminal("asks.py").text, 30)
+    window._post(lambda: side.terminal("asks.py").stop())
+
+
 def _profile_that_asks(window):
     window.core.run_options.keep("asks.py", RunOptions(terminal=True))
     done = window.core.builder.submit(window.core.commands.run, "run.profile_file", path="asks.py")
