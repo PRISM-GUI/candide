@@ -130,6 +130,23 @@ def test_which_package_manager_it_is_for(files, said, manager):
     assert project_of(json.dumps(said), files).manager == manager
 
 
+@pytest.mark.parametrize(("said", "version"), [
+    ("yarn@4.6.0", "4.6.0"), ("yarn@1.22.22", "1.22.22"), ("pnpm@9.1.0", "9.1.0"), ("yarn@4.6.0-rc.1", "4.6.0-rc.1"),
+    ("yarn@4.6.0+sha224.953c8233f7a92884eee2de69a1b92d1f2ec1655e66d08071ba9a02fa", "4.6.0"),
+    ("yarn@4", ""), ("yarn@4.6", ""), ("yarn@4.6.0-", ""), ("yarn@ 4.6.0", ""), ("yarn@4.6.0 ", ""), ("yarn@4.6.0|sh", ""),
+    ("yarn@4.6.0; rm -rf /", ""), ("yarn@../../4.6.0", ""), ("yarn@4.6.0\n4.6.0", ""), ("nubby@0.11.6", "0.11.6"), ("3", ""), ("", ""),
+])
+def test_the_version_a_package_manager_asks_for(said, version):
+    assert project_of(json.dumps({"packageManager": said}), ()).manager_version == version
+
+
+def test_the_manager_named_with_its_version_only_when_yarn_1_cannot():
+    def named(said: str) -> str:
+        return project_of(json.dumps({"packageManager": said}), ()).manager_named
+
+    assert named("yarn@4.6.0") == "yarn 4.6.0" and named("yarn@1.22.22") == "yarn" and named("pnpm@9.1.0") == "pnpm"
+
+
 def test_the_scripts_and_their_lines():
     project = project_of('{\n "test": 1,\n "scripts": {\n  "a:b": "x",\n  "test": "y", "odd": 3\n },\n "devDependencies": {"a": "1"}\n}', ())
     assert project.scripts == (("a:b", "x", 3), ("test", "y", 4)) and project.needs_packages

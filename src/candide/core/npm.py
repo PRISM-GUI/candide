@@ -10,9 +10,12 @@ from collections.abc import Iterable
 
 import nodejs_wheel.executable as _nodejs
 
-from candide.core import programs, tools
+from candide.core import files, programs, tools
 
 MANAGERS = ("pnpm", "yarn", "bun")  # npm has them
+YARN_CLI = "@yarnpkg/cli-dist"  # every yarn from 2 up, under that one name
+_YARN_RC = ".yarnrc.yml"
+_MOST_BYTES = 100_000  # of a .yarnrc.yml
 
 
 def prefix() -> pathlib.Path:
@@ -59,9 +62,19 @@ def of_project(root: pathlib.Path) -> tuple[list[str], dict[str, str]]:
     return command(), {"PATH": os.pathsep.join([str(pathlib.Path(node()).parent), os.environ.get("PATH", "")])}
 
 
-def manager_of_project(name: str, root: pathlib.Path) -> tuple[list[str], dict[str, str]] | None:
+def a_later_yarn(name: str, version: str) -> bool:
+    """Whether it is a yarn from 2 up, which yarn 1 refuses to install a project for."""
+    major = version.partition(".")[0]
+    return name == "yarn" and major.isdigit() and int(major) >= 2
+
+
+def manager_of_project(name: str, root: pathlib.Path, version: str = "", home: str = "") -> tuple[list[str], dict[str, str]] | None:
     """The user's pnpm, yarn or bun; else the one installed for Candide, which the scripts it runs find too, after the user's own programs.
-    It is started as it is, never with node: pnpm and bun are programs of the machine."""
+    It is started as it is, never with node: pnpm and bun are programs of the machine. `version`: the yarn a project asks for, from 2 up, which
+    is that one alone, whatever yarn the user has. `home`: the folder its packages are installed from, whose `.yarnrc.yml` may name a `yarnPath`,
+    and then the yarn 1 that hands over to it is kept."""
+    if a_later_yarn(name, version) and not _hands_over(root, home):
+        return _versioned_yarn(version)
     if own := programs.find(name, outside=[root]):
         return [own], {}
     found = _managers() / (f"{name}.cmd" if os.name == "nt" else name)
@@ -72,11 +85,60 @@ def manager_of_project(name: str, root: pathlib.Path) -> tuple[list[str], dict[s
 
 def with_managers(path: str) -> str:
     """The PATH `path`, then the managers installed for Candide, and its node for who has none."""
-    return os.pathsep.join([path, str(_managers()), str(pathlib.Path(node()).parent)]) if _managers().is_dir() else path
+    return os.pathsep.join([path, str(_managers()), str(pathlib.Path(node()).parent)]) if _managers().is_dir() else _with_node(path)
 
 
-def install_manager(name: str, run: tools.Run = subprocess.run) -> None:
-    """With its own scripts: they put the program of this machine in its place."""
+def _with_node(path: str) -> str:
+    """The PATH `path`, then Candide's node: a yarn from npm asks for it as it starts."""
+    return os.pathsep.join([path, str(pathlib.Path(node()).parent)])
+
+
+def manager_to_come(name: str, version: str, root: pathlib.Path, home: str = "") -> tuple[list[str], dict[str, str]] | None:
+    """What will run the manager the project asks for once Set Up Tools installs it, whether it is there yet or not, so that a script run
+    before that never starts another program of the same name. None for the others, and when yarn 1 hands over to the project's `yarnPath`."""
+    if not a_later_yarn(name, version) or _hands_over(root, home):
+        return None
+    return _yarn_of_version(version)
+
+
+def _versioned_yarn(version: str) -> tuple[list[str], dict[str, str]] | None:
+    """The yarn of that version, installed for Candide alone, or None when it is not there yet."""
+    return _yarn_of_version(version) if _yarn_entry(version).exists() else None
+
+
+def _yarn_of_version(version: str) -> tuple[list[str], dict[str, str]]:
+    """With its own `.bin` first in the PATH: a script that calls `yarn` must find that one too."""
+    entry = _yarn_entry(version)
+    return [str(entry)], {"PATH": os.pathsep.join([str(entry.parent), with_managers(os.environ.get("PATH", ""))])}
+
+
+def _yarn_entry(version: str) -> pathlib.Path:
+    return _yarn_place(version) / "node_modules" / ".bin" / ("yarn.cmd" if os.name == "nt" else "yarn")
+
+
+def _yarn_place(version: str) -> pathlib.Path:
+    """A place of its own for each version, as two packages of one project may ask for two."""
+    return _managers_home() / f"yarn-{version}"
+
+
+def _hands_over(root: pathlib.Path, home: str = "") -> bool:
+    """Whether the project names a `yarnPath` in the `.yarnrc.yml` of `home`, the folder its packages are installed from: yarn 1 there hands
+    over to a yarn of the project's own by itself."""
+    # simplify: that folder's own file only; yarn also reads those of the folders above it.
+    path = f"{home}/{_YARN_RC}" if home else _YARN_RC
+    return any(_names_a_yarn_path(line) for line in (files.read_own_text(root, path, _MOST_BYTES) or "").splitlines())
+
+
+def _names_a_yarn_path(line: str) -> bool:
+    return line.partition(":")[0].strip() == "yarnPath"
+
+
+def install_manager(name: str, run: tools.Run = subprocess.run, *, version: str = "") -> None:
+    """With its own scripts: they put the program of this machine in its place. A yarn from 2 up comes from the package npm carries every one
+    of them in, in a place of its own, and needs no script."""
+    if a_later_yarn(name, version):
+        install([f"{YARN_CLI}@{version}"], run, place=_yarn_place(version))
+        return
     install([name], run, scripts=True, place=_managers_home())
 
 

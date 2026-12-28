@@ -323,6 +323,29 @@ def test_a_package_manager_that_candide_does_not_know_is_only_named(opened, tmp_
         core.commands.run("node.install")
 
 
+@posix
+def test_a_yarn_from_2_up_that_is_not_installed_yet_never_runs_the_users_yarn_1(opened, tmp_path, monkeypatch):
+    """The script waits for its own yarn: it fails as not found until Set Up Tools installs it, and then it runs."""
+    monkeypatch.setattr("candide.core.tools.tools_dir", lambda: tmp_path / "tools")
+    write(tmp_path, {"bin/yarn": '#!/bin/sh\necho "yarn 1 got $@"\n'}, trusted=False)
+    (tmp_path / "bin/yarn").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    package = json.dumps({**json.loads(NODE["package.json"]), "packageManager": "yarn@4.6.0"})
+    core = opened(write(tmp_path / "p", {**NODE, "package.json": package}))
+    model = _looked_at(core)
+    place = tmp_path / "tools" / "node-managers" / "yarn-4.6.0"
+    entry = place / "node_modules" / ".bin" / "yarn"
+    assert list(next(each for each in model.targets if each.name == "hello").command)[0] == str(entry)
+    core.commands.run("run.target", target="hello")
+    said = "\n".join(core.output.last("run")[1])
+    assert "yarn is not installed" in said and "yarn 1 got" not in said
+
+    write(place, {"node_modules/.bin/yarn": '#!/bin/sh\necho "yarn 4 got $@"\n'}, trusted=False)
+    entry.chmod(0o755)
+    core.commands.run("run.target", target="hello")
+    assert "yarn 4 got run hello" in "\n".join(core.output.last("run")[1])
+
+
 def test_a_missing_package_manager_is_installed_with_the_packages(opened, tmp_path, monkeypatch):
     """For Candide alone; a script that calls it by its name finds it too."""
     monkeypatch.setattr("candide.core.programs.find", lambda name, *_args, **_how: None)
@@ -344,6 +367,117 @@ def test_a_missing_package_manager_is_installed_with_the_packages(opened, tmp_pa
     said = "\n".join(core.output.last("build")[1])
     assert "pnpm got install, node: /" in said and "/node-managers/node_modules/.bin/pnpm" in said
     assert core.commands.run("node.build").command == "pnpm run build" and len(asked) == 1
+
+
+def test_one_check_and_one_install_when_the_version_of_a_manager_names_nothing(opened, tmp_path, monkeypatch):
+    """pnpm 9.1.0 is pnpm, which Candide installs whole: one row in Set Up Tools, and one install."""
+    monkeypatch.setattr("candide.core.programs.find", lambda name, *_args, **_how: None)
+    monkeypatch.setattr("candide.core.tools.tools_dir", lambda: tmp_path / "tools")
+    asked = []
+
+    def install(packages, _run=None, *, scripts=False, place=None):
+        asked.append(packages)
+        write(place, {"node_modules/.bin/pnpm": '#!/bin/sh\necho "pnpm got $@"\n'}, trusted=False)
+        (place / "node_modules/.bin/pnpm").chmod(0o755)
+
+    monkeypatch.setattr("candide.core.npm.install", install)
+    files = {"package.json": json.dumps({**json.loads(NODE["package.json"]), "workspaces": ["a"]}), "pnpm-lock.yaml": ""}
+    files |= {f"a/{name}": text for name, text in NODE.items()}
+    files["a/package.json"] = json.dumps({**json.loads(NODE["package.json"]), "packageManager": "pnpm@9.1.0"})
+    core = opened(write(tmp_path / "p", files))
+    _looked_at(core)
+    assert [(each.title, each.missing) for looks in core.tool_checks for each in looks() if each.title.startswith("pnpm")] == [("pnpm", True)]
+    assert core.commands.run("node.install_manager") == "installed pnpm"
+    assert asked == [["pnpm"]]
+
+
+@posix
+def test_a_yarn_from_2_up_is_installed_for_candide_and_runs_the_scripts(opened, tmp_path, monkeypatch):
+    """The version the project asks for, from the package npm carries it in: that one runs the scripts, so a script that calls yarn finds it too."""
+    monkeypatch.setattr("candide.core.programs.find", lambda name, *_args, **_how: None)
+    monkeypatch.setattr("candide.core.tools.tools_dir", lambda: tmp_path / "tools")
+    asked = []
+
+    def install(packages, _run=None, *, scripts=False, place=None):
+        asked.append((packages, scripts))
+        says = 'case $1 in install) mkdir -p node_modules;; esac\necho "yarn $(command -v yarn) got $@"\n'
+        write(place, {"node_modules/.bin/yarn": f"#!/bin/sh\n{says}"}, trusted=False)
+        (place / "node_modules/.bin/yarn").chmod(0o755)
+
+    monkeypatch.setattr("candide.core.npm.install", install)
+    package = json.dumps({**json.loads(NODE["package.json"]), "packageManager": "yarn@4.6.0", "dependencies": {"a": "1"}})
+    core = opened(write(tmp_path / "p", {**NODE, "package.json": package}))
+    _looked_at(core)
+    check = next(each for looks in core.tool_checks for each in looks() if each.title == "yarn 4.6.0")
+    assert check.missing and check.needed and check.fix.name == "node.install_manager"
+    done = core.commands.run("node.install")
+    assert done.exit_code == 0 and done.command == "yarn install" and asked == [(["@yarnpkg/cli-dist@4.6.0"], False)]
+    assert core.commands.run("node.lacks") == ""
+    entry = tmp_path / "tools" / "node-managers" / "yarn-4.6.0" / "node_modules" / ".bin" / "yarn"
+    assert f"yarn {entry} got install" in "\n".join(core.output.last("build")[1])  # what a script calls yarn finds that one
+    assert core.commands.run("node.build").command == "yarn run build"
+    assert f"yarn {entry} got run build" in "\n".join(core.output.last("build")[1])
+
+
+@posix
+def test_two_packages_that_ask_for_two_yarns(opened, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.core.programs.find", lambda name, *_args, **_how: None)
+    monkeypatch.setattr("candide.core.tools.tools_dir", lambda: tmp_path / "tools")
+    asked = []
+
+    def install(packages, _run=None, *, scripts=False, place=None):
+        asked.append((packages, place.name))
+        write(place, {"node_modules/.bin/yarn": '#!/bin/sh\necho "yarn $(dirname $0) got $@"\n'}, trusted=False)
+        (place / "node_modules/.bin/yarn").chmod(0o755)
+
+    monkeypatch.setattr("candide.core.npm.install", install)
+    files = {"package.json": json.dumps({"workspaces": ["a", "b"]})}
+    for folder, version in (("a", "2.4.3"), ("b", "4.6.0")):
+        files |= {f"{folder}/{name}": text for name, text in NODE.items()}
+        files[f"{folder}/package.json"] = json.dumps({**json.loads(NODE["package.json"]), "packageManager": f"yarn@{version}"})
+    core = opened(write(tmp_path / "p", files))
+    _looked_at(core)
+    asked_for = [(each.title, each.missing, each.fix.name) for looks in core.tool_checks for each in looks() if each.title.startswith("yarn")]
+    assert asked_for == [("yarn 2.4.3", True, "node.install_manager"), ("yarn 4.6.0", True, "node.install_manager")]
+    assert core.commands.run("node.install_manager") == "installed yarn 2.4.3 and yarn 4.6.0"
+    assert asked == [(["@yarnpkg/cli-dist@2.4.3"], "yarn-2.4.3"), (["@yarnpkg/cli-dist@4.6.0"], "yarn-4.6.0")]
+    core.commands.run("node.build_target", target="a: build")
+    assert "yarn-2.4.3/node_modules/.bin got run build" in "\n".join(core.output.last("build")[1])
+
+
+@posix
+def test_a_yarn_path_is_left_to_yarn_1_that_hands_over(opened, tmp_path, monkeypatch):
+    shown = tmp_path / "bin/yarn"
+    write(tmp_path, {"bin/yarn": '#!/bin/sh\necho "yarn 1 got $@"\n'}, trusted=False)
+    shown.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shown.parent}{os.pathsep}{os.environ['PATH']}")
+    package = json.dumps({**json.loads(NODE["package.json"]), "packageManager": "yarn@4.6.0"})
+    core = opened(write(tmp_path / "p", {**NODE, "package.json": package, ".yarnrc.yml": "yarnPath: .yarn/releases/yarn-4.6.0.cjs\n"}))
+    _looked_at(core)
+    assert not next(each for looks in core.tool_checks for each in looks() if each.title == "yarn 4.6.0").missing
+    assert core.commands.run("node.build").command == "yarn run build"
+    assert "yarn 1 got run build" in "\n".join(core.output.last("build")[1])
+
+
+@posix
+def test_a_yarn_path_is_read_in_the_folder_the_packages_are_installed_from(opened, tmp_path, monkeypatch):
+    """One home names a `yarnPath` and keeps yarn 1; the other names none and gets the yarn of the version it asks for."""
+    shown = tmp_path / "bin/yarn"
+    write(tmp_path, {"bin/yarn": '#!/bin/sh\necho "yarn 1 got $@"\n'}, trusted=False)
+    shown.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shown.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr("candide.core.tools.tools_dir", lambda: tmp_path / "tools")
+    package = json.dumps({**json.loads(NODE["package.json"]), "packageManager": "yarn@4.6.0"})
+    files = {"package.json": json.dumps({"workspaces": ["a", "b"]}), ".yarnrc.yml": "yarnPath: .yarn/releases/yarn-4.6.0.cjs\n", "a/yarn.lock": ""}
+    files |= {f"a/{name}": text for name, text in NODE.items()}
+    files |= {f"b/{name}": text for name, text in NODE.items() if name != "package.json"}
+    files["a/package.json"] = files["b/package.json"] = package
+    core = opened(write(tmp_path / "p", files))
+    model = _looked_at(core)
+    assert [(each.title, each.missing) for looks in core.tool_checks for each in looks() if each.title == "yarn 4.6.0"] == [("yarn 4.6.0", True), ("yarn 4.6.0", False)]
+    commands = {target.name: list(target.command) for target in model.targets}
+    entry = tmp_path / "tools" / "node-managers" / "yarn-4.6.0" / "node_modules" / ".bin" / "yarn"
+    assert commands["a: hello"][0] == str(entry) and commands["b: hello"][0] == str(shown)
 
 
 def test_the_install_scripts_that_pnpm_holds_back_are_run_once_allowed(opened, tmp_path, monkeypatch):
@@ -615,3 +749,12 @@ def test_the_package_that_failed_is_not_hidden_by_the_next_one(opened, tmp_path)
     _looked_at(core)
     core.commands.run("node.test")
     assert core.output.failed("build") and "a" in core.output.shown("build")[0].title
+
+
+def test_folders_installed_apart_with_the_same_manager_show_it_once(opened, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.core.programs.find", lambda name, *_args, **_how: None)
+    monkeypatch.setattr("candide.core.tools.tools_dir", lambda: tmp_path / "tools")
+    files = {f"{folder}/{name}": text for folder in ("a", "b") for name, text in {**NODE, "pnpm-lock.yaml": ""}.items()}
+    core = opened(write(tmp_path / "p", files))
+    _looked_at(core)
+    assert [each.title for looks in core.tool_checks for each in looks() if each.title.startswith("pnpm")] == ["pnpm"]

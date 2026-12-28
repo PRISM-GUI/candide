@@ -11,6 +11,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 
+from candide.core.npm import a_later_yarn
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
 from candide.plugins.below import may_have_one
@@ -21,6 +22,7 @@ LOCKS = {
 }
 _WITHOUT_NODE_MODULES = (".pnp.cjs", ".pnp.js")  # Yarn's other way
 _A_MANAGER = re.compile(r"[a-z][a-z0-9-]{1,30}")
+_A_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]{1,32})?")  # it ends in npm's command line: a version, nothing else
 _CALLS_SCRIPT = re.compile(r"^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?P<name>[\w:.-]+)$")
 _NEXT_COMMAND = re.compile(r"&&|\|\||;|\|")
 _VARIABLE = re.compile(r"^\w+=")
@@ -48,6 +50,7 @@ class NodeProject:
     scripts: tuple[tuple[str, str, int], ...] = ()  # (name, command, its line from 0)
     needs_packages: bool = False
     manager: str = "npm"
+    manager_version: str = ""  # the one package.json asks for: "" when it names none
     folder: str = ""  # from the opened one; "": that one
     home: str = ""  # the folder its packages are installed from: that of the workspace it is in
 
@@ -57,6 +60,11 @@ class NodeProject:
     @property
     def file(self) -> str:
         return f"{self.folder}/{FILE}" if self.folder else FILE
+
+    @property
+    def manager_named(self) -> str:
+        """`yarn 4.6.0`, of the one Candide installs a version of its own for."""
+        return f"{self.manager} {self.manager_version}" if a_later_yarn(self.manager, self.manager_version) else self.manager
 
     def shown(self, script: str) -> str:
         """The name of a script among those of every package."""
@@ -88,7 +96,8 @@ def project_of(text: str, files: Collection[str]) -> NodeProject:
     scripts = {name: command for name, command in _object(said.get("scripts")).items() if isinstance(command, str)}
     needs = any(_object(said.get(kind)) for kind in ("dependencies", "devDependencies"))
     return NodeProject(
-        str(said.get("name", "")), tuple((name, command, _line_of(text, name)) for name, command in scripts.items()), needs, _manager(said, files)
+        str(said.get("name", "")), tuple((name, command, _line_of(text, name)) for name, command in scripts.items()), needs,
+        _manager(said, files), _manager_version(said),
     )
 
 
@@ -136,7 +145,12 @@ def _package_below(root: pathlib.Path, folder: str, of_workspace: bool, files: C
         project = _package(root, folder, of_workspace, files, read)
     except (ValueError, RecursionError):  # that one is being written: the others are there
         return None
-    return replace(project, manager=first.manager) if first and of_workspace and not _locks(project.home, files) else project
+    return replace(project, **_of_the_workspace(project, first)) if first and of_workspace and not _locks(project.home, files) else project
+
+
+def _of_the_workspace(project: NodeProject, first: NodeProject) -> dict:
+    """One manager installs all of a workspace's packages, the root's own, unless a package asks for a version of its own."""
+    return {} if project.manager_version else {"manager": first.manager, "manager_version": first.manager_version}
 
 
 def _package(root: pathlib.Path, folder: str, of_workspace: bool, files: Collection[str], read) -> NodeProject:
@@ -204,6 +218,13 @@ def _manager(said: dict, files: Collection[str]) -> str:
     which may be an old one."""
     named = str(said.get("packageManager", "")).partition("@")[0]
     return named if _A_MANAGER.fullmatch(named) else next((manager for lock, manager in LOCKS.items() if lock in files), "npm")
+
+
+def _manager_version(said: dict) -> str:
+    """The one package.json asks for, `4.6.0` of `yarn@4.6.0`; "": it ends in npm's command line, so nothing that is not one is kept."""
+    _name, _at, asked = str(said.get("packageManager", "")).partition("@")
+    asked = asked.partition("+")[0]  # the hash of a build, which npm does not know
+    return asked if _A_VERSION.fullmatch(asked) else ""
 
 
 def _line_of(text: str, script: str) -> int:

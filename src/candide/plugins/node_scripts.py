@@ -16,22 +16,24 @@ Started = tuple[list[str], dict[str, str]]
 
 
 def manager_of(package: NodeProject, root: pathlib.Path) -> Started:
-    """The package manager it is for, and what is set for it."""
+    """The package manager it is for, with the version it asks for, and what is set for it."""
     if package.manager == "npm":
         return npm.of_project(root)
-    if (found := npm.manager_of_project(package.manager, root)) is None:
+    found = npm.manager_of_project(package.manager, root, package.manager_version, home=package.home)
+    if found is None:
         how = ": File > Set Up Tools installs it" if package.manager in npm.MANAGERS else ""  # another program may have its name on npm
-        raise ToolError(f"this project is for {package.manager}, which is not installed{how}")
+        raise ToolError(f"this project is for {package.manager_named}, which is not installed{how}")
     return found
 
 
 def scripts_of(packages: Iterable[NodeProject], root: pathlib.Path) -> list[Target]:
-    managers: dict[str, Started] = {}
+    managers: dict[tuple[str, str], Started] = {}  # by the manager, and the folder its packages are installed from
     found = []
     for package in packages:
-        if package.manager not in managers:
-            managers[package.manager] = _found_manager(package, root)
-        argv, env = managers[package.manager]
+        key = package.manager_named, package.home
+        if key not in managers:
+            managers[key] = _found_manager(package, root)
+        argv, env = managers[key]
         given = ("--",) if package.manager == "npm" else ()  # else an option the user gives a script is taken for npm's
         for name, _command, _line in package.scripts:
             title = package.shown(name)
@@ -55,4 +57,4 @@ def _found_manager(package: NodeProject, root: pathlib.Path) -> Started:
     try:
         return manager_of(package, root)
     except ToolError:  # said when it is run
-        return [package.manager], {}
+        return npm.manager_to_come(package.manager, package.manager_version, root, package.home) or ([package.manager], {})

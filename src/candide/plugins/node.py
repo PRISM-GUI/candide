@@ -158,28 +158,34 @@ class NodePlugin(ToolchainPlugin):
         return ", ".join(f"{f'cd {shlex.quote(each.home)} && ' if each.home else ''}{each.manager} install" for each in self._lacking if self._can_install(each))
 
     def _can_install(self, package: NodeProject) -> bool:
-        return package.manager in ("npm", *npm.MANAGERS) or npm.manager_of_project(package.manager, self._root) is not None
+        return package.manager in ("npm", *npm.MANAGERS) or npm.manager_of_project(package.manager, self._root, package.manager_version, home=package.home) is not None
 
     def install_manager(self) -> str:
-        """Install the package manager that the project is for, pnpm, yarn or bun, for Candide alone."""
-        for name in (missing := self._lacks_managers()):
+        """Install the package manager that the project is for, pnpm, yarn or bun, for Candide alone: a yarn from 2 up, that version of it."""
+        for asked in (missing := self._lacks_managers()):
             try:
-                npm.install_manager(name)
+                npm.install_manager(asked.manager, version=asked.manager_version)
             except tools.InstallError as error:
-                raise ToolError(f"{name} is not installed: {error}") from error
-        return f"{' and '.join(missing)} is installed" if missing else "it is there"
+                raise ToolError(f"{asked.manager_named} is not installed: {error}") from error
+        return f"installed {' and '.join(each.manager_named for each in missing)}" if missing else "it is there"
 
-    def _lacks_managers(self) -> list[str]:
-        """Those that Candide can install."""
-        asked = dict.fromkeys(each.manager for each in self.packages if each.manager != "npm")
-        return [name for name in asked if name in npm.MANAGERS and npm.manager_of_project(name, self._root) is None]
+    def _lacks_managers(self) -> list[NodeProject]:
+        """Those that Candide can install, one for each version of each the project asks for, that are not there."""
+        missing = (each for each in self._asked_managers() if each.manager in npm.MANAGERS)
+        gone = [each for each in missing if npm.manager_of_project(each.manager, self._root, each.manager_version, home=each.home) is None]
+        return list({(each.manager, each.manager_version): each for each in gone}.values())
+
+    def _asked_managers(self) -> list[NodeProject]:
+        """One for each package manager the project asks for in one folder, with the version it asks for: two packages may ask for two yarns,
+        and a folder of its own may name a `yarnPath` that another one does not."""
+        return list({(each.manager_named, each.home): each for each in self.packages if each.manager != "npm"}.values())
 
     def _tool_checks(self) -> list[Check]:
-        asked = dict.fromkeys(each.manager for each in self.packages if each.manager != "npm")
-        return [self._check_of(name, npm.manager_of_project(name, self._root)) for name in asked]
+        checks = [self._check_of(each, npm.manager_of_project(each.manager, self._root, each.manager_version, home=each.home)) for each in self._asked_managers()]
+        return list({(each.title, each.found): each for each in checks}.values())  # several folders may have the same one
 
-    def _check_of(self, name: str, there: tuple[list[str], dict[str, str]] | None) -> Check:
-        return Check(name, "Installs the project's packages and runs its scripts", there[0][-1] if there else "", needed=True, fix=OwnCommand("node.install_manager") if name in npm.MANAGERS else None)
+    def _check_of(self, asked: NodeProject, there: tuple[list[str], dict[str, str]] | None) -> Check:
+        return Check(asked.manager_named, "Installs the project's packages and runs its scripts", there[0][-1] if there else "", needed=True, fix=OwnCommand("node.install_manager") if asked.manager in npm.MANAGERS else None)
 
     def install(self) -> RunResult:
         """Install the packages that package.json asks for (`npm install`, or that of the project's package manager, which is installed

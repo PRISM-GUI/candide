@@ -184,7 +184,9 @@ folder. "Build" is the project's own `build`, or that of each package when it ha
 ### Installing the packages
 
 pnpm holds back the install scripts of packages, as esbuild's, until the project allows them: one line offers it. When the packages
-are not installed, one line above the files offers to do it.
+are not installed, one line above the files offers to do it. A `package.json` that asks for yarn 2 or later (`"packageManager":
+"yarn@4.6.0"`) gets that yarn, which Candide installs for itself from npm's `@yarnpkg/cli-dist`, in a place of its own for each version;
+a project that names a `yarnPath` in the folder its packages are installed from keeps the yarn that hands over to it.
 
 ### Tests and errors
 
