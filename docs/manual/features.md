@@ -85,6 +85,12 @@ Candide says what a project needs and is not installed. "Set Up Tools…" lists 
 puts the right command for your system in a terminal; you run it, and the list looks again. It also says whether each agent
 is logged in, when that can be known, and offers again what you once refused for the project.
 
+When a build or its set-up fails, the Build panel says why above the output, in the tool's own words. When a library, a program or a compiler is missing, the line has
+the command that installs it on your system, and *In a terminal* types it for you.
+
+A folder that nothing builds may hold projects that are built each from its own folder, with PlatformIO or a Makefile: one line offers to open the one you choose, in a
+window of its own.
+
 ## Python environments
 
 A project without one gets an offer: Candide makes `.venv` with uv (or pip) and
@@ -99,6 +105,12 @@ your computer (`psycopg2` needs PostgreSQL's), the line names the library, and *
 
 The Python project may be a folder below the one you opened, as the bindings of a C++ or Rust library are (`python/`, `crates/demo-py`): its `.venv` is made there.
 When there are several, the form lists them: name those to install, that of the file you work on is proposed.
+
+The Python proposed is the one the project asks for: in `requires-python`, `.python-version`, `runtime.txt` or conda's `environment.yml`. When it is not on your
+computer and the uv of your system may not fetch one by itself, as Fedora's, one line offers to. A package pinned at a version that is not made for your Python is
+compiled, for half an hour sometimes: one line says so while it is, and offers the newest Python that has it ready.
+
+A package written in C++ with pybind11, nanobind or scikit-build-core is a CMake project too: once its Python environment is made, CMake finds there what it needs.
 
 When tests, a program, a notebook's cell or the Console fail because packages are missing, Candide offers to install those the project names in an extra, a group, a requirements file, a `setup.py` (read, never run) or the `pip install`
 lines of its CI, and those everybody knows (NumPy, Matplotlib, pandas…). It never guesses another package from the name of a module, and offers nothing in a project that uses another index than PyPI.

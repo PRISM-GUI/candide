@@ -127,7 +127,7 @@ that of each package when it has none.
 In a project that Meson, CMake, Cargo or Go builds, a Rust server with its page in `web` say, the scripts are in "Run > Run Target…", after the programs.
 Agents list them with `node.scripts`.
 
-Where the `test` script starts vitest, jest, mocha or `node --test`, the Tests panel lists the tests one by one, as they are written in the sources,
+Where the `test` script starts vitest, jest, mocha or `node --test`, or `test:unit` does when `test` is missing or starts several things, the Tests panel lists the tests one by one, as they are written in the sources,
 and runs those you choose. Any other `test` script shows as one test. Installing, running and testing run the project's code: in a trusted
 folder only, and an agent asks you first.
 
