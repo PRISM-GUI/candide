@@ -44,6 +44,9 @@ _SAID = (
 _WRAPPED = (
     ("libpq", re.compile(r"pg_config executable not found")),
     ("mysqlclient", re.compile(r"Can not find valid pkg-config name|mysql_config: (?:command )?not found")),
+    ("krb5", re.compile(r"krb5-config: (?:command )?not found")),
+    ("curl", re.compile(r"Could not run curl-config|curl-config: (?:command )?not found")),
+    ("gdal", re.compile(r"gdal-config: (?:command )?not found|A GDAL API version must be specified|No such file or directory: '(?:\S*/)?gdal-config'")),
     ("libxslt", re.compile(r"libxml2 and libxslt development packages")),
     ("libjpeg", re.compile(r"library files could not be found for jpeg,")),
     ("gcc", re.compile(r"command '(?:\S*/)?(?:\S+-)?gcc' failed: No such file or directory|No such file or directory: '(?:\S+-)?gcc'")),
@@ -109,6 +112,7 @@ _PACKAGES = {
     "cairo": ("cairo-devel", "libcairo2-dev", "cairo", "cairo"),
     "graphviz": ("graphviz-devel", "libgraphviz-dev", "graphviz", "graphviz"),
     "krb5": ("krb5-devel", "libkrb5-dev", "krb5", "krb5"),
+    "gdal": ("gdal-devel", "libgdal-dev", "gdal", "gdal"),
     "geos": ("geos-devel", "libgeos-dev", "geos", "geos"),
     "gcc": ("gcc", "gcc", "gcc", None),
     "gcc-c++": ("gcc-c++", "g++", "gcc", None),
