@@ -43,6 +43,7 @@ BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\
         ([each.replace("Qt6Svg", "ament_cmake") for each in CMAKE], Missing("ament_cmake", "ros"), "dnf", None),
         ([each.replace("Qt6Svg", "std_msgs") for each in CMAKE], Missing("std_msgs", "ros"), "apt", None),
         (MESON, Missing("fmt", "pkgconfig"), None, None),
+        (['  Could not find a package configuration file provided by "Zephyr" with any of'], Missing("Zephyr", "cmake"), "dnf", None),
         (CMAKE, Missing("Qt6Svg", "cmake"), "dnf", "sudo dnf install 'cmake(Qt6Svg)'"),
         (CMAKE, Missing("Qt6Svg", "cmake"), "brew", "brew install qt"),
         (MODULE, Missing("HDF5", "cmake"), "brew", "brew install hdf5"),

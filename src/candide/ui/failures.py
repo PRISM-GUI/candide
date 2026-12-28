@@ -18,7 +18,7 @@ from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import SET_UP
 from candide.core.files import read_regular
-from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, header_of_a_library, is_an_autotool, missing_library, named_in, placed_in, program_of_a_test
+from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, header_of_a_library, is_an_autotool, missing_library, named_in, page_of, placed_in, program_of_a_test
 from candide.core.packages_named import modules_not_found
 from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
@@ -266,6 +266,8 @@ class FailureSide:
             return f"{library.name} is of ROS 2: start Candide from a terminal where the setup.bash of ROS was read (source /opt/ros/.../setup.bash)"
         if library and library.lacking_in:
             return f"{library.name} is not in the Qt of {library.lacking_in}: add it with Qt's Maintenance Tool"
+        if library and (page := page_of(library)):
+            return f"{library.name} is not found: {page} says how to get it"
         if library:
             return f"{library.name} is not found: {self._gets or ('install it' if library.kind in ('program', 'command') else 'install its development files')}"
         return f"The build failed in {self._old.name} {self._old.version}, a library in subprojects/: a newer one may compile" if self._old else ""

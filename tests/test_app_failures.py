@@ -207,6 +207,13 @@ def test_the_library_that_a_build_lacks_is_offered_as_a_command_to_read(window, 
         assert window.fl_build_text.value.startswith("The build failed")
 
 
+def test_what_no_package_has_is_said_with_its_page(window):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "cmake -S . -B build", "build", "error", '  Could not find a package configuration file provided by "Zephyr" with any of')
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value.startswith("Zephyr is not found: https://docs.zephyrproject.org/") and not window.fl_build_lacks.value
+
+
 def test_what_starts_a_program_of_a_board_is_offered(window, monkeypatch):  # noqa: F811
     typed = []
     monkeypatch.setattr(window._terminals, "type", lambda command: typed.append(command))

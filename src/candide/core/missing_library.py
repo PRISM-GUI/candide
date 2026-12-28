@@ -273,6 +273,9 @@ _NO_COMMAND = re.compile(r"\b(?:ba|da)?sh: (?:(?:line )?\d+: )?(?:hash: )?([\w.+
 # What the build scripts of Rust's crates look for: prost, bindgen and cmake say so.
 _OF_A_CRATE = re.compile(r"Could not find `(protoc)`|Unable to find (libclang):|\bis `([\w.+-]{1,60})` not installed\?")
 # The programs that link or start what Rust makes for a board or for the web, and the crate that cargo installs each from.
+_IN_NO_PACKAGE = {  # of any system: the page that says how to get it, "" for what the project itself fetches
+    "zephyr": "https://docs.zephyrproject.org/latest/develop/getting_started/index.html", "cmsis": "",
+}
 _OF_CARGO = {
     "flip-link": "flip-link", "probe-rs": "probe-rs-tools", "elf2uf2-rs": "elf2uf2-rs", "espflash": "espflash", "ldproxy": "ldproxy",
     "cargo-embed": "probe-rs-tools", "wasm-bindgen-test-runner": "wasm-bindgen-cli", "bootimage": "bootimage",
@@ -411,6 +414,11 @@ def is_an_autotool(program: str) -> bool:
     return _AUTOTOOLS.fullmatch(program) is not None
 
 
+def page_of(library: Missing) -> str:
+    """The page that says how to get what no package of a system has; "" for another library."""
+    return _IN_NO_PACKAGE.get(library.name.lower(), "") if library.kind == "cmake" else ""
+
+
 def command_for(library: Missing, manager: str | None) -> str | None:
     """None when its package is not known."""
     name = library.name.lower()
@@ -421,7 +429,7 @@ def command_for(library: Missing, manager: str | None) -> str | None:
         return f"rustup target add {library.name}"
     if library.name in _OF_CARGO:
         return f"cargo install --locked {_OF_CARGO[library.name]}"
-    if manager not in _MANAGERS or library.lacking_in or library.kind == "ros":
+    if manager not in _MANAGERS or library.lacking_in or library.kind == "ros" or (library.kind == "cmake" and name in _IN_NO_PACKAGE):
         return None
     if library.kind == "compiler":  # one whose folder is said must be there: a package puts it elsewhere
         return _compiler_command(library.name, manager)
