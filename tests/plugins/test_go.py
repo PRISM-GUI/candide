@@ -483,3 +483,9 @@ TESTIFY = """=== RUN   TestDiff
 def test_a_reason_on_the_lines_below_the_place(tmp_path, said, message):
     (tmp_path / "diff_test.go").write_text("")
     assert go_tests._told(TestRun("fail", 0.0, said.split("\n")), tmp_path, tmp_path) == (("diff_test.go", 129), message)
+
+
+def test_a_test_that_ends_the_program_is_a_problem_at_its_own_line(tmp_path):
+    run = TestRun("", 0.0, ["=== RUN   TestIt", "=== CONT  TestIt", "2026/12/28 08:58:22 Error in state.json!", ""])
+    [(result, _test)] = go_tests.results_of({("p", "TestIt"): run}, [go_tests.Written("a_test.go::TestIt", "a_test.go", 4, "p", "TestIt")], {"p": tmp_path}, tmp_path)
+    assert (result.failed_at, result.message) == (("a_test.go", 4), "the program ended in this test: 2026/12/28 08:58:22 Error in state.json!")

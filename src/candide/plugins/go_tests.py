@@ -118,6 +118,8 @@ def results_of(
         if of is None or package not in folders:
             continue
         failed_at, message = _told(run, folders[package], root) if run.result in ("fail", "") else (None, "")
+        if not run.result and not failed_at:
+            failed_at, message = (of.path, of.line), _last_words(run.lines)
         if (package, name) in broken and not failed_at:
             continue  # one of its cases failed, not itself
         test = Written(id_of(of.path, name), of.path, of.line, package, name)
@@ -136,6 +138,12 @@ def _told(run: TestRun, folder: pathlib.Path, root: pathlib.Path) -> tuple[tuple
     frames = (_in_project(match, folder, root) for match in map(_FRAME.match, run.lines) if match)
     first = next((line.strip() for line in run.lines if line.strip()), "")
     return next(filter(None, frames), None), panic or first
+
+
+def _last_words(lines: list[str]) -> str:
+    """Of a test in which the program ended, as with log.Fatal."""
+    said = next((line.strip() for line in reversed(lines) if line.strip() and not line.startswith("=== ")), "")
+    return f"the program ended in this test: {said}"[:_MOST_SAID] if said else "the program ended in this test"
 
 
 def _said_below(lines: list[str], place: str) -> str:
