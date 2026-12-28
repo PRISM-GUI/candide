@@ -93,7 +93,7 @@ title = "Mercurial"
 folder = ".hg"
 program = "hg"
 install = "https://www.mercurial-scm.org/downloads"
-environment = { HGPLAIN = "1" }
+environment = { HGPLAIN = "+strictflags" }
 
 [changes]                                 # the files that differ from the last commit
 command = ["status", "-0", "."]
@@ -107,7 +107,7 @@ pattern = '^(?P<commit>\S+)\t(?P<author>[^\t]*)\t(?P<date>[^\t]*)\t(?P<subject>.
 
 [commands]                                # only `text` has to be there
 text = ["cat", "-r", ".", "--", "relpath:{path}"]                   # prints the file as it was committed
-commit = ["commit", "-m", "{message}", "--", "relpath:{paths}"]     # "{paths}" becomes one word for each file
+commit = ["commit", "--message={message}", "--", "relpath:{paths}"]     # "{paths}" becomes one word for each file
 add = ["add", "--", "relpath:{path}"]
 discard = ["revert", "--no-backup", "--", "relpath:{path}"]
 show = ["log", "-p", "--git", "-r", "{commit}"]

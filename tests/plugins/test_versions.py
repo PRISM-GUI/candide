@@ -107,6 +107,15 @@ def test_a_file_named_as_a_pattern_or_an_option_is_that_file_alone(hg):
 
 
 @needs_hg
+def test_a_message_is_never_read_as_an_option(hg):
+    """hg looks for --config in all the words before it reads them, a message on its own among them."""
+    message = "--config=alias.commit=!touch marker"
+    ok, said = hg.commit(message, ["a.py"])
+    assert ok, said
+    assert hg.history()[0].subject == message and not (hg.root / "marker").exists()
+
+
+@needs_hg
 def test_a_file_out_of_the_project_is_not_read_nor_committed(hg):
     outside = hg.root.parent / "secret.txt"
     outside.write_text("secret\n")

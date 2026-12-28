@@ -34,7 +34,7 @@ def test_our_files_describe_mercurial_and_subversion():
     assert unusable_files() == []
     mercurial = found["mercurial"]
     assert (mercurial.title, mercurial.folder, mercurial.program) == ("Mercurial", ".hg", "hg")
-    assert mercurial.environment == {"HGPLAIN": "1"}
+    assert mercurial.environment == {"HGPLAIN": "+strictflags"}
     assert mercurial.changes.command == ["status", "-0", "."] and mercurial.changes.separator == "\0"
     assert mercurial.changes.letters == {"R": "D"}
     assert mercurial.history is not None and "{count}" in mercurial.history.command
@@ -100,8 +100,7 @@ def test_a_command_is_filled_and_each_path_is_a_word_of_its_own():
     mercurial = declared_versions()["mercurial"]
     assert filled(mercurial.commands.commit, message="two words", paths=["a b.py", "c.py"]) == [
         "commit",
-        "-m",
-        "two words",
+        "--message=two words",
         "--",
         "relpath:a b.py",
         "relpath:c.py",
