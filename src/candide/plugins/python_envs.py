@@ -127,6 +127,7 @@ class PythonEnvs:
         self._wake, self._stopped = threading.Event(), False
         self._cancelled = False  # what runs under _making
         self.too_old: TooOld | None = None  # what the last environment could not be made with
+        self.newer_uv = ""  # the version of uv the project asks for, when this one is older
         self.made = False  # whether `create` made what it was last asked to
         self.to_fetch = ""  # the Python it was to be made with, when it is not on this computer and uv can get it
         self.compiled: Compiled | None = None  # what the environment being made waits for
@@ -358,7 +359,7 @@ class PythonEnvs:
         # One that is active around Candide, or named by the user's shell, is not this project's.
         env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **build_limit.environment(self._most_at_once), **(more or {})}
         env["PATH"] = os.pathsep.join([str(programs or python_of(self.folder / FOLDER).parent), os.environ.get("PATH", "")])
-        self.lacks, self.too_old, self.to_fetch = None, None, ""
+        self.lacks, self.too_old, self.to_fetch, self.newer_uv = None, None, "", ""
         for argv in commands:
             finished = self._run_one(argv, env)
             if finished.exit_code != 0 and argv[1:4] == ["pip", "install", "--python"]:
@@ -366,6 +367,7 @@ class PythonEnvs:
             if finished.exit_code != 0:
                 self.lacks = None if finished.cancelled else _lacks(finished)
                 self.to_fetch = "" if finished.cancelled else ready_made.python_to_fetch(map(strip_ansi, finished.lines))
+                self.newer_uv = ready_made.newer_uv(map(strip_ansi, finished.lines))
                 break
         return finished
 

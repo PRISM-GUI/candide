@@ -17,6 +17,7 @@ _ONLY_FOR = re.compile(r"You require CPython 3\.(\d+)[^\n]{0,40}, but we only fo
 # uv where it may not get a Python unasked, as Fedora's
 _TO_FETCH = re.compile(r"A managed Python download is available for Python ([\w.+]{1,20}), but Python downloads are set to")
 _PYTHON = re.compile(r"cp3(\d+)")
+_NEWER_UV = re.compile(r"Required uv version `>=[ ]?(\d{1,4}(?:\.\d{1,5}){1,2})(?:, ?<[\d.]+)?` does not match the running version", re.ASCII)
 _MOST_BYTES = 20 << 20
 _TIMEOUT = 10  # seconds without a byte
 _SYSTEMS = {"linux": "linux", "darwin": "macosx", "win32": "win"}
@@ -40,6 +41,11 @@ def made_only_for(lines: Iterable[str]) -> tuple[str, str, str] | None:
 def python_to_fetch(lines: Iterable[str]) -> str:
     """The Python that is not on this computer, and that uv would get if it were asked."""
     return next((found[1] for line in lines if (found := _TO_FETCH.search(line))), "")
+
+
+def newer_uv(lines: Iterable[str]) -> str:
+    """The version of uv from which the project can be installed, when this one is before it. One that asks for an older uv gets none."""
+    return next((found[1] for line in lines if (found := _NEWER_UV.search(line))), "")
 
 
 def last_python(

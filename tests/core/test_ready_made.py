@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from candide.core.ready_made import last_python, made_only_for, not_built, python_to_fetch
+from candide.core.ready_made import last_python, made_only_for, newer_uv, not_built, python_to_fetch
 
 FILES = [
     "matplotlib-3.2.2-cp37-cp37m-manylinux1_x86_64.whl", "matplotlib-3.2.2-cp38-cp38-manylinux1_x86_64.whl", "matplotlib-3.2.2-cp38-cp38-macosx_10_9_x86_64.whl",
@@ -47,6 +47,11 @@ def test_uv_says_which_python_it_would_get_if_asked():
     said = "hint: A managed Python download is available for Python 3.14.2, but Python downloads are set to 'manual', use `uv python install 3.14.2` to install the required version"
     assert python_to_fetch(["error: No interpreter found for Python 3.14.2 in search path or managed installations", "", said]) == "3.14.2"
     assert python_to_fetch(["error: No interpreter found for Python 3.7 in search path"]) == ""
+
+
+@pytest.mark.parametrize(("asked", "found"), [(">=0.13.14", "0.13.14"), (">=0.13.14, <0.14", "0.13.14"), ("==0.9.2", ""), ("<0.9", ""), (">=0.13; rm", "")])
+def test_uv_says_that_the_project_asks_for_a_newer_one(asked, found):
+    assert newer_uv([f"error: Required uv version `{asked}` does not match the running version `0.13.5`"]) == found
 
 
 HINT = "hint: You require CPython 3.14 (`cp314`), but we only found wheels for `tensorflow` (v2.14.1) with the following Python ABI tags: `cp39`, `cp310`, `cp311`"

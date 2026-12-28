@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from candide.core import programs, python_workspace
+from candide.core import programs, python_workspace, tools
 from candide.core.files import read_regular
 from candide.core.python_choice import folder_of, is_conda
 from candide.core.python_setup import extras_in_setup
@@ -252,6 +252,9 @@ def names_its_needs(script: pathlib.Path) -> bool:
 
 
 def uv_program() -> str | None:
+    """Candide's own is there once a project asked for a newer one than the computer's."""
+    if not os.environ.get("CANDIDE_UV") and tools.has("uv"):
+        return str(tools.executable("uv"))
     places = os.pathsep.join(os.path.expanduser(place) for place in _UV_PLACES)
     return os.environ.get("CANDIDE_UV") or shutil.which("uv") or shutil.which("uv", path=places)
 

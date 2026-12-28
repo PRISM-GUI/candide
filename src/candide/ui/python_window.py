@@ -14,7 +14,7 @@ from functools import partial
 
 import prism
 
-from candide.core import system_python
+from candide.core import system_python, tools
 from candide.core.gone_modules import Gone, gone_module, gone_name
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
 from candide.core.imports_read import imported, text_of
@@ -481,6 +481,18 @@ class PythonSide:
         future = self.w._run_command(_CREATE, worker=self._worker, **asked)
         future.add_done_callback(lambda done: self.w._post(lambda: self._made(done, asked)))
 
+    def _offer_newer_uv(self, asked: dict) -> bool:
+        if not (version := self._envs.newer_uv):
+            return False
+        text = f"This project asks for uv {version} or newer, and yours is older: Candide can get the newest for itself."
+        self.w._offers.make(Offer(_FETCH, text, "Get it", lambda: self._get_newer_uv(version, asked), "Not now", kept=False, first=True))
+        return True
+
+    def _get_newer_uv(self, version: str, asked: dict) -> None:
+        self.w.status.value = "Getting the newest uv\u2026"
+        future = self._worker.submit(tools.install, f"uv>={version}")
+        future.add_done_callback(lambda done: self.w._post(lambda: self._installed("uv", done, lambda: self._start_making(asked))))
+
     def _offer_to_fetch(self, asked: dict) -> bool:
         """The Python that is not on this computer."""
         if not (version := self._envs.to_fetch):
@@ -496,7 +508,7 @@ class PythonSide:
             version, self._instead = self._instead, ""
             self._start_making({**asked, "version": version})
             return
-        if self._offer_to_fetch(asked):  # what waits for the environment still does
+        if self._offer_newer_uv(asked) or self._offer_to_fetch(asked):  # what waits for the environment still does
             return
         then, self._after = self._after, None
         said = "" if done.cancelled() or done.exception() else str(done.result())

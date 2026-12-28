@@ -268,6 +268,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - Files such as `test-requirements.txt` and `dev-requirements.txt` are offered for the Python environment, like `requirements-test.txt`.
 - What the tests need is read from `test/requirements.txt` and `tests/requirements.txt` too, and a fixture that no test finds (`mocker`, `httpx_mock`, `benchmark`, `qtbot`…) offers the plugin of pytest that gives it.
 - A CMake project in a folder below is set up from its own folder, as by hand: ESP-IDF took a folder of the repository named like a module of Python (`brotli`) for it.
+- A project that asks for a newer `uv` than the one of the computer (pydantic) offers to get it, for Candide alone.
 - A C project with a little Go or JavaScript in a folder below (crun) is built by its own Makefile, and a C library that Zephyr can use too (wolfSSL) from its top.
 - A program that the tests start and that is not installed (`podman`, `git`, `make`…) is named with its command. A `conftest.py` written for a pytest before 9 is said so, and that pytest is offered.
 - **Modules that only the system's own Python has** (`rpm`, `gi`, `dnf`, `selinux`, `libvirt`, `systemd`…): when the tests of a project on Fedora, Debian or Arch lack one, one line makes its environment again with `/usr/bin/python3`, which sees the packages of the system, or names the package of the system that brings it, with the command that installs it.

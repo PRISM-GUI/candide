@@ -361,6 +361,24 @@ def test_the_python_that_uv_may_not_get_unasked_is_offered(window, monkeypatch):
         assert asked[0]["version"] == "3.14.2" and asked[1] == {**asked[0], "download_python": True}
 
 
+def test_a_newer_uv_is_offered_to_the_project_that_asks_for_it(window, monkeypatch):
+    """As pydantic's: uv refuses it whatever it is asked."""
+    asked, got = [], []
+    monkeypatch.setattr(window, "_run_command", lambda _name, **given: asked.append(given) or _done("The environment is not ready"))
+    monkeypatch.setattr(python_window.tools, "install", got.append)
+    with prism.headless(window, timeout=30) as app:
+        window.core.python_envs.newer_uv = "0.13.14"
+        window._post(lambda: window._python.show(lambda: None))
+        app.wait_until(lambda: window.py_popup.open)
+        window.py_go.value += 1
+        app.wait_until(lambda: window.of_yes.text == "Get it", 10)
+        assert window.of_text.value == "This project asks for uv 0.13.14 or newer, and yours is older: Candide can get the newest for itself."
+        window.core.python_envs.newer_uv = ""
+        window.of_yes.value += 1
+        app.wait_until(lambda: len(asked) == 2, 10)
+        assert got == ["uv>=0.13.14"] and asked[0] == asked[1]
+
+
 def test_a_python_that_needs_no_compiling_is_offered_while_it_compiles(tmp_path, monkeypatch):
     """As numpy 2.1.2 with Python 3.14."""
     (tmp_path / "requirements.txt").write_text("numpy==2.1.2\n")
