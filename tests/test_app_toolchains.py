@@ -142,10 +142,18 @@ def test_the_install_scripts_held_back_are_allowed_in_one_line(opened, tmp_path_
         window._post(lambda: window._offers._waiting["node.packages"].act())
         app.wait_until(lambda: "node.scripts" in window._offers._waiting, 30)
         offer = window._offers._waiting["node.scripts"]
-        assert offer.text.startswith("pnpm did not run the install scripts of a, b, c, d and 2 more,") and offer.button == "Allow them"
+        assert offer.text.startswith("pnpm did not run the install scripts of 6 packages,") and offer.button == "Choose\u2026"
         window._post(offer.act)
+        app.wait_until(lambda: window.quick_open.open, 10)
+        assert window._quick._labels == [*"abcdef", "All 6 of them"]
+        window._post(lambda: window._quick.open_row(0))
+        app.wait_until(lambda: window.core.commands.run("node.held_back") == [*"bcdef"], 30)
+        app.wait_until(lambda: "of 5 packages" in window._offers._waiting["node.scripts"].text, 10)
+        window._post(lambda: window._offers._waiting["node.scripts"].act())
+        app.wait_until(lambda: window.quick_open.open, 10)
+        window._post(lambda: window._quick.open_row(5))
         app.wait_until(lambda: "node.scripts" not in window._offers._waiting, 30)
-        assert (window.core.workspace.root / "allowed.txt").read_text() == "approve-builds a b c d e f\n"
+        assert (window.core.workspace.root / "allowed.txt").read_text() == "approve-builds b c d e f\n"
 
 
 @pytest.mark.parametrize("files, title", [(GO, "Go"), (NODE, "Node")])

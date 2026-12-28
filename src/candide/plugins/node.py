@@ -101,11 +101,12 @@ class NodePlugin(ToolchainPlugin):
         self._made = tempfile.TemporaryDirectory(prefix="candide-node-", ignore_cleanup_errors=True)
         super().__init__(core, NodeBuild(core.workspace.root))
         core.tool_checks.append(self._tool_checks)
+        core.commands.command("node.allow_scripts", always_asks=True)(self.allow_scripts)
 
     def _commands(self):
         return {
             **super()._commands(), "install": (self.install, True), "install_manager": (self.install_manager, True), "lacks": (self.lacks, False),
-            "held_back": (self.held_back, False), "allow_scripts": (self.allow_scripts, True),
+            "held_back": (self.held_back, False),
             "test_command": (self.test_command, False), "test_reported": (self.test_reported, False),
         }
 
@@ -184,10 +185,10 @@ class NodePlugin(ToolchainPlugin):
 
     def _install(self, package: NodeProject) -> RunResult:
         done, finished = self._in_home(package, "install")
-        self._held_back.pop(package.home, None)
-        if finished is None or not (names := held_back(finished.lines)):
+        names = held_back(finished.lines) if finished else ()
+        self._still_held_back(package, names)
+        if not names:
             return done
-        self._held_back[package.home] = package, names
         return dataclasses.replace(done, exit_code=0, note=f"the install scripts of {', '.join(names)} did not run")
 
     def _in_home(self, package: NodeProject, *words: str) -> tuple[RunResult, Finished | None]:
@@ -199,18 +200,26 @@ class NodePlugin(ToolchainPlugin):
         compiles a program does not work until they run."""
         return list(dict.fromkeys(name for _package, names in self._held_back.values() for name in names))
 
-    def allow_scripts(self) -> RunResult:
-        """Allow the packages of node.held_back to run their install scripts, and run them. pnpm notes it in the project's pnpm-workspace.yaml."""
+    def allow_scripts(self, packages: list[str]) -> RunResult:
+        """Allow these packages, of those that node.held_back tells, to run their install scripts, and run them. pnpm notes it in the project's
+        pnpm-workspace.yaml."""
         self._check_trusted()
-        if not self._held_back:
-            raise ToolError("No install script waits to be allowed")
-        return _in_turn(self._allow(package, names) for package, names in list(self._held_back.values()))
+        if not packages or (others := set(packages) - set(self.held_back())):
+            raise ToolError(f"No install script of {', '.join(sorted(others))} waits to be allowed" if packages else "No package is named")
+        waiting = list(self._held_back.values())
+        return _in_turn(self._allow(package, asked) for package, names in waiting if (asked := [name for name in names if name in packages]))
 
-    def _allow(self, package: NodeProject, names: tuple[str, ...]) -> RunResult:
-        done = self._in_home(package, "approve-builds", *names)[0]
+    def _allow(self, package: NodeProject, asked: list[str]) -> RunResult:
+        done = self._in_home(package, "approve-builds", *asked)[0]
         if done.exit_code == 0 and not done.cancelled:
-            self._held_back.pop(package.home, None)
+            self._still_held_back(package, tuple(name for name in self._held_back[package.home][1] if name not in asked))
         return done
+
+    def _still_held_back(self, package: NodeProject, names: tuple[str, ...]) -> None:
+        if names:
+            self._held_back[package.home] = package, names
+        else:
+            self._held_back.pop(package.home, None)
 
     # What the window and the agents read
 

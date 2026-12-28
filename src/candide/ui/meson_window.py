@@ -282,12 +282,18 @@ class MesonSide:
         if not (names := self.w.core.commands.run("node.held_back")):
             self.w._offers.withdraw(_SCRIPTS)
             return
-        named = f"{', '.join(names[:_NAMED])}{f' and {len(names) - _NAMED} more' if len(names) > _NAMED else ''}"
-        text = f"pnpm did not run the install scripts of {named}, which may not work without them. Allowed, they are in pnpm-workspace.yaml."
-        self.w._offers.make(Offer(_SCRIPTS, text, "Allow them", self._allow_scripts, "Not now", kept=False))
+        fit = len(names) <= _NAMED
+        text = f"pnpm did not run the install scripts of {', '.join(names) if fit else f'{len(names)} packages'}, which may not work without them. Allowed, they are in pnpm-workspace.yaml."
+        act = functools.partial(self._allow_scripts, names) if fit else functools.partial(self._choose_scripts, names)
+        self.w._offers.make(Offer(_SCRIPTS, text, "Allow them" if fit else "Choose\u2026", act, "Not now", kept=False))
 
-    def _allow_scripts(self) -> None:
-        done = self.w._run_command("node.allow_scripts", worker=self.w.core.builder)
+    def _choose_scripts(self, names: list[str]) -> None:
+        """Too many for one line: all are read before any is allowed. What is not chosen is offered again."""
+        rows = [(name, functools.partial(self._allow_scripts, [name])) for name in names]
+        self.w._quick.choose([*rows, (f"All {len(names)} of them", functools.partial(self._allow_scripts, names))], "Which package may run its install script?")
+
+    def _allow_scripts(self, names: list[str]) -> None:
+        done = self.w._run_command("node.allow_scripts", worker=self.w.core.builder, packages=names)
         done.add_done_callback(lambda _done: self.w._post(self._offer_scripts))
 
     def _summary(self, model) -> str:

@@ -347,19 +347,21 @@ def test_a_missing_package_manager_is_installed_with_the_packages(opened, tmp_pa
 
 def test_the_install_scripts_that_pnpm_holds_back_are_run_once_allowed(opened, tmp_path, monkeypatch):
     core = opened(write(tmp_path / "p", {**NODE, "package.json": json.dumps({**json.loads(NODE["package.json"]), "dependencies": {"sharp": "1"}}), "pnpm-lock.yaml": ""}))
-    says = 'case $1 in install) mkdir -p node_modules; printf "Error: ERR_PNPM_IGNORED_BUILDS\\n\\n  Ignored build scripts: sharp@1.0.0\\n"; exit 1;; esac; echo "pnpm got $@"'
+    says = 'case $1 in install) mkdir -p node_modules; printf "Error: ERR_PNPM_IGNORED_BUILDS\\n\\n  Ignored build scripts: sharp@1.0.0, @a/b@2\\n"; exit 1;; esac; echo "pnpm got $@"'
     write(tmp_path, {"bin/pnpm": f"#!/bin/sh\n{says}\n"}, trusted=False)
     (tmp_path / "bin/pnpm").chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     _looked_at(core)
     assert core.commands.run("node.held_back") == []
-    with pytest.raises(ToolError, match="No install script"):
-        core.commands.run("node.allow_scripts")
+    assert next(info for info in core.commands.list() if info.name == "node.allow_scripts").always_asks is True  # even an agent that asks for nothing else
     done = core.commands.run("node.install")
-    assert done.exit_code == 0 and "the install scripts of sharp did not run" in str(done)
-    assert core.commands.run("node.held_back") == ["sharp"]
-    assert core.commands.run("node.allow_scripts").exit_code == 0
-    assert "pnpm got approve-builds sharp" in core.output.last("build")[1] and core.commands.run("node.held_back") == []
+    assert done.exit_code == 0 and "the install scripts of sharp, @a/b did not run" in str(done)
+    assert core.commands.run("node.held_back") == ["sharp", "@a/b"]
+    for names, said in (([], "No package is named"), (["sharp", "!esbuild"], "No install script of !esbuild waits")):
+        with pytest.raises(ToolError, match=said):
+            core.commands.run("node.allow_scripts", packages=names)
+    assert core.commands.run("node.allow_scripts", packages=["sharp"]).exit_code == 0
+    assert "pnpm got approve-builds sharp" in core.output.last("build")[1] and core.commands.run("node.held_back") == ["@a/b"]
 
 
 def test_the_scripts_are_run_by_the_manager_of_the_lock_file(opened, tmp_path, monkeypatch):
