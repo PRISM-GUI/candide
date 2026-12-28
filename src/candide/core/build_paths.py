@@ -193,6 +193,11 @@ class _Argument(NamedTuple):
     start: int
 
 
+def _is_prepend(arguments: list[_Argument]) -> bool:
+    """Whether it puts a prefix before each item of a list, which is the one form of `list` that the paths here follow."""
+    return [each.text for each in arguments[:1] + arguments[2:3]] == ["TRANSFORM", "PREPEND"] and len(arguments) == 4
+
+
 def _cmake_paths(text: str, at_top: bool) -> Iterator[Path]:
     commands = [
         (match[1].lower(), [_Argument(m[1] if m[2] is None else m[2], match.start(2) + m.start(1 if m[2] is None else 2)) for m in _ARGUMENT.finditer(match[2])])
@@ -203,7 +208,7 @@ def _cmake_paths(text: str, at_top: bool) -> Iterator[Path]:
         for argument in arguments:
             if "${" in argument.text:
                 yield from _cmake_path(names, argument)
-        if command == "list" and [each.text for each in arguments[:1] + arguments[2:3]] == ["TRANSFORM", "PREPEND"] and len(arguments) == 4:
+        if command == "list" and _is_prepend(arguments):
             prefix, given = arguments[3], names.get(arguments[1].text)
             if given and "$" not in prefix.text:
                 before = _literal(prefix.text, prefix.start)
@@ -238,8 +243,10 @@ def _cmake_names(commands: list[tuple[str, list[_Argument]]], at_top: bool) -> N
         if command in ("set", "foreach") and arguments:
             name = arguments[0].text
             names[name] = _cmake_values(names, arguments[1:]) if name not in names else None
-        elif command == "list" and len(arguments) > 1 and arguments[0].text != "TRANSFORM" or command in ("unset", "option"):
-            names[arguments[command == "list"].text] = None
+        elif command == "list" and len(arguments) > 1 and not _is_prepend(arguments):
+            names[arguments[1].text] = None
+        elif command in ("unset", "option") and arguments:
+            names[arguments[0].text] = None
     return names
 
 

@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from candide.core.assembly import Listing, Place
+from candide.core.files import unescaped
 
 EXPAND = ["-E"]
 _GCC = ["-fopt-info-optimized", "-fopt-info-vec-missed"]
@@ -54,7 +55,8 @@ def expanded(text: str, file: str, lines: tuple[int, int], folder: str, resolve:
     here, at = "", 0
     for line in text.splitlines():
         if mark := _LINE_MARK.match(line):
-            here = names.setdefault(mark[2], resolve(os.path.join(folder, mark[2])))
+            name = unescaped(mark[2])
+            here = names.setdefault(name, resolve(os.path.join(folder, name)))
             at = int(mark[1])
             continue
         if here == file and first <= at <= last and line.strip():

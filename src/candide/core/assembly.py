@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import NamedTuple
 
+from candide.core.files import unescaped
 from candide.core.line_match import steps
 
 Place = tuple[str, int]  # a file and a line, from 1
@@ -27,7 +28,6 @@ _SECTION = re.compile(r"\.(section|text|data|bss|pushsection|popsection|previous
 _MACH_O = re.compile(r"^\s*\.(build_version|subsections_via_symbols|macosx_version_min)\b", re.MULTILINE)
 _WORD = re.compile(r"[\w.$]+")
 _MANGLED = re.compile(r"\b_{1,3}Z[\w$]+(?:\.[\w$]+)*")
-_ESCAPED = re.compile(rb"\\([0-7]{3}|.)")
 
 
 class Row(NamedTuple):
@@ -75,7 +75,7 @@ def about(text: str, name: str) -> str:
     """The functions of an assembly file that have lines of a source file called `name` (its last part): of a file full of templates, a
     hundredth of it. A clang's table of places to jump to comes after its function: what follows one is kept too."""
     files = list(_FILE.finditer(text))
-    numbers = {file[1] for file in files if _unescaped(file[3] or file[2]).replace("\\", "/").rpartition("/")[2] == name}
+    numbers = {file[1] for file in files if unescaped(file[3] or file[2]).replace("\\", "/").rpartition("/")[2] == name}
     parts = text.split("\t.cfi_endproc\n")
     if not numbers or len(parts) < _WORTH_CUTTING:
         return text
@@ -119,7 +119,7 @@ class _Reader:
         if loc := _LOC.match(line):
             self._at(self._files.get(loc[1]), int(loc[2]))
         elif file := _FILE.match(line):
-            parts = [_unescaped(part) for part in file.groups()[1:] if part is not None]
+            parts = [unescaped(part) for part in file.groups()[1:] if part is not None]
             self._files[file[1]] = self._resolve(os.path.join(self._folder, *parts))
         elif _SECTION.match(line):
             self._in_debug = "debug" in line or "__DWARF" in line
@@ -137,11 +137,6 @@ class _Reader:
         self._place = (file, line) if file and line else None  # line 0: the compiler's own
         if self._place and self.functions and self.functions[-1].start is None:
             self.functions[-1].start = self._place
-
-
-def _unescaped(name: str) -> str:
-    plain = _ESCAPED.sub(lambda found: bytes([int(found[1], 8) & 255]) if len(found[1]) == 3 else found[1], name.encode())
-    return plain.decode("utf-8", errors="replace")
 
 
 def _without_unused_labels(function: Function) -> Function:

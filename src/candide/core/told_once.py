@@ -4,7 +4,7 @@ for each of the types it is used with."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 
 from candide.core.facts import Fact
@@ -15,10 +15,14 @@ _TYPES = re.compile(r"(?<=['\u2018])([^'\u2018\u2019<\[]+)[<\[][^'\u2018\u2019]*
 _MOST_NOTES = 200  # below one problem
 
 
+def once_by[T](items: Iterable[T], key: Callable[[T], object]) -> list[T]:
+    """The first of each `key`, in the order they come."""
+    return list({key(item): item for item in reversed(list(items))}.values())[::-1]
+
+
 def told_once(facts: Iterable[Fact]) -> list[Fact]:
-    once = {_what(fact, _said(fact)): fact for fact in reversed(list(facts))}.values()
     alike: dict[tuple, list[Fact]] = {}
-    for fact in reversed(once):
+    for fact in once_by(facts, lambda fact: _what(fact, _said(fact))):
         alike.setdefault((*_what(fact, _TYPES.sub(r"\1", _said(fact))), (fact.data or {}).get("severity")), []).append(fact)
     return [_together(each) for each in alike.values()]
 

@@ -54,6 +54,11 @@ def test_the_remarks_are_below_their_line_what_was_refused_first():
     assert told([], source, FILE, (1, 3)).text == ""
 
 
+def test_a_name_that_the_compiler_escaped_is_the_file_it_names():
+    text = '# 1 "/p/caf\\303\\251.c"\nint x;\n# 9 "/p/caf\\303\\251.c"\nint y;\n'
+    assert expanded(text, "/p/caf\u00e9.c", (1, 1), "/p").text == "int x;"
+
+
 def test_only_the_lines_asked_for_with_their_macros_replaced():
     text = '# 0 "a.cpp"\n# 1 "/usr/x.h" 1\nint x;\n# 2 "a.cpp" 2\n\nfloat f(float x) {\n    return ((x) * (x));\n}\n# 9 "a.cpp"\nint after;\n# 5 "a.cpp"\n    int again;\n'
     listing = expanded(text, FILE, (3, 5), "/p")

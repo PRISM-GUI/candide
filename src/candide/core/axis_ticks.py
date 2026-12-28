@@ -32,7 +32,7 @@ def log_ticks(low: float, high: float, most: int) -> Ticks:
 def date_ticks(low: float, high: float, most: int) -> Ticks:
     """The first says its day and its year; the others what changes."""
     least = (high - low) / most
-    step = least if least < _STEPS[0] else next((step for step in _STEPS if step >= least), None)
+    step = round_step(least) if least < _STEPS[0] else next((step for step in _STEPS if step >= least), None)
     if least < _STEPS[0]:
         places = [place for place, _text in linear_ticks(low, high, most)]
     elif step is not None:

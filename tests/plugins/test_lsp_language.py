@@ -1,3 +1,4 @@
+import concurrent.futures
 import json
 import shutil
 import subprocess
@@ -56,6 +57,21 @@ def started():
     yield start
     for language in languages:
         language.stop()
+
+
+def test_a_question_asked_as_the_server_restarts_reaches_the_server_it_found(monkeypatch):
+    class Session:
+        def definition_async(self, loc):
+            future = concurrent.futures.Future()
+            future.set_result([loc])
+            return future
+
+    sessions = iter([Session(), None])
+    monkeypatch.setattr(LspLanguage, "_session", property(lambda _self: next(sessions, None)))
+    language = object.__new__(LspLanguage)
+    loc = Location("a.py", Range(Position(0, 0), Position(0, 0)))
+
+    assert language.definition_async(loc).result() == [loc]
 
 
 def _write_script(tmp_path, body):

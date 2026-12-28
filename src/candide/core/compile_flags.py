@@ -104,7 +104,8 @@ def is_plain(compiler: str, flags: Iterable[str]) -> bool:
     rest = iter(flags)
     for flag in rest:
         if flag in _PLAIN_WITH_VALUE:
-            next(rest, None)
+            if next(rest, None) is None:
+                return False
         elif flag in _PLAIN_WITH_WORD:
             if _PLAIN_WITH_WORD[flag].fullmatch(next(rest, "")) is None:
                 return False

@@ -17,6 +17,8 @@ _LOGGER = logging.getLogger(__name__)
 _READ_SECONDS = 0.5 if os.name == "nt" else 0.0
 _MOST_BYTES = 5_000_000  # of a source
 _ENDINGS = re.compile(r"(\r\n|\r|\n)")
+_ESCAPED = re.compile(rb"\\([0-7]{3}|.)")
+_ESCAPED_LETTERS = {b"t": b"\t", b"n": b"\n", b"r": b"\r"}
 
 
 def write_atomic(path: pathlib.Path, text: str) -> None:
@@ -158,6 +160,17 @@ def read_regular(path: pathlib.Path, max_bytes: int, allow_symlink: bool) -> byt
     if len(data) > max_bytes:
         raise OSError(f"is too large (over {max_bytes} bytes)")
     return data
+
+
+def unescaped(name: str) -> str:
+    """A name as Git or a compiler writes it between quotes: its backslash escapes read, its bytes as UTF-8."""
+    return _ESCAPED.sub(_one_escape, name.encode()).decode("utf-8", errors="replace")
+
+
+def _one_escape(found: re.Match) -> bytes:
+    if found[1] in _ESCAPED_LETTERS:
+        return _ESCAPED_LETTERS[found[1]]
+    return bytes([int(found[1], 8) & 255]) if len(found[1]) == 3 else found[1]
 
 
 def _refuse_link(path: pathlib.Path) -> None:

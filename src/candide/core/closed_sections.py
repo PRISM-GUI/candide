@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import threading
 from collections.abc import Iterable, Sequence
 
 from candide.core.files import read_json, write_atomic
@@ -40,27 +41,33 @@ class ClosedSections:
         self._file = folder / "closed_sections.kept" if folder is not None else None
         stored = read_json(self._file, _MAX_BYTES, allow_symlink=False) if self._file else None
         self._files: dict[str, list[Line]] = _checked(stored)
+        self._lock = threading.RLock()
 
     def heads(self, path: str, text: str) -> list[int]:
-        return found_again(self._files[path], text.split("\n")) if path in self._files else []
+        with self._lock:
+            return found_again(self._files[path], text.split("\n")) if path in self._files else []
 
     def note(self, path: str, text: str, heads: Iterable[int]) -> None:
         """The file last noted is the last one forgotten."""
         lines = text.split("\n")
-        self._files.pop(path, None)
-        if kept := [(head, lines[head][:_LONGEST]) for head in heads if head < len(lines)][:_KEPT_LINES]:
-            self._files[path] = kept
+        with self._lock:
+            self._files.pop(path, None)
+            if kept := [(head, lines[head][:_LONGEST]) for head in heads if head < len(lines)][:_KEPT_LINES]:
+                self._files[path] = kept
 
     def move(self, old: str, new: str) -> None:
-        if old in self._files:
-            self._files[new] = self._files.pop(old)
+        with self._lock:
+            if old in self._files:
+                self._files[new] = self._files.pop(old)
 
     def paths(self) -> list[str]:
-        return list(self._files)
+        with self._lock:
+            return list(self._files)
 
     def text(self) -> str:
         """For `write`, on any thread."""
-        return json.dumps(dict(list(self._files.items())[-_KEPT_FILES:]))
+        with self._lock:
+            return json.dumps(dict(list(self._files.items())[-_KEPT_FILES:]))
 
     def write(self, text: str) -> None:
         if self._file is not None:

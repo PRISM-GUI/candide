@@ -119,6 +119,11 @@ def test_a_path_with_a_space_loses_the_trailing_tab():
     assert [h.path for h in parse_hunks(text)] == ["a b.py"]
 
 
+def test_a_path_that_git_quoted_is_read_back():
+    text = 'diff --git "a/caf\\303\\251.c" "b/caf\\303\\251.c"\n--- "a/caf\\303\\251.c"\n+++ "b/caf\\303\\251.c"\n@@ -1 +1 @@\n-x\n+y\n'
+    assert [h.path for h in parse_hunks(text)] == ["caf\u00e9.c"]
+
+
 def test_deleted_definitions_names_the_headers_in_the_removed_lines():
     from candide.core.changed_symbols import deleted_definitions
 

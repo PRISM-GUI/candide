@@ -330,89 +330,108 @@ class LspLanguage:
         return session is not None and session.indexing
 
     def definition(self, loc: Location) -> list[Location]:
-        return self._session.definition(loc) if self._session is not None else []
+        session = self._session
+        return session.definition(loc) if session is not None else []
 
     def hover(self, loc: Location) -> str | None:
-        return self._session.hover(loc) if self._session is not None else None
+        session = self._session
+        return session.hover(loc) if session is not None else None
 
     def completions(self, loc: Location) -> list[Completion]:
-        return self._session.completions(loc) if self._session is not None else []
+        session = self._session
+        return session.completions(loc) if session is not None else []
 
     def definition_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[Location]]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.definition_async(loc)
+        return session.definition_async(loc)
 
     def hover_async(self, loc: Location) -> concurrent.futures.Future[str | None]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered(None)
-        return self._session.hover_async(loc)
+        return session.hover_async(loc)
 
     def completions_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[Completion]]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.completions_async(loc)
+        return session.completions_async(loc)
 
     def completion_edits_async(self, path: str, completion: Completion) -> concurrent.futures.Future[list[TextEdit]]:
-        return self._session.completion_edits_async(path, completion) if self._session is not None else _answered([])
+        session = self._session
+        return session.completion_edits_async(path, completion) if session is not None else _answered([])
 
     def completion_about_async(self, path: str, completion: Completion) -> concurrent.futures.Future[str]:
-        return self._session.completion_about_async(path, completion) if self._session is not None else _answered("")
+        session = self._session
+        return session.completion_about_async(path, completion) if session is not None else _answered("")
 
     def signature_async(self, loc: Location) -> concurrent.futures.Future[Signature | None]:
-        return self._session.signature_async(loc) if self._session is not None else _answered(None)
+        session = self._session
+        return session.signature_async(loc) if session is not None else _answered(None)
 
     def colours_async(self, path: str) -> concurrent.futures.Future[list[Coloured]]:
-        return self._session.colours_async(path) if self._session is not None else _answered([])
+        session = self._session
+        return session.colours_async(path) if session is not None else _answered([])
 
     def hints_async(self, path: str, lines: int) -> concurrent.futures.Future[list[Hint]]:
-        return self._session.hints_async(path, lines) if self._session is not None else _answered([])
+        session = self._session
+        return session.hints_async(path, lines) if session is not None else _answered([])
 
     def uses_async(self, loc: Location) -> concurrent.futures.Future[list[Range]]:
-        return self._session.uses_async(loc) if self._session is not None else _answered([])
+        session = self._session
+        return session.uses_async(loc) if session is not None else _answered([])
 
     def declaration_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[Location]]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.declaration_async(loc)
+        return session.declaration_async(loc)
 
     def kin_async(self, loc: Location, kin: Kin) -> concurrent.futures.Future[list[Location] | None]:
-        return self._session.kin_async(loc, kin) if self._session is not None else _answered(None)
+        session = self._session
+        return session.kin_async(loc, kin) if session is not None else _answered(None)
 
     def references_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[Location]]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.references_async(loc)
+        return session.references_async(loc)
 
     def rename_async(
         self, loc: Location, new_name: str
     ) -> concurrent.futures.Future[list[Change]]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.rename_async(loc, new_name)
+        return session.rename_async(loc, new_name)
 
     def file_moved_async(self, old: str, new: str) -> concurrent.futures.Future[list[TextEdit]]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.file_moved_async(old, new)
+        return session.file_moved_async(old, new)
 
     def document_symbols_async(
         self, path: str
     ) -> concurrent.futures.Future[list[Symbol]]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.document_symbols_async(path)
+        return session.document_symbols_async(path)
 
     def selection_ranges_async(self, path: str, places: list[Position]) -> concurrent.futures.Future[list[list[Range]]]:
-        return self._session.selection_ranges_async(path, places) if self._session is not None else _answered([])
+        session = self._session
+        return session.selection_ranges_async(path, places) if session is not None else _answered([])
 
     def workspace_symbols_async(
         self, query: str
@@ -421,9 +440,10 @@ class LspLanguage:
             if self._wake is None or self._wake.done():
                 self._wake = self._format_pool.submit(self.wake)
             return _answered([])
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.workspace_symbols_async(query)
+        return session.workspace_symbols_async(query)
 
     def formatting_async(
         self, path: str, tab_size: int, insert_spaces: bool, lines: tuple[int, int] | None = None
@@ -432,9 +452,10 @@ class LspLanguage:
         if formatter.command:
             command = server_choice.command if lines is None else lambda formatter: server_choice.lines_command(formatter, *lines)
             return self._format_pool.submit(self._format_with, formatter, command, path)
-        if formatter is server_choice.NO_FORMATTER or self._session is None:
+        session = None if formatter is server_choice.NO_FORMATTER else self._session
+        if session is None:
             return _answered([])
-        return self._session.formatting_async(path, tab_size, insert_spaces, self._whole_lines(path, lines))
+        return session.formatting_async(path, tab_size, insert_spaces, self._whole_lines(path, lines))
 
     def _whole_lines(self, path: str, lines: tuple[int, int] | None) -> Range | None:
         document = self._core.documents.get(path)
@@ -449,31 +470,35 @@ class LspLanguage:
         if formatter.imports:
             return self._format_pool.submit(self._format_with, formatter, server_choice.imports_command, path)
         document = self._core.documents.get(path)
-        if self._session is None or document is None:
+        session = self._session
+        if session is None or document is None:
             return _answered([])
         whole = Range(Position(0, 0), Position(document.text.count("\n"), 0))
-        return self._session.organize_imports_async(Location(path, whole))
+        return session.organize_imports_async(Location(path, whole))
 
     def code_actions_async(
         self, loc: Location
     ) -> concurrent.futures.Future[list[CodeAction]]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.code_actions_async(loc)
+        return session.code_actions_async(loc)
 
     def run_command_async(
         self, path: str, command: ServerCommand
     ) -> concurrent.futures.Future[list[Change]]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered([])
-        return self._session.run_command_async(command)
+        return session.run_command_async(command)
 
     def switch_source_header_async(
         self, path: str
     ) -> concurrent.futures.Future[str | None]:
-        if self._session is None:
+        session = self._session
+        if session is None:
             return _answered(None)
-        return self._session.switch_source_header_async(path)
+        return session.switch_source_header_async(path)
 
     def incoming_calls_async(self, loc: Location) -> concurrent.futures.Future[list[Call]]:
         return self._hierarchy("incoming_calls_async", loc)
@@ -489,11 +514,12 @@ class LspLanguage:
 
     def _hierarchy(self, request: str, loc: Location) -> concurrent.futures.Future:
         """No server is an answer the graph must not read as "none"."""
-        if self._session is None:
+        session = self._session
+        if session is None:
             failed = concurrent.futures.Future()
             failed.set_exception(Unavailable("no language server"))
             return failed
-        return getattr(self._session, request)(loc)
+        return getattr(session, request)(loc)
 
     def _formatter(self) -> Formatter:
         bundle = self._core.languages.get(self._spec.language)

@@ -34,3 +34,8 @@ def test_dates(ends, most, texts):
 def test_less_than_a_second():
     start = _at("2026-01-01T00:00:01")
     assert [text for _place, text in date_ticks(start, start + 0.004, 4)][1:3] == ["00:00:01.001", "00:00:01.002"]
+
+
+def test_ticks_a_whole_second_apart_say_their_clock_and_the_first_its_day():
+    start = _at("2026-01-01T00:00:00")
+    assert [text for _place, text in date_ticks(start, start + 2.8, 4)] == ["1 Jan 2026", "00:00:01", "00:00:02"]

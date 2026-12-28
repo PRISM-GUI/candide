@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from candide.core import programs, tidy_fixes, tools
 from candide.core.compile_flags import entry_words, split_command, without_outputs
 from candide.core.facts import Fact
+from candide.core.told_once import once_by
 
 NAME = "clang-tidy"
 SETTINGS = ".clang-tidy"
@@ -67,7 +68,7 @@ def not_read(line: str) -> bool:
 
 def once(facts: Iterable[Fact]) -> list[Fact]:
     """A template says the same of each type it is used with, naming the type."""
-    return list({(fact.location, _check(fact)): fact for fact in reversed(list(facts))}.values())[::-1]
+    return once_by(facts, lambda fact: (fact.location, _check(fact)))
 
 
 def _check(fact: Fact) -> str:
@@ -141,7 +142,7 @@ def run_all(folder: str, at_once: int, tidy: list[str], say=print) -> None:
 
 def each_once(fixes: Iterable[tidy_fixes.Fix]) -> list[tidy_fixes.Fix]:
     """A header says the same to each file that includes it."""
-    return list({(fix.path, fix.line, fix.column, fix.check): fix for fix in reversed(list(fixes))}.values())[::-1]
+    return once_by(fixes, lambda fix: (fix.path, fix.line, fix.column, fix.check))
 
 
 def _keep_fixes(folder: str, fixes: list[tidy_fixes.Fix]) -> None:

@@ -141,6 +141,7 @@ def test_a_path_made_of_parts_in_meson():
         ("meson.build", "foreach n : ['a', 'c']\n  executable(n, 'src/@0@.cpp'.format(n))\nendforeach\n", True),
         ("meson.build", "executable('a', 'c.cpp')  # not 'a.cpp'\n", False),
         ("CMakeLists.txt", "add_executable(a ${SOURCES}/a.cpp)\n", True),
+        ("CMakeLists.txt", "set(D src)\nset(S ${D}/a.cpp)\nlist(TRANSFORM S REPLACE src lib)\nf(${S})\n", True),
         ("CMakeLists.txt", "foreach(n a c)\n  add_executable(${n} ${n}.cpp)\nendforeach()\n", True),
         ("CMakeLists.txt", "add_executable(a c.cpp)  # a.cpp\n", False),
     ],
@@ -205,6 +206,11 @@ def test_a_path_a_meson_variable_starts(before, after):
 def test_a_path_a_cmake_variable_starts(before, after):
     assert _after({"src/a.cpp": "", "CMakeLists.txt": before}, "src/a.cpp", "src/b.cpp") == {"CMakeLists.txt": after}
     assert _left({"src/a.cpp": "", "CMakeLists.txt": before}, "src/a.cpp", "src/b.cpp") == []
+
+
+def test_a_cmake_command_that_names_no_variable_is_no_variable():
+    files = {"src/a.cpp": "", "CMakeLists.txt": "option()\nunset()\nf(src/a.cpp)\n"}
+    assert _after(files, "src/a.cpp", "src/b.cpp") == {"CMakeLists.txt": "option()\nunset()\nf(src/b.cpp)\n"}
 
 
 def test_a_source_that_goes_to_another_folder_no_longer_takes_the_variable_of_the_first():

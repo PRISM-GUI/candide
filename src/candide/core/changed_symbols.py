@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from candide.core.code_model import Symbol
+from candide.core.files import unescaped
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 DEFINITION_KINDS = frozenset({"function", "method", "constructor", "class", "interface", "struct", "enum"})
@@ -97,7 +98,7 @@ def _bounds(hunks: list[Hunk]) -> dict[str, tuple[int, int]]:
 
 
 def _strip(name: str) -> str:
-    name = name.removesuffix("\t").strip('"')
+    name = unescaped(name.removesuffix("\t").strip('"'))
     return name[2:] if name[:2] in ("a/", "b/") else name
 
 
