@@ -54,7 +54,7 @@ class AuthorsMargin:
         folder that is not trusted: git would run the programs its configuration names."""
         document = self.w._documents.get(path) if path else None
         commit = self._side.log.now
-        if not self._on or self._side.git is None or document is None or path in self.w._library or self._shown.get(path) == commit or self.w._profile.lines.has(path):
+        if self._skip(path, document) or self._side.git is None or path in self.w._library or self._shown.get(path) == commit:
             return
         text = document.text
         if len(text) > MOST_BYTES:
@@ -75,9 +75,13 @@ class AuthorsMargin:
     def stop(self) -> None:
         self._git.stop()
 
+    def _skip(self, path: str | None, document) -> bool:
+        """Nothing to ask: not shown, no file, or a folder that is not trusted."""
+        return not self._on or document is None or self.w._profile.lines.has(path)
+
     def _answered(self, path: str, text: str, commit: str, done) -> None:
         document = self.w._documents.get(path)
-        if not self._on or document is None or self.w._profile.lines.has(path) or done.cancelled() or done.exception() is not None or done.result() is None:
+        if self._skip(path, document) or done.cancelled() or done.exception() is not None or done.result() is None:
             return
         if document.text != text:  # edited meanwhile: the lines are others
             self.look(path)

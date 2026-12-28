@@ -82,7 +82,6 @@ class ChatPictures:
             _LOGGER.info("no picture for a formula or a diagram: %s", error)
 
     def _show_file(self, address: str, root: pathlib.Path) -> None:
-        image = None
         try:
             image = page_pictures.load(page_pictures.in_project(address, root), root / "chat", root)
             if root == self._root:

@@ -88,16 +88,19 @@ class BlockDiagram:
         """What the chosen wire carries, or the chosen port, and the boxes gone into where it is."""
         wire, box = self._wires.get(self.board.selected_link()), self._boxes.get(self.board.selected_card())
         names = wire.names if wire is not None else (box.name,) if box is not None and box.kind in ("input", "output", "register") else ()
-        way = zip(self._inside, self._modules_shown()[1:])
-        return list(dict.fromkeys(map(signal_name, names))), tuple(name for name, (_, shown) in way if _is_among(shown, self._design.modules))
+        return list(dict.fromkeys(map(signal_name, names))), tuple(self._module_names())
 
     def on_the_chip(self) -> tuple[str, Box] | None:
         """The chosen box, and the names to the module that it is, or is in."""
         if (box := self._boxes.get(self.board.selected_card())) is None or box.kind in ("input", "output"):
             return None
-        way = zip(self._inside, self._modules_shown()[1:])
-        names = [name for name, (_, shown) in way if _is_among(shown, self._design.modules)]
+        names = self._module_names()
         return ".".join([*names, box.name] if box.module in self._design.modules else names), box
+
+    def _module_names(self) -> list[str]:
+        """The boxes gone into, from the top module to the one shown."""
+        way = zip(self._inside, self._modules_shown()[1:])
+        return [name for name, (_, shown) in way if _is_among(shown, self._design.modules)]
 
     def _families(self) -> dict[str, str]:
         shown = self._modules_shown()[-1][1]

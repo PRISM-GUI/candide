@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from candide.core.calls import OpenCall, name_at, open_call
 from candide.core.code_model import CodeModel, Signature
@@ -12,6 +13,17 @@ from candide.core.location import Range
 from candide.ui.editor_lsp import answer_of, byte_position, line_of, location_at
 
 _REST_SECONDS = 0.25
+
+
+@dataclass(frozen=True)
+class CaretAt:
+    """Where the caret is in the text of which document, and in which file."""
+
+    path: str
+    document: object
+    text: str
+    block: int
+    byte: int
 
 
 class AtCaret:
@@ -27,11 +39,11 @@ class AtCaret:
 
     def moved(self, path: str, document, names: bool = True) -> None:
         """The caret of the document shown moved, by an edit or not. Without `names`, the uses of one are not lit."""
-        text, (block, byte) = document.text, document.caret
-        typed, self._text = text != self._text, text
-        self._look_at_call(path, document, text, block, byte, typed)
+        caret = CaretAt(path, document, document.text, *document.caret)
+        typed, self._text = caret.text != self._text, caret.text
+        self._look_at_call(caret, typed)
         if names:
-            self._look_at_name(path, document, text, block, byte, typed)
+            self._look_at_name(caret, typed)
         else:
             self._forget_name()
 
@@ -49,59 +61,60 @@ class AtCaret:
 
     def say_call(self, path: str, document) -> bool:
         """Asked by the user. False when the caret is in no call."""
-        text, (block, byte) = document.text, document.caret
-        call = _call_at(text, block, byte)
+        caret = CaretAt(path, document, document.text, *document.caret)
+        call = _call_at(caret.text, caret.block, caret.byte)
         if call is not None:
-            self._ask_call(path, document, text, block, byte, call)
+            self._ask_call(caret, call)
         return call is not None
 
-    def _look_at_call(self, path, document, text: str, block: int, byte: int, typed: bool) -> None:
-        shown = self._waits or document.call_hint is not None
-        begins = typed and line_of(text, block).encode()[:byte].rstrip()[-1:] in (b"(", b",")
+    def _look_at_call(self, caret: CaretAt, typed: bool) -> None:
+        shown = self._waits or caret.document.call_hint is not None
+        begins = typed and line_of(caret.text, caret.block).encode()[:caret.byte].rstrip()[-1:] in (b"(", b",")
         if not shown and not begins:
             return
-        call = _call_at(text, block, byte)
+        call = _call_at(caret.text, caret.block, caret.byte)
         if call is not None:
-            self._ask_call(path, document, text, block, byte, call)
+            self._ask_call(caret, call)
             return
         self._asked_call += 1
         self._waits = False
-        document.end_call_hint()
+        caret.document.end_call_hint()
 
-    def _ask_call(self, path, document, text: str, block: int, byte: int, call: OpenCall) -> None:
+    def _ask_call(self, caret: CaretAt, call: OpenCall) -> None:
         self._asked_call += 1
         self._waits, asked = True, self._asked_call
-        at = call.line, len(line_of(text, call.line)[: call.column].encode())
+        at = call.line, len(line_of(caret.text, call.line)[: call.column].encode())
 
         def answered(signature: Signature | None) -> None:
             if asked != self._asked_call:
                 return
             self._waits = False
             if signature is None:
-                document.end_call_hint()
+                caret.document.end_call_hint()
             else:
                 said, lit = _shown(signature, call.name)
-                document.set_call_hint(at, said, lit, signature.note)
+                caret.document.set_call_hint(at, said, lit, signature.note)
 
-        self._ask(self._code_model.signature_async(location_at(path, text, block, byte)), answered)
+        self._ask(self._code_model.signature_async(location_at(caret.path, caret.text, caret.block, caret.byte)), answered)
 
-    def _look_at_name(self, path, document, text: str, block: int, byte: int, typed: bool) -> None:
-        if not typed and any(line == block and begin <= byte <= end for line, begin, end in document.uses):
+    def _look_at_name(self, caret: CaretAt, typed: bool) -> None:
+        document = caret.document
+        if not typed and any(line == caret.block and begin <= caret.byte <= end for line, begin, end in document.uses):
             return
         self._forget_name()
         asked = self._asked_uses
         document.set_uses([])
-        line = line_of(text, block)
-        if not name_at(line, len(line.encode()[:byte].decode("utf-8", "ignore"))):
+        line = line_of(caret.text, caret.block)
+        if not name_at(line, len(line.encode()[:caret.byte].decode("utf-8", "ignore"))):
             return
 
         def answered(uses: list[Range] | None) -> None:
             if asked == self._asked_uses:
-                document.set_uses(_lit(text, uses or []))
+                document.set_uses(_lit(caret.text, uses or []))
 
         def rested() -> None:
             if asked == self._asked_uses:
-                self._ask(self._code_model.uses_async(location_at(path, text, block, byte)), answered)
+                self._ask(self._code_model.uses_async(location_at(caret.path, caret.text, caret.block, caret.byte)), answered)
 
         self._resting = threading.Timer(self._rest, lambda: self._post(rested))
         self._resting.daemon = True

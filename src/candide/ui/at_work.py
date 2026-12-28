@@ -89,7 +89,7 @@ class AtWorkList:
             return AtWork(entry, _SILENT)
 
     def _call(self, entry: Entry, name: str, seconds: float = _ANSWER_SECONDS):
-        client = self._client(entry, seconds=_ANSWER_SECONDS)
+        client = self._client(entry, seconds=seconds)
         try:
             return client.call(name, seconds=seconds)
         finally:

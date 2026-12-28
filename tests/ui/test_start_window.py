@@ -390,6 +390,25 @@ def test_a_busy_project_has_the_time_to_stop(at_work):
         assert window.message.value == ""
 
 
+def test_stopping_a_project_is_given_the_time_it_takes_to_be_reached(folders, tmp_path):
+    """A door that takes a moment to answer is not given up on after the two seconds of looking at it."""
+    project = FakeProject(tmp_path / "works")
+
+    def client(entry, seconds):
+        if seconds < 10:  # as `Client`: one that does not answer in `seconds` cannot be reached
+            raise DoorError("the project does not answer")
+        return project
+
+    fakes = Fakes()
+    window = start_window(folders[0], choose_files=fakes.choose_files, quit=fakes.quit, entries=lambda: [project.entry], client=client)
+    with prism.headless(window, timeout=20) as app:
+        app.wait_until(lambda: _at_work(window), 5)
+        window.at_work_rows.run_action(0, 0)
+        window.stop_go.value += 1
+        app.wait_until(lambda: project.stopped, 5)
+    window.close()
+
+
 @pytest.mark.parametrize("error, said, left", [
     (DoorError("its window is busy, try again in a moment"), "Cannot stop idle: its window is busy, try again in a moment", 3),
     (Gone(), "", 2),
