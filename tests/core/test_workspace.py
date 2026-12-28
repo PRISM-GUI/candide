@@ -137,6 +137,23 @@ def test_watch_twice_keeps_one_thread(tmp_path: pathlib.Path):
         workspace.stop()
 
 
+@pytest.mark.timeout(10)
+def test_a_project_that_cannot_be_watched_lists_its_files_afresh(tmp_path, monkeypatch):
+    """Nothing would say the list is stale, so each ask walks."""
+    import prism
+
+    def refuse(*_args, **_how):
+        raise OSError("this project cannot be watched")
+
+    monkeypatch.setattr(prism, "watch", refuse)
+    (tmp_path / "a.py").write_text("")
+    workspace = Workspace(tmp_path)
+    workspace.watch()
+    assert workspace.files() == ["a.py"]
+    (tmp_path / "b.py").write_text("")
+    _until(lambda: workspace.files() == ["a.py", "b.py"], 2)
+
+
 def test_active_build_starts_empty_and_notifies_on_change(tmp_path: pathlib.Path):
     workspace = Workspace(tmp_path)
     seen: list[BuildFolder | None] = []

@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from candide.core.vcd import Signal
 from candide.core.waves_compare import Compared
-from candide.core.waves_view import Row
+from candide.core.waves_view import Row, shared_scope
 
 CURVE_ROWS = 3
 Changes = Callable[[Row, Signal], object]
@@ -24,7 +24,7 @@ class Line(NamedTuple):
 def lines_of(rows: Sequence[Row], beside: Compared | None, beside_title: str, changes: Changes) -> list[Line]:
     """`changes`: a signal's in the way of its row, as set_waves() takes them."""
     scopes = [row.signal.scope for row in rows]
-    shared = len(list(itertools.takewhile(lambda level: len(set(level)) == 1, zip(*scopes))))
+    shared = shared_scope(rows)
     lines: list[Line] = []
     for scope, group in itertools.groupby(enumerate(rows), key=lambda each: each[1].signal.scope):
         if len(set(scopes)) > 1:

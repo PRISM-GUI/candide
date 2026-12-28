@@ -5,12 +5,14 @@ clicked to the front when it asks. https://learn.microsoft.com/en-us/windows/win
 from __future__ import annotations
 
 import ctypes
+import logging
 import queue
 import threading
 import time
 from collections.abc import Callable
 from typing import NamedTuple, Protocol
 
+_LOGGER = logging.getLogger(__name__)
 _KEPT_SECONDS = 600  # a click is waited for that long
 _LOOK_SECONDS = 0.25
 _END_SECONDS = 2.0
@@ -80,20 +82,27 @@ class WinNotifier:
 
     def _miss_all(self) -> None:
         while (note := self._next()) is not None:
-            note.missed()
+            self._called(note.missed)
+
+    def _called(self, callback: Callable[[], None]) -> None:
+        """The caller's own, which may fail: the icon goes on serving the notes after it."""
+        try:
+            callback()
+        except Exception:
+            _LOGGER.exception("a note's own failed")
 
     def _follow(self, icon: Icon, note: Note) -> Note | None:
         """Until it is clicked or too old; or a newer one takes its place, which is given back.
         simplify: a click on an older one that is still listed counts for the newest: there is one icon."""
         shown = icon.show(note.title, note.text)
         if not shown:
-            note.missed()
+            self._called(note.missed)
         until = time.monotonic() + _KEPT_SECONDS
         while shown and time.monotonic() < until and not self._closed.is_set():
             if not self._notes.empty():
                 return self._notes.get()
             if icon.clicked(_LOOK_SECONDS):
-                note.clicked()
+                self._called(note.clicked)
                 break
         icon.hide()
         return None

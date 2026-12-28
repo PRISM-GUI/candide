@@ -94,6 +94,17 @@ def test_an_old_one_goes(shown, monkeypatch):
     assert [icon.next(), icon.next()] == [("show", "t", "text"), "hide"]
 
 
+def test_a_clicked_that_fails_does_not_stop_the_notes(shown):
+    notifier, icon_of = shown
+    notifier.notify(_note("first", clicked=lambda: 1 / 0))
+    icon = icon_of()
+    assert icon.next()[1] == "first"
+    icon.click.set()
+    assert icon.next() == "hide"
+    notifier.notify(_note("second"))
+    assert icon.next()[1] == "second"
+
+
 def test_closing_takes_the_icon_away_and_nothing_is_shown_after(shown):
     notifier, icon_of = shown
     notifier.notify(_note())

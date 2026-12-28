@@ -6,7 +6,7 @@ import itertools
 
 from candide.core.vcd import Signal, Waves
 from candide.core.waves_compare import Compared, differs
-from candide.core.waves_view import Row, View, time_text
+from candide.core.waves_view import Row, View, shared_scope, time_text
 
 VALUE = 12
 _LONGEST_NAME = 28
@@ -18,8 +18,7 @@ _LEVELS = {"0": LOW, "l": LOW, "1": HIGH, "h": HIGH, "z": FLOATING}
 
 def names_of(rows: tuple[Row, ...]) -> list[str]:
     """Without the modules all have in common."""
-    scopes = [row.signal.scope for row in rows]
-    shared = len(list(itertools.takewhile(lambda level: len(set(level)) == 1, zip(*scopes))))
+    shared = shared_scope(rows)
     return [".".join((*row.signal.scope[shared:], row.signal.name)) for row in rows]
 
 

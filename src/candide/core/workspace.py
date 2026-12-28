@@ -259,13 +259,7 @@ class Workspace:
             self._listed = None
 
     def observe(self, callback: Callable[[set[str]], None]) -> Callable[[], None]:
-        self._observers.append(callback)
-
-        def unsubscribe() -> None:
-            if callback in self._observers:
-                self._observers.remove(callback)
-
-        return unsubscribe
+        return self._observe(self._observers, callback)
 
     def set_active_build(self, folder: BuildFolder | None) -> None:
         self.active_build = folder
@@ -279,17 +273,19 @@ class Workspace:
             callback()
 
     def observe_model(self, callback: Callable[[], None]) -> Callable[[], None]:
-        self._model_observers.append(callback)
-        return lambda: self._model_observers.remove(callback) if callback in self._model_observers else None
+        return self._observe(self._model_observers, callback)
 
     def observe_build(
         self, callback: Callable[[BuildFolder | None], None]
     ) -> Callable[[], None]:
-        self._build_observers.append(callback)
+        return self._observe(self._build_observers, callback)
+
+    def _observe(self, listeners: list, callback: Callable[..., None]) -> Callable[[], None]:
+        listeners.append(callback)
 
         def unsubscribe() -> None:
-            if callback in self._build_observers:
-                self._build_observers.remove(callback)
+            if callback in listeners:
+                listeners.remove(callback)
 
         return unsubscribe
 
@@ -300,6 +296,7 @@ class Workspace:
             watcher = prism.watch(self.root, self._told.put, skip=_nobody_looks_into)
         except OSError:
             _LOGGER.exception("%s is not watched", self.root)
+            self._thread = None
             return
         try:
             self._tell([])  # what came or went between the first list and now

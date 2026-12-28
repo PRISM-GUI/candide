@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from candide.core.vcd import MADE_UP, Signal, Waves
@@ -56,6 +56,11 @@ class View:
         return math.floor((time - self.start) / self.scale + 1e-9)
 
 
+def shared_scope(rows: Sequence[Row]) -> int:
+    """How many modules, from the outermost, all the rows are in."""
+    return len(list(itertools.takewhile(lambda level: len(set(level)) == 1, zip(*(row.signal.scope for row in rows)))))
+
+
 def first_signals(waves: Waves) -> list[Signal]:
     """Those to show before a choice: the test bench's own, then what is inside; a wire once, by its outermost name. No
     parameter: it never changes."""
@@ -100,7 +105,7 @@ def with_radix(view: View, row: int, radix: str) -> View:
 
 
 def names_that_fit(signal: Signal, names: Mapping[int, str]) -> Mapping[int, str]:
-    """None when it takes a value without a name: a counter compared with a constant is not a list of names."""
+    """Nothing when it takes a value without a name: a counter compared with a constant is not a list of names."""
     known = {int(value, 2) for value in set(signal.trace.values) if value and not value.strip("01")}
     return names if len(names) > 1 and known <= names.keys() else {}
 
