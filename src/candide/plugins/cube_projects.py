@@ -4,6 +4,7 @@ asked to."""
 from __future__ import annotations
 
 import itertools
+import os
 import pathlib
 from collections.abc import Mapping
 
@@ -90,15 +91,24 @@ def files_there(root: pathlib.Path, folder: str, files: Mapping[str, str]) -> li
 
 def write_all(root: pathlib.Path, folder: str, files: Mapping[str, str]) -> None:
     """All of them or none: one alone would keep the others from being written later. OSError says what could not be written."""
+    made: list[pathlib.Path] = []
     try:
         for name, text in files.items():
             path = root / folder / name
             path.parent.mkdir(parents=True, exist_ok=True)
+            _claim(path)
+            made.append(path)
             write_atomic(path, text)
     except OSError:
-        for name in files:
-            (root / folder / name).unlink(missing_ok=True)
+        for path in made:
+            path.unlink(missing_ok=True)
         raise
+
+
+def _claim(path: pathlib.Path) -> None:
+    """Makes the file, empty, so that writing over it can only be over this call's own: one that came meanwhile is kept,
+    and OSError says it is there."""
+    os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666))
 
 
 def written(files: Mapping[str, str], folder: str, notes: int) -> str:

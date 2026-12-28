@@ -92,6 +92,16 @@ def test_when_one_file_cannot_be_written_none_is(tmp_path, opened, monkeypatch):
     assert "are written" in core.commands.run("cube.write_cmake")
 
 
+def test_a_file_that_comes_in_meanwhile_is_neither_written_over_nor_removed(tmp_path):
+    (tmp_path / "cmake").mkdir()
+    (tmp_path / "cmake/gcc-arm-none-eabi.cmake").write_text("# of CubeMX\n")
+    files = {"CMakeLists.txt": "project(blinky C)\n", "cmake/gcc-arm-none-eabi.cmake": "# made by Candide\n"}
+    with pytest.raises(OSError):
+        cube_projects.write_all(tmp_path, ".", files)
+    assert (tmp_path / "cmake/gcc-arm-none-eabi.cmake").read_text() == "# of CubeMX\n"
+    assert not (tmp_path / "CMakeLists.txt").exists()
+
+
 def test_a_project_that_is_changed_is_read_again(tmp_path, opened):
     core = opened(cube_files(tmp_path))
     assert core.commands.run("cube.projects") == ["."]

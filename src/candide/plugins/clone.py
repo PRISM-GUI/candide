@@ -41,7 +41,7 @@ def folder_name(address: str) -> str:
 
 
 def clone_command(address: str, folder: pathlib.Path) -> list[str]:
-    url = f"https://github.com/{address}.git" if _OWNER_NAME.fullmatch(address) else clone_url(address)
+    url = f"https://github.com/{address.removesuffix('.git')}.git" if _OWNER_NAME.fullmatch(address) else clone_url(address)
     on_github = remote_owner(url)
     if on_github is not None and shutil.which("gh") is not None:
         return ["gh", "repo", "clone", "/".join(on_github), str(folder)]

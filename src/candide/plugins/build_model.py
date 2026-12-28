@@ -8,6 +8,8 @@ import pathlib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from candide.core.workspace import BuildFolder
+
 _LOGGER = logging.getLogger(__name__)
 _EXTENSION_SUFFIXES = tuple(importlib.machinery.EXTENSION_SUFFIXES)
 MAX_OUTPUT_CHARS = 4_000  # kept of what a failed test said
@@ -139,6 +141,17 @@ def python_paths(model: BuildModel) -> list[pathlib.Path]:
     said = [value for test in model.tests for name, value in test.environment if name == "PYTHONPATH"]
     imported = [pathlib.Path(folder) for value in dict.fromkeys(said) for folder in value.split(os.pathsep) if folder]
     return list(dict.fromkeys([*paths, *filter(pathlib.Path.is_absolute, imported)]))
+
+
+def folder_of(path: pathlib.Path, root: pathlib.Path, model: BuildModel) -> BuildFolder:
+    """The build folder at `path` of `root`, with what `model` says its commands and Python paths are."""
+    commands = path / "compile_commands.json"
+    return BuildFolder(
+        path=path,
+        name=path.relative_to(root).as_posix(),
+        compile_commands=commands if commands.is_file() else None,
+        python_paths=python_paths(model),
+    )
 
 
 def importable_from(paths: Iterable[pathlib.Path]) -> list[pathlib.Path]:

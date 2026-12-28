@@ -14,7 +14,7 @@ from candide.core.workspace import BuildFolder
 from candide.plugins import gcov_coverage
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.build_plugin import result_of
-from candide.plugins.build_model import BuildModel, ReadText, json_list, json_of, python_paths
+from candide.plugins.build_model import BuildModel, ReadText, folder_of, json_list, json_of
 from candide.plugins.set_up_plugin import SetUpPlugin
 from candide.plugins.configure_messages import with_the_error, with_the_log
 from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, cross_to_begin_with, machine_files, meson_options, options_given
@@ -47,7 +47,7 @@ class MesonBuild:
 
     def folders(self) -> list[BuildFolder]:
         folders = [
-            _build_folder(folder, self.root, self._read_text)
+            folder_of(folder, self.root, read_model(folder, self._read_text))
             for above in dict.fromkeys((TOP, *self.sources()))
             for folder in (self.root / above).iterdir()
             if (folder / "meson-info" / "intro-targets.json").is_file()  # not there when its first set-up failed: Meson refuses to build it
@@ -385,13 +385,3 @@ class MesonPlugin(SetUpPlugin):
 
 def _first(folder: BuildFolder) -> tuple[bool, str]:
     return folder.name != _PREFERRED_BUILD, folder.name
-
-
-def _build_folder(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText) -> BuildFolder:
-    compile_commands = folder / "compile_commands.json"
-    return BuildFolder(
-        path=folder,
-        name=folder.relative_to(root).as_posix(),
-        compile_commands=compile_commands if compile_commands.is_file() else None,
-        python_paths=python_paths(read_model(folder, read_text)),
-    )

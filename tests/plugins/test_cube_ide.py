@@ -97,6 +97,17 @@ def test_the_folders_of_every_form():
     assert project.unread == ()
 
 
+def test_a_variable_that_begins_as_another_is_not_taken_for_it():
+    forms = ("${ProjDirPathSuffix}/Inc", "${workspace_locExtra:/firmware/Inc}")
+    compiler = tool("tool.c.compiler", option("tool.c.compiler.option.includepaths", "", forms))
+    project = read(cproject(configuration("Debug", compiler)))
+    assert project.debug.c.includes == ()
+    assert project.unread == (
+        "The include folder ${ProjDirPathSuffix}/Inc is not a path Candide knows",
+        "The include folder ${workspace_locExtra:/firmware/Inc} is not a path Candide knows",
+    )
+
+
 def test_a_folder_that_is_not_on_this_computer_is_left_out():
     forms = ("C:\\Users\\me\\Drivers\\Inc", "/opt/include", "${workspace_loc:/other/Inc}", "${FOO}/Inc")
     compiler = tool("tool.c.compiler", option("tool.c.compiler.option.includepaths", "", forms))

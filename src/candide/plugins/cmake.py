@@ -19,7 +19,7 @@ from candide.core.build_sources import TOP, chosen, made_from, sources_of
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, environment_python, is_vendored
 from candide.plugins import zephyr
-from candide.plugins.build_model import BuildModel, ReadText, python_paths
+from candide.plugins.build_model import BuildModel, ReadText, folder_of
 from candide.plugins.build_plugin import result_of
 from candide.plugins.cmake_model import (
     input_files,
@@ -118,13 +118,7 @@ class CMakeBuild:
         return self.configurations.get(path.relative_to(self.root).as_posix(), "")
 
     def folder(self, path: pathlib.Path) -> BuildFolder:
-        commands = path / "compile_commands.json"
-        return BuildFolder(
-            path=path,
-            name=path.relative_to(self.root).as_posix(),
-            compile_commands=commands if commands.is_file() else None,
-            python_paths=python_paths(self.model(path)),
-        )
+        return folder_of(path, self.root, self.model(path))
 
 
 class CMakePlugin(SetUpPlugin):

@@ -7,6 +7,7 @@ import os
 import pathlib
 import re
 import subprocess
+import threading
 from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
@@ -109,6 +110,7 @@ class FileCommands:
 
     def __init__(self, core: Core, tell: Callable[[dict[str, dict]], None], may_ask: Callable[[], Iterable[str]] = tuple):
         self._core, self._tell, self._may_ask = core, tell, may_ask
+        self._lock = threading.Lock()  # a caller and the worker both read and tell: what is read below changes with what was told
         self._features: dict[str, list[str]] = {}  # by the real path of a compiler
         self._open: set[str] = set()
         self._told: dict[str, dict] = {}
@@ -119,17 +121,20 @@ class FileCommands:
         self._unsubscribe: list[Callable[[], None]] = []
 
     def opened(self, path: str) -> None:
-        self._open.add(path)
+        with self._lock:
+            self._open.add(path)
         self._start()
         self._say()
 
     def closed(self, path: str) -> None:
-        self._open.discard(path)
+        with self._lock:
+            self._open.discard(path)
 
     def of_open(self) -> dict[str, dict]:
         """For a server that starts: it was told nothing."""
-        self._told = self._commands()
-        return dict(self._told)
+        with self._lock:
+            self._told = self._commands()
+            return dict(self._told)
 
     def stop(self) -> None:
         for unsubscribe in self._unsubscribe:
@@ -153,21 +158,25 @@ class FileCommands:
 
     def _read(self) -> None:
         try:
-            self._entries = read_entries(self._core)
+            entries = read_entries(self._core)
         except ValueError:
-            self._entries = {}
-        self._users, self._was_read = users_of(self._core.module_map.uses()), True
+            entries = {}
+        users = users_of(self._core.module_map.uses())
+        features = dict(self._features)
         for compiler in self._may_ask():
-            if (real := os.path.realpath(compiler)) not in self._features:
-                self._features[real] = said_features(compiler)
+            if (real := os.path.realpath(compiler)) not in features:
+                features[real] = said_features(compiler)
+        with self._lock:
+            self._entries, self._users, self._was_read, self._features = entries, users, True, features
         self._say()
 
     def _say(self) -> None:
-        now = self._commands()
-        news = {path: command for path, command in now.items() if self._told.get(path) != command}
-        self._told |= news
-        if news:
-            self._tell(news)
+        with self._lock:
+            now = self._commands()
+            news = {path: command for path, command in now.items() if self._told.get(path) != command}
+            self._told |= news
+            if news:
+                self._tell(news)
 
     def _commands(self) -> dict[str, dict]:
         entries, users, root = self._entries, self._users, self._core.workspace.root

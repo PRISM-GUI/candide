@@ -102,9 +102,16 @@ class CodeTools:
         texts = {name: self._text(name) for name in by_path}
         if unsaved := [name for name, text in texts.items() if text != self._on_disk(name)]:
             return f"refused: unsaved edits in {', '.join(unsaved)}"
-        for name, some in by_path.items():
-            save_text(self._root / name, apply_edits(texts[name], some))
-        return f"Renamed {sum(map(len, by_path.values()))} places in {', '.join(by_path) or 'no file'}"
+        made = {name: apply_edits(texts[name], some) for name, some in by_path.items()}
+        unwritten: list[str] = []
+        for name, text in made.items():
+            try:
+                save_text(self._root / name, text)
+            except OSError:
+                unwritten.append(name)
+        written = [name for name in by_path if name not in unwritten]
+        said = f"Renamed {sum(len(by_path[name]) for name in written)} places in {', '.join(written) or 'no file'}"
+        return said + (f"; not written: {', '.join(unwritten)}" if unwritten else "")
 
     def _unsaved_notebooks(self, edits: list) -> list[str]:
         """The open ones whose cells are not as in the file: only the file is written, and the window reads it again."""

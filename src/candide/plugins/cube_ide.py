@@ -411,10 +411,11 @@ def _tail_there(said: str, least: int, around: _Around) -> str | None:
 def _variable(said: str, name: str) -> str | None:
     """What a ${name} or a ${name:…} of a path holds, with what comes after it; None when the path begins with neither."""
     head = f"${{{name}"
-    if not said.startswith(head):
+    rest = said[len(head) :] if said.startswith(head) else ""
+    if not rest or rest[0] not in "}:":
         return None
-    inside, closed, rest = said[len(head) :].partition("}")
-    return inside.lstrip(":") + rest if closed else None
+    inside, closed, after = rest.partition("}")
+    return inside.lstrip(":") + after if closed else None
 
 
 def _from_build(said: str) -> str:

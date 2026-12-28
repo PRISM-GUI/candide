@@ -1,5 +1,6 @@
 import json
 import pathlib
+import threading
 import types
 
 from conftest import write_program
@@ -74,6 +75,51 @@ def test_the_commands_are_told_once_and_again_when_they_change(tmp_path):
         commands.closed("a.hpp")
         commands.closed("a.cpp")
         assert commands.of_open() == {}
+    finally:
+        commands.stop()
+
+
+def test_a_command_read_before_another_is_never_told_after_it(tmp_path):
+    told, readers, published = [], [], threading.Event()
+    keep = lambda read: readers.append(read) or (lambda: None)  # noqa: E731
+    file = tmp_path / "compile_commands.json"
+
+    def write(flag):
+        file.write_text(json.dumps([{"directory": str(tmp_path), "file": "a.cpp", "command": f"c++ {flag} -c a.cpp"}]))
+
+    def tell(news):
+        told.append(news)
+        published.set()
+
+    write("-DA")
+    core = types.SimpleNamespace(
+        host=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=lambda: [("a.cpp", "a.hpp")]),
+        workspace=types.SimpleNamespace(active_build=None, root=tmp_path, observe_model=keep, files=lambda: ["a.cpp", "a.hpp"]),
+        runner=types.SimpleNamespace(read_text=pathlib.Path.read_text),
+    )
+    commands = FileCommands(core, tell, tuple)
+    read = commands._commands
+
+    def read_then_wait_for_the_worker():
+        now = read()
+        if not threading.current_thread().name.startswith("candide-headers"):  # the worker's own read must not wait
+            published.wait(2)
+        return now
+
+    try:
+        commands.opened("a.hpp")
+        commands._worker.submit(lambda: None).result()
+        assert [next(iter(each.values()))["compilationCommand"][1] for each in told] == ["-DA"]
+        write("-DB")
+        published.clear()
+        commands._commands = read_then_wait_for_the_worker
+        opener = threading.Thread(target=lambda: commands.opened("a.hpp"))
+        opener.start()
+        readers[0]()  # the model changed: the worker reads -DB meanwhile
+        commands._worker.submit(lambda: None).result()
+        published.set()
+        opener.join(5)
+        assert [next(iter(each.values()))["compilationCommand"][1] for each in told][-1] == "-DB"
     finally:
         commands.stop()
 

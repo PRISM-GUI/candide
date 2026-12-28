@@ -62,6 +62,14 @@ def test_github_goes_through_gh_and_others_through_git(monkeypatch):
     assert clone_command("https://example.org/a/b", into)[:3] == ["git", "clone", "--"]
 
 
+def test_an_address_that_ends_in_git_does_not_get_another_one(monkeypatch):
+    into = pathlib.Path("x")
+    monkeypatch.setattr(clone_module.shutil, "which", lambda name: f"/bin/{name}")
+    assert clone_command("alice/tool.git", into) == ["gh", "repo", "clone", "alice/tool", "x"]
+    monkeypatch.setattr(clone_module.shutil, "which", lambda name: None)
+    assert clone_command("alice/tool.git", into) == ["git", "clone", "--", "https://github.com/alice/tool.git", "x"]
+
+
 def test_a_repository_is_cloned(remote, tmp_path):
     folder = Clone("alice/tool", tmp_path).run()
     assert folder == tmp_path / "tool" and (folder / ".git").is_dir()

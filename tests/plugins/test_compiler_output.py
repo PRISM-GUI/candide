@@ -235,6 +235,26 @@ def test_an_error_in_the_projects_own_template_stays_there():
     )] == [("src/a.h", 5, "no match for \u2018operator*\u2019 (operand types are \u2018P\u2019 and \u2018int\u2019)", ["src/a.cpp:4:7: required from here"])]
 
 
+def test_a_librarys_error_relocated_to_a_line_with_a_tab_is_at_the_editors_column(tmp_path):
+    code = "\tstd::sort(v.begin(), v.end());"
+    shown = code.expandtabs(8)
+    column = shown.index("v.begin")
+    (tmp_path / "a.cpp").write_text(f"int main() {{\n{code}\n}}\n", encoding="utf-8")
+    (fact,) = diagnostics(
+        [
+            f"{STL}: In instantiation of 'void f()':",
+            f"a.cpp:2:{column + 1}:   required from here",
+            f"    2 | {shown}",
+            f"      | {' ' * column}^~~~~",
+            f"{STL}:91:17: error: no match for 'call'",
+        ],
+        tmp_path,
+        tmp_path,
+    )
+    assert (fact.location.path, fact.location.range.start) == ("a.cpp", Position(1, code.index("v.begin")))
+    assert fact.data["column"] == column
+
+
 def test_the_notes_of_recent_gcc_are_a_list():
     assert [_said(fact) for fact in _facts(
         "../src/a.cpp:6:7: error: no matching function for call to \u2018take(double)\u2019",

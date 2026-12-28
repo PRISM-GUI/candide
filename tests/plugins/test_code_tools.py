@@ -14,6 +14,7 @@ from candide.core.languages import Languages
 from candide.core.location import Location, Position, Range
 from candide.core.panels import Panels
 from candide.core.workspace import Workspace
+from candide.plugins import code_tools
 from candide.plugins.code_tools import CodeTools
 from candide.plugins.symbol_graph import SymbolGraphPlugin
 
@@ -150,6 +151,24 @@ def test_a_rename_over_unsaved_edits_is_refused_and_outside_files_stay(project, 
     said = core.commands.run("code.rename", path="a.py", line=1, symbol="f", new_name="g")
     assert said == "refused: unsaved edits in a.py"
     assert (root / "a.py").read_text(encoding="utf-8") == SOURCE
+
+
+def test_a_rename_that_cannot_write_one_file_says_which(project, monkeypatch):
+    core, server, root = project
+    (root / "b.py").write_text("f = 1\n", encoding="utf-8")
+    server.edits = [TextEdit("a.py", _span(0, 4, 5), "g"), TextEdit("b.py", _span(0, 0, 1), "g")]
+    write = code_tools.save_text
+
+    def save(path, text):
+        if path.name == "b.py":
+            raise OSError(28, "No space left on device")
+        write(path, text)
+
+    monkeypatch.setattr(code_tools, "save_text", save)
+    said = core.commands.run("code.rename", path="a.py", line=1, symbol="f", new_name="g")
+    assert said == "Renamed 1 places in a.py; not written: b.py"
+    assert (root / "a.py").read_text(encoding="utf-8") == SOURCE.replace("f()", "g()")
+    assert (root / "b.py").read_text(encoding="utf-8") == "f = 1\n"
 
 
 def test_an_open_notebook_is_renamed_in_its_file_unless_it_has_unsaved_edits(project):

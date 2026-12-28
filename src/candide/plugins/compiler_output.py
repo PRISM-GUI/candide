@@ -77,7 +77,9 @@ def diagnostics(
     counts: collections.Counter[str] = collections.Counter()
     for number, line in enumerate(lines):
         if led := _LED_TO.match(line) or _INLINED.match(line):
-            led_to = [*([] if told else led_to), Note(*_place(led, build_folder, root), led["said"])]
+            path, row, column = _place(led, build_folder, root)
+            shown_under = lines[number + 1 : number + 3]
+            led_to = [*([] if told else led_to), Note(path, row, column, led["said"], sources.column(path, row, column, shown_under))]
             told = False
             continue
         if _STARTS_ANEW.search(line):
@@ -94,15 +96,15 @@ def diagnostics(
         if too_many:
             continue  # with its notes
         path, row, column = _place(match, build_folder, root)
+        is_msvc = "code" in match.groupdict()  # it counts letters
+        shown_under = lines[number + 1 : number + 3]
         if severity == "note":
             if facts:
-                note = Note(path, row, column, match["message"])
+                note = Note(path, row, column, match["message"], column if is_msvc else sources.column(path, row, column, shown_under))
                 _add_notes(facts[-1], [note])
                 if "in instantiation of" in note.said:  # clang says it after the error
                     facts[-1] = _where_it_comes_from(facts[-1], [note])
             continue
-        is_msvc = "code" in match.groupdict()  # it counts letters
-        shown_under = lines[number + 1 : number + 3]
         at = Position(row, column if is_msvc else sources.column(path, row, column, shown_under))
         fact = Fact(
             kind="diagnostic",
@@ -130,6 +132,7 @@ class Note:
     line: int  # from 0, as the column
     column: int
     said: str
+    editor_column: int | None = None  # the same column as the editor counts it, when that is known
 
     def __str__(self) -> str:
         return f"{self.path}:{self.line + 1}:{self.column + 1}: {self.said}" if self.path else self.said
@@ -159,7 +162,7 @@ def _where_it_comes_from(fact: Fact, led_to: list[Note]) -> Fact:
         return fact
     start = fact.location.range.start
     data = {**fact.data, "column": used.column, "notes": [f"{fact.location.path}:{start.line + 1}:{start.character + 1}: here", *fact.data["notes"]]}
-    at = Position(used.line, used.column)
+    at = Position(used.line, used.column if used.editor_column is None else used.editor_column)
     return replace(fact, location=Location(used.path, Range(at, at)), data=data)
 
 
