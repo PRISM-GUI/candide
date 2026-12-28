@@ -225,15 +225,17 @@ class Jobs:
         title: str = "",
         read: Callable[[str], list[str]] | None = None,
         before: Sequence[str] = (),
+        wanted: Callable[[], bool] = lambda: True,
     ) -> Finished:
-        """`title`: the command as it is shown. `read`: what to show of each line it prints. `before`: our own lines, shown before it
+        """`wanted`: for one of several commands that are stopped together, asked once a cancel reaches this one: none is lost between two.
+        `title`: the command as it is shown. `read`: what to show of each line it prints. `before`: our own lines, shown before it
         starts. `env`: OWN_COLOURS among it for tests."""
         slot = _Slot(cancellable)  # before the lock: a newer command can cancel this one while it waits
         for handle in self._enter(folder, slot):
             handle.cancel(self._grace)
         try:
             with self._turn(folder, slot, title := title or " ".join(argv)):
-                if slot.cancel_requested:
+                if slot.cancel_requested or not wanted():
                     return Finished(-1, True, 0.0, ())  # replaced while it waited: never starts
                 return self._run_here(slot, argv, cwd, env, channel or self._channel, title, read, before)
         finally:

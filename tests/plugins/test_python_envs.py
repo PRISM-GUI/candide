@@ -187,6 +187,20 @@ def test_the_python_that_uv_may_not_get_unasked_is_told_and_got_when_asked(envs)
     assert envs.create(download_python=True).startswith("Python 3.") and envs.to_fetch == ""
 
 
+def test_an_old_package_is_built_with_an_older_setuptools(envs, monkeypatch):
+    """uv is tried for real by hand: here a program says what it does."""
+    pip = envs.folder.parent / "uv"
+    pip.write_text(
+        '#!/bin/sh\nif [ -n "$UV_BUILD_CONSTRAINT" ]; then cat "$UV_BUILD_CONSTRAINT"; exit 0; fi\n'
+        "echo \"       ModuleNotFoundError: No module named 'pkg_resources'\"; exit 1\n"
+    )
+    pip.chmod(0o755)
+    monkeypatch.setattr(python_envs, "creation", lambda *_a, **_k: [[sys.executable, "-c", MAKE, "--clear"], [str(pip), "pip", "install", "x"]])
+    assert envs.create().startswith("Python 3.")
+    said = "\n".join(envs._core.output.last("build")[1])
+    assert "once more with setuptools<82" in said and said.count("setuptools<82") == 2
+
+
 def test_a_python_that_uv_no_longer_has_is_not_proposed(envs, monkeypatch):
     monkeypatch.setattr(python_envs.ready_made, "last_python", lambda *_package: "3.7")
     envs.commands_are(MAKE, NOT_BUILT)

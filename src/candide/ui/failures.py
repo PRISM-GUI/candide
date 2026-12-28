@@ -16,7 +16,7 @@ from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import SET_UP
 from candide.core.files import read_regular
-from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, missing_library, named_in, placed_in
+from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, header_of_a_library, missing_library, named_in, placed_in
 from candide.core.packages_named import modules_not_found
 from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
@@ -187,7 +187,7 @@ class FailureSide:
 
     def _lacks(self, command: str, lines: list[str]) -> str:
         """The library that the build looked for or did not compile, if that is why it failed."""
-        library = missing_library(lines[-_LAST:])
+        library = missing_library(lines[-_LAST:]) or header_of_a_library(lines[-_LAST:], self.w.core.workspace.files())
         library = library and asked_of_pkg_config(library, lines[-_LAST:], self._read)
         python = self.w._python
         if library and python is not None and python.will_bring(library.name):

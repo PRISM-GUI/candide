@@ -135,14 +135,18 @@ _AUTOTOOLS = re.compile(r"(?:aclocal|auto(?:make|conf|reconf|header)|libtoolize)
 _PROGRAMS = frozenset(("doxygen", "bison", "flex", "nasm", "yasm", "gperf", "swig", "patchelf", "valgrind", "graphviz", "gettext", "cmake"))
 # Those that the scripts of a build or of tests start, known when a shell does not find them. Of any other, as one that npm brings, it is not told.
 _OF_A_SCRIPT = {
-    **{name: (name,) * 4 for name in (*_PROGRAMS, "openssl", "git", "jq", "curl", "wget", "unzip", "zip", "perl", "ruby", "make", "m4", "bc", "gawk", "rsync", "ccache", "swig")},
+    **{name: (name,) * 4 for name in (*_PROGRAMS, "openssl", "git", "jq", "curl", "wget", "unzip", "zip", "perl", "ruby", "make", "m4", "bc", "gawk", "rsync", "ccache")},
     **{name: ("gcc", "build-essential", "gcc", "gcc") for name in ("gcc", "cc", "x86_64-linux-gnu-gcc", "aarch64-linux-gnu-gcc")},
     **{name: ("gcc-c++", "build-essential", "gcc", "gcc") for name in ("g++", "c++", "x86_64-linux-gnu-g++", "aarch64-linux-gnu-g++")},
     "dtc": ("dtc", "device-tree-compiler", "dtc", "dtc"),
     "ninja": ("ninja-build", "ninja-build", "ninja", "ninja"),
     "pkg-config": ("pkgconf-pkg-config", "pkg-config", "pkgconf", "pkgconf"),
+    "valac": ("vala", "valac", "vala", "vala"),
     "xxd": ("xxd", "xxd", "tinyxxd", None),
 }
+_OF_MESON = re.compile(r"ERROR: (?:C(?:\+\+)? header '([\w./+-]{1,200})' not found|Could not execute Vala compiler: valac)")
+_LACKS_HEADER = re.compile(r"fatal error: '?([\w./+-]{1,200})'?(?:: No such file or directory| file not found)")
+_HEADER_PATH = re.compile(r"(?!.*\.\.)[\w+][\w.+-]*(?:/[\w+][\w.+-]*)*")
 _OF_SETUPTOOLS = re.compile(r"\berror: command '([\w.+-]{1,60})' failed: No such file or directory")
 _NO_COMMAND = re.compile(r"\b(?:ba|da)?sh: (?:(?:line )?\d+: )?([\w.+-]{1,60}): (?:command )?not found\b")
 # The programs that link or start what Rust makes for a board or for the web, and the crate that cargo installs each from.
@@ -189,7 +193,7 @@ _OF_A_BROWSER = (  # what Chromium is linked with
 
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "runtime", "header", "program", "command", "compiler", "rust target" or "browsers" when it is the one not found
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "runtime", "header", "include", "program", "command", "compiler", "rust target" or "browsers" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so; of "browsers", the command that gets them, () when they lack libraries
     lacking_in: str = ""  # the folder of the Qt that has not this part of it, when no package can add it there
 
@@ -207,13 +211,15 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return Missing("Playwright", "browsers", (browsers[1],) if browsers else ())
     if (qt := _QT_LACKS.search(said)) is not None:
         return Missing(qt[2], "cmake", lacking_in="" if qt[1].startswith(_OF_A_MANAGER) else qt[1])
+    if (own := _OF_MESON.search(said)) is not None:
+        return _own_header(own[1]) if own[1] else Missing("valac", "command")
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
     if found is None:
         name = next((name for name in (*_NO_COMMAND.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
         return Missing(name, "command") if name else None
     if found[0] == "header":  # the project's own may be missing too: only one that is known
-        known = "xrandr" if _OF_WINDOWS.match(found[1]) else _HEADERS.get(found[1].partition("/")[0])
-        return Missing(known, "header") if known else None
+        header = _own_header(found[1])
+        return header if header.kind == "header" else None
     if found[1] in _OF_CARGO:
         return Missing(found[1], "program")
     if found[0] == "compiler":
@@ -224,6 +230,23 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return Missing("stdc++", "static")
     parts = next((each[2] for each in _PARTS.finditer(said) if each[1] == found[1]), "")
     return Missing(found[1], found[0], tuple(filter(_PLAIN.fullmatch, parts.split(", "))))
+
+
+def _own_header(path: str) -> Missing:
+    """Of a library that is known, else the file itself."""
+    known = "xrandr" if _OF_WINDOWS.match(path) else _HEADERS.get(path.partition("/")[0])
+    return Missing(known, "header") if known else Missing(path, "include")
+
+
+def header_of_a_library(lines: Iterable[str], own: Iterable[str]) -> Missing | None:
+    """Of `#include <btrfs/version.h>`, a file that is not there. In the angle brackets of a library's, though many write their own so:
+    not one in a folder of which the project has headers, `own`."""
+    said = " ".join(" ".join(map(strip_ansi, lines)).split())
+    lacking = next((path for path in _LACKS_HEADER.findall(said) if f"#include <{path}>" in said and "/" in path and _HEADER_PATH.fullmatch(path)), "")
+    folder = lacking.partition("/")[0]
+    if not lacking or any(f"/{folder}/" in f"/{path}" and path.endswith((".h", ".hpp", ".hh", ".h.in", ".in")) for path in own):
+        return None
+    return _own_header(lacking)
 
 
 def asked_of_pkg_config(library: Missing, lines: Iterable[str], read: Callable[[str], str | None]) -> Missing:
@@ -258,6 +281,8 @@ def command_for(library: Missing, manager: str | None) -> str | None:
         return None
     if library.kind == "compiler":  # one whose folder is said must be there: a package puts it elsewhere
         return _compiler_command(library.name, manager)
+    if library.kind == "include":
+        return INSTALLS[manager].format(f"/usr/include/{library.name}") if manager == "dnf" and _HEADER_PATH.fullmatch(library.name) else None
     if library.kind == "runtime":
         return INSTALLS[manager].format(f"/usr/lib64/{library.name}") if manager == "dnf" else None
     if library.kind == "command":

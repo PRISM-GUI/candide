@@ -7,6 +7,7 @@ import logging
 import os
 import pathlib
 import re
+import tempfile
 import threading
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -32,6 +33,7 @@ from candide.core.workspace import environment_python
 from candide.plugins.lsp_language import LspLanguage
 from candide.plugins import maturin
 from candide.plugins.meson_jobs import Finished, Jobs
+from candide.plugins.python_compiled import Compiled, CompiledWatch
 from candide.plugins.python_packages import PythonPackages
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,6 +41,8 @@ _SECONDS = 2.0  # between two looks at the project's folder
 _LAST_SECONDS = 5.0  # what is being made has to stop when the project closes
 _KEY = "python"
 _LAST = 400  # lines of a failed installation in which the missing library is named
+_NO_PKG_RESOURCES = "ModuleNotFoundError: No module named 'pkg_resources'"
+_OLDER_SETUPTOOLS = "setuptools<82"  # the last that has it, for the old packages that are built with it
 _INSTALLED = "The project's dependencies are installed"
 
 
@@ -123,6 +127,7 @@ class PythonEnvs:
         self._cancelled = False  # what runs under _making
         self.too_old: TooOld | None = None  # what the last environment could not be made with
         self.to_fetch = ""  # the Python it was to be made with, when it is not on this computer and uv can get it
+        self.compiled: Compiled | None = None  # what the environment being made waits for
         self.lacks: Lacks | None = None  # what the last installation did not find on this computer
         self.current = environment_of(self.root)
         self._packages_seen = self._packages_served = self._packages_at()
@@ -322,14 +327,42 @@ class PythonEnvs:
         env["PATH"] = os.pathsep.join([str(programs or python_of(self.folder / FOLDER).parent), os.environ.get("PATH", "")])
         self.lacks, self.too_old, self.to_fetch = None, None, ""
         for argv in commands:
-            if self._cancelled or self._stopped:
-                return Finished(-1, True, 0.0, ())
-            finished = self._jobs.run(_KEY, argv, self.folder, cancellable=True, env=env)
+            finished = self._run_one(argv, env)
+            if finished.exit_code != 0 and argv[1:3] == ["pip", "install"] and any(_NO_PKG_RESOURCES in line for line in finished.lines):
+                finished = self._with_older_setuptools(argv, env)
             if finished.exit_code != 0:
                 self.lacks = None if finished.cancelled else _lacks(finished)
                 self.to_fetch = "" if finished.cancelled else ready_made.python_to_fetch(map(strip_ansi, finished.lines))
                 break
         return finished
+
+    def _run_one(self, argv: list[str], env: dict[str, str], before: tuple[str, ...] = ()) -> Finished:
+        """What it compiles is told while it does."""
+        watch = CompiledWatch(version_of(python_of(self.folder / FOLDER)), self._ready_for, self._compiles)
+        try:
+            return self._jobs.run(_KEY, argv, self.folder, cancellable=True, env=env, read=watch.read, before=before, wanted=self._goes_on)
+        finally:
+            watch.close()
+            self.compiled = None
+
+    def _goes_on(self) -> bool:
+        return not self._cancelled and not self._stopped
+
+    def _with_older_setuptools(self, argv: list[str], env: dict[str, str]) -> Finished:
+        """Once more. https://docs.astral.sh/uv/reference/environment/#uv_build_constraint"""
+        with tempfile.TemporaryDirectory(prefix="candide-") as folder:
+            constraint = pathlib.Path(folder, "build.txt")
+            constraint.write_text(f"{_OLDER_SETUPTOOLS}\n", encoding="utf-8")
+            why = f"An old package is built with pkg_resources, which setuptools no longer has: once more with {_OLDER_SETUPTOOLS}"
+            return self._run_one(argv, {**env, "UV_BUILD_CONSTRAINT": str(constraint)}, (why,))
+
+    def _ready_for(self, name: str, version: str) -> str:
+        python = ready_made.last_python(name, version) if of_pypi(self.root, self.folder, self.project() or PythonProject(), [f"{name}=={version}"]) else ""
+        return python if python and can_be_installed(python) else ""
+
+    def _compiles(self, compiled: Compiled) -> None:
+        self.compiled = compiled
+        self._tell()
 
     def observe(self, changed: Callable[[], None]) -> Callable[[], None]:
         self._observers.append(changed)

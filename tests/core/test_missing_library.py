@@ -1,6 +1,6 @@
 import pytest
 
-from candide.core.missing_library import Missing, asked_of_pkg_config, command_for, missing_library, named_in, placed_in, wrapped_library
+from candide.core.missing_library import Missing, asked_of_pkg_config, command_for, header_of_a_library, missing_library, named_in, placed_in, wrapped_library
 
 MESON = ["Run-time dependency fmt found: NO (tried pkg-config and cmake)", "", '\x1b[31mmeson.build:9:9: ERROR: Dependency "fmt" not found (tried pkg-config and cmake)\x1b[0m']
 CMAKE = """CMake Error at CMakeLists.txt:3 (find_package):
@@ -63,6 +63,10 @@ BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\
         (["error: command 'x86_64-linux-gnu-gcc' failed: No such file or directory"], Missing("x86_64-linux-gnu-gcc", "command"), "apt", "sudo apt install build-essential"),
         (["         Package 'pangocairo' was not found", "Traceback (most recent call last):"], Missing("pangocairo", "pkgconfig"), "dnf", "sudo dnf install 'pkgconfig(pangocairo)'"),
         (["  = note: mold: fatal: library not found: pq", "collect2: error: ld returned 1 exit status"], Missing("pq", "library"), "dnf", "sudo dnf install /usr/lib64/libpq.so"),
+        (["meson.build:17:3: ERROR: C header 'shadow/subid.h' not found"], Missing("shadow/subid.h", "include"), "dnf", "sudo dnf install /usr/include/shadow/subid.h"),
+        (["meson.build:17:3: ERROR: C header 'shadow/subid.h' not found"], Missing("shadow/subid.h", "include"), "apt", None),
+        (["meson.build:7:3: ERROR: C++ header 'openssl/err.h' not found"], Missing("openssl", "header"), "apt", "sudo apt install libssl-dev"),
+        (["meson.build:1:0: ERROR: Could not execute Vala compiler: valac"], Missing("valac", "command"), "dnf", "sudo dnf install vala"),
         (["/bin/sh: 1: dtc: not found"], Missing("dtc", "command"), "apt", "sudo apt install device-tree-compiler"),
         (["sh: xxd: command not found"], Missing("xxd", "command"), "brew", None),
         (["sh: line 1: vitest: command not found", "sh: line 1: jq: command not found"], Missing("jq", "command"), "pacman", "sudo pacman -S jq"),
@@ -204,3 +208,12 @@ def test_what_a_module_of_cmake_looks_for_goes_by_its_other_name(module, command
 def test_a_library_whose_package_is_known_needs_no_other_name():
     lines = [line.replace("Libpsl", "CURL") for line in MODULE_OF_CURL]
     assert command_for(asked_of_pkg_config(missing_library(lines), lines, lambda _path: "pkg_check_modules(A b)"), "dnf") == "sudo dnf install libcurl-devel"
+
+
+@pytest.mark.parametrize(("line", "own", "found"), [
+    ("#include <btrfs/version.h>", ["drivers/btrfs/version.go", "main.go"], Missing("btrfs/version.h", "include")),
+    ("#include <btrfs/version.h>", ["include/btrfs/tree.h"], None),  # one that the project makes, say
+    ('#include "btrfs/version.h"', [], None),
+])
+def test_a_header_in_angle_brackets_is_a_librarys(line, own, found):
+    assert header_of_a_library(["a.go:6:11: fatal error: btrfs/version.h: No such file or directory", f"    6 | // {line}", "      |  ^~~~"], own) == found

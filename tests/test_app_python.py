@@ -249,6 +249,37 @@ def test_the_python_that_uv_may_not_get_unasked_is_offered(window, monkeypatch):
         assert asked[0]["version"] == "3.14.2" and asked[1] == {**asked[0], "download_python": True}
 
 
+def test_a_python_that_needs_no_compiling_is_offered_while_it_compiles(tmp_path, monkeypatch):
+    """As numpy 2.1.2 with Python 3.14."""
+    (tmp_path / "requirements.txt").write_text("numpy==2.1.2\n")
+    Trust().trust(tmp_path)
+    slow = "import time; print('   Building numpy==2.1.2', flush=True); time.sleep(60)"
+    versions = []
+
+    def creation(folder, _project, *, version="", **_given):
+        versions.append(version)
+        return [[sys.executable, "-c", "print('made')" if version == "3.13" else slow]]
+
+    monkeypatch.setattr("candide.plugins.python_envs.creation", creation)
+    monkeypatch.setattr("candide.plugins.python_envs.ready_made.last_python", lambda *_package: "3.13")
+    monkeypatch.setattr("candide.plugins.python_envs.version_of", lambda _python: "3.14.1")
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            window._post(window._python.show)
+            app.wait_until(lambda: window.py_popup.open and window.py_ready.value)
+            window.py_go.value += 1
+            app.wait_until(lambda: "python.compiled" in window._offers._waiting, 20)
+            offer = window._offers._waiting["python.compiled"]
+            assert offer.text == "numpy 2.1.2 is being compiled, which takes minutes: the newest Python with it ready is 3.13." and offer.button == "Use 3.13"
+            window._post(offer.act)
+            app.wait_until(lambda: versions[-1] == "3.13" and not window._python._envs.making, 20)
+            app.wait_until(lambda: "python.compiled" not in window._offers._waiting, 10)
+            assert "made" in window.core.output.last("build")[1]
+    finally:
+        window.close()
+
+
 def _done(result):
     done = Future()
     done.set_result(result)

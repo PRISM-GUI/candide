@@ -158,6 +158,15 @@ class _Gated:
         return None
 
 
+def test_a_command_that_is_no_longer_wanted_never_starts(tmp_path):
+    """The next of several: what stopped them came before this one could be cancelled."""
+    output = Output()
+    jobs = Jobs(_Missing(), output)
+    asked = []
+    finished = jobs.run("b", ["meson"], tmp_path, cancellable=True, wanted=lambda: asked.append("b" in jobs._running) or False)
+    assert finished.cancelled and asked == [True] and output.last("build") is None  # asked once a cancel would reach it
+
+
 def test_a_cancel_that_comes_while_the_command_starts_still_cancels_it(tmp_path):
     runner = _Gated(_Waiting())
     jobs = Jobs(runner, Output(), grace=2.0)

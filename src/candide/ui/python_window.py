@@ -10,6 +10,7 @@ import re
 import shlex
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from functools import partial
 
 import prism
 
@@ -29,6 +30,7 @@ from candide.ui.packages_window import PANEL, PackagesSide
 _OFFER = "python.environment"
 _OLDER = "python.older"
 _FETCH = "python.fetch"  # the offer to get the Python the project is for
+_COMPILED = "python.compiled"  # the offer of a Python for which nothing is compiled
 _LIBRARY = "python.library"
 _NAMED = 4  # packages in one line
 _MOST_READ = 100  # files of the project, for what they import
@@ -75,6 +77,8 @@ class PythonSide:
         self._after: Callable[[], object] | None = None  # what waits for the environment being made
         self._unsubscribe = envs.observe(lambda: window._post(self.refresh))
         self._project = None
+        self._instead = ""  # the Python to begin again with, once what is being made has stopped
+        self._asked_last: dict = {}
         self._build_switched = False
         self._packages = PackagesSide(window, envs, self)
         if not self.there:
@@ -123,6 +127,23 @@ class PythonSide:
         else:
             w._offers.withdraw(_OUTDATED)
         self.check_build()
+        self._offer_a_ready_python()
+
+    def _offer_a_ready_python(self) -> None:
+        """While packages are compiled, which takes minutes, when an older Python needs none of that."""
+        compiled = self._envs.compiled
+        if compiled is None or not self._asked_last:
+            self.w._offers.withdraw(_COMPILED)
+            return
+        first, *more = compiled.packages
+        named = f"{', '.join([first, *more[:-1]])} and {more[-1]} are" if more else f"{first} is"
+        text = f"{named} being compiled, which takes minutes: the newest Python with {'them' if more else 'it'} ready is {compiled.python}."
+        self.w._offers.make(Offer(_COMPILED, text, f"Use {compiled.python}", partial(self._begin_again_with, compiled.python), "Go on", kept=False, first=True))
+
+    def _begin_again_with(self, python: str) -> None:
+        if self._envs.making:
+            self._instead = python
+            self._envs.cancel()
 
     def check_build(self) -> None:
         """A build keeps the Python it found when it was set up, before there was an environment say. Meson's may only run scripts with it:
@@ -405,6 +426,7 @@ class PythonSide:
         self._start_making(self._asked())
 
     def _start_making(self, asked: dict) -> None:
+        self._asked_last = asked
         self.w._reveal_panel("build")
         future = self.w._run_command(_CREATE, worker=self._worker, **asked)
         future.add_done_callback(lambda done: self.w._post(lambda: self._made(done, asked)))
@@ -418,7 +440,12 @@ class PythonSide:
         return True
 
     def _made(self, done: Future, asked: dict) -> None:
+        self._asked_last = {}
         self.refresh()
+        if self._instead:
+            version, self._instead = self._instead, ""
+            self._start_making({**asked, "version": version})
+            return
         if self._offer_to_fetch(asked):  # what waits for the environment still does
             return
         then, self._after = self._after, None
