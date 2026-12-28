@@ -21,6 +21,7 @@ _OF_THE_C_COMPILER = re.compile(r"(?P<severity>warning|(?:fatal )?error): (?P<me
 _COMPILED = re.compile(r"^[\w.~/-]+$")  # `-v` names each package it compiles
 _NO_COMPILER = re.compile(r"go: -race requires cgo|cgo: C compiler .* not found")
 _NO_DETECTOR = "-race is not supported on "  # and the machine's kind
+_BROKEN_COLOUR = re.compile(r"(?<!\x1b)\[(?=\d{1,3}(?:;\d{1,3}){0,8}m)", re.ASCII)  # `go test -json` takes the escape letter for its own mark
 _FRAMES = ("=== ", "--- ", "PASS", "FAIL", "ok  ")
 
 
@@ -64,7 +65,7 @@ class GoMessages:
         return [line]
 
     def _event(self, event: dict) -> list[str]:
-        action, said = event["Action"], event.get("Output", "").rstrip("\n")
+        action, said = event["Action"], _BROKEN_COLOUR.sub("\x1b[", event.get("Output", "").rstrip("\n"))
         if action == "build-output":
             return self._line(said)
         if test := event.get("Test"):

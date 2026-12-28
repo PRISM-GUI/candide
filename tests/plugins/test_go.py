@@ -1,5 +1,6 @@
 """Go projects, with the real go."""
 
+import json
 import pathlib
 import shutil
 import subprocess
@@ -194,6 +195,15 @@ def test_go_refuses_to_look_for_races(tmp_path):
         messages = GoMessages(tmp_path)
         messages.read(said)
         assert (why in messages.no_races) if why else not messages.no_races
+
+
+def test_the_colours_that_go_breaks_are_whole_again(tmp_path):
+    """go 1.25 takes the escape letter out of what a test writes straight to its output."""
+    messages = GoMessages(tmp_path)
+    event = {"Action": "output", "Package": "p", "Test": "TestE2e"}
+    shown = [messages.read(json.dumps({**event, "Output": said})) for said in ("  [38;5;9m[FAILED] no\x1b[0m\n", "[0m[1mx[0m\n", "a[12] = b[3m] [m\n")]
+    assert shown == [["  \x1b[38;5;9m[FAILED] no\x1b[0m"], ["\x1b[0m\x1b[1mx\x1b[0m"], ["a[12] = b\x1b[3m] [m"]]
+    assert messages.tests["p", "TestE2e"].lines == [line for lines in shown for line in lines]
 
 
 def test_what_the_c_compiler_says_for_cgo(tmp_path):
