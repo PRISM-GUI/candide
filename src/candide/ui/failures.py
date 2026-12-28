@@ -24,6 +24,7 @@ from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
 from candide.core.workspace import is_network_path, is_vendored
+from candide.plugins.cargo_messages import failed_script
 from candide.plugins.configure_messages import another_failed, first_reason, says_where
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
 from candide.plugins.meson_jobs import NOT_INSTALLED
@@ -297,6 +298,8 @@ class FailureSide:
             return f"Node says: {of_node[:_LONGEST]}"
         if of_node := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _NODE_CAUSE.match(line))), ""):
             return f"The build says: {of_node[:_LONGEST]}"
+        if (of_script := failed_script([strip_ansi(line) for line in lines])) is not None and of_script.reason:
+            return f"The build script of {of_script.crate} says: {of_script.reason}"[:_LONGEST]
         if of_vite := _reason_of_vite(lines):
             return f"The build says: {of_vite[:_LONGEST]}"
         if of_make := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _MAKE_STOPPED.match(line))), ""):

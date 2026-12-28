@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+from dataclasses import dataclass
 
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
@@ -21,7 +22,37 @@ _SUMMARY = re.compile(r"^(aborting due to|\d+ warnings? emitted|could not compil
 # What cargo itself says: a manifest it cannot read, a build script that failed.
 _CARGO_ERROR = re.compile(r"^error(?:\[\w+\])?: (?P<message>.+)$")
 _ARROW = re.compile(r"^\s*--> (?P<file>.+?):(?P<line>\d+):(?P<column>\d+)$")
+_SCRIPT_FAILED = re.compile(r"^error: failed to run custom build command for `(?P<crate>[^\s`]+)")
+_PANIC = re.compile(r"^\s*thread '[^']*' (?:\(\d+\) )?panicked at (?:'(?P<said>.*)', )?(?P<file>[^\s:'][^:']*\.rs):(?P<line>\d+):\d+:?$")
 _NOT_A_PROBLEM = re.compile(r"^error: (?:\d+ targets? failed|(?:doc)?test failed|could not compile)")
+
+
+@dataclass(frozen=True)
+class ScriptFailure:
+    """A build script, `build.rs`, that stopped the build: its `reason`, and where it says so when it panicked."""
+
+    crate: str
+    reason: str
+    file: str = ""
+    line: int = 0  # from 0
+
+
+def failed_script(text: list[str]) -> ScriptFailure | None:
+    """`text`: what cargo said, without its colours."""
+    started = next(((at, found["crate"]) for at, line in enumerate(text) if (found := _SCRIPT_FAILED.match(line))), None)
+    if started is None:
+        return None
+    at, crate = started
+    told = text[at + 1 :]
+    for number, line in enumerate(told):
+        if panic := _PANIC.match(line):
+            return ScriptFailure(crate, panic["said"] or _first_words(told[number + 1 :]), panic["file"], max(int(panic["line"]) - 1, 0))
+    errors = next((number for number, line in enumerate(told) if line.strip() == "--- stderr"), len(told))
+    return ScriptFailure(crate, _first_words(told[errors + 1 :]))
+
+
+def _first_words(lines: list[str]) -> str:
+    return next((line.strip() for line in lines if line.strip()), "")
 
 
 class Messages:
@@ -101,6 +132,8 @@ class Messages:
         return f"{path}:{span['line_start']}:{span['column_start']}: {child['message']}{replacement}"
 
     def _cargos_own(self, text: list[str]) -> list[Fact]:
+        if (script := failed_script(text)) is not None and script.reason:
+            return [self._of_a_script(script)]
         for number, line in enumerate(text):
             match = _CARGO_ERROR.match(line)
             if match is None or _NOT_A_PROBLEM.match(line):
@@ -111,6 +144,15 @@ class Messages:
             at = Position(max(row, 0), max(column, 0))
             return [_problem(place, Range(at, at), match["message"], "error", column, [])]
         return []
+
+
+    def _of_a_script(self, script: ScriptFailure) -> Fact:
+        """At the line of the project's own script; that of somebody else's crate comes with the manifest."""
+        path = resolve(script.file, self._named_from) if script.file else self._root.parent
+        own = path.is_relative_to(self._root)
+        at = Position(script.line if own else 0, 0)
+        message = script.reason if own else f"the build script of {script.crate} failed: {script.reason}"
+        return _problem(shown(path, self._root) if own else _MANIFEST, Range(at, at), message, "error", 0, [])
 
 
 def _problem(path: str, at: Range, message: str, severity: str, column: int, notes: list[str]) -> Fact:

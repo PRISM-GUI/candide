@@ -255,6 +255,8 @@ _OF_A_SCRIPT = {
     "pkg-config": ("pkgconf-pkg-config", "pkg-config", "pkgconf", "pkgconf"),
     "valac": ("vala", "valac", "vala", "vala"),
     "python": ("python-unversioned-command", "python-is-python3", "python", None),  # the name without a number, which a script asks for
+    "protoc": ("protobuf-compiler", "protobuf-compiler", "protobuf", "protobuf"),
+    "libclang": ("clang-devel", "libclang-dev", "clang", "llvm"),  # what bindgen loads
     "xxd": ("xxd", "xxd", "tinyxxd", None),
 }
 _OF_MESON = re.compile(r"ERROR: (?:C(?:\+\+)? header '([\w./+-]{1,200})' not found|Could not execute Vala compiler: valac)")
@@ -268,6 +270,8 @@ _OF_ENV = re.compile(r"\benv: [\u2018'\"]?([\w.+-]{1,60})[\u2019'\"]?: No such f
 _CROSS = re.compile(r"([a-z0-9_]+-linux-gnu\w*)-(gcc|g\+\+)")
 _OF_SETUPTOOLS = re.compile(r"\berror: command '([\w.+-]{1,60})' failed: No such file or directory")
 _NO_COMMAND = re.compile(r"\b(?:ba|da)?sh: (?:(?:line )?\d+: )?(?:hash: )?([\w.+-]{1,60}): (?:command )?not found\b")
+# What the build scripts of Rust's crates look for: prost, bindgen and cmake say so.
+_OF_A_CRATE = re.compile(r"Could not find `(protoc)`|Unable to find (libclang):|\bis `([\w.+-]{1,60})` not installed\?")
 # The programs that link or start what Rust makes for a board or for the web, and the crate that cargo installs each from.
 _OF_CARGO = {
     "flip-link": "flip-link", "probe-rs": "probe-rs-tools", "elf2uf2-rs": "elf2uf2-rs", "espflash": "espflash", "ldproxy": "ldproxy",
@@ -347,7 +351,8 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return Missing("riscv64-linux-gnu-gcc", "compiler")
     found = next(((kind, match[1] or match["other"]) for kind, words in _SAID if (match := words.search(said))), None)
     if found is None:
-        name = next((name for name in (*_NO_COMMAND.findall(said), *_OF_ENV.findall(said), *_OF_MAKE.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
+        of_a_crate = (next(filter(None, names)) for names in _OF_A_CRATE.findall(said))
+        name = next((name for name in (*of_a_crate, *_NO_COMMAND.findall(said), *_OF_ENV.findall(said), *_OF_MAKE.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
         return Missing(name, "command") if name else None
     if found[0] == "header":  # the project's own may be missing too: only one that is known
         header = _own_header(found[1])

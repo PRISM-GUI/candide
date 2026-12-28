@@ -1,6 +1,8 @@
 import json
 import pathlib
 
+import pytest
+
 from candide.core.build_progress import how_far
 from candide.core.location import Position, Range
 from candide.plugins.cargo_messages import Messages
@@ -60,6 +62,20 @@ def test_what_cargo_itself_says_counts_when_it_failed():
     [fact] = _read("error: failed to run custom build command for `x v1`", failed=True)[2]
     assert (fact.location.path, fact.location.range.start.line) == ("Cargo.toml", 0)
     assert _read("error: test failed, to rerun pass `--lib`", "error: 1 target failed:", failed=True)[2] == []
+
+
+FAILED = "error: failed to run custom build command for `x v1 (/p)`"
+
+
+@pytest.mark.parametrize(("said", "path", "line", "message"), [
+    (["  --- stderr", "", "  thread 'main' (42) panicked at build.rs:43:29:", "  no protoc here", "  note: run"], "build.rs", 42, "no protoc here"),
+    (["  thread 'main' panicked at 'no protoc', crates/a/build.rs:2:5"], "crates/a/build.rs", 1, "no protoc"),
+    (["  thread 'main' (4) panicked at /home/me/.cargo/registry/src/x/build.rs:4:2:", "  no lib"], "Cargo.toml", 0, "the build script of x failed: no lib"),
+    (["  --- stdout", "  cargo:rerun", "  --- stderr", "  error occurred in cc-rs: no compiler"], "Cargo.toml", 0, "the build script of x failed: error occurred in cc-rs: no compiler"),
+])
+def test_what_a_build_script_says_is_the_problem(said, path, line, message):
+    [fact] = _read(FAILED, "", "Caused by:", *said, failed=True)[2]
+    assert (fact.location.path, fact.location.range.start.line, fact.message) == (path, line, message)
 
 
 def test_a_test_that_prints_the_same_is_only_text():

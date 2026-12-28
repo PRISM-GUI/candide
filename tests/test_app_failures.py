@@ -79,6 +79,17 @@ def test_what_a_conftest_says_when_it_ends_the_tests(window, line):  # noqa: F81
         assert window.fl_tests_text.value == "The tests say: Please install tmux"
 
 
+def test_what_a_build_script_of_a_crate_says_is_shown(window):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        said = ["error: failed to run custom build command for `x v1 (/p)`", "  --- stderr", "  thread 'main' (4) panicked at build.rs:4:2:", "  no key was given"]
+        output = window.core.output
+        run = output.start("cargo build", "build")
+        output.write(run, said)
+        output.finish(run, "exited with code 101", "error")
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == "The build script of x says: no key was given"
+
+
 def test_what_stopped_vite_is_said(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         lines = "\x1b[31mx\x1b[39m Build failed in 483ms\n\x1b[31merror during build:\n\x1b[31mCould not resolve \"../logo.png\" from \"src/a.tsx\"\x1b[31m\nfile: /p/src/a.tsx"
