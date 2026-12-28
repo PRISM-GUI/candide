@@ -420,7 +420,7 @@ def test_a_benchmark_is_a_target_which_runs(opened, tmp_path):
 def test_two_programs_of_one_name_are_both_built(opened, tmp_path):
     twin = 'package main\n\nfunc main() { println("twin") }\n'
     core = opened(write(tmp_path, {**GO, "tools/hello/main.go": twin}))
-    targets = until(lambda: (found := core.commands.run("go.model").targets) if len(found) == 2 else None)
+    targets = until(lambda: found if len(found := core.commands.run("go.model").targets) == 2 else None)
     assert [target.name for target in targets] == ["example.com/demo/cmd/hello", "example.com/demo/tools/hello"]
     assert core.commands.run("go.build").exit_code == 0
     assert [pathlib.Path(target.filenames[0]).is_file() for target in targets] == [True, True]
