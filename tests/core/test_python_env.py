@@ -46,6 +46,15 @@ def test_the_python_a_web_host_is_told_is_proposed(tmp_path):
     assert python_named(tmp_path) == ""
 
 
+@pytest.mark.parametrize(("line", "version"), [
+    ("  - python=3.10  # your beloved programming language! :)", "3.10"), ("- 'python==3.11.*'", "3.11"), ("  - python=3.6", ""),
+    ("  - python>=3.9", ""), ("  - python-graphviz=3.10", ""), ("  - ipython=8.17", ""),
+])
+def test_the_python_of_condas_file_is_proposed(tmp_path, line, version):
+    (tmp_path / "environment.yml").write_text(f"name: a\ndependencies:\n  - scipy=1.11\n{line}\n  - pip\n")
+    assert python_named(tmp_path) == version
+
+
 def test_the_files_of_a_requirements_folder_can_be_chosen(tmp_path):
     """As in many a Django project."""
     (tmp_path / "requirements.txt").write_text("-r requirements/production.txt\n")

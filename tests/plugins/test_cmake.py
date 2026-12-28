@@ -516,6 +516,27 @@ def test_the_project_s_environment_takes_the_place_of_the_python_found_first(ope
     assert pathlib.Path(run("cmake.python")).parent == project / ".venv/bin"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="an environment's folders are named otherwise")
+def test_a_python_package_finds_what_its_environment_has(opened, project):
+    """As scikit-build-core's own example with pybind11."""
+    Trust().trust(project)
+    (project / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.15...4.0)\nproject(${SKBUILD_PROJECT_NAME} VERSION ${SKBUILD_PROJECT_VERSION} LANGUAGES C)\n"
+        'find_package(pybindy CONFIG REQUIRED)\nmessage(STATUS "${PROJECT_NAME} ${PROJECT_VERSION} ${pybindy_there}")\n'
+    )
+    (project / "pyproject.toml").write_text(
+        '[build-system]\nrequires = ["scikit-build-core", "pybindy"]\nbuild-backend = "scikit_build_core.build"\n[project]\nname = "my-pkg"\nversion = "1.2.0"\n'
+    )
+    core = opened()
+    assert core.commands.run("cmake.setup", name="build").exit_code != 0
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", project / ".venv"], check=True)
+    files = next((project / ".venv/lib").glob("python*/site-packages")) / "pybindy/share/cmake/pybindy"
+    files.mkdir(parents=True)
+    (files / "pybindyConfig.cmake").write_text("set(pybindy_there yes)\n")
+    assert core.commands.run("cmake.setup", name="build").exit_code == 0
+    assert "-- my_pkg 1.2.0 yes" in core.output.last("build")[1]
+
+
 # As FindPythonInterp, which old projects and an old pybind11 use, once it looks for python3.15 before python: another than the environment's.
 OLD_FINDER = 'find_program(PYTHON_EXECUTABLE NAMES candide-python3.99 python3)\nif(NOT PYTHON_EXECUTABLE MATCHES "venv")\n  message(FATAL_ERROR "no distutils")\nendif()\n'
 

@@ -7,6 +7,7 @@ import prism
 import pytest
 
 from candide.app import build_window
+from candide.core.python_env import PythonProject
 from candide.core.commands import CALLER
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
@@ -52,6 +53,7 @@ def _run(window, title, channel, tone, line="a.txt:1: error: \x1b[31mbad\x1b[0m"
     ("ninja -C b", "/opt/a/../bin/ld: error: /opt/arm/lib/libg.a(libc_a-calloc.o) uses VFP register arguments, test/app.elf does not", "build",
      "The linker says: libg.a(libc_a-calloc.o) uses VFP register arguments, app.elf does not"),
     ("collect", "collect2: error: ld returned 1 exit status", "build", "The command failed"),
+    ("make test", "\x1b[33m====== \x1b[33mno tests ran\x1b[0m\x1b[33m in 0.17s\x1b[0m\x1b[33m ======\x1b[0m", "tests", "pytest found no test"),
     ("make test", "ModuleNotFoundError: No module named 'toml'", "tests", "The tests failed: Python has no module toml"),
     ("npm run test", "/bin/sh: line 1: openssl: command not found", "tests", "openssl is not found: sudo dnf install openssl"),
 ])
@@ -252,6 +254,20 @@ def test_a_program_that_comes_with_a_package_is_installed_in_the_projects_enviro
         _run(window, "meson setup build", "build", "error", "meson.build:9:9: ERROR: Program 'shiboken6' not found or not executable")
         app.wait_until(lambda: window.fl_build.value, 5)
         assert window.fl_build_text.value == "shiboken6 is not found: uv pip install --python .venv shiboken6_generator"
+
+
+def test_what_comes_with_an_environment_that_is_not_made_offers_to_make_it(window, monkeypatch):  # noqa: F811
+    if window._python is None:
+        pytest.skip("no Python plugin here")
+    monkeypatch.setattr(window._python._envs, "project", lambda: PythonProject(package=True, builders=("scikit-build-core", "pybind11>=3.0")))
+    monkeypatch.setattr("candide.ui.failures.package_manager", lambda: "dnf")
+    lines = {"pybind11": "is not found: it comes with the project's Python environment, which is not made yet", "MbedTLS": "is not found: sudo dnf install 'cmake(MbedTLS)'"}
+    with prism.headless(window, timeout=30) as app:
+        for name, said in lines.items():
+            window._post(lambda: window._offers.withdraw("python.environment"))
+            _run(window, "cmake -S . -B b", "build", "error", f'  Could not find a package configuration file provided by "{name}" with any')
+            app.wait_until(lambda: window.fl_build_text.value == f"{name} {said}", 5)
+            assert ("python.environment" in window._offers._waiting) == (name == "pybind11")
 
 
 def test_an_agents_own_failure_is_not_offered(window):  # noqa: F811

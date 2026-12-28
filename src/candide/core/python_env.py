@@ -31,6 +31,8 @@ _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
 _ITSELF = re.compile(r"(?:(?:-e|--editable)[ =]\s*)?\.(?:\[[^\]]*\])?\s*(?:#.*)?$")
 _FOR_WORK = ("dev", "development", "local", "test", "tests", "testing")
 _RUNTIME = re.compile(r"python-3\.(\d{1,2})(?:\.\d+)?")  # as Heroku names it
+_CONDAS = re.compile(r"^[ \t]*-[ \t]*[\"']?python[ \t]*={1,2}[ \t]*3\.(\d{1,2})(?:\.[\d*]+)?[\"']?[ \t]*(?:#.*)?$", re.MULTILINE)
+_MOST_CONDA = 100_000
 _MOST_RUNTIME, _OLDEST = 1000, 8  # uv has none older than 3.8
 _REQUIREMENTS = "requirements"  # the folder many a web site has them in
 # Building one of these compiles the project's C, C++ or Rust: not done without being asked.
@@ -89,15 +91,24 @@ def read_project(root: pathlib.Path) -> PythonProject | None:
 
 
 def python_named(root: pathlib.Path) -> str:
-    """The Python of a `runtime.txt`, with which a web host runs the project: "3.12"; "" without one. uv reads `.python-version` and `requires-python` itself."""
+    """The Python of a `runtime.txt`, with which a web host runs the project, or of conda's `environment.yml`: "3.12"; "" without one. uv reads `.python-version` and `requires-python` itself."""
     if (root / ".python-version").is_file() or "requires-python" in (pyproject_of(root).get("project") or ()):
         return ""
-    try:
-        said = read_regular(root / "runtime.txt", _MOST_RUNTIME, allow_symlink=False).decode("utf-8", errors="replace")
-    except OSError:
-        return ""
-    named = _RUNTIME.fullmatch(said.strip())
+    named = _RUNTIME.fullmatch(_start_of(root / "runtime.txt", _MOST_RUNTIME).strip())
+    named = named or next(filter(None, (_CONDAS.search(_start_of(root / file, _MOST_CONDA)) for file in ("environment.yml", "environment.yaml"))), None)
     return f"3.{named[1]}" if named and int(named[1]) >= _OLDEST else ""
+
+
+def can_be_installed(python: str) -> bool:
+    """Whether uv has it: "3.7" is too old."""
+    return int(python.removeprefix("3.")) >= _OLDEST
+
+
+def _start_of(path: pathlib.Path, most: int) -> str:
+    try:
+        return read_regular(path, most, allow_symlink=False).decode("utf-8", errors="replace")
+    except (OSError, ValueError):
+        return ""
 
 
 def _written_at(path: pathlib.Path) -> tuple[int, int, int] | None:

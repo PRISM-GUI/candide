@@ -134,12 +134,15 @@ _AUTOTOOLS = re.compile(r"(?:aclocal|auto(?:make|conf|reconf|header)|libtoolize)
 _PROGRAMS = frozenset(("doxygen", "bison", "flex", "nasm", "yasm", "gperf", "swig", "patchelf", "valgrind", "graphviz", "gettext", "cmake"))
 # Those that the scripts of a build or of tests start, known when a shell does not find them. Of any other, as one that npm brings, it is not told.
 _OF_A_SCRIPT = {
-    **{name: (name,) * 4 for name in (*_PROGRAMS, "openssl", "git", "jq", "curl", "wget", "unzip", "zip", "perl", "ruby", "make", "m4", "bc", "gawk", "rsync", "ccache")},
+    **{name: (name,) * 4 for name in (*_PROGRAMS, "openssl", "git", "jq", "curl", "wget", "unzip", "zip", "perl", "ruby", "make", "m4", "bc", "gawk", "rsync", "ccache", "swig")},
+    **{name: ("gcc", "build-essential", "gcc", "gcc") for name in ("gcc", "cc", "x86_64-linux-gnu-gcc", "aarch64-linux-gnu-gcc")},
+    **{name: ("gcc-c++", "build-essential", "gcc", "gcc") for name in ("g++", "c++", "x86_64-linux-gnu-g++", "aarch64-linux-gnu-g++")},
     "dtc": ("dtc", "device-tree-compiler", "dtc", "dtc"),
     "ninja": ("ninja-build", "ninja-build", "ninja", "ninja"),
     "pkg-config": ("pkgconf-pkg-config", "pkg-config", "pkgconf", "pkgconf"),
     "xxd": ("xxd", "xxd", "tinyxxd", None),
 }
+_OF_SETUPTOOLS = re.compile(r"\berror: command '([\w.+-]{1,60})' failed: No such file or directory")
 _NO_COMMAND = re.compile(r"\b(?:ba|da)?sh: (?:(?:line )?\d+: )?([\w.+-]{1,60}): (?:command )?not found\b")
 # The programs that link or start what Rust makes for a board or for the web, and the crate that cargo installs each from.
 _OF_CARGO = {
@@ -205,7 +208,7 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return Missing(qt[2], "cmake", lacking_in="" if qt[1].startswith(_OF_A_MANAGER) else qt[1])
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
     if found is None:
-        name = next((name for name in _NO_COMMAND.findall(said) if name in _OF_A_SCRIPT), None)
+        name = next((name for name in (*_NO_COMMAND.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
         return Missing(name, "command") if name else None
     if found[0] == "header":  # the project's own may be missing too: only one that is known
         known = "xrandr" if _OF_WINDOWS.match(found[1]) else _HEADERS.get(found[1].partition("/")[0])

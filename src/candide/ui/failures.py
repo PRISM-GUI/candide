@@ -47,6 +47,7 @@ _MAKE_STOPPED = re.compile(r"(?:[^\s:]+:\d+|g?make(?:\[\d+\])?): \*\*\* (?!missi
 _LINKER_STOPPED = re.compile(r"(?:^|[/\\])(?:ld(?:[.-]\w+)*|collect2)(?:\.exe)?: error: (?!ld returned)(.+)")
 _IN_A_FILE = re.compile(r"\.\w{1,6}[:(]\d")  # an error at a line, whatever the tool
 _FOLDERS = re.compile(r"(?:[^\s/\\:(]*[/\\])+(?=[^\s/\\])")
+_NO_TEST = re.compile(r"=+ no tests ran in ")
 _SETS_UP = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? (setup|configure)|cmake(\.exe)?['\"]? (-S|--preset|--fresh|-[DU]))\b")
 
 
@@ -189,6 +190,9 @@ class FailureSide:
         library = missing_library(lines[-_LAST:])
         library = library and asked_of_pkg_config(library, lines[-_LAST:], self._read)
         python = self.w._python
+        if library and python is not None and python.will_bring(library.name):
+            self._gets, self.w.fl_build_lacks.value = "", False
+            return f"{library.name} is not found: it comes with the project's Python environment, which is not made yet"
         ours = python.bringing(library.name) if library and python is not None else ""
         firmware = self.w.core.firmware
         ours = ours or (firmware.command_for(library.name) if library and library.kind == "compiler" and firmware is not None else "")
@@ -255,6 +259,8 @@ class FailureSide:
             return f"{what}: {reason[:_LONGEST]}"
         if of_linker := next((found[1] for line in map(strip_ansi, lines) if (found := _LINKER_STOPPED.search(line[:_LONGEST * 10]))), ""):
             return f"The linker says: {_FOLDERS.sub('', of_linker)[:_LONGEST]}"
+        if what == "The tests failed" and any(map(_NO_TEST.match, map(strip_ansi, lines[-_LAST:]))):
+            return "pytest found no test"
         if modules := modules_not_found(lines):
             return f"{what}: Python has no module {modules[0]}"
         if names := held_back(lines):

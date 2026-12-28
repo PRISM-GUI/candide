@@ -20,7 +20,7 @@ from candide.core.missing_library import command_for, wrapped_library
 from candide.core.packages_named import of_pypi
 from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
-    FOLDER, PythonProject, Replacing, creation, installation, installing_itself, installed_at, is_incomplete, is_making, mark_incomplete, pyproject_of, python_of, read_project,
+    FOLDER, PythonProject, Replacing, can_be_installed, creation, installation, installing_itself, installed_at, is_incomplete, is_making, mark_incomplete, pyproject_of, python_of, read_project,
     uv_program, version_of,
 )
 from candide.core.python_folder import packages_side_by_side, python_folder
@@ -192,11 +192,14 @@ class PythonEnvs:
 
     def _too_old(self, finished: Finished, project: PythonProject) -> TooOld | None:
         """The package that could not be built, when PyPI has it ready to install for another Python only."""
+        if (said := ready_made.made_only_for(map(strip_ansi, finished.lines))) is not None:
+            name, version, python = said
+            return TooOld(f"{name} {version}", python)
         found = ready_made.not_built(map(strip_ansi, finished.lines))
         if found is None or not of_pypi(self.root, self.folder, project, ["==".join(found)]):
             return None
         last = ready_made.last_python(*found)
-        return TooOld(" ".join(found), last) if last else None
+        return TooOld(" ".join(found), last) if last and can_be_installed(last) else None
 
     def update(self) -> str:
         """Install what the project asks for now in the environment Candide made, as it was installed then; in another, what it

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from candide.core.ready_made import last_python, not_built
+from candide.core.ready_made import last_python, made_only_for, not_built
 
 FILES = [
     "matplotlib-3.2.2-cp37-cp37m-manylinux1_x86_64.whl", "matplotlib-3.2.2-cp38-cp38-manylinux1_x86_64.whl", "matplotlib-3.2.2-cp38-cp38-macosx_10_9_x86_64.whl",
@@ -41,3 +41,16 @@ def test_no_answer_is_no_reason_to_fail():
         raise OSError("no network")
 
     assert last_python("a", "1", refused) == "" and last_python("a", "1", lambda address, timeout: io.BytesIO(b"[1]")) == ""
+
+
+HINT = "hint: You require CPython 3.14 (`cp314`), but we only found wheels for `tensorflow` (v2.14.1) with the following Python ABI tags: `cp39`, `cp310`, `cp311`"
+
+
+@pytest.mark.parametrize(("line", "found"), [
+    (HINT, ("tensorflow", "2.14.1", "3.11")),
+    (HINT.replace("CPython 3.14", "CPython 3.8"), None),  # an older one does not help
+    (HINT.replace("ABI tags", "platform tags"), None),
+    ("error: No solution found when resolving dependencies", None),
+])
+def test_uv_says_itself_which_python_a_package_is_only_made_for(line, found):
+    assert made_only_for(["Resolving", line]) == found

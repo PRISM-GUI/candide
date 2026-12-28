@@ -226,6 +226,15 @@ class PythonSide:
     def _offer_python(self, text: str, version: str, then: Callable[[], object] | None) -> None:
         self.w._offers.make(Offer(_OLDER, text, f"Use {version}\u2026", lambda: self.show(then, version), first=True))
 
+    def will_bring(self, program: str) -> bool:
+        """Whether `program`, which Meson or CMake did not find, comes with the environment that the project has not yet: one line offers to make it."""
+        project = self._envs.project()
+        if self._envs.current.python is not None or project is None or name_in(program) not in map(name_in, project.builders):
+            return False
+        text = f"The build needs {program}, which comes with the project's Python environment: Candide can make it."
+        self.w._offers.make(Offer(_OFFER, text, "Create it\u2026", lambda: self.show(self.w._meson.show_setup), first=True))
+        return True
+
     def bringing(self, program: str) -> str:
         """The command that installs what builds the project, when the environment lacks it and `program` comes with it; else ""."""
         now, project = self._envs.current, self._envs.project()

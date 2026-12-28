@@ -42,6 +42,7 @@ from candide.plugins.cmake_model import (
 )
 from candide.plugins.cmake_dependencies import Dependency, read_dependencies
 from candide.plugins.cmake_presets import KINDS, Preset, read_presets
+from candide.plugins.cmake_python import of_scikit_build, with_its_packages
 from candide.plugins.cmake_test_programs import targets_of_tests
 from candide.plugins.meson import ninja_env
 from candide.plugins.meson_jobs import Finished, RunResult
@@ -239,7 +240,8 @@ class CMakePlugin(SetUpPlugin):
         applications = [folder for source in self.sources() if zephyr.is_zephyr(self._core.runner.read_text((folder := self._root / source) / _FILE) or "")]
         if applications and (why := zephyr.refusal(self._root, *applications)):
             raise ValueError(why)
-        return super()._environment()
+        python = environment_python(self._root) if Trust().trusts(self._root) else None
+        return super()._environment() if python is None else with_its_packages(python, super()._environment())
 
     def setup(
         self,
@@ -263,6 +265,7 @@ class CMakePlugin(SetUpPlugin):
         argv += [f"-DCMAKE_BUILD_TYPE={kind}"] if kind else []
         argv += [f"-DCMAKE_TOOLCHAIN_FILE={path if source == TOP else self._root / path}" for path in (cross_files or [])[:1]]
         argv += self._environment_s_python(folder)
+        argv += of_scikit_build(self._root / source, self._core.runner.read_text(self._root / source / _FILE) or "")
         argv += [f"-D{option}" for option in options or []]
         self._ask(folder)
         needs = self._core.environment_of_source(source)

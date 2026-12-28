@@ -179,6 +179,12 @@ def test_a_package_too_old_for_this_python_is_said_with_the_one_it_was_made_for(
     assert envs.too_old == ("matplotlib 3.2.2", "3.8")
 
 
+def test_a_python_that_uv_no_longer_has_is_not_proposed(envs, monkeypatch):
+    monkeypatch.setattr(python_envs.ready_made, "last_python", lambda *_package: "3.7")
+    envs.commands_are(MAKE, NOT_BUILT)
+    assert "3.7" not in envs.create() and envs.too_old is None
+
+
 def test_the_library_a_package_is_compiled_with_is_said_with_its_command(envs, monkeypatch):
     monkeypatch.setattr(python_envs, "package_manager", lambda: "dnf")
     monkeypatch.setattr(python_envs.ready_made, "last_python", lambda *_package: "")
