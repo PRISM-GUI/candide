@@ -148,11 +148,10 @@ def size_task(title: str, largest: str) -> Task:
 def _changed_since(commit: str, files: list[str]) -> str:
     if not files:
         return "The same command worked before, and no file of the project changed since: look outside of it, or for chance.\n\n"
-    more = f"\n> and {len(files) - _MOST_FILES} more" if len(files) > _MOST_FILES else ""
-    listed = _quoted("\n".join(map(repr, files[:_MOST_FILES])))
+    listed = quoted_paths(files, _MOST_FILES)
     return (
         f"The same command worked before, when the project was at commit {commit}. "
-        f"These changed since, by a commit or not:\n\n{listed}{more}\n\n"
+        f"These changed since, by a commit or not:\n\n{listed}\n\n"
     )
 
 
@@ -210,6 +209,12 @@ def _all_said(said: Sequence[Said]) -> str:
 
 def _quoted(text: str) -> str:
     return "\n".join(f"> {line}" for line in text.splitlines())
+
+
+def quoted_paths(paths: Sequence[str], most: int) -> str:
+    """Up to `most` of the paths, each quoted, then how many more there are."""
+    more = f"\n> and {len(paths) - most} more" if len(paths) > most else ""
+    return _quoted("\n".join(map(repr, paths[:most]))) + more
 
 
 def issue_prompt(issue: Thread, text: str) -> str:
