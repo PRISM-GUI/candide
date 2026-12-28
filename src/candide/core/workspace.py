@@ -335,10 +335,11 @@ class Workspace:
     def _written_since(self, files: list[str]) -> set[str]:
         """Those written since the last changes were told: for a folder whose changes the system lost."""
         moment = self._told_at - 2 * _MOST_SECONDS
-        return {path for path in files if _written_at(self.root / path) >= moment}
+        return {path for path in files if written_at(self.root / path) >= moment}
 
 
-def _written_at(path: pathlib.Path) -> float:
+def written_at(path: pathlib.Path) -> float:
+    """When it was last written; 0.0 for one that is not there."""
     try:
         return path.stat().st_mtime
     except OSError:

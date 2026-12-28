@@ -21,7 +21,7 @@ from candide.core.notebook_merge import Kept
 from candide.core.trust import Trust
 from candide.plugins.git import Git, inside_repository
 from candide.plugins.git_log import GitLog
-from candide.plugins.git_model import Commit, GitStatus, line_changes
+from candide.plugins.git_model import Commit, GitStatus
 from candide.plugins.git_ongoing import GitOngoing, Ongoing
 from candide.plugins.git_stash import Aside, GitStash
 from candide.plugins.git_submodules import Submodules
@@ -42,23 +42,23 @@ from candide.ui.diff_parts import DiffParts, Shown, read_shown
 from candide.ui.git_view import (
     DIFF,
     DIFF_LANGUAGE,
+    LetterRows,
     Row,
     after_discarding,
+    bars,
     branch_summary,
     change_rows,
     files_to_stage,
-    letter_tone,
     menu_items,
     row_actions,
     staged_files,
     tree_letters,
 )
 from candide.ui.log_window import LogSide
-from candide.ui.meson_panel import Items
 from candide.ui.submodules_offer import SubmodulesOffer
 
 _FETCH_SECONDS = 300.0
-_BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
+BARS_DELAY = 0.3  # after the last keystroke: one diff per pause, not per key
 PANEL = "git"
 _HISTORY_TAB = 1
 TAKE_LAST_BACK = "Take back: "
@@ -79,13 +79,6 @@ def trust_question(builds: str | None) -> str:
 def git_of(root) -> Git | None:
     git = Git(root)
     return git if git.available() else None
-
-
-def bars(head: str | None, text: str, letter: str | None) -> list[tuple[int, int, str]]:
-    """The gutter's bars for `text` against its HEAD version; a new file is all added."""
-    if head is None and letter not in ("?", "A"):
-        return []  # not in git at all (ignored)
-    return [(c.first, c.count, c.kind) for c in line_changes(head or "", text)]
 
 
 _NOTHING_TO_COMMIT = ("nothing to commit", "nothing added to commit", "no changes added to commit")
@@ -145,26 +138,9 @@ class _Seen(NamedTuple):
     submodules: Submodules
 
 
-class ChangeRows(Items):
+class ChangeRows(LetterRows):
     """The Changes tab's rows: a flat Items that keeps the Rows so a row button can act on
     its own row, not the selected one."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._rows: list[Row] = []
-
-    def show(self, rows: list[Row], activations) -> None:
-        self._rows = rows
-        super().show([row.label for row in rows], activations)
-
-    def note(self, node) -> str:
-        return self._rows[node].note
-
-    def icon(self, node) -> str | None:
-        return self._rows[node].letter or None
-
-    def tone(self, node) -> str | None:
-        return letter_tone(self._rows[node].letter)
 
     def actions(self, node) -> list[str] | None:
         glyphs = [glyph for _label, glyph in row_actions(self._rows[node])]
@@ -224,13 +200,19 @@ class GitSide:
         window.trust_yes.observe(lambda _clicks: self._trusted())
         window.trust_no.observe(lambda _clicks: setattr(window.trust_popup, "open", False))
         self.submodules = SubmodulesOffer(window, self)
+        # In any folder: the panel of another version control keeps a file in the local history through them, and asks
+        # its question in that popup.
+        self._worker = concurrent.futures.ThreadPoolExecutor(
+            1, thread_name_prefix="candide-git"
+        )
+        window.discard_yes.observe(lambda _clicks: self._said_yes())
+        window.discard_no.observe(
+            lambda _clicks: setattr(window.discard_popup, "open", False)
+        )
         if not self.repository:
             return
         self._ongoing = GitOngoing(Git(root))
         self._undo = GitUndo()
-        self._worker = concurrent.futures.ThreadPoolExecutor(
-            1, thread_name_prefix="candide-git"
-        )
         self.log = LogSide(window, self)
         self.parts = DiffParts(window, self)
         self.box = CommitBox(window, self)
@@ -252,10 +234,6 @@ class GitSide:
         self._menu_row: Row | None = None
         window.gt_menu.on_open(self._menu_items)
         window.gt_menu.on_choice(self._menu_choice)
-        window.discard_yes.observe(lambda _clicks: self._said_yes())
-        window.discard_no.observe(
-            lambda _clicks: setattr(window.discard_popup, "open", False)
-        )
 
     def start(self) -> None:
         if self.git is not None:
@@ -322,10 +300,10 @@ class GitSide:
         self._stopped.set()
         if self._bars_timer is not None:
             self._bars_timer.cancel()
+        self._worker.shutdown(wait=True, cancel_futures=True)
         if self.repository:
             self.blame.stop()
             self.authors.stop()
-            self._worker.shutdown(wait=True, cancel_futures=True)
 
     def build_panel(self, vb) -> None:
         w = self.w
@@ -421,7 +399,7 @@ class GitSide:
         if self._bars_timer is not None:
             self._bars_timer.cancel()
         self._bars_timer = threading.Timer(
-            _BARS_DELAY, lambda: self.w._post(lambda: self._show_bars(path))
+            BARS_DELAY, lambda: self.w._post(lambda: self._show_bars(path))
         )
         self._bars_timer.daemon = True
         self._bars_timer.start()

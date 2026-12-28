@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -148,3 +149,98 @@ def menu_items(window, menu):
         return [each for item in items if item != "-" for each in (flat(item["items"]) if "items" in item else [item])]
 
     return flat(window._menu_bar._shown[menu])
+
+
+_FAKE_VERSION_PROGRAM = r'''
+import json, os, sys
+
+arguments = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps([os.getcwd(), arguments]) + chr(10))
+mode = os.environ.get("FAKE_MODE", "none")
+if arguments[:1] == ["status"]:
+    sys.stdout.buffer.write(b"M a.py" + bytes([0]) + b"! gone.py" + bytes([0]) + b"? new.py" + bytes([0]))
+elif arguments[:1] == ["cat"]:
+    sys.stdout.write("x = 1" + chr(10) + "y = 2" + chr(10))
+elif arguments[:1] == ["commit"]:
+    print("committed with mode " + mode)
+elif arguments[:1] == ["log"]:
+    print("abc123" + chr(9) + "Ana" + chr(9) + "2024-01-01 12:00 +0000" + chr(9) + "first change")
+elif arguments[:1] == ["branch"]:
+    print("default")
+elif arguments[:1] == ["show"]:
+    print("--- a/a.py")
+    print("+++ b/a.py")
+    print("+x = 1")
+elif arguments[:1] in (["add"], ["discard"], ["update"], ["send"]):
+    print("done")
+else:
+    print("not a command of the fake", file=sys.stderr)
+    sys.exit(3)
+'''
+
+_FAKE_VERSION_FILE = r'''
+title = "Fake"
+folder = ".fake"
+program = "fakevc"
+install = "https://example.com/downloads"
+environment = { FAKE_MODE = "1" }
+
+[changes]
+command = ["status"]
+separator = "\u0000"
+pattern = '^(?P<letter>[MA?!]) (?P<path>.+)$'
+letters = { "!" = "D" }
+
+[history]
+command = ["log", "-l", "{count}"]
+pattern = '^(?P<commit>\S+)\t(?P<author>[^\t]*)\t(?P<date>[^\t]*)\t(?P<subject>.*)$'
+
+[commands]
+text = ["cat", "{path}"]
+commit = ["commit", "-m", "{message}", "--", "{paths}"]
+add = ["add", "{path}"]
+discard = ["discard", "{path}"]
+show = ["show", "{commit}"]
+branch = ["branch"]
+update = ["update"]
+send = ["send"]
+'''
+
+
+def _without_history() -> str:
+    """The same file without its `[history]` section, as subversion's: its log is not one line per commit."""
+    start = _FAKE_VERSION_FILE.index("[history]")
+    return _FAKE_VERSION_FILE[:start] + _FAKE_VERSION_FILE[_FAKE_VERSION_FILE.index("[commands]") :]
+
+
+def write_fake_version_control(tmp_path, monkeypatch, trusted=True, installed=True, history=True):
+    """A folder `work` whose version control is a fake program, named by a file of the user's own; the program logs each
+    call in `tmp_path/log.jsonl`. Returns its folder and that log. `installed`: the program is on the PATH; `history`: the
+    file lists its commits."""
+    from candide.core.extensions import own_folder
+    from candide.core.trust import Trust
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    if installed:
+        write_program(bin_dir, "fakevc", _FAKE_VERSION_PROGRAM)
+    folder = own_folder("versions")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "fake.toml").write_text(_FAKE_VERSION_FILE if history else _without_history(), encoding="utf-8")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "log.jsonl"))
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / ".fake").mkdir()
+    (root / "a.py").write_text("x = 1\ny = 3\n")
+    (root / "new.py").write_text("w = 0\n")
+    if trusted:
+        Trust().trust(root)
+    return SimpleNamespace(root=root, log=tmp_path / "log.jsonl")
+
+
+def fake_calls(log):
+    """What the fake version control's program was told, each call: its folder and its arguments."""
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+

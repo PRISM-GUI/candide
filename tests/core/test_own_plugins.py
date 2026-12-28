@@ -6,7 +6,9 @@ import re
 import pytest
 
 from candide.core.core import open_workspace
+from candide.core.declared_versions import declared_and_unusable
 from candide.core.extensions import own_folder
+from candide.plugins.declared_builds import declared_builds
 
 _PAGE = pathlib.Path(__file__).parents[2] / "docs" / "manual" / "extending.md"
 
@@ -31,6 +33,15 @@ def test_the_example_of_the_manual_works(tmp_path, plugins):
         assert core.facts.query("select path, start_line, message from facts where source = 'long_lines'") == [{"path": "a.py", "start_line": 1, "message": "a long line"}]
     finally:
         core.close()
+
+
+@pytest.mark.parametrize(("folder", "read"), [("builds", declared_builds), ("versions", declared_and_unusable)])
+def test_the_files_of_the_manual_can_be_used(plugins, folder, read):
+    ((name, text),) = re.findall(rf"`{folder}/(\w+)\.toml`, for example.*?```toml\n(.*?)```", _PAGE.read_text(encoding="utf-8"), re.DOTALL)
+    own_folder(folder).mkdir()
+    (own_folder(folder) / f"{name}.toml").write_text(text, encoding="utf-8")
+    made, wrong = read()
+    assert name in made and wrong == []
 
 
 def test_one_that_fails_is_named_and_the_others_work(tmp_path, plugins):

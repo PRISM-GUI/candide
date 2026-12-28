@@ -58,7 +58,7 @@ def test_an_item_chosen_in_a_menu_is_done(window, menu, text, seen):
 
 
 _BUTTONS_ONLY = {"ag_left_source"}  # its rows do nothing themselves
-_NOT_THERE = {"gh_rows_source"}  # its panel is, without a GitHub remote
+_NOT_THERE = {"gh_rows_source", "vs_rows_source", "vs_history_source"}  # their panels: no GitHub remote, no version control but git
 
 
 def test_a_double_click_or_enter_reaches_the_rows_of_every_list(tmp_path):

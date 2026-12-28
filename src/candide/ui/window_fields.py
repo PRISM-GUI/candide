@@ -68,6 +68,7 @@ from candide.ui.tests_view import TestsTree
 from candide.ui.timing_tab import HOW as TIMING_HOW
 from candide.ui.timing_tab import TimingRows
 from candide.ui.trends_panel import TrendRows
+from candide.ui.versions_side import VersionRows
 from candide.ui.waves_tab import HOW as WAVES_HOW
 from candide.ui.waves_tab import SignalTree
 from candide.ui.window_tab import SIZES as _WINDOW_SIZES
@@ -90,6 +91,7 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
     package_rows = PackageTable()
     variable_rows = VariableTable()
     commits, commit_files = LogTable(), ChangedFiles()
+    version_changes, version_history = VersionRows(), VersionRows()
     used = ProgramTable()
     trends = TrendRows()
     timed = FunctionRows()
@@ -800,6 +802,18 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         discard_text = prism.label("", wrap=True)
         discard_yes = prism.button("Discard")
         discard_no = prism.button("Cancel", primary=False)
+        vs_branch = prism.label("")
+        vs_message = prism.text_area("", rows=1, max_rows=10, mono=False, placeholder="Commit message", tooltip="Ctrl+Enter commits")
+        vs_commit = prism.button("Commit", primary=False)
+        vs_none = prism.label("")
+        vs_rows_source = version_changes
+        vs_rows = prism.tree_field(version_changes)
+        vs_menu = prism.context_menu([])
+        vs_history_source = version_history
+        vs_history = prism.tree_field(version_history)
+        vs_history_title = prism.label("")
+        vs_update = prism.button("Update", primary=False, tooltip="Take what the others sent")
+        vs_send = prism.button("Send", primary=False, tooltip="Send the commits of this folder")
         files_menu = prism.context_menu([])
         editor_menu = prism.context_menu(editor_items())
         problems_menu = prism.context_menu(output_items(copy_selection=True, clear=False))

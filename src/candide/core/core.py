@@ -121,6 +121,8 @@ class Core:
         self.keil = None  # writes the CMake files of a project of Keil µVision, the same way
         self.commit_checks = None  # checks the project's files with pre-commit, as a commit would
         self.change_review = None  # what an agent and the user review together, in a trusted repository
+        # The version control that is not git, which a small file describes: see core.declared_versions.
+        self.versions = None
         # What Run Target runs beside what the build makes: the scripts of a package.json, each as a build_model.Target.
         self.scripts_beside: Callable[[], list] = list
         self._teardowns: list[Callable[[], None]] = []

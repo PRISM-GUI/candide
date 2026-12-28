@@ -1,0 +1,10 @@
+# SCons, https://scons.org: its own program reads SConstruct, which is Python.
+title = "SCons"
+files = ["SConstruct", "Sconstruct", "sconstruct"]  # the spellings SCons itself looks for
+program = "scons"
+about = "Builds SCons projects"
+install = "uv tool install scons"
+
+[commands]
+build = ["-j", "{jobs}"]
+clean = ["-c"]

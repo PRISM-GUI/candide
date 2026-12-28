@@ -1,0 +1,10 @@
+# Zig, https://ziglang.org: build.zig says what is built, and `zig build` builds it.
+title = "Zig"
+files = ["build.zig"]
+program = "zig"
+about = "Builds Zig projects"
+install = "https://ziglang.org/download/"
+
+[commands]
+build = ["build"]
+test = ["build", "test"]  # the step that the `zig init` template writes for the tests

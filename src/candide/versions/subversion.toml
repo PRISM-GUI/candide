@@ -1,0 +1,16 @@
+title = "Subversion"
+folder = ".svn"
+program = "svn"
+install = "https://subversion.apache.org/packages.html"
+
+[changes]
+command = ["status"]
+pattern = '^(?P<letter>[MADRC?!]).{7}(?P<path>.+)$'
+letters = { "C" = "U" }  # "!" is a file deleted without telling svn, and "U" one in conflict: no letter of a commit
+
+[commands]  # "@" ends a path: without it svn reads the one of icon@2x.png as a revision
+text = ["cat", "-r", "BASE", "{path}@"]
+commit = ["commit", "-m", "{message}", "{paths}@"]
+add = ["add", "{path}@"]
+discard = ["revert", "{path}@"]
+update = ["update"]

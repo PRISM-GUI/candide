@@ -11,9 +11,10 @@ from prism import icons
 
 from candide.core.ago import ago
 from candide.core.notebook import is_notebook
-from candide.plugins.git_model import Commit, FileChange, GitStatus, status_letter
+from candide.plugins.git_model import Commit, FileChange, GitStatus, line_changes, status_letter
 from candide.plugins.git_ongoing import why
 from candide.plugins.git_stash import Aside
+from candide.ui.meson_panel import Items
 
 DIFF = "diff:"  # what a diff tab's name begins with
 DIFF_LANGUAGE = "patch"  # not "diff": KDE's definition of that name, once downloaded, draws the removed lines in green
@@ -44,7 +45,7 @@ class Row:
     letter: str = ""  # git's status letter, in its colour before the label
 
 
-_TONES = {"A": "added", "?": "added", "M": "modified", "R": "modified", "C": "added", "D": "deleted"}
+_TONES = {"A": "added", "?": "added", "M": "modified", "R": "modified", "C": "added", "D": "deleted", "U": "error", "!": "error"}
 
 # How a check or a CI run stands; "none", for one without any, has no icon.
 _CHECKS = {
@@ -61,8 +62,37 @@ def check_look(state: str) -> tuple[str | None, str | None]:
 
 
 def letter_tone(letter: str) -> str | None:
-    """The colour of a status letter, by name; a conflict's letters are an error's."""
+    """The colour of a status letter, by name: that of a file deleted without telling the control, and of one in
+    conflict, is an error's."""
     return _TONES.get(letter, "error") if letter else None
+
+
+class LetterRows(Items):
+    """Rows that keep what they show, for a version control that writes a letter before each file of the changes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._rows: list[Row] = []
+
+    def show(self, rows: list[Row], activations) -> None:
+        self._rows = rows
+        super().show([row.label for row in rows], activations)
+
+    def note(self, node) -> str:
+        return self._rows[node].note
+
+    def icon(self, node) -> str | None:
+        return self._rows[node].letter or None
+
+    def tone(self, node) -> str | None:
+        return letter_tone(self._rows[node].letter)
+
+
+def bars(head: str | None, text: str, letter: str | None) -> list[tuple[int, int, str]]:
+    """The gutter's bars for `text` against the version it was committed as; a new file is all added."""
+    if head is None and letter not in ("?", "A"):
+        return []  # not in the version control at all (ignored)
+    return [(c.first, c.count, c.kind) for c in line_changes(head or "", text)]
 
 
 def after_discarding(lost: list[str]) -> str:
@@ -125,9 +155,14 @@ def _conflict_row(change: FileChange, sides: tuple[str, str]) -> Row:
     return dataclasses.replace(row, target=("conflict", change.path, *sides), note=note)
 
 
+def file_row(path: str, target: tuple, letter: str) -> Row:
+    """The row of a changed file: its name, what it opens, the folder it is in, and its letter."""
+    folder, _, name = path.rstrip("/").rpartition("/")
+    return Row(name, target, folder, letter)
+
+
 def _file_row(change: FileChange, staged: bool) -> Row:
-    folder, _, name = change.path.rstrip("/").rpartition("/")
-    return Row(name, ("file", change.path, staged), folder, status_letter(change))
+    return file_row(change.path, ("file", change.path, staged), status_letter(change))
 
 
 def row_actions(row: Row) -> list[tuple[str, str]]:

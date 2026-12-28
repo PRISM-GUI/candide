@@ -8,6 +8,7 @@ from candide.ui.git_view import (
     Row,
     branch_summary,
     change_rows,
+    file_row,
     letter_tone,
     menu_items,
     row_actions,
@@ -76,8 +77,19 @@ def test_a_changed_file_shows_its_name_then_its_folder():
     assert [(row.label, row.note) for row in change_rows(status, [])[1:]] == [("a.py", "src/app"), ("new", "src")]
 
 
-def test_a_letter_has_a_colour_and_a_conflict_the_colour_of_an_error():
-    assert [letter_tone(letter) for letter in ("M", "?", "D", "U", "")] == ["modified", "added", "deleted", "error", None]
+def test_a_letter_has_a_colour_and_a_missing_or_a_conflicted_file_the_colour_of_an_error():
+    assert [letter_tone(letter) for letter in ("M", "?", "D", "U", "!", "")] == [
+        "modified",
+        "added",
+        "deleted",
+        "error",
+        "error",
+        None,
+    ]
+
+
+def test_a_changed_file_shows_its_name_its_folder_and_the_target_it_is_given():
+    assert file_row("src/app/a.py", ("file", "src/app/a.py"), "M") == Row("a.py", ("file", "src/app/a.py"), "src/app", "M")
 
 
 def test_an_empty_section_is_left_out():

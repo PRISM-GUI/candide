@@ -188,6 +188,7 @@ from candide.ui.trends_panel import TRENDS_KEY, TrendsSide
 from candide.ui.unbuilt_file import UnbuiltFile
 from candide.ui.unsaved import Unsaved
 from candide.ui.value_page import is_value_key
+from candide.ui.versions_side import VersionsSide
 from candide.ui.waves_tab import WAVES_KEY, WavesSide
 from candide.ui.window_commands import register_window_commands
 from candide.ui.window_fields import with_fields
@@ -381,6 +382,7 @@ class _Window(prism.Model):
         self._kernel_names = KernelNames(self._post)
         self._tidy_code = TidyCode(self)
         self._git = GitSide(self, core.workspace.root)
+        self._versions = VersionsSide(self)
         self.light = is_light(core.settings.current)  # what pictures are drawn for
         self._agents = AgentsSide(self)
         self._news = NewsSide(self)
@@ -466,6 +468,7 @@ class _Window(prism.Model):
         self._refresh_status()
         self._start = StartTab(self, self._keys)
         self._git.start()
+        self._versions.start()
         self._agents.start()
         if self._python is not None:
             self._python.refresh()
@@ -1011,6 +1014,7 @@ class _Window(prism.Model):
             if self._tests is not None:
                 self._tests.close()
             self._git.stop()
+            self._versions.stop()
             if self._github is not None:
                 self._github.stop()
             if self._pulls is not None:
@@ -2014,6 +2018,7 @@ class _Window(prism.Model):
             self._render(path)
         self._marks.refresh_marks(path)
         self._git.opened(path)
+        self._versions.opened(path)
 
     def _hover(self, name: str, block: int, byte: int) -> str | None:
         document = self._documents[name]
@@ -2151,6 +2156,7 @@ class _Window(prism.Model):
         self._lsp.forget()
         self._neovim.edited(path)
         self._git.edited(path)
+        self._versions.edited(path)
         self._outline.edited(path)
         self._scripts.edited(path)
         self._http.edited(path)
@@ -2200,6 +2206,7 @@ class _Window(prism.Model):
             return
         save_text(self.core.workspace.root / path, self._documents[path].text)
         self._bookmarks.saved(path)
+        self._versions.refresh()
         if by_user:
             self._kept.saved(path)
             self._window_tab.saved(path)
@@ -2284,6 +2291,7 @@ class _Window(prism.Model):
         self._fitting.look()
         self._start.project.refresh()
         self._git.refresh()
+        self._versions.refresh()
 
     def _server_status(self, message: str) -> None:
         self.status_events.send(message)

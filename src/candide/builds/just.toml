@@ -1,0 +1,15 @@
+# just, https://github.com/casey/just: the recipes of a justfile.
+title = "Just"
+files = ["justfile", "Justfile", ".justfile"]  # the spellings just itself looks for
+program = "just"
+about = "Runs the recipes of a justfile"
+install = "cargo install just"
+
+[commands]
+build = []  # `just` alone runs the first recipe of the file
+build_target = ["{target}"]  # `just NAME` runs that recipe
+
+[targets]
+command = ["--summary"]  # the names of the recipes, all on one line, separated by spaces
+pattern = '(?P<name>\S+)'  # so the pattern reads each name of the line, not one a line
+runs = ["{target}"]

@@ -1,5 +1,5 @@
 """Which build system a project has: the one whose plugin registered `<name>.model`. And what each can do, said once: the menus, the panels
-and the commands ask here. One described in a file (`core/declared_builds.py`) is added to them."""
+and the commands ask here. One described in a file (`plugins/declared_builds.py`) is added to them."""
 
 from __future__ import annotations
 
