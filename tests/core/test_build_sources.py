@@ -57,6 +57,12 @@ def test_none_when_the_project_is_something_else(tmp_path, other):
     assert _sources(tmp_path, {**BELOW, other: ""}) == ()
 
 
+def test_a_library_that_zephyr_can_use_too_is_built_from_its_top(tmp_path):
+    """As wolfSSL and LVGL, cloned."""
+    (tmp_path / ".git").mkdir()
+    assert _sources(tmp_path, {"zephyr/module.yml": "", "CMakeLists.txt": CMAKE, "cmake/consumer/CMakeLists.txt": CMAKE}) == (".",)
+
+
 def test_the_application_of_a_zephyr_module(tmp_path):
     files = {"zephyr/module.yml": "build:\n  cmake: .\n", "CMakeLists.txt": "add_subdirectory(drivers)\n", "drivers/CMakeLists.txt": "zephyr_library()\n"}
     for name, text in (files | {"app/CMakeLists.txt": "project(app)\n", "tests/one/CMakeLists.txt": "project(trial)\n"}).items():

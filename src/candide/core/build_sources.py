@@ -44,7 +44,7 @@ def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[s
 
 def _is_a_module_of_zephyr(root: pathlib.Path, file: str) -> bool:
     """The usual repository of a Zephyr application: Zephyr's own build reads the file at the top, and what is built is in `app/`."""
-    return file == "CMakeLists.txt" and (root / "zephyr" / "module.yml").is_file() and (root / file).is_file() and not _is_a_project(root, TOP, file)
+    return file == "CMakeLists.txt" and (root / "zephyr" / "module.yml").is_file() and (root / file).is_file() and not _says_project(root, file)
 
 
 def is_a_part_of_esp_idf(root: pathlib.Path, file: str) -> bool:
@@ -77,7 +77,11 @@ def _is_for_another(folder: str, system: str = sys.platform) -> bool:
 
 
 def _is_a_project(root: pathlib.Path, folder: str, file: str) -> bool:
-    return not (root / folder / ".git").exists() and _IS_A_PROJECT.search(project_text(root, {}, f"{folder}/{file}") or "") is not None
+    return not (root / folder / ".git").exists() and _says_project(root, f"{folder}/{file}")
+
+
+def _says_project(root: pathlib.Path, path: str) -> bool:
+    return _IS_A_PROJECT.search(project_text(root, {}, path) or "") is not None
 
 
 def own_project_of(root: pathlib.Path, files: Collection[str], path: str) -> str | None:
