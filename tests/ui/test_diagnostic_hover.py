@@ -1,4 +1,4 @@
-from candide.ui.diagnostic_hover import hover_text, line_text
+from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
 
 
 def _row(
@@ -111,3 +111,11 @@ def test_a_range_ending_at_the_start_of_a_line_does_not_touch_it():
 
 def test_a_line_without_diagnostics_shows_nothing():
     assert line_text([_row(3, 0, 3, 1, "far")], 0) is None
+
+
+def test_what_a_build_says_is_not_called_by_the_name_of_mesons_file():
+    from candide.core.facts import Fact, Location, Position, Range
+
+    at = Range(Position(0, 0), Position(0, 0))
+    rows = diagnostic_rows([Fact("diagnostic", Location("a.go", at), source, None, source) for source in ("meson.build", "pytest.failures", "clangd")])
+    assert [row["source"] for row in rows] == ["build", "test", "clangd"]

@@ -13,6 +13,7 @@ _SEVERITY_WORDS = {
     "info": "Information",
     "hint": "Hint",
 }
+_SAID_BY = {"meson.build": "build", "build.failures": "test", "pytest.failures": "test"}  # of every build system, by the name of the first
 _MARKDOWN_SPECIAL = str.maketrans({char: "\\" + char for char in "\\`*_[]<>"})
 
 
@@ -25,7 +26,7 @@ def diagnostic_rows(facts: list[Fact]) -> list[dict]:
             "end_char": fact.location.range.end.character,
             "message": fact.message,
             "severity": (fact.data or {}).get("severity") or "",
-            "source": fact.source,
+            "source": _SAID_BY.get(fact.source, fact.source),
         }
         for fact in told_once(facts)
     ]

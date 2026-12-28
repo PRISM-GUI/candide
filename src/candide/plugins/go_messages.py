@@ -17,6 +17,7 @@ from candide.plugins.failing_place import own_place
 from candide.plugins.go_races import races_of
 
 _PROBLEM = re.compile(r"^(?:vet: )?(?P<file>(?:[A-Za-z]:(?=[\\/]))?[^\s:][^:]*\.(?:go|mod|work|s|c|h)):(?P<line>\d+)(?::(?P<column>\d+))?: (?P<message>.+)$")
+_OF_THE_C_COMPILER = re.compile(r"(?P<severity>warning|(?:fatal )?error): (?P<message>.+)")  # which go runs for cgo
 _COMPILED = re.compile(r"^[\w.~/-]+$")  # `-v` names each package it compiles
 _NO_COMPILER = re.compile(r"go: -race requires cgo|cgo: C compiler .* not found")
 _NO_DETECTOR = "-race is not supported on "  # and the machine's kind
@@ -82,7 +83,8 @@ class GoMessages:
         sources = CompiledSources(self._root)
         for line in self._built:
             if match := _PROBLEM.match(line):
-                found.append(self._problem(match, sources))
+                if not match["message"].startswith("note: "):
+                    found.append(self._problem(match, sources))
             elif found and line.startswith("\t"):
                 found[-1].data["notes"].append(line.strip())
         races = races_of(self._outside, functools.partial(own_place, folder=self._folder, root=self._root))
@@ -92,7 +94,9 @@ class GoMessages:
         path = shown(resolve(match["file"], self._folder), self._root)
         row, column = max(int(match["line"]) - 1, 0), max(int(match["column"] or 1) - 1, 0)
         at = Position(row, sources.column(path, row, column, ()))
-        return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, match["message"], data={"severity": self._severity, "notes": [], "column": column})
+        of_c = _OF_THE_C_COMPILER.match(match["message"])
+        severity, message = (of_c["severity"].split()[-1], of_c["message"]) if of_c else (self._severity, match["message"])
+        return Fact("diagnostic", Location(path, Range(at, at)), SOURCE, None, message, data={"severity": severity, "notes": [], "column": column})
 
 
 def error_at(place: tuple[str, int], said: str, notes: list[str]) -> Fact:

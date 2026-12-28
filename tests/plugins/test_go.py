@@ -196,6 +196,14 @@ def test_go_refuses_to_look_for_races(tmp_path):
         assert (why in messages.no_races) if why else not messages.no_races
 
 
+def test_what_the_c_compiler_says_for_cgo(tmp_path):
+    messages = GoMessages(tmp_path)
+    for line in ("a.h:3:9: note: declared here", "a.go:4:2: warning: 'old' is deprecated [-W]", "a.c:5:1: fatal error: b.h: No such file", "a.go:6:1: undefined: x"):
+        messages.read(line)
+    told = [(fact.location.path, fact.data["severity"], fact.message) for fact in messages.problems(True, [])]
+    assert told == [("a.go", "warning", "'old' is deprecated [-W]"), ("a.c", "error", "b.h: No such file"), ("a.go", "error", "undefined: x")]
+
+
 def test_a_program_that_prints_json_is_shown_as_it_is(tmp_path):
     messages = GoMessages(tmp_path)
     for line in ('{"Action": 3}', '{"Action": "output"', "{}", '{"Action": "output", "Test": "T"}'):
