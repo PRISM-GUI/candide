@@ -218,7 +218,7 @@ Board panel. They are those of the program as last built: load it again after a 
   beside it need only `clangd`.
 - **PlatformIO**: any folder with a `platformio.ini`, built and loaded by [pio](https://platformio.org/install). "Build > Board…" lists the
   environments of the file and keeps the one you pick for the project, without writing it in `platformio.ini`; `default_envs` chooses when none
-  is picked. Ctrl+B builds that environment and says how full the flash and the RAM are; errors go to Problems, but not the warnings of the
+  is picked. A folder that only holds such projects offers to open one of them. Ctrl+B builds that environment and says how full the flash and the RAM are; errors go to Problems, but not the warnings of the
   libraries below `.pio`. "Build > Load into the Board" writes the program to the board's flash, through the port open in the Board panel, else
   the only one plugged in. The Board panel listens at the speed of the environment's `monitor_speed`. With `clangd` on your `PATH`, the C and C++ files
 have completion and errors while you type after the first build. The tests of the `test/test_*` folders run on this computer, in the chosen environment when

@@ -253,6 +253,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - When the project is for a Python that is not on this computer, and uv may not get it unasked, as on Fedora, one line offers to download it.
 - When a pinned package is compiled because it is not made for a Python as new as yours, as numpy 2.1.2 for 3.14, one line says so while it compiles, and
   offers the newest Python that has it ready. An old package that needs `pkg_resources` to be built is built with an older setuptools.
+- A folder that holds PlatformIO projects, and is none itself, says so in one line and opens the one you choose in its own window.
 - A project that uses ty is not judged by another type checker.
 - When the first set-up of a CMake or Meson project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.
 - **Projects of STM32CubeIDE** (a `.cproject`, with no Makefile nor CMake): one click writes the CMake files that build them, with the project's own sources, flags, definitions and linker script. They are built, loaded and debugged as any other project for a board. ST's own examples for the STM32F4 build this way.

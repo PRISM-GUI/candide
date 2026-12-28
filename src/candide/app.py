@@ -43,6 +43,7 @@ from candide.ui.bookmarks_window import BookmarksSide
 from candide.ui.clipboard import copy_text
 from candide.ui.commit_checks_offer import CommitChecksOffer
 from candide.ui.crate_offer import CrateOffer
+from candide.ui.folder_offer import FolderOffer
 from candide.ui.cube_offer import CubeOffer
 from candide.ui.code_font import CodeFont
 from candide.ui.console_window import ConsoleSide
@@ -552,6 +553,7 @@ class _Window(prism.Model):
         self._commit_checks = CommitChecksOffer(self)
         self._cube = CubeOffer(self)
         self._crates = CrateOffer(self)
+        self._folder_offer = FolderOffer(self)
         self._image_offer = ImageOffer(self)
         self._setup = SetupSide(self)
         self.gh_setup.observe(lambda _clicks: self._setup.show())
