@@ -9,13 +9,13 @@ import shutil
 from collections.abc import Callable, Sequence
 
 from candide.core.ansi import strip_ansi
+from candide.core.breaking_commit import MOST_WORD
 from candide.plugins import cargo_tests, go_tests
 from candide.plugins.breaking_build import BUILD, LONGEST_BUILD
 
 Run = Callable[[list[str], pathlib.Path, dict[str, str], float], tuple[int, list[str]]]
 
 _ERROR = re.compile(r"error(\[\w+\])?:")
-_MOST_WORD = 300  # letters of what the tool said, in a sentence
 
 
 class ToolchainTrier:
@@ -69,7 +69,7 @@ class CargoTrier(ToolchainTrier):
 
     def why(self, lines: Sequence[str]) -> str:
         """The first error: what cargo could not read, or the code of the mistake."""
-        return next((line.strip() for line in lines if _ERROR.match(line)), "")[:_MOST_WORD]
+        return next((line.strip() for line in lines if _ERROR.match(line)), "")[:MOST_WORD]
 
     def _environment(self, folder: pathlib.Path, where: pathlib.Path) -> dict[str, str]:
         # An old Cargo.toml or rust-toolchain.toml may name another toolchain, which is not downloaded here.
@@ -90,7 +90,7 @@ class GoTrier(ToolchainTrier):
         said = list(map(str.strip, lines))
         at = next((at for at, line in enumerate(said) if line.startswith("#")), None)
         below = said[at + 1] if at is not None and at + 1 < len(said) else ""
-        return (below or _first_with(said, "error"))[:_MOST_WORD]
+        return (below or _first_with(said, "error"))[:MOST_WORD]
 
 
 def lend_lock(crate: pathlib.Path, where: pathlib.Path) -> None:
@@ -110,7 +110,7 @@ def work_file(folder: pathlib.Path, where: pathlib.Path) -> str:
 
 def _first_with(lines: Sequence[str], word: str) -> str:
     """The first of `lines` that says `word`, without its blanks, cut to 300 letters; "" when none does."""
-    return next((line.strip() for line in lines if word in line), "")[:_MOST_WORD]
+    return next((line.strip() for line in lines if word in line), "")[:MOST_WORD]
 
 
 def _inside(root: pathlib.Path, folder: str) -> str:

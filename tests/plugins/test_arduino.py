@@ -12,7 +12,7 @@ from candide.core.serial_port import Port
 from candide.core.setup import Page, Typed
 from candide.core.templates import own_templates
 from candide.core.trust import Trust
-from candide.plugins import arduino
+from candide.plugins import arduino, arduino_sketch
 from candide.plugins.arduino_sketch import ArduinoError
 from conftest import write_program
 from plugins.test_fpga import new_core
@@ -228,7 +228,7 @@ def test_what_is_missing_is_said_with_how_to_get_it(core, tools):
 
 
 def test_without_arduino_cli_the_build_says_how_to_get_it(core, monkeypatch):
-    monkeypatch.setattr(arduino, "find", lambda *_args, **_more: None)
+    monkeypatch.setattr(arduino_sketch, "find", lambda *_args, **_more: None)
     with pytest.raises(ArduinoError, match="arduino-cli is not installed: File > Set Up Tools"):
         core.commands.run("arduino.build")
     (check,) = [check for each in core.tool_checks for check in each()]

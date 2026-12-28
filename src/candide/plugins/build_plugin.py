@@ -15,7 +15,7 @@ from candide.core.ansi import OWN_COLOURS
 from candide.core.commands import CALLER
 from candide.core.build_system import build_system
 from candide.core.facts import Fact
-from candide.core.files import read_json
+from candide.core.files import read_json, write_atomic
 from candide.core.location import Location, Position, Range
 from candide.core.memory_checks import is_watched_folder
 from candide.core.memory_reports import LEAKS_REFUSED
@@ -367,7 +367,7 @@ class BuildPlugin:
             return
         try:
             file = self._core.persist_dir / f"{self._build.name}.kept"
-            file.write_text(json.dumps({**self._saved(), **changes}), encoding="utf-8")
+            write_atomic(file, json.dumps({**self._saved(), **changes}))
         except OSError:
             _LOGGER.exception("cannot save the choices about the build folders")
 

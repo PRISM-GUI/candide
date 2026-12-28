@@ -14,10 +14,12 @@ from functools import cache
 import yaml
 
 from candide.core.files import read_regular
+from candide.core.programs import find
 from candide.core.serial_port import FASTEST
 
 FILE = "sketch.yaml"
 LIBRARY = "library.properties"  # of a library of Arduino
+CLI = "arduino-cli"  # in the PATH, and never the project's own: it would run what its files name
 _BOARDS = pathlib.Path(__file__).parent.parent / "boards" / "arduino" / "usual.toml"
 _SKETCH = re.compile(r"\w[\w.-]*\.ino", re.ASCII)  # https://docs.arduino.cc/arduino-cli/sketch-specification/
 _FQBN = re.compile(r"[\w.-]+:[\w.-]+:[\w.-]+(?::[\w.-]+=[\w.-]+(?:,[\w.-]+=[\w.-]+)*)?", re.ASCII)
@@ -54,6 +56,11 @@ def main_file(root: pathlib.Path) -> pathlib.Path | None:
     found = sorted(path for path in root.glob("*.ino") if _SKETCH.fullmatch(path.name))
     own = root / f"{root.name}.ino"
     return own if own in found else found[0] if len(found) == 1 else None
+
+
+def cli(root: pathlib.Path) -> str:
+    """arduino-cli, found outside `root`; "" when it is not installed."""
+    return find(CLI, outside=[root]) or ""
 
 
 def is_library(root: pathlib.Path) -> bool:

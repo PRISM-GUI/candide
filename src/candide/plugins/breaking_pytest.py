@@ -7,6 +7,7 @@ import pathlib
 import re
 from collections.abc import Callable, Mapping, Sequence
 
+from candide.core.breaking_commit import MOST_WORD
 from candide.core.files import is_own_file
 from candide.core.python_folder import python_folder
 from candide.core.workspace import project_python
@@ -37,7 +38,6 @@ runpy.run_module("pytest", run_name="__main__", alter_sys=True)
 """
 MESON_PYTHON = "This project is installed by meson-python, which always runs the sources of this folder: an older commit cannot be tried"
 LONGEST_RUN = 600.0  # seconds a run of the test may take
-_MOST_WORD = 300  # letters of what pytest said, in a sentence
 
 
 class PytestTrier:
@@ -72,7 +72,7 @@ class PytestTrier:
         """The last line of pytest's that begins with "E " or "ERROR", cut to 300 letters."""
         said = [line.strip() for line in lines]
         words = [line for line in said if line.startswith(("E ", "ERROR"))]
-        return words[-1][:_MOST_WORD] if words else ""
+        return words[-1][:MOST_WORD] if words else ""
 
 
 def _argv(root: pathlib.Path, where: pathlib.Path, name: str) -> list[str]:

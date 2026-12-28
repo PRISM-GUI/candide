@@ -149,6 +149,14 @@ def test_what_it_lacks_is_said_once(opened, programs, sketch, monkeypatch, lacks
     assert not Server.started and len(core.said) == 1 and said in core.said[0]
 
 
+def test_a_cpp_language_without_clangd_is_said_once(opened, programs, monkeypatch):
+    core = opened()
+    get = core.languages.get
+    monkeypatch.setattr(core.languages, "get", lambda name: None if name == "cpp" else get(name))
+    core.documents.open("blink.ino")
+    assert not Server.started and "needs clangd" in core.said[-1]
+
+
 def test_a_board_whose_compiler_is_not_there_is_said_with_what_installs_it(opened, sketch, programs, tmp_path):
     (sketch / "sketch.yaml").write_text("default_fqbn: esp32:esp32:esp32c3\n")
     core = opened()

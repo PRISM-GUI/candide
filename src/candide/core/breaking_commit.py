@@ -9,6 +9,7 @@ _SHOWN = 8  # letters of a sha in a sentence
 _NAMED = 5  # commits named when several of them could have broken it
 _IN_A_ROW = 3  # commits that do not tell, tried one after the other before going on doubling
 _NO_OLDER = "No older commit could run it"
+MOST_WORD = 300  # letters of what a tool said, in a sentence
 
 
 class Commit(NamedTuple):

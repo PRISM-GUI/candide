@@ -22,15 +22,14 @@ from candide.core.board_addresses import BoardAddresses
 from candide.core.build_sources import is_a_part_of_esp_idf
 from candide.core.facts import Fact
 from candide.core.files import is_own_file, read_regular, write_atomic, write_bytes_atomic
-from candide.core.programs import find
 from candide.core.setup import Check, Typed, install, package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
 from candide.plugins.arduino_code import SketchCode
 from candide.plugins.arduino_shelf import Shelf
 from candide.plugins.arduino_sketch import (
-    FILE, ArduinoError, Board, NoBoard, board_of, example_sketches, installed_boards, installed_platforms, is_library, main_file, may_download,
-    said_board, speed_of, usage, usual_boards, with_board,
+    CLI, FILE, ArduinoError, Board, NoBoard, board_of, cli, example_sketches, installed_boards, installed_platforms, is_library, main_file,
+    may_download, said_board, speed_of, usage, usual_boards, with_board,
 )
 from candide.plugins.build_model import BuildModel
 from candide.plugins.build_plugin import BuildPlugin, result_of
@@ -40,7 +39,6 @@ from candide.plugins.mcu import serial_rights
 from candide.plugins.meson_jobs import Finished, RunResult
 
 _log = logging.getLogger(__name__)
-_CLI = "arduino-cli"
 _FOLDER = "build/arduino"
 _OURS = "arduino"  # where a library is built, in the folder of Candide's own: never in the library
 _NOT_COPIED = shutil.ignore_patterns("build", ".*")
@@ -318,7 +316,7 @@ class ArduinoPlugin(BuildPlugin):
             raise ArduinoError("trust this folder first: building it runs what its files name")
 
     def _program(self) -> str:
-        if (found := find(_CLI, outside=[self._root])) is None:
+        if not (found := cli(self._root)):
             raise ArduinoError("arduino-cli is not installed: File > Set Up Tools says how to get it")
         return found
 
@@ -418,8 +416,8 @@ class ArduinoPlugin(BuildPlugin):
     def _ask(self, arguments: list[str]) -> str:
         """What arduino-cli answers, "" when it does not. Not from the project's folder, where some versions of it read a
         configuration, nor for one that is not trusted."""
-        program, lines = find(_CLI, outside=[self._root]), []
-        if program is None or not Trust().trusts(self._root):
+        program, lines = cli(self._root), []
+        if not program or not Trust().trusts(self._root):
             return ""
         try:
             handle = self._core.runner.run([program, *arguments], pathlib.Path.home(), lines.append, env=_IN_ENGLISH)
@@ -444,7 +442,7 @@ class ArduinoPlugin(BuildPlugin):
             return ""
         with contextlib.suppress(ArduinoError):
             if Trust().trusts(self._root) and self._board() is not None and (said == self._built_for or not may_download(said)):
-                return find(_CLI, outside=[self._root]) or ""
+                return cli(self._root)
         return ""
 
     def _code_words(self) -> list[str]:
@@ -455,8 +453,8 @@ class ArduinoPlugin(BuildPlugin):
         return ["-b", board.fqbn, "--library", str(self._root)]
 
     def _tool_checks(self) -> list[Check]:
-        found = find(_CLI, outside=[self._root]) or ""
-        checks = [Check("arduino-cli", "Builds Arduino sketches and loads them", found, needed=True, fix=install(_CLI, package_manager()))]
+        found = cli(self._root)
+        checks = [Check(CLI, "Builds Arduino sketches and loads them", found, needed=True, fix=install(CLI, package_manager()))]
         try:
             board = self._board()
         except ArduinoError:

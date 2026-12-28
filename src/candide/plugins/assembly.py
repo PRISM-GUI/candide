@@ -77,6 +77,16 @@ class Answer:
     source: str = ""  # the file compiled: the one asked for, or for a header one that includes it
 
 
+@dataclass(frozen=True)
+class Job:
+    """One compile of a file, as the project makes it."""
+
+    compiler: str  # the program that runs
+    flags: list[str]  # what it is given besides
+    folder: pathlib.Path  # where it runs
+    source: str  # the file compiled: the one asked for, or for a header one that includes it
+
+
 class Stop:
     """What ends a compile that nobody waits for any more. Any thread."""
 
@@ -137,11 +147,12 @@ class Assembler:
         if asked.view == "optimizer" and not is_optimized(flags):
             flags = with_level(flags, _OPTIMIZED)
             note = " ".join(filter(None, (f"The project does not optimize here: this is with {_OPTIMIZED}.", note)))
-        self._check(asked, source, folder, compiler, flags)
+        job = Job(compiler, flags, folder, source)
+        self._check(asked, job)
         if asked.view != "assembly":
-            made = self._viewed(compiler, flags, folder, source, asked, stop)
+            made = self._viewed(job, asked, stop)
             return Answer(made, said(compiler, flags), note if made.text else " ".join(filter(None, (_NOTHING[asked.view], note))), source)
-        functions = self._compiled(compiler, flags, folder, source, asked, stop)
+        functions = self._compiled(job, asked, stop)
         found, known = _chosen(functions, os.path.realpath(self._root / asked.path), asked)
         names = self._readable_names(found)
         cycles, reckoned = self._cycles(found, compiler, flags)
@@ -175,16 +186,16 @@ class Assembler:
         path = self._inside(path)
         folder, command, source = self._command_for(path)
         compiler, own = split_command(command)
-        compiler, flags = self._clang(compiler, folder), self._flags(own, folder, source)
-        self._check(Asked(path, "", 1, 1, unasked=True), source, folder, compiler, flags)
+        job = Job(self._clang(compiler, folder), self._flags(own, folder, source), folder, source)
+        self._check(Asked(path, "", 1, 1, unasked=True), job)
         for _try in range(2):
-            made, lines = self._timed(compiler, flags, folder, source, run)
+            made, lines = self._timed(job, run)
             if made or not (unknown := set(_UNKNOWN.findall("\n".join(lines)))):
                 break
-            flags = [flag for flag in flags if flag not in unknown]  # GCC's own
+            job = replace(job, flags=[flag for flag in job.flags if flag not in unknown])  # GCC's own
         if not made:
             raise NoAssembly(self._errors(lines) or "clang was stopped")
-        return made, said(compiler, flags)
+        return made, said(job.compiler, job.flags)
 
     def _clang(self, compiler: str, folder: pathlib.Path) -> str:
         """The project's own when it is one: GCC does not say where its time goes."""
@@ -196,28 +207,28 @@ class Assembler:
             raise NoAssembly("only clang says where its time goes, and it is not installed")
         return found
 
-    def _timed(self, compiler: str, flags: list[str], folder: pathlib.Path, source: str, run) -> tuple[bytes, list[str]]:
+    def _timed(self, job: Job, run) -> tuple[bytes, list[str]]:
         """What clang wrote, empty when it failed, and its first lines."""
-        whole, lines = self._root / source, []
+        whole, lines = self._root / job.source, []
         with tempfile.TemporaryDirectory(prefix="candide-times-") as place:
             copy, out = pathlib.Path(place) / whole.name, pathlib.Path(place) / "compiled.o"
-            copy.write_text(f"#line 1 {_quoted(str(whole))}\n{self.text_of(source).removeprefix(chr(0xFEFF))}", encoding="utf-8")
+            copy.write_text(f"#line 1 {_quoted(str(whole))}\n{self.text_of(job.source).removeprefix(chr(0xFEFF))}", encoding="utf-8")
             ours = ["-w", "-fdiagnostics-color=never", "-ftime-trace", "-c", "-o", str(out), str(copy)]
-            argv = [compiler, "-iquote", str(whole.parent), *flags, *ours]
+            argv = [job.compiler, "-iquote", str(whole.parent), *job.flags, *ours]
             try:
-                went = run(argv, folder, lambda line: lines.append(line[:1000]) if len(lines) < _MOST_SAID else None)
+                went = run(argv, job.folder, lambda line: lines.append(line[:1000]) if len(lines) < _MOST_SAID else None)
             except OSError as error:
-                raise NoAssembly(f"{compiler} does not start: {error.strerror}") from None
+                raise NoAssembly(f"{job.compiler} does not start: {error.strerror}") from None
             return read_regular(out.with_suffix(".json"), _MOST_BYTES, allow_symlink=False) if went else b"", lines
 
-    def _check(self, asked: Asked, source: str, folder: pathlib.Path, compiler: str, flags: list[str]) -> None:
+    def _check(self, asked: Asked, job: Job) -> None:
         """What the user did not ask for runs a known compiler with harmless flags: an agent may have changed the command."""
-        run = (compiler, _state(compiler), os.path.realpath(folder))
+        run = (job.compiler, _state(job.compiler), os.path.realpath(job.folder))
         if not (asked.unasked or asked.again):
             self._agreed.add(run)
             return
-        is_known = self._is_installed(compiler) or asked.again and run in self._agreed
-        if is_known and pathlib.PurePath(source).suffix.lower() in CPP_SUFFIXES and is_plain(compiler, flags):
+        is_known = self._is_installed(job.compiler) or asked.again and run in self._agreed
+        if is_known and pathlib.PurePath(job.source).suffix.lower() in CPP_SUFFIXES and is_plain(job.compiler, job.flags):
             return
         if asked.again:
             raise NoAssembly("its command has a compiler or a flag that may run something else: choose Show Assembly to run it again")
@@ -302,38 +313,37 @@ class Assembler:
         name = os.path.basename(source)
         return [flag for flag in flags if os.path.basename(flag) != name or os.path.realpath(folder / flag) != whole]
 
-    def _compiled(self, compiler: str, flags: list[str], folder: pathlib.Path, source: str, asked: Asked, stop: Stop) -> list[Function]:
-        text, _said = self._written(["-g1", "-S"], compiler, flags, folder, source, asked, stop)
-        return parse(about(text, os.path.basename(asked.path)), str(folder), os.path.realpath)
+    def _compiled(self, job: Job, asked: Asked, stop: Stop) -> list[Function]:
+        text, _said = self._written(["-g1", "-S"], job, asked, stop)
+        return parse(about(text, os.path.basename(asked.path)), str(job.folder), os.path.realpath)
 
-    def _viewed(self, compiler: str, flags: list[str], folder: pathlib.Path, source: str, asked: Asked, stop: Stop) -> Listing:
+    def _viewed(self, job: Job, asked: Asked, stop: Stop) -> Listing:
         """Of the lines asked for; of the whole file when that is one line, and no function is known there."""
         file = os.path.realpath(self._root / asked.path)
         lines = (asked.first, asked.last) if asked.function or asked.first != asked.last else (1, sys.maxsize)
         if asked.view == "macros":
-            text, _said = self._written(compiler_views.EXPAND, compiler, flags, folder, source, asked, stop)
-            return compiler_views.expanded(text, file, lines, str(folder), os.path.realpath)
-        is_clang = _is_clang(compiler)
+            text, _said = self._written(compiler_views.EXPAND, job, asked, stop)
+            return compiler_views.expanded(text, file, lines, str(job.folder), os.path.realpath)
+        is_clang = _is_clang(job.compiler)
         ours = [*compiler_views.optimizer_flags(is_clang), "-S"]
-        _text, told = self._written(ours, compiler, flags, folder, source, asked, stop, most=_MOST_REMARKS, says_whose=not is_clang)
-        found = compiler_views.remarks(self.demangled("\n".join(told)).splitlines(), str(folder), os.path.realpath)
+        _text, told = self._written(ours, job, asked, stop, most=_MOST_REMARKS, says_whose=not is_clang)
+        found = compiler_views.remarks(self.demangled("\n".join(told)).splitlines(), str(job.folder), os.path.realpath)
         return compiler_views.told(found, asked.text.splitlines(), file, lines)
 
     def _written(
-        self, ours: list[str], compiler: str, flags: list[str], folder: pathlib.Path, source: str, asked: Asked, stop: Stop, most: int = _MOST_SAID,
-        says_whose: bool = True,
+        self, ours: list[str], job: Job, asked: Asked, stop: Stop, most: int = _MOST_SAID, says_whose: bool = True,
     ) -> tuple[str, list[str]]:
         """What it writes in its file, and its first lines, `most` of them. The compiler gets a copy of the text, which says whose copy it is:
         errors and lines name the file itself. Clang's remarks lose their lines by that: without `says_whose` they are renamed here."""
-        whole = self._root / source
-        text = asked.text if source == asked.path else self.text_of(source)
+        whole = self._root / job.source
+        text = asked.text if job.source == asked.path else self.text_of(job.source)
         with tempfile.TemporaryDirectory(prefix="candide-assembly-") as place:
             copy, out = pathlib.Path(place) / whole.name, pathlib.Path(place) / "out" / "made"
             out.parent.mkdir()
             first = f"#line 1 {_quoted(str(whole))}\n" if says_whose else ""
             copy.write_text(first + text.removeprefix(chr(0xFEFF)), encoding="utf-8")
-            argv = [compiler, "-iquote", str(whole.parent), *flags, "-w", "-fdiagnostics-color=never", *ours, "-o", str(out), str(copy)]
-            told = self._run(argv, folder, place, stop, most, (str(copy), str(whole)))
+            argv = [job.compiler, "-iquote", str(whole.parent), *job.flags, "-w", "-fdiagnostics-color=never", *ours, "-o", str(out), str(copy)]
+            told = self._run(argv, job.folder, place, stop, most, (str(copy), str(whole)))
             if out.stat().st_size > _MOST_BYTES:
                 raise NoAssembly(f"what the compiler makes is too long to read ({out.stat().st_size / 1e6:.0f} MB)")
             return out.read_text(encoding="utf-8", errors="replace"), told

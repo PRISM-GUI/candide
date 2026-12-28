@@ -12,10 +12,9 @@ from functools import partial
 from candide.core import server_choice
 from candide.core.core import Core
 from candide.core.documents import Document
-from candide.core.programs import find
 from candide.core.tools import tools_dir
 from candide.core.workspace import BuildFolder
-from candide.plugins.arduino_sketch import FILE, ArduinoError, is_library, main_file, said_board
+from candide.plugins.arduino_sketch import FILE, ArduinoError, cli, is_library, main_file, said_board
 from candide.plugins.lsp_language import CannotStart, LspLanguage, Spec
 
 _CONFIGURATION = "arduino-cli.yaml"
@@ -41,14 +40,15 @@ def _arguments(core: Core, _folder: BuildFolder | None) -> list[str]:
         raise CannotStart("The Arduino language server needs the folder of the sketch, named as its .ino file")
     if not (board := _board(core)):
         raise CannotStart("No completion yet: Build > Board\u2026 says which board the sketch is for")
-    if (cli := find("arduino-cli", outside=[root])) is None:
+    if not (program := cli(root)):
         raise CannotStart("The Arduino language server needs arduino-cli: File > Set Up Tools says how to get it")
     if _lacks_compiler(board):
         raise CannotStart(f"No completion yet: the board's compiler is not installed (arduino-cli core install {':'.join(board.split(':')[:2])})")
-    clangd = next(server for server in core.languages.get("cpp").servers if server.name == "clangd")
-    if not server_choice.installed(clangd):
+    cpp = core.languages.get("cpp")
+    clangd = next((server for server in (cpp.servers if cpp else ()) if server.name == "clangd"), None)
+    if clangd is None or not server_choice.installed(clangd):
         raise CannotStart("The Arduino language server needs clangd: Install Language Server gets it, in a C++ file")
-    return ["-fqbn", board, "-cli", cli, "-cli-config", str(_configuration()), "-clangd", server_choice.command(clangd)[0]]
+    return ["-fqbn", board, "-cli", program, "-cli-config", str(_configuration()), "-clangd", server_choice.command(clangd)[0]]
 
 
 def _board(core: Core) -> str:

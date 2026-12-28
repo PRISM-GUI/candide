@@ -9,6 +9,7 @@ import pathlib
 from collections.abc import Callable, Sequence
 
 from candide.core.ansi import OWN_COLOURS, strip_ansi
+from candide.core.breaking_commit import MOST_WORD
 from candide.plugins import node_tests
 from candide.plugins.breaking_pytest import LONGEST_RUN
 from candide.plugins.build_model import PASSED, Target
@@ -23,7 +24,6 @@ _FAILED = ("FAIL", "TIMEOUT", "UNEXPECTEDPASS")  # a test that ran and did not p
 _WHY = ("Error", "SyntaxError", "ReferenceError", "TypeError")
 _NO_MODULE = "Cannot find module"
 _APART = (".git", ".hg", ".svn")  # a copy of the repository has none of these
-_MOST_WORD = 300  # letters of what the framework said, in a sentence
 _LEAD_TO_CODE = ("NODE_PATH", "NODE_OPTIONS")  # variables of the user that may name files of the project
 _NO_LINKS = "The packages of the project cannot be linked into a copy of the repository"
 
@@ -146,7 +146,7 @@ class NodeTrier:
     def why(lines: Sequence[str]) -> str:
         """The first line that says what could not be read, cut to 300 letters."""
         said = map(str.strip, lines)
-        return next((line for line in said if line.startswith(_WHY) or _NO_MODULE in line), "")[:_MOST_WORD]
+        return next((line for line in said if line.startswith(_WHY) or _NO_MODULE in line), "")[:MOST_WORD]
 
     def _command(self, report: str) -> Target:
         """What runs the test alone and leaves its report in `report`, as the project's own plugin runs it for the user."""

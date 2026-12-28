@@ -8,6 +8,7 @@ import shutil
 from collections.abc import Callable, Sequence
 
 from candide.core import build_limit, machine
+from candide.core.breaking_commit import MOST_WORD
 from candide.core.build_sources import source_of
 from candide.plugins import cmake_model, meson_model
 from candide.plugins.build_model import BuildModel, ReadText
@@ -20,7 +21,6 @@ Run = Callable[[list[str], pathlib.Path, dict[str, str], float], tuple[int, list
 LONGEST_BUILD = 3600.0  # seconds a run that builds may take
 BUILD = "build"  # the folder of the search that the commits are built in, beside the copy
 INSTALLED = "installed"  # where a test that installs puts it, beside the copy: never in the user's own prefix
-_MOST_WORD = 300  # letters of what a build said, in a sentence
 _CMAKE_SAYS = "CMake Error"  # its reason is on the next line that is not empty
 _PREFIX = "-DCMAKE_INSTALL_PREFIX="
 _ALWAYS = ("-DCMAKE_", "-DBOARD=")  # what the project cannot be configured without: a toolchain, a build type
@@ -61,7 +61,7 @@ class BuildTrier:
         if (first := next(said, None)) is None:
             return ""
         below = next(filter(None, map(str.strip, lines[first + 1 :])), "") if lines[first].startswith(_CMAKE_SAYS) else ""
-        return f"{lines[first].strip()} {below}".strip()[:_MOST_WORD]
+        return f"{lines[first].strip()} {below}".strip()[:MOST_WORD]
 
 
 class MesonTrier(BuildTrier):
