@@ -104,6 +104,10 @@ class PullReviewSide:
         self._forgot = False  # the reviews of branches that are gone
         self._is_narrow = False
         self._unobserve = window.core.settings.observe(lambda _now: window._post(self._place_talk))
+        self._wire()
+
+    def _wire(self) -> None:
+        window = self.w
         self._place_talk()
         files = window.pv_files_source
         files.open, files.see = self._show_file, self._see
@@ -366,6 +370,15 @@ class PullReviewSide:
         if read.kept.drafts and read.kept.head != pull.head:  # begun meanwhile, on the version shown
             self.start(pull.number)
             return
+        title = self._adopt(read, before, same)
+        self._show_read(read, before, title, same)
+        if quiet:
+            return
+        self._open_read_tab()
+
+    def _adopt(self, read: _Read, before: _Read | None, same: bool) -> str:
+        """Takes the reading in: what the review is about, and what the user had there; its title."""
+        pull = read.pull
         if same:
             self._keep_typed()
             self._follow_lines(before.pull, pull)
@@ -381,6 +394,10 @@ class PullReviewSide:
         else:
             self._agent.about(pull.key, _name_of(pull), local=bool(pull.local))
             self._unsaved = dict(read.kept.typed)
+        return title
+
+    def _show_read(self, read: _Read, before: _Read | None, title: str, same: bool) -> None:
+        pull = read.pull
         self.w.pv_title.value = title
         self.w.pv_send_show.value = not pull.local
         self.w.pv_open_show.value = bool(pull.local)
@@ -393,8 +410,8 @@ class PullReviewSide:
         else:
             self._show_first()
         self._show_agent()  # last: it asks for the file shown
-        if quiet:
-            return
+
+    def _open_read_tab(self) -> None:
         self.w.status.value = ""
         if self.w.layout.auto_open in ("github", "git"):
             self.w.layout.auto_open = ""  # the panel the review was asked from would lie over it

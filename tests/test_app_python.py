@@ -84,6 +84,19 @@ def test_the_form_shows_the_commands_and_makes_the_environment(window, tmp_path,
         assert not window.of_there.value
 
 
+def test_the_form_opened_while_an_environment_is_made_keeps_what_waits_for_it(window, monkeypatch):
+    told = []
+    waiting = lambda: told.append("after")
+    envs = window._python._envs
+    with prism.headless(window, timeout=20) as app:
+        window._post(lambda: window._python.show(waiting))
+        app.wait_until(lambda: window.py_popup.open)
+        monkeypatch.setattr(type(envs), "making", property(lambda _self: True))
+        window._post(window._python.show)
+        app.wait_until(lambda: window.status.value == "The environment is being made: see its output")
+        assert window._python._after is waiting
+
+
 def test_making_the_environment_of_a_folder_not_trusted_yet_offers_to_open_it_again(window, tmp_path, monkeypatch):
     monkeypatch.setattr("candide.plugins.python_envs.creation", lambda *a, **k: _only_the_folder(*a, **k))
     monkeypatch.setattr(Trust, "trusts", lambda self, root: False)

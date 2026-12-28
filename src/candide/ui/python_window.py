@@ -388,12 +388,12 @@ class PythonSide:
     def show(self, then: Callable[[], object] | None = None, version: str = "") -> None:
         """`then`: what waits for the environment. `version`: the Python proposed."""
         w, now = self.w, self._envs.current
-        declared = self._envs.project()
-        self._project = project = declared or PythonProject()
-        self._after = then
         if self._envs.making:
             w.status.value = "The environment is being made: see its output"
             return
+        declared = self._envs.project()
+        self._project = project = declared or PythonProject()
+        self._after = then
         w.py_title.value = (
             f"Python {now.version} in {now.folder}. Making it again replaces .venv, once the new one is ready." if now.python
             else "Makes .venv in the project's folder. Tests, runs, terminals and the language server use it at once."

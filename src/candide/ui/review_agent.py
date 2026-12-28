@@ -35,7 +35,7 @@ class ReviewAgent:
         self._local = False
         self._turns: dict[int, _Turn] = {}  # by session, from its prompt to its end
         self._later: list[tuple[str, Talk]] = []  # asked while the agent of that review started
-        # in the order things happen: `observe` tells a turn's end after the prompt that follows it
+        # in the order things happen: `follow` tells a turn's end after the prompt that follows it
         follow = self._sessions.follow if self._sessions is not None else lambda *_: lambda: None
         self._unfollow = follow(self._from_thread, functools.partial(self._from_thread, past=True))
 
