@@ -40,7 +40,7 @@ def test_ctrl_g_goes_to_a_line_of_the_file_shown_and_back(window):
         app.wait_until(lambda: window.quick_results.to_list() == ["Go to b.txt:42:3"], 5)
         app.press_keys(["Enter"])
         app.wait_until(_at(window, "src/b.txt", "Ln 42, Col 3"), 5)
-        _on_logic_thread(window, app, window._go_back)
+        _on_logic_thread(window, app, window._going.go_back)
         app.wait_until(_at(window, "src/b.txt", "Ln 1, Col 1"), 5)
 
 

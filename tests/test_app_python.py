@@ -562,7 +562,7 @@ def test_the_python_panel_comes_when_the_project_becomes_a_python_one(tmp_path):
             app.wait_until(lambda: "python" not in window.layout.closed and "Python" in str(window._menu_bar._shown["view_menu"]), 10)
             assert "python" in {entry["name"] for entry in window.layout.auto_hidden}
             app.wait_until(lambda: "no environment" in window.of_text.value, 5)
-            window._post(window._reset_layout)
+            window._post(window._kept_layout.reset_layout)
             window._post(lambda: window._reveal_panel("python"))
             app.wait_until(lambda: window.layout.auto_open == "python", 5)
     finally:

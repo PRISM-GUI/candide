@@ -35,7 +35,7 @@ class PeekSide:
         )
 
     def ask(self) -> None:
-        here, name = self.w._name_at_caret()
+        here, name = self.w._going.name_at_caret()
         if here is None:
             return
         self.w.core.code_model.definition_async(here).add_done_callback(
@@ -71,4 +71,4 @@ class PeekSide:
     def _go(self) -> None:
         self.w.pk_popup.open = False
         if self._shown is not None:
-            self.w._jump_to(self._from, self._shown, "")
+            self.w._going.jump_to(self._from, self._shown, "")

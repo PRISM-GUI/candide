@@ -47,7 +47,7 @@ def repository(tmp_path, opened):
 
 def _save(window, app, path, text):
     _on_logic_thread(window, app, lambda: window._open(path))
-    _on_logic_thread(window, app, lambda: window._replace_text(path, text))
+    _on_logic_thread(window, app, lambda: window._changing.replace_text(path, text))
     app.wait_until(lambda: path in window._modified, 5)
     _on_logic_thread(window, app, window._save)
 
@@ -177,7 +177,7 @@ def test_what_the_window_wrote_is_undone_apart_from_what_was_typed(plain):
         document.set_caret(0, 0)
         app.type_text("x")
         app.wait_until(lambda: document.text == "xa.txt\n", 5)
-        _on_logic_thread(plain, app, lambda: plain._replace_text("a.txt", "formatted\n"))
+        _on_logic_thread(plain, app, lambda: plain._changing.replace_text("a.txt", "formatted\n"))
         app.wait_until(lambda: document.text == "formatted\n", 5)
         assert document.undo() and document.text == "xa.txt\n"
         assert document.undo() and document.text == "a.txt\n"

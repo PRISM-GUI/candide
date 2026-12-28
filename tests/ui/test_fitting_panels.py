@@ -47,7 +47,7 @@ def test_they_come_with_the_first_file_or_when_something_shows_them(tmp_path):
 
 def test_a_panel_that_was_only_folded_goes_when_nothing_needs_it_and_one_docked_stays(tmp_path):
     window = _window(tmp_path, "blink.ino", "a.py")
-    window._save_layout()
+    window._kept_layout.save_layout()
     window.close()
     (tmp_path / "a.py").unlink()
     window = _window(tmp_path)

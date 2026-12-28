@@ -51,7 +51,7 @@ class SpellingSide:
             wait.cancel()
         if not self._on:
             if self._found.pop(path, None) is not None:
-                self.w.show_marks(path)
+                self.w._marks.show_marks(path)
             return
         wait = self._waits[path] = threading.Timer(_REST_SECONDS, lambda: self.w._post(lambda: self._ask(path, wait)))
         wait.daemon = True
@@ -68,7 +68,7 @@ class SpellingSide:
     def _show(self, path: str, text: str, found: list[Misspelt]) -> None:
         if path in self.w._documents and self._on:
             self._found[path] = text.split("\n"), found
-            self.w.show_marks(path)
+            self.w._marks.show_marks(path)
 
     def marks(self, path: str, text: str) -> list[tuple[int, int, int, str, str]]:
         """As a document takes them; those of the lines typed in since wait for the next look."""
@@ -100,7 +100,7 @@ class SpellingSide:
             return
         line = text.split("\n")[wrong.line]
         begin, end = (Position(wrong.line, byte_to_utf16(line, at)) for at in (wrong.begin, wrong.end))
-        self.w._apply_edits(path, [TextEdit(path, Range(begin, end), right)])
+        self.w._changing.apply_edits(path, [TextEdit(path, Range(begin, end), right)])
 
     def _accept(self, word: str) -> None:
         self.w._run_command("spelling.accept", word=word).add_done_callback(lambda _done: self.w._post(self._accepted))
@@ -108,7 +108,7 @@ class SpellingSide:
     def _accepted(self) -> None:
         for path, (lines, found) in list(self._found.items()):
             self._found[path] = lines, self.w.core.spelling.still_wrong(found)
-            self.w.show_marks(path)
+            self.w._marks.show_marks(path)
 
     # In the whole project
 

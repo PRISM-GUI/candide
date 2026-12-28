@@ -59,7 +59,7 @@ class Run:
     def kill(self):
         self.window._kept_edits._stopped.set()
         self.window._kept_edits._thread.join()
-        self.window._kept_edits.stop = self.window._save_layout = lambda: None
+        self.window._kept_edits.stop = self.window._kept_layout.save_layout = lambda: None
 
     def kept(self):
         return {each.path: each.data for each in UnsavedTexts(self.project).all()}

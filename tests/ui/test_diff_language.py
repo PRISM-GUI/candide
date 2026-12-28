@@ -2,7 +2,7 @@
 
 import prism
 
-from candide.app import highlight_of
+from candide.ui.file_looks import highlight_of
 from candide.core.core import open_workspace
 from candide.ui.git_view import DIFF_LANGUAGE
 

@@ -38,7 +38,7 @@ def test_what_is_not_saved_is_compared_and_two_same_files_say_so(window):
     window.app.wait_until(lambda: "a.py" in window._documents, 20)
     window._post(lambda: window._comparison.open("a.py", "src/a.py"))
     window.app.wait_until(lambda: window.status.value == "a.py and src/a.py are the same", 20)
-    window._post(lambda: window._replace_text("a.py", "one = 1\ntwo = 4\n"))
+    window._post(lambda: window._changing.replace_text("a.py", "one = 1\ntwo = 4\n"))
     window._post(lambda: window._comparison.open("a.py", "src/a.py"))
     window.app.wait_until(lambda: "-two = 4\n+two = 2" in "".join(d.text for d in window._git.diffs.values()), 20)
 

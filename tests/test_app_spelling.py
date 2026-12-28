@@ -65,7 +65,7 @@ def test_a_misspelt_word_is_underlined_and_corrected(window):
 
     window._post(lambda: document.set_caret(2, 4))
     wait(lambda: document.caret == (2, 4), 20)
-    window._post(window._quick_fix)
+    window._post(window._changing.quick_fix)
     wait(lambda: window.quick_results.to_list() == ["Change it to \u201cthe\u201d", "\u201cteh\u201d is right in this project"], 20)
     window._post(window._quick.accept)
     wait(lambda: document.text == "new\nfine\n\u00e9 the end\n" and _marks(window) == [], 20)
@@ -77,7 +77,7 @@ def test_a_word_is_right_once_the_user_says_so(window):
     wait, document = window.app.wait_until, window._documents["a.txt"]
     window._post(lambda: (window._spelling.switched(), document.set_caret(1, 4)))
     wait(lambda: _marks(window) and document.caret == (1, 4), 20)
-    window._post(window._quick_fix)
+    window._post(window._changing.quick_fix)
     wait(lambda: len(window.quick_results.to_list()) == 2, 20)
     window._post(lambda: window._quick.open_row(1))
     wait(lambda: _marks(window) == [], 20)

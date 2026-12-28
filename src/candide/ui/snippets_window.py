@@ -54,7 +54,7 @@ class SnippetsSide:
         """The form at once while there is none for this file."""
         w = self.w
         document = w._documents.get(w._path)
-        if document is None or w._refuse_library("edited here"):
+        if document is None or w._library_files.refuse_library("edited here"):
             return
         w.core.snippets.reload()
         kept = snippets.for_language(w.core.snippets.all(), self.language_of(w._path))

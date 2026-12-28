@@ -21,7 +21,7 @@ class OtherPlaces:
         self.w = window
 
     def act(self, label: str) -> None:
-        here, name = self.w._name_at_caret()
+        here, name = self.w._going.name_at_caret()
         if here is None:
             self.w.status.value = "Put the caret on a name first"
             return
@@ -40,9 +40,9 @@ class OtherPlaces:
             return
         places = self._elsewhere(here, list(self.w._notebooks.once(found)))
         if len(places) < 2:
-            self.w._jump_to(here, next(iter(places), None), missing.format(name or "this"))
+            self.w._going.jump_to(here, next(iter(places), None), missing.format(name or "this"))
             return
-        rows = [(self.w._notebooks.said_of(place) or use_label(self.w._hit_at(place)), functools.partial(self.w._jump_to, here, place, "")) for place in places]
+        rows = [(self.w._notebooks.said_of(place) or use_label(self.w._going.hit_at(place)), functools.partial(self.w._going.jump_to, here, place, "")) for place in places]
         self.w._quick.choose(rows, title.format(name))
 
     @staticmethod

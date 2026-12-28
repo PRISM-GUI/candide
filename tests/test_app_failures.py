@@ -480,8 +480,8 @@ def test_the_problems_of_a_file_are_given_to_an_agent(window):  # noqa: F811
         app.wait_until(lambda: len(source.all()) == 2, 5)
         window._post(lambda: window.problems.reveal(source.root_at(0)))
         app.wait_until(lambda: window.problems.selected == source.root_at(0), 5)
-        assert window._problems_menu_items()[-1] == "Ask an agent\u2026"
-        window._post(lambda: window._problems_menu_choice("Ask an agent\u2026"))
+        assert window._marks.problems_menu_items()[-1] == "Ask an agent\u2026"
+        window._post(lambda: window._marks.problems_menu_choice("Ask an agent\u2026"))
         app.wait_until(lambda: window.ag_popup.open, 5)
         assert window.ag_issue.value == "To repair 2 problems"
         assert "> a.py:1:1: note: m0\n> a.py:2:1: note: m1" in window.ag_task.value

@@ -149,7 +149,7 @@ class KeptEdits:
 
     def _keep_layout(self) -> None:
         folder = self.w.core.persist_dir
-        text = self._asked(self.w._layout_text) if folder is not None else None
+        text = self._asked(self.w._kept_layout.layout_text) if folder is not None else None
         if text is not None and text != self._layout:
             write_atomic(folder / "layout.kept", text)
             self._layout = text

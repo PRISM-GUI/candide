@@ -1,13 +1,9 @@
 """The Candide window: files on the left, editors in the middle, problems below."""
 
 import concurrent.futures
-import contextlib
 import contextvars
 import functools
-import itertools
-import json
 import logging
-import os
 import pathlib
 import queue
 import re
@@ -15,211 +11,196 @@ import threading
 from collections.abc import Callable
 
 import prism
-from prism import icons
 
-from candide.core import markdown_tables, navigation, pasted_pictures, server_choice, setup, text_edits, tools
-from candide.core.build_system import NO_TARGETS, NOTHING_TO_BUILD, TITLES, WITH_TARGETS, WITH_TESTS, build_system
-from candide.core.code_model import RENAME_COMMANDS, CommandError, RenameError
+from candide.agents.issue_prompt import selection_task
+from candide.core import (
+    navigation,
+    pasted_pictures,
+    server_choice,
+    setup,
+    text_edits,
+    tools,
+)
+from candide.core.build_system import (
+    NO_TARGETS,
+    NOTHING_TO_BUILD,
+    TITLES,
+    WITH_TARGETS,
+    WITH_TESTS,
+)
 from candide.core.core import Core
 from candide.core.documents import NotTextError
-from candide.core.files import read_json, read_regular, save_text, write_atomic
-from candide.core.edits import apply_edits, changed_span
+from candide.core.files import save_text
+from candide.core.indent import Indent, editorconfig, indent_of
+from candide.core.languages import Server
+from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
 from candide.core.mermaid import block_index_at, mermaid_blocks, parse
+from candide.core.on_save import tidied
 from candide.core.page_drawings import DIAGRAM, diagram_at, with_drawings
 from candide.core.page_notes import as_github
-from candide.core.languages import Server
-from candide.core.indent import Indent, editorconfig, indent_of
-from candide.core.on_save import tidied
-from candide.core.location import Location, Range, byte_to_utf16, utf16_to_byte
-from candide.core.panels import BOTTOM_SIZE, across, holds, panel_names, shown
-from candide.core.project_changes import is_ours, touches_files
+from candide.core.panels import across, shown
 from candide.core.recent import RecentFiles, RecentFolders
-from candide.core.serial_port import SPEEDS
-from candide.core.syntax_download import DownloadError, default_folder, download, is_complete
-from candide.core.workspace import is_library, is_network_path, names_a_project_file
+from candide.core.workspace import is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
-from candide.ui import breakpoint_marks, cell_exports, describe_side, hints, menus, panel_icons
+from candide.plugins import coverage_model
+from candide.plugins.hdl_project import is_source
+from candide.plugins.pytest_tests import has_tests
+from candide.ui import (
+    breakpoint_marks,
+    cell_exports,
+    describe_side,
+    hints,
+    menus,
+    panel_icons,
+)
+from candide.ui.agents_window import AgentsSide
+from candide.ui.arduino_window import ArduinoSide
+from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
 from candide.ui.at_caret import AtCaret
+from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
+from candide.ui.board_window import BoardSide
 from candide.ui.bookmarks_window import BookmarksSide
+from candide.ui.changing import Changing
+from candide.ui.check_side import CheckSide
+from candide.ui.chip_tab import CHIP_KEY, ChipSide
+from candide.ui.ci_window import is_run_key
 from candide.ui.clipboard import copy_text
-from candide.ui.commit_checks_offer import CommitChecksOffer
-from candide.ui.crate_offer import CrateOffer
-from candide.ui.folder_offer import FolderOffer
-from candide.ui.cube_offer import CubeOffer
 from candide.ui.code_font import CodeFont
+from candide.ui.commit_checks_offer import CommitChecksOffer
+from candide.ui.compare_files import FileComparison
 from candide.ui.console_window import ConsoleSide
-from candide.agents.issue_prompt import selection_task
-from candide.ui.context_menus import editor_items, notebook_items, output_items, selected_lines, selected_text, selected_words, tab_items
-from candide.ui.editor_keys import select, undone_apart
+from candide.ui.context_menus import (
+    editor_items,
+    selected_lines,
+    selected_text,
+    selected_words,
+    tab_items,
+)
+from candide.ui.crate_offer import CrateOffer
+from candide.ui.cube_offer import CubeOffer
+from candide.ui.debug_window import DebugSide
+from candide.ui.describe_side import DescribeSide
+from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
+from candide.ui.diagram_export import ExportMenu
+from candide.ui.diagram_tab import DiagramTabs, is_diagram_key
+from candide.ui.disk_changes import changed_texts
+from candide.ui.dropped_files import take_dropped
 from candide.ui.editor_lsp import (
     EditorLsp,
-    answer_of,
     byte_position,
     is_outside,
     line_of,
     lines_of,
     location_at,
-    marks_of,
 )
-from candide.ui.debug_panel import (
-    CallStackSource,
-    ExceptionFiltersSource,
-    VariablesSource,
-    WatchesSource,
-)
-from candide.ui.debug_window import DebugSide
-from candide.ui.describe_side import DescribeSide
-from candide.ui.diagnostic_hover import diagnostic_rows, hover_text, line_text
-from candide.ui.compare_files import FileComparison
 from candide.ui.editor_settings import follow_settings
 from candide.ui.extract_side import ExtractSide
 from candide.ui.failures import FailureSide
-from candide.ui.fitting_panels import FittingPanels
-from candide.ui.go_to_place import LINE_PREFIX
-from candide.ui.grow_selection import GrowSelection
+from candide.ui.file_looks import highlight_of, is_markdown
+from candide.ui.file_moves import FileMoves
+from candide.ui.file_pages import FilePages, is_page_key
 from candide.ui.files import FileTree
-from candide.ui.git_view import DIFF_LANGUAGE, FETCH, MORE, PULL, PUSH
-from candide.ui.agents_window import NEW_SESSION, MORE as AGENTS_MORE, NO_SESSION, OWN_COPY, THIS_COMPUTER, THIS_FOLDER, ActionRows, AgentsSide
-from candide.ui.disk_changes import changed_texts
+from candide.ui.files_window import FilesSide
+from candide.ui.find_errors_window import FindErrorsSide
+from candide.ui.fitting_panels import FittingPanels
+from candide.ui.folded_code import FoldedCode
+from candide.ui.folder_offer import FolderOffer
+from candide.ui.git_window import GitSide
+from candide.ui.github_window import GitHubSide, is_github_key
+from candide.ui.go_to_place import LINE_PREFIX
+from candide.ui.going import Going
+from candide.ui.grow_selection import GrowSelection
+from candide.ui.herdr_window import HerdrSide
 from candide.ui.http_window import HttpRequests
 from candide.ui.image_offer import ImageOffer
+from candide.ui.kept_edits import KeptEdits
+from candide.ui.kept_layout import START, KeptLayout
+from candide.ui.kept_rows import TAKE_BACK
+from candide.ui.kept_versions import KeptVersions
+from candide.ui.kernel_names import KernelNames
+from candide.ui.library_files import LibraryFiles
+from candide.ui.marks_side import MarksSide
+from candide.ui.memory_window import MemorySide
+from candide.ui.menu_bar import MenuBar
+from candide.ui.meson_window import MesonSide
+from candide.ui.module_map_tab import MODULES_KEY, ModuleMapSide
+from candide.ui.monitor_window import MonitorSide
 from candide.ui.names_offer import NamesOffer
 from candide.ui.names_offered import NamesOffered, opens_after
-from candide.ui.other_places import OtherPlaces
-from candide.ui.peek_side import PeekSide
-from candide.ui.review_window import ALL_REVIEWED, ReviewSide, is_review_key, review_title
-from candide.ui.github_window import GitHubRows, GitHubSide, is_github_key, thread_title
-from candide.plugins.github_model import VERDICTS
-from candide.plugins.hdl_project import is_source
-from candide.ui.pull_review_view import ReviewFiles
-from candide.ui.pull_review_window import PullReviewSide, is_pull_key, pull_title
-from candide.ui.ci_window import is_run_key, run_title
-from candide.ui.release_window import is_release_key, release_title
-from candide.ui.file_moves import FileMoves
-from candide.ui.file_pages import FilePages, is_page_key, page_path
-from candide.ui.test_switch import TestSwitch
-from candide.ui.value_page import is_value_key, value_of
-from candide.ui.files_window import FilesSide
-from candide.ui.folded_code import FoldedCode
-from candide.ui.log_window import ChangedFiles, LogTable
-from candide.ui.git_window import ChangeRows, GitSide, tab_title
-from candide.ui.kernel_names import KernelNames
 from candide.ui.needed_imports import NeededImports
 from candide.ui.neovim_window import NeovimSide
-from candide.ui.board_window import BoardSide
-from candide.ui.check_side import CheckSide
-from candide.ui.find_errors_window import FindErrorsSide
-from candide.ui.memory_window import MemorySide, VariableTable
-from candide.ui.monitor_window import MonitorSide, ProgramTable
+from candide.ui.new_project import NewProjectSide
 from candide.ui.news import NewsSide
 from candide.ui.notebook_tools import NotebookTools
 from candide.ui.notebook_window import NotebookSide
-from candide.ui.new_project import NewProjectSide, OTHER_PLACEHOLDER, trust_question
-from candide.ui.served_offer import ServedOffer
-from candide.ui.server_looks import ServerLooks
-from candide.ui.settings_window import KEYMAPS, KEYS_HINT, OWN_FONT, OWN_SHELL, THEMES, WRAPS, ZOOMS, KeysTable, SettingsSide, apply_look, is_light, keys_of
-from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
-from candide.ui.tests_view import TestsTree
-from candide.ui.kept_edits import KeptEdits
-from candide.ui.herdr_window import MORE as HERDR_MORE, HerdrSide, HerdrTree
-from candide.ui.kept_rows import TAKE_BACK
-from candide.ui.kept_versions import KeptVersions
-from candide.ui.tabs import TabsSide, reads_files
-from candide.ui.tidy_code import TidyCode
-from candide.ui.tidy_fixes_side import TidyFixesSide
-from candide.ui.terminal_window import RENAME, RESTART, TerminalSide
-from candide.ui.arduino_window import ArduinoSide
-from candide.ui.assembly_tab import ASSEMBLY_KEY, AssemblySide
-from candide.ui.module_map_tab import MODULES_KEY, VIEWS, MatrixRows, ModuleMapSide
-from candide.ui.trends_panel import TRENDS_KEY, TrendRows, TrendsSide
-from candide.ui.blocks_tab import BLOCKS_KEY, BlocksSide
-from candide.ui.chip_tab import CHIP_KEY, HOW as CHIP_HOW, ChipSide, part_rows, step_rows, use_rows
-from candide.ui.papers_side import PapersSide
-from candide.ui.profile_tab import BY_FUNCTION, COUNTED as PROFILE_COUNTED, HOW as PROFILE_HOW, PROFILE_KEY, FunctionRows, ProfileSide
-from candide.ui.own_commands_window import OwnCommandsSide
-from candide.ui.rst_pages import RstPages, is_rst
-from candide.ui.run_window import RunSide
-from candide.ui.struct_layout_side import StructLayoutSide
-from candide.ui.timing_tab import COMMAND as _TIME, HOW as TIMING_HOW, TIMING_KEY, TimingRows, TimingSide
-from candide.ui.unbuilt_file import UnbuiltFile
-from candide.ui.waves_tab import HOW as WAVES_HOW, WAVES_KEY, SignalTree, WavesSide
-from candide.ui.window_commands import register_window_commands
-from candide.ui.window_tab import COMMAND as _WINDOW_PICTURE, SIZES as _WINDOW_SIZES, THEMES as _WINDOW_THEMES, WINDOW_KEY, WindowSide
-from candide.ui.window_tools import WindowTools
-from candide.ui.window_tree import WidgetSource
-from candide.ui.workflows_offer import WorkflowsOffer
-from candide.ui.wraps_window import REDOWNLOAD_QUESTION, WrapsSide
-from candide.plugins.compiler_column import column_said
-from candide.plugins import coverage_model
-from candide.plugins.pytest_tests import has_tests
-from candide.ui.menu_bar import MenuBar
-from candide.ui.meson_panel import Items, OptionsTable, Rows
-from candide.ui.build_setup import BUILDTYPES
-from candide.ui.meson_window import MesonSide, more_items
-from candide.ui.targets_tree import TargetsTree
-from candide.ui.diagram_export import ExportMenu
-from candide.ui.diagram_tab import DiagramTabs, diagram_title, is_diagram_key
 from candide.ui.offers import Offer, Offers
-from candide.ui.page_links import follow, line_of_fragment, open_web
 from candide.ui.open_name import OpenName
+from candide.ui.other_places import OtherPlaces
+from candide.ui.outline_window import OutlineSide
+from candide.ui.own_commands_window import OwnCommandsSide
+from candide.ui.page_links import follow, line_of_fragment, open_web
 from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
-from candide.ui.packages_window import THE_PROJECT, PackageTable
+from candide.ui.papers_side import PapersSide
+from candide.ui.peek_side import PeekSide
+from candide.ui.profile_tab import PROFILE_KEY, ProfileSide
 from candide.ui.project_changes import ProjectChanges
-from candide.ui.outline_window import OutlineSide, OutlineSource
+from candide.ui.pull_review_window import PullReviewSide, is_pull_key
 from candide.ui.python_window import PythonSide
-from candide.ui.dropped_files import take_dropped
-from candide.ui.problems import ProblemsTree, cell_of, count_text
-from candide.ui.quit_window import QuitSide
-from candide.ui.quick_open import distinct
 from candide.ui.quick_open_window import QuickOpenSide
-from candide.ui.rename import by_file, rename_summary, uniform_ranges, word_at
+from candide.ui.quit_window import QuitSide
+from candide.ui.release_window import is_release_key
+from candide.ui.renaming_side import Renaming
+from candide.ui.review_window import ReviewSide, is_review_key
+from candide.ui.rst_pages import RstPages, is_rst
+from candide.ui.run_window import RunSide
 from candide.ui.script_results import ScriptResults
-from candide.ui.search import Hit, use_label
-from candide.ui.search_view import HitsTree
+from candide.ui.search import Hit
 from candide.ui.search_window import SearchSide
-from candide.ui.symbol_graph_panel import (
-    MoreSource,
-    SymbolGraphPanel,
-)
+from candide.ui.served_offer import ServedOffer
+from candide.ui.server_looks import ServerLooks
+from candide.ui.settings_window import SettingsSide, apply_look, is_light, keys_of
 from candide.ui.setup_window import SetupSide
 from candide.ui.snippets_window import SnippetsSide
 from candide.ui.spelling_side import SpellingSide
-from candide.ui.suggestions_side import SuggestionsSide
 from candide.ui.start_tab import START_KEY, StartTab
 from candide.ui.start_window import shown as shown_folder
-from candide.ui.unsaved import Unsaved
+from candide.ui.struct_layout_side import StructLayoutSide
+from candide.ui.suggestions_side import SuggestionsSide
+from candide.ui.symbol_graph_panel import (
+    SymbolGraphPanel,
+)
 from candide.ui.symbols import (
     FILE_PREFIX,
     WORKSPACE_PREFIX,
 )
+from candide.ui.syntax_side import SyntaxSide
+from candide.ui.tab_titles import TOOL_TITLES, title_of_tab
+from candide.ui.tabs import TabsSide, reads_files
+from candide.ui.terminal_window import TerminalSide
+from candide.ui.test_switch import TestSwitch
+from candide.ui.tests_panel import ASK, NO_TESTS, TestsSide
+from candide.ui.tidy_code import TidyCode
+from candide.ui.tidy_fixes_side import TidyFixesSide
+from candide.ui.timing_tab import COMMAND as _TIME
+from candide.ui.timing_tab import TIMING_KEY, TimingSide
+from candide.ui.trends_panel import TRENDS_KEY, TrendsSide
+from candide.ui.unbuilt_file import UnbuiltFile
+from candide.ui.unsaved import Unsaved
+from candide.ui.value_page import is_value_key
+from candide.ui.waves_tab import WAVES_KEY, WavesSide
+from candide.ui.window_commands import register_window_commands
+from candide.ui.window_fields import with_fields
+from candide.ui.window_tab import COMMAND as _WINDOW_PICTURE
+from candide.ui.window_tab import WINDOW_KEY, WindowSide
+from candide.ui.window_tools import WindowTools
+from candide.ui.workflows_offer import WorkflowsOffer
+from candide.ui.wraps_window import WrapsSide
 
 _LOGGER = logging.getLogger(__name__)
 _PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
-_MAX_LAYOUT_BYTES = 1_000_000
-_MAX_LIBRARY_BYTES = 20_000_000
-_FACTS_AT_ONCE = 200  # files whose new problems and coverage are shown in one go
 NEWS_SECONDS = 20.0  # what a language server had to say stays in the status bar
 _STOP_SECONDS = 5  # for a busy window to say whether it would lose something
-_LAYOUT_VERSION = 7  # 7: the Agents panel on the right; 6: the Symbol graph panel in the bottom group; 5: the Changes panel on the right
-# The panel standing in for the open files while none is open; each file is a panel of its own.
-_START = "start"
-
-_EXTENSIONS = {
-    ".c": "cpp",
-    ".cc": "cpp",
-    ".cpp": "cpp",
-    ".h": "cpp",
-    ".hpp": "cpp",
-    ".toml": "toml",
-    ".ini": "toml",
-    ".md": "markdown",
-    ".markdown": "markdown",
-}
-_WRITTEN_AS = {".overlay": ".dts", ".conf": ".ini"}  # where no definition of colours names the first
-_DIFF_ENDINGS = (".diff", ".patch")
-
-
 _CHOOSE_SERVER = "language.choose_server"
 _INSTALL_SERVER = "language.install_server"
 _UPDATE_SERVERS = "language.update_servers"
@@ -268,153 +249,6 @@ def status_line(path: str, saved: bool) -> str:
 _MOST_HEADERS = 8  # kept at the top of an editor: namespaces, a class, a function and its blocks
 
 
-def highlight_of(core: Core, path: str) -> str:
-    language = core.languages.for_path(path)
-    if language is not None and language.highlight:
-        return language.highlight
-    if path.lower().endswith(_DIFF_ENDINGS):
-        return DIFF_LANGUAGE
-    file = pathlib.PurePath(path)
-    if prism.has_syntax and (name := prism.syntax_for(file.name) or prism.syntax_for(f"x{_WRITTEN_AS.get(file.suffix, '')}")):
-        return name
-    return _EXTENSIONS.get(file.suffix.lower(), "")
-
-
-# The tools that open as a tab among the files.
-_TOOL_TITLES = {
-    START_KEY: "Start", TRENDS_KEY: "Trends", MODULES_KEY: "Module map", ASSEMBLY_KEY: "Assembly", WAVES_KEY: "Waves",
-    BLOCKS_KEY: "Block Diagram", CHIP_KEY: "Chip", PROFILE_KEY: "Profile", TIMING_KEY: "Time", WINDOW_KEY: "Window",
-}
-
-
-def _tab_title(key: str, library: set[str]) -> str:
-    if key in _TOOL_TITLES:
-        return _TOOL_TITLES[key]
-    if is_page_key(key):
-        return pathlib.PurePath(page_path(key)).name
-    if is_value_key(key):
-        return value_of(key)
-    if is_diagram_key(key):
-        return diagram_title(key)
-    if is_review_key(key):
-        return review_title(key)
-    if is_github_key(key):
-        return thread_title(key)
-    if is_pull_key(key):
-        return pull_title(key)
-    if is_run_key(key):
-        return run_title(key)
-    if is_release_key(key):
-        return release_title(key)
-    if key not in library:
-        return tab_title(key)
-    path = pathlib.PurePath(key)
-    name = f"{path.parent.name}/{path.name}" if path.name == "__init__.py" else path.name
-    return f"{name} (read-only)"
-
-
-def _has_definitions(folder: pathlib.Path) -> bool:
-    with contextlib.suppress(OSError), os.scandir(folder) as entries:
-        return any(entry.name.endswith(".xml") for entry in entries)
-    return False
-
-
-_SIDES = ("left", "right", "top", "bottom")
-
-
-def _valid_auto_hidden(entries) -> list[dict]:
-    """The side-bar panels of a saved layout that make sense; the rest (a hand edit, another
-    version) are dropped rather than failing the window."""
-    if not isinstance(entries, list):
-        return []
-    return [
-        {
-            "name": entry["name"],
-            "side": entry["side"],
-            "size": float(entry.get("size", 0.0))
-            if isinstance(entry.get("size", 0.0), (int, float))
-            else 0.0,
-            "mates": [m for m in entry.get("mates", []) if isinstance(m, str)]
-            if isinstance(entry.get("mates", []), list)
-            else [],
-            "beside": entry["beside"] if isinstance(entry.get("beside"), str) else "",
-        }
-        for entry in entries
-        if isinstance(entry, dict)
-        and isinstance(entry.get("name"), str)
-        and entry.get("side") in _SIDES
-    ]
-
-
-def _valid_names(entries) -> list[str]:
-    return (
-        [name for name in entries if isinstance(name, str)]
-        if isinstance(entries, list)
-        else []
-    )
-
-
-def _valid_carets(carets) -> dict[str, tuple[int, int]]:
-    """Where the caret of each file was: (line, byte)."""
-    if not isinstance(carets, dict):
-        return {}
-    return {
-        path: (at[0], at[1])
-        for path, at in carets.items()
-        if isinstance(at, list) and len(at) == 2 and all(type(number) is int and 0 <= number < 1 << 31 for number in at)
-    }
-
-
-def _saved_places(payload: dict) -> dict:
-    """The parts of a saved layout beside the docked tree: where each panel not in it went."""
-    auto_open = payload.get("auto_open")
-    return {
-        "auto_hidden": _valid_auto_hidden(payload.get("auto_hidden")),
-        "closed": _valid_names(payload.get("closed")),
-        "floating": _valid_names(payload.get("floating")),
-        "auto_open": auto_open if isinstance(auto_open, str) else "",
-        "places": _valid_places(payload.get("places")),
-    }
-
-
-_PLACE_NUMBERS = ("x", "y", "width", "height")
-
-
-def _valid_places(entries) -> list[dict]:
-    """The floating panels' cards of a saved layout that make sense; the rest are dropped."""
-    if not isinstance(entries, list):
-        return []
-    return [
-        entry
-        for entry in entries
-        if isinstance(entry, dict)
-        and isinstance(entry.get("name"), str)
-        and all(_is_number(entry.get(key, 0)) for key in _PLACE_NUMBERS)
-    ]
-
-
-def _is_number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _valid_layout(node) -> bool:
-    """The shape of a saved layout; the names in it are the dock's to check."""
-    if not isinstance(node, dict):
-        return False
-    if not isinstance(node.get("panels"), list) or not all(
-        isinstance(name, str) for name in node["panels"]
-    ):
-        return False
-    if not isinstance(node.get("active"), int):
-        return False
-    if not isinstance(node.get("vertical"), bool):
-        return False
-    if not isinstance(node.get("sizes"), list):
-        return False
-    parts = node.get("parts")
-    return isinstance(parts, list) and all(_valid_layout(part) for part in parts)
-
-
 class _Window(prism.Model):
     def __init__(self, core: Core, tree_source: FileTree, initial=None):
         super().__init__()
@@ -440,6 +274,9 @@ class _Window(prism.Model):
         self.tree_source = tree_source
         self._said: tuple[str, str] | None = None  # to say of a file that opens, and until another is the current one
         self._path: str | None = None
+        self._going, self._changing, self._renaming = Going(self), Changing(self), Renaming(self)
+        self._marks, self._syntax, self._library_files = MarksSide(self), SyntaxSide(self), LibraryFiles(self)
+        self._kept_layout = KeptLayout(self)
         self._modified = Unsaved(self._unsaved_changed)
         self._documents: dict[str, object] = {}
         self._wrapped: dict[str, bool] = {}  # the files the user chose it for: whether long lines wrap
@@ -488,7 +325,7 @@ class _Window(prism.Model):
         core.panels.add("files", "Files", self._build_files, area="left", icon=panel_icons.FILES)
         self._outline = OutlineSide(self)
         self._bookmarks = BookmarksSide(self)
-        core.panels.add("problems", "Problems", self._build_problems, area="bottom", icon=panel_icons.PROBLEMS)
+        core.panels.add("problems", "Problems", self._marks.build_problems, area="bottom", icon=panel_icons.PROBLEMS)
         self._search = SearchSide(self)
         self._consoles = ConsoleSide(self)
         self._debug = DebugSide(self)
@@ -586,8 +423,8 @@ class _Window(prism.Model):
         self._fitting = FittingPanels(self)
         self._unbuilt = UnbuiltFile(self)
         self._layouts = StructLayoutSide(self)
-        self.layout.value, places = self._initial_layout()
-        places["closed"] = self._closed_with_held_back(self.layout.value, places)
+        self.layout.value, places = self._kept_layout.initial_layout()
+        places["closed"] = self._kept_layout.closed_with_held_back(self.layout.value, places)
         for part, value in places.items():
             setattr(self.layout, part, value)
         self._unsubscribers.append(core.workspace.observe(self._workspace_changed))
@@ -598,7 +435,7 @@ class _Window(prism.Model):
         )
         self._facts_waiting: dict[str, None] = {}  # files with new facts, in the order they came
         self._facts_lock = threading.Lock()
-        self._unsubscribers.append(core.facts.observe(self._facts_changed, kinds=("diagnostic", coverage_model.KIND)))
+        self._unsubscribers.append(core.facts.observe(self._marks.facts_changed, kinds=("diagnostic", coverage_model.KIND)))
         self._news_leaves = threading.Timer(0, lambda: None)
         self._unsubscribers.append(core.observe_status(self._server_status))
         self._unsubscribers.append(lambda: self._news_leaves.cancel())
@@ -618,13 +455,13 @@ class _Window(prism.Model):
         self._menu_bar = MenuBar(self, self._keys)
         self.keys_menu.on_choice(lambda name: self._command_action(name)())
         self.files.observe_activate(self._activated)
-        self.rename_name.on_submit(self._rename)
+        self.rename_name.on_submit(self._renaming.rename)
         self._files = FilesSide(self)
         self._moves = FileMoves(self)
         self.editor_menu.on_open(self._editor_menu_items)
         self.editor_menu.on_choice(self._editor_menu_choice)
-        self.problems_menu.on_choice(self._problems_menu_choice)
-        self.problems_menu.on_open(self._problems_menu_items)
+        self.problems_menu.on_choice(self._marks.problems_menu_choice)
+        self.problems_menu.on_open(self._marks.problems_menu_items)
         self.unsaved.observe(lambda _clicks: self._tabs.save_all())
         self._refresh_status()
         self._start = StartTab(self, self._keys)
@@ -638,21 +475,21 @@ class _Window(prism.Model):
         if self._github is not None:
             self._github.start()
         self._syntax_downloads = self._syntax_asked = False
-        self._start_syntax()
+        self._syntax.start_syntax()
         self._settings_changed(core.settings.current)  # PRISM starts dark, with a page's margins
         prism.on_theme_change(self._theme_changed)
         for fact in core.facts.all(coverage_model.KIND):
             self.tree_source.set_coverage(fact.location.path, coverage_model.counts([fact]))
         self.files.expand(self.tree_source.root_at(0))
-        self.problems_source.open, self.problems_source.open_place = self._open_problem, self._open_noted_place
+        self.problems_source.open, self.problems_source.open_place = self._marks.open_problem, self._marks.open_noted_place
         self.problems.observe_activate(self.problems_source.activate)
         # Kept from the last session, in a folder a cloned project could ship.
         self.problems_source.set_all(
             [fact for fact in core.facts.all("diagnostic") if names_a_project_file(fact.location.path)]
         )
-        self._show_problems()
+        self._marks.show_problems()
         self._show_recent()
-        self._kept_edits.start(functools.partial(self._reopen_files, self._saved_files()))
+        self._kept_edits.start(functools.partial(self._reopen_files, self._kept_layout.saved_files()))
         if initial is not None:
             self._open(str(initial))
 
@@ -680,7 +517,7 @@ class _Window(prism.Model):
                 vb.menu_bar(lambda: self._menu_bar.build(vb)),
                 vb.popup(self.quick_open, self._quick.build),
                 vb.popup(self.setup_popup, self._meson.form.build),
-                vb.popup(self.rename_popup, self._build_rename),
+                vb.popup(self.rename_popup, self._renaming.build_rename),
                 vb.popup(self.log_branch_popup, self._git.build_branch),
                 vb.popup(self.cm_popup, self._git.build_commit_message),
                 vb.popup(self.sa_popup, self._git.build_aside),
@@ -744,7 +581,7 @@ class _Window(prism.Model):
             tooltip=self._tab_tooltip,
             tab_menu=self._tab_menu,
             on_tab_menu=self._tab_menu_chosen,
-            start=(_START, "Start", self._start.build),
+            start=(START, "Start", self._start.build),
             current=self.current_file,
         )
 
@@ -1000,16 +837,16 @@ class _Window(prism.Model):
 
     def _go_chosen(self, label: str) -> None:
         action = {
-            "Go to Definition": self._go_to_definition,
-            "Go to Declaration": self._go_to_declaration,
+            "Go to Definition": self._going.go_to_definition,
+            "Go to Declaration": self._going.go_to_declaration,
             **{label: functools.partial(self._other_places.act, label) for label in ("Go to Implementation", "Go to Type Definition")},
             "Show Definition Here": self._peek.ask,
             "Manual Page": self._show_manual_page,
-            "Last Edit": self._go_to_last_edit,
-            "Find References": self._find_references,
-            "Switch Header/Source": self._switch_header_source,
+            "Last Edit": self._going.go_to_last_edit,
+            "Find References": self._going.find_references,
+            "Switch Header/Source": self._going.switch_header_source,
             "Switch Code/Test": self._test_switch.go,
-            "Rename Symbol\u2026": self._show_rename,
+            "Rename Symbol\u2026": self._renaming.show_rename,
             "Go to Symbol in File\u2026": functools.partial(
                 self._quick.show, FILE_PREFIX
             ),
@@ -1018,10 +855,10 @@ class _Window(prism.Model):
             ),
             "Go to Matching Bracket": lambda: self._at_caret(lambda document, _line: document.go_to_bracket()),
             "Go to Line\u2026": functools.partial(self._quick.show, LINE_PREFIX),
-            "Next Problem": functools.partial(self._step_problem, True),
-            "Previous Problem": functools.partial(self._step_problem, False),
-            "Back": self._go_back,
-            "Forward": self._go_forward,
+            "Next Problem": functools.partial(self._marks.step_problem, True),
+            "Previous Problem": functools.partial(self._marks.step_problem, False),
+            "Back": self._going.go_back,
+            "Forward": self._going.go_forward,
             "Show in symbol graph": self._show_in_symbol_graph,
             "Module map": self._show_module_map_here,
             "Show Assembly": self._assembly.show,
@@ -1099,72 +936,6 @@ class _Window(prism.Model):
         if document is not None:
             breakpoint_marks.show(document, path, self.core.breakpoints, self.core.bookmarks)
 
-    def _go_to_definition(self) -> None:
-        if not self._notebooks.go_to_definition():
-            self._toggle_from(self._caret_location())
-
-    def _followed(self, path: str, at: tuple[int, int]) -> None:
-        """Ctrl+click: the editor moved the caret to `at`; go where F12 would."""
-        current = self.core.documents.get(path)
-        if current is not None:
-            self._toggle_from(location_at(path, current.text, *at))
-
-    def _toggle_from(self, here) -> None:
-        """To the definition, or from the definition to the declaration. Both asked at once."""
-        if here is None:
-            return
-        definitions = self.core.code_model.definition_async(here)
-        declarations = self.core.code_model.declaration_async(here)
-        definitions.add_done_callback(
-            lambda _: declarations.add_done_callback(
-                lambda _: self._post(
-                    lambda: self._jump_to(
-                        here,
-                        navigation.toggle_target(
-                            here,
-                            answer_of(definitions) or [],
-                            answer_of(declarations) or [],
-                        ),
-                        "No definition found",
-                    )
-                )
-            )
-        )
-
-    def _go_to_declaration(self) -> None:
-        here = self._caret_location()
-        if here is None:
-            return
-        self.core.code_model.declaration_async(here).add_done_callback(
-            lambda future: self._post(
-                lambda: self._jump_to(
-                    here,
-                    next(iter(answer_of(future) or []), None),
-                    "No declaration found",
-                )
-            )
-        )
-
-    def _jump_to(self, here, target, missing: str) -> None:
-        if target is None:
-            self.status.value = missing
-            return
-        if here is not None:
-            self._jumps.jumped(here)
-        self._show_location(target)
-
-    def _show_location(self, target) -> None:
-        if self._notebooks.go_to_code(target):
-            return
-        path = os.path.normpath(self.core.workspace.root / target.path) if is_outside(target.path) else target.path
-        self._open(path)
-        opened = self.core.documents.get(path)
-        key = opened.path if opened is not None else path
-        if key in self._documents:
-            self._select(key, self._documents[key].text, target.range)
-        elif self._notebooks.has(path):
-            self._notebooks.go_to_line(path, target.range.start.line)
-
     def _select(self, path: str, text: str, span) -> None:
         start, end = byte_position(text, span.start), byte_position(text, span.end)
         # selected, it would be Neovim's visual mode
@@ -1176,103 +947,6 @@ class _Window(prism.Model):
         if document is not None:
             return location_at(self._path, document.text, *document.caret)
         return self._caret_location() or self._notebooks.place_in_code()
-
-    def _go_back(self) -> None:
-        target = self._jumps.back(self._here())
-        if target is not None:
-            self._show_location(target)
-
-    def _go_forward(self) -> None:
-        target = self._jumps.forward(self._here())
-        if target is not None:
-            self._show_location(target)
-
-    def _note_edit(self, path: str) -> None:
-        if path in self._documents:
-            document = self._documents[path]
-            self._edited_places.edited(path, *document.caret, document.text.count("\n") + 1)
-
-    def _go_to_last_edit(self) -> None:
-        here = self._here()
-        place = self._edited_places.back(self._path, here.range.start.line if here is not None and here.path == self._path else -1)
-        if place is None:
-            self.status.value = "Nothing was edited yet"
-            return
-        path, line, byte = place
-        if here is not None:
-            self._jumps.jumped(here)
-        self._open(path)
-        if path in self._documents:
-            self._documents[path].jump_to(line, byte)
-
-    def _name_at_caret(self) -> tuple:
-        """Its place and itself, in a file or a notebook's cell."""
-        return self._notebooks.name_at_caret() or (self._caret_location(), self._word_at_caret())
-
-    def _find_references(self) -> None:
-        here, name = self._name_at_caret()
-        if here is None:
-            return
-        self.status.value = f"Looking for the uses of {name}\u2026"
-        self.core.code_model.references_async(here).add_done_callback(
-            lambda future: self._post(lambda: self._references_found(here, name, future))
-        )
-
-    def _references_found(self, here, name: str, future) -> None:
-        """A list to pick from; in the Search panel for who went on working, since a server can take many seconds."""
-        places = [
-            place for place in self._notebooks.once(answer_of(future) or []) if not is_outside(place.path)
-        ]
-        if not places:
-            self.status.value = f"No use of {name} found"
-            return
-        said = f"{len(places)} use{'s' if len(places) > 1 else ''} of {name}"
-        hits = [self._hit_at(place) for place in places]
-        in_cells = [self._notebooks.said_of(place) for place in places]
-        # simplify: the Search panel opens files, not cells: a list with cells is only the one to pick from
-        keep = None if any(in_cells) else functools.partial(self._search.show_places, hits, said)
-        if keep is not None and (self.quick_open.open or self._name_at_caret()[0] != here):
-            keep()
-            self.status.value = f"{said}: in the Search panel"
-            return
-        self.status.value = said
-        rows = [
-            (cell or use_label(hit), functools.partial(self._jump_to, here, place, ""))
-            for cell, hit, place in zip(in_cells, hits, places)
-        ]
-        self._quick.choose(rows + ([("Show them in the Search panel", lambda: self._show_places(keep))] if keep else []), said)
-
-    def _show_places(self, keep) -> None:
-        keep()
-        self._reveal_panel("search")
-
-    def _hit_at(self, place) -> Hit:
-        text = self._open_text(place.path)
-        if text is None:
-            try:
-                text = (self.core.workspace.root / place.path).read_text(
-                    encoding="utf-8"
-                )
-            except (OSError, UnicodeDecodeError):
-                text = ""
-        lines = text.splitlines()
-        line = place.range.start.line
-        return Hit(place.path, line, 0, lines[line] if line < len(lines) else "")
-
-    def _switch_header_source(self) -> None:
-        here = self._caret_location()
-        if here is None:
-            return
-        self.core.code_model.switch_source_header_async(here.path).add_done_callback(
-            lambda future: self._post(lambda: self._switched(here, answer_of(future)))
-        )
-
-    def _switched(self, here, path: str | None) -> None:
-        if path is None or is_outside(path):
-            self.status.value = "No matching header or source"
-            return
-        self._jumps.jumped(here)
-        self._open(path)
 
     def close(self, *, leave: bool = False) -> None:
         """Ends the window, and the core with it; `leave` keeps the core for a next window."""
@@ -1293,7 +967,7 @@ class _Window(prism.Model):
         if self._diagram_tabs is not None:
             self._diagram_tabs.close()
         try:
-            for last in (self._kept_edits.stop, self._save_layout, self._folded.stop):
+            for last in (self._kept_edits.stop, self._kept_layout.save_layout, self._folded.stop):
                 try:
                     last()
                 except Exception:
@@ -1369,7 +1043,7 @@ class _Window(prism.Model):
             plugin,
             self.symbol_diagram,
             caret=self._caret_location,
-            open_at=lambda target: self._jump_to(self._here(), target, ""),
+            open_at=lambda target: self._going.jump_to(self._here(), target, ""),
             say=lambda message: setattr(self.status, "value", message),
             show_list=self._show_symbol_list,
             more=self.symbol_more_source,
@@ -1390,7 +1064,7 @@ class _Window(prism.Model):
             plugin,
             post=self._post,
             open_tab=self._open_tool_tab,
-            open_at=lambda target: self._jump_to(self._here(), target, ""),
+            open_at=lambda target: self._going.jump_to(self._here(), target, ""),
             new_document=self.new_document,
             menu_for=self._diagram_menu,
             retitle=self._retitle,
@@ -1479,16 +1153,6 @@ class _Window(prism.Model):
             self.status.value = "Open another file first: the two then show side by side"
         else:
             self.layout.value = layout
-
-    def _reset_layout(self) -> None:
-        _, folded = self.core.panels.default_layout(_START)
-        files = self.open_files.to_list()
-        self.layout.floating = []
-        self.layout.closed = self.core.panels.held_back
-        self.layout.auto_open = ""
-        self.layout.auto_hidden = folded
-        shown_one = files.index(self.current_file.value) if self.current_file.value in files else 0
-        self.layout.value = prism.dock_group(*(files or [_START]), active=shown_one)
 
     def _raise_panel(self, name: str) -> None:
         self.layout.value = shown(self.layout.value, name)
@@ -1726,13 +1390,6 @@ class _Window(prism.Model):
         model = self._meson.model()
         return [target.name for target in model.targets if target.type == "executable"] if model else []
 
-    def _refuse_library(self, verb: str) -> bool:
-        """True, saying so, when the shown tab is a library file."""
-        if self._path not in self._library:
-            return False
-        self.status.value = f"{pathlib.PurePath(self._path).name} is a library file: it is not {verb}"
-        return True
-
     def _edit_chosen(self, label: str) -> None:
         action = {
             "Undo": lambda: self._step_history("undo"),
@@ -1741,17 +1398,17 @@ class _Window(prism.Model):
             "Replace": lambda: self._find("open_find", replace=True),
             "Find Next": lambda: self._find("find_step", 1),
             "Find Previous": lambda: self._find("find_step", -1),
-            **{label: functools.partial(self._edit_lines, what) for label, what in _LINE_EDITS.items()},
-            **{act: functools.partial(self._change_text, act) for act in text_edits.ACTS},
+            **{label: functools.partial(self._changing.edit_lines, what) for label, what in _LINE_EDITS.items()},
+            **{act: functools.partial(self._changing.change_text, act) for act in text_edits.ACTS},
             **{label: functools.partial(self._add_carets, where) for label, where in _MORE_CARETS.items()},
             "Expand Selection": self._grow.expand,
             "Shrink Selection": self._grow.shrink,
             "Select to Matching Bracket": lambda: self._at_caret(lambda document, _line: document.go_to_bracket(select=True)),
             "Undo File Changes": self._changes.undo,
-            "Format Document": self._format_document,
-            "Format Selection": functools.partial(self._format_document, selection=True),
+            "Format Document": self._changing.format_document,
+            "Format Selection": functools.partial(self._changing.format_document, selection=True),
             "Organize Imports": self._tidy_code.organize_imports,
-            "Quick Fix\u2026": self._quick_fix,
+            "Quick Fix\u2026": self._changing.quick_fix,
             **{label: functools.partial(self._extract.act, label) for label in ("Extract Variable", "Extract Function", "Inline Variable")},
             "Insert Snippet\u2026": self._snippets.choose,
             describe_side.LABEL: self._describe.act,
@@ -1763,27 +1420,6 @@ class _Window(prism.Model):
         }.get(label)
         if action is not None:
             action()
-
-    def _edit_lines(self, what: str) -> None:
-        if self._path in self._library:
-            self.status.value = "This file is not the project's: it is not edited here"
-        else:
-            self._at_caret(lambda document, _line: document.edit_lines(what))
-
-    def _change_text(self, act: str) -> None:
-        document = self._documents.get(self._path)
-        if document is None or self._refuse_library("edited here"):
-            return
-        edits = text_edits.edits_of(act, document.text, document.selections)
-        if not edits:
-            self.status.value = "Select the lines to sort first" if act == "Sort Lines" else "Nothing to change here"
-            return
-        with undone_apart(document):
-            for start, end, new in edits:
-                document.replace(start, end, new)
-        if len(edits) == 1:
-            (start, _end, new), = edits
-            select(document, [(start, text_edits.end_of(start, new))])
 
     def _copy_github_link(self) -> None:
         """To the selected lines, or the caret's."""
@@ -1831,10 +1467,6 @@ class _Window(prism.Model):
         document.set_indent(indent.width, tabs=indent.tabs)
         self._indents[path] = indent
 
-    def _formatting(self, path: str, lines: tuple[int, int] | None = None):
-        indent = self._indents[path]
-        return self.core.code_model.formatting_async(path, indent.width, not indent.tabs, lines)
-
     def _find(self, method: str, *args, **keywords) -> None:
         document = self._documents.get(self._path) if self._path else None
         if document is not None:
@@ -1856,7 +1488,7 @@ class _Window(prism.Model):
         return Location(here.path, Range(start.range.start, end.range.end))
 
     def _show_manual_page(self) -> None:
-        if name := self._word_at_caret():
+        if name := self._renaming.word_at_caret():
             self._file_pages.open_manual(name)
         else:
             self.status.value = "Put the caret on the name of a function first"
@@ -1866,124 +1498,8 @@ class _Window(prism.Model):
         if document is not None:
             act(document, document.caret[0])
 
-    def _quick_fix(self) -> None:
-        here = self._selected_location()
-        if here is None:
-            self.status.value = "Open a file first"
-            return
-        self.core.code_model.code_actions_async(here).add_done_callback(
-            lambda future: self._post(lambda: self._fixes_found(here.path, future))
-        )
-
-    def _fixes_found(self, path: str, future) -> None:
-        try:
-            actions = future.result()
-        except Exception as error:
-            _LOGGER.exception("quick fixes failed")
-            self.status.value = f"Quick fixes failed: {error}"
-            actions = []
-        titles = distinct([action.title for action in actions])
-        here = [*self._spelling.fixes(path), *self._tidy_fixes.fixes(path), *self._extract.fixes(path), *self._describe.fixes(path)] if path == self._path else []
-        rows = [*here, *((title, functools.partial(self._apply_fix, path, action)) for title, action in zip(titles, actions))]
-        if rows:
-            self._quick.choose(rows, "Fix it how?")
-        elif not future.exception():
-            self.status.value = "No quick fix here"
-
-    def _apply_fix(self, path: str, action) -> None:
-        self._changes.make(action.title, action.edits, functools.partial(self._run_fix_command, path, action))
-
-    def _run_fix_command(self, path: str, action) -> None:
-        if action.command is None:
-            return
-        if action.command.name in RENAME_COMMANDS:
-            self._show_rename()
-            return
-        asked_on = {name: document.text for name, document in self._documents.items()}
-        self.core.code_model.run_command_async(path, action.command).add_done_callback(
-            lambda future: self._post(lambda: self._command_ran(action.title, asked_on, future))
-        )
-
-    def _command_ran(self, title: str, asked_on: dict[str, str], future) -> None:
-        try:
-            edits = future.result()
-        except CommandError as error:
-            self.status.value = f"{title}: {error}"
-            return
-        now = {edit.path: self._documents[edit.path].text for edit in edits if edit.path in self._documents}
-        if any(asked_on.get(path) != text for path, text in now.items()):
-            self.status.value = f"{title}: the file changed meanwhile, try again"
-            return
-        self._changes.make(title, edits)
-
-    def _apply_everywhere(self, edits) -> list[str]:
-        """The files left as they were: a link's, or one that cannot be written."""
-        inside = by_file([edit for edit in edits if not is_outside(edit.path)])
-        return [path for path, group in inside.items() if not self._could_apply(path, group)]
-
-    def _could_apply(self, path: str, edits: list) -> bool:
-        try:
-            self._apply_edits(path, edits)
-        except (OSError, ValueError):
-            _LOGGER.exception("%s was not edited", path)
-            return False
-        return True
-
-    def _format_document(self, selection: bool = False) -> None:
-        path = self._path
-        if path is None or self.core.documents.get(path) is None:
-            self.status.value = "Open a file to format"
-            return
-        asked_on = self._documents[path].text
-        lines = selected_lines(self._documents[path].selection) if selection else None
-        if _is_markdown(path):
-            self._align_tables(path, lines)
-            return
-        self._formatting(path, lines).add_done_callback(
-            lambda future: self._post(lambda: self._formatted(path, asked_on, future))
-        )
-
-    def _align_tables(self, path: str, lines: tuple[int, int] | None) -> None:
-        text = self._documents[path].text
-        rows = text.split("\n")
-        first, last = lines or (1, len(rows))
-        aligned = markdown_tables.aligned("\n".join(rows[first - 1 : last]))
-        new = "\n".join([*rows[: first - 1], aligned, *rows[last:]])
-        if new != text:
-            self._replace_text(path, new)
-        self.status.value = "Its tables are aligned" if new != text else "Nothing to align in it"
-
-    def _formatted(self, path: str, asked_on: str, future) -> None:
-        try:
-            edits = future.result()
-        except Exception as error:
-            _LOGGER.exception("formatting failed")
-            self.status.value = f"Format failed: {error}"
-            return
-        if not edits:
-            self.status.value = (
-                "Nothing to format, or this language's server does not format"
-            )
-            return
-        if path not in self._documents or self._documents[path].text != asked_on:
-            self.status.value = (
-                "The file changed while it was formatted: format it again"
-            )
-            return
-        self._apply_edits(path, edits)
-        self.status.value = "Formatted"
-
-    def _build_rename(self, vb):
-        vb.vstack(lambda: (vb.widget(self.rename_title), vb.widget(self.rename_name)))
-
-    def _word_at_caret(self) -> str:
-        if (here := self._caret_location()) is None:
-            return ""
-        block, byte = self._documents[here.path].caret
-        return word_at(self._open_text(here.path).split("\n")[block], byte)
-
     def _show_in_waves(self) -> None:
-        self._waves.show_named(list(filter(None, [self._word_at_caret()])))
+        self._waves.show_named(list(filter(None, [self._renaming.word_at_caret()])))
 
     def _show_in_blocks(self) -> None:
         if (here := self._caret_location()) is not None:
@@ -1992,51 +1508,6 @@ class _Window(prism.Model):
     def _show_on_chip(self) -> None:
         if (here := self._caret_location()) is not None:
             self._chip.show_code(here.path, here.range.start.line)
-
-    def _show_rename(self) -> None:
-        here, word = self._name_at_caret()
-        if here is None:
-            return
-        if not word:
-            self.status.value = "No symbol at the caret to rename"
-            return
-        self._rename_at = (here, word)
-        self.rename_title.value = f"Rename {word} to"
-        self.rename_name.value = word
-        self.rename_popup.open = True
-        self.rename_name.focus()
-
-    def _rename(self, new_name: str) -> None:
-        self.rename_popup.open = False
-        here, old = self._rename_at
-        new_name = new_name.strip()
-        if not new_name or new_name == old:
-            return
-        self.core.code_model.rename_async(here, new_name).add_done_callback(
-            lambda future: self._post(lambda: self._renamed(f"Rename {old} to {new_name}", future, old))
-        )
-
-    def _renamed(self, title: str, future, old: str = "") -> None:
-        try:
-            edits = future.result()
-        except RenameError as error:
-            self.status.value = f"Cannot rename: {error}"
-            return
-        except Exception as error:
-            _LOGGER.exception("rename failed")
-            self.status.value = f"Rename failed: {error}"
-            return
-        if touches_files(edits):
-            self._changes.make(title, edits)
-            return
-        edits = [edit for edit in self._notebooks.once(edits) if not is_outside(edit.path)]
-        if not edits:
-            self.status.value = "Nothing to rename"
-            return
-        left = self._apply_everywhere(self._notebooks.edit_cells(edits))
-        done = rename_summary([edit for edit in edits if edit.path not in left])
-        kept = [*left, *(["the lines that start with % or !"] if old and self._notebooks.not_read(old) else [])]
-        self.status.value = f"{done}; not in {', '.join(kept)}" if kept else done
 
     def _tab_menu(self, name: str) -> list[str]:
         return tab_items(name, self.open_files.to_list(), kept=self._kept.is_shown(name))
@@ -2070,7 +1541,7 @@ class _Window(prism.Model):
     def _editor_menu_items(self) -> list[str]:
         language = self.core.languages.for_path(self._path) if self._path else None
         return editor_items(
-            markdown=self._path is not None and _is_markdown(self._path), agents=self.core.agents is not None,
+            markdown=self._path is not None and is_markdown(self._path), agents=self.core.agents is not None,
             cpp=language is not None and language.name == "cpp", waves=self._waves.waves is not None,
             blocks=self.core.hdl_design is not None and self._path is not None and is_source(self._path),
             chip=self.core.chip is not None and self.core.board.now is not None and self._path is not None and is_source(self._path),
@@ -2113,53 +1584,9 @@ class _Window(prism.Model):
         if cut and self._path not in self._library:
             document.replace(start, end, "")
 
-    def _problems_menu_choice(self, label: str) -> None:
-        if self._tidy_fixes.chosen(label):
-            return
-        if label == "Copy":
-            node = self.problems.selected
-            copy_text(self.problems_source.text_of(node) if node is not None else "")
-        elif label == "Copy all":
-            copy_text(self.problems_source.text())
-        elif label == ASK and self.problems.selected is not None:
-            self._failures.ask_about_problems(self.problems_source.text_of(self.problems.selected))
-
-    def _problems_menu_items(self) -> list[str]:
-        """On a file's row, "Ask an agent" is about all its problems; the fixes of the problem that is chosen come first."""
-        items, chosen = output_items(copy_selection=True, clear=False), self.problems.selected
-        fixes = self._tidy_fixes.offered(self.problems_source.fact_of(chosen) if chosen is not None else None)
-        rest = [*items, "-", ASK] if self._failures.can_ask and chosen is not None else items
-        return [*fixes, "-", *rest] if fixes else rest
-
-    def _apply_edits(self, path: str, edits: list) -> None:
-        """An open file is edited in place (one undo step); a closed one is rewritten on disk."""
-        source = self._documents.get(path)
-        if source is None:  # also a file only the symbol graph reads now
-            file = self.core.workspace.root / path
-            if not is_ours(self.core.workspace.root, path):
-                raise OSError(f"{path} is a link, or not the project's")
-            save_text(file, apply_edits(file.read_text(encoding="utf-8"), edits))
-            self._kept.saved(path)
-            return
-        uniform = uniform_ranges(source.text, edits)
-        if uniform is None:  # the span the edits changed, replaced as one undo step
-            self._replace_text(path, apply_edits(source.text, edits))
-        else:
-            new_text, ranges = uniform
-            with undone_apart(source):
-                source.replace_each(ranges, new_text)
-
-    def _replace_text(self, path: str, text: str) -> None:
-        """An open file's whole text, in one undo step."""
-        source = self._documents[path]
-        span = changed_span(source.text, text)
-        if span is not None:
-            with undone_apart(source):
-                source.replace(*span)
-
     def replace_and_save(self, path: str, text: str) -> None:
         """An agent's new text of an open file."""
-        self._replace_text(path, text.replace("\r\n", "\n"))
+        self._changing.replace_text(path, text.replace("\r\n", "\n"))
         self._write(path, by_user=False)
 
     def _cancel_builds(self) -> None:
@@ -2273,7 +1700,7 @@ class _Window(prism.Model):
         document = self._documents.get(path)
         if document is not None:
             code = line_of(document.text, int(line))
-            document.jump_to(int(line), utf16_to_byte(code, self._column_of_message(path, int(line), int(column), code, said)))
+            document.jump_to(int(line), utf16_to_byte(code, self._marks.column_of_message(path, int(line), int(column), code, said)))
 
     def _refuse_other_computer(self, path: str) -> bool:
         """True, saying so, for a path that a program said: asked for a file, that computer would be told who the user is."""
@@ -2281,20 +1708,6 @@ class _Window(prism.Model):
             self.status.value = f"{path} is on another computer: not opened"
             return True
         return False
-
-    def _open_noted_place(self, path: str, line: int) -> None:
-        if not self._refuse_other_computer(path):
-            self._go_to_line(path, line)
-
-    def _column_of_message(self, path: str, line: int, column: int, code: str, said: str) -> int:
-        """The editor's column for one that a compiler gives, in its own count, of the line `code`."""
-        found = (
-            fact.location.range.start.character
-            for fact in self.core.facts.of(path, "diagnostic")
-            if fact.location.range.start.line == line and fact.data.get("column") == column
-        )
-        known = next(found, None)
-        return known if known is not None else column_said(said, path, line, column, code)
 
     def _build_files(self, vb):
         vb.vstack(
@@ -2405,65 +1818,12 @@ class _Window(prism.Model):
                 lambda: (vb.code_editor(document), vb.context_menu(self.editor_menu))
             )
 
-    def _build_problems(self, vb):
-        vb.vstack(
-            lambda: (
-                vb.tree(self.problems, detail=False, filter=True),
-                vb.when_empty(hints.PROBLEMS),
-                vb.context_menu(self.problems_menu),
-            )
-        )
-
-    def _closed_with_held_back(self, layout: dict, places: dict) -> list[str]:
-        """The dock would put a panel it is told nothing of among the files. One that the user docked or let float stays."""
-        panels = self.core.panels
-        for name in panels.held_back:
-            if name in places["floating"] or holds(layout, name):
-                panels.let_in(name)
-        places["auto_hidden"] = [entry for entry in places["auto_hidden"] if entry["name"] not in panels.held_back]
-        return [*(name for name in places["closed"] if name not in panels.held_back), *panels.held_back]
-
     def let_in_panel(self, name: str) -> None:
         """The project has a use for it since the window opened."""
         if name in self.core.panels.held_back:
             self.core.panels.let_in(name)
             self._reopen_panel(name)
             self._menu_bar.refresh()
-
-    def _initial_layout(self) -> tuple[dict, dict]:
-        """The saved arrangement and where the other panels went, else the default with none."""
-        persist_dir = self.core.persist_dir
-        if persist_dir is not None:
-            path = persist_dir / "layout.kept"
-            if path.is_file():
-                payload = read_json(path, _MAX_LAYOUT_BYTES, allow_symlink=False)
-                # A name the app no longer has (a deleted file, a plugin's panel) just leaves
-                # the layout: the dock drops it.
-                if (
-                    isinstance(payload, dict)
-                    and payload.get("version") == _LAYOUT_VERSION
-                    and _valid_layout(payload.get("layout"))
-                ):
-                    self._saved_carets = _valid_carets(payload.get("carets"))
-                    self.debug_bar.place = _valid_place(payload.get("debug_bar"))
-                    self._saved_current = payload.get("current")
-                    places, layout, panels = _saved_places(payload), payload["layout"], self.core.panels
-                    for entry in places["auto_hidden"]:  # as high as they were opened, until 0.0.13
-                        entry["size"] = max(entry["size"], BOTTOM_SIZE) if entry["side"] == "bottom" and not payload.get("sized") else entry["size"]
-                    if not payload.get("tools_apart"):  # saved when a new panel could land among the files
-                        layout = panels.out_of_documents(layout)
-                    layout = panels.with_documents(layout, self.core.workspace.files(), _START)
-                    layout, folded = panels.placed(
-                        layout, places["auto_hidden"], {*places["closed"], *places["floating"]}
-                    )
-                    return layout, {**places, "auto_hidden": folded}
-        self._saved_carets, self._saved_current = {}, None
-        layout, folded = self.core.panels.default_layout(_START)
-        return layout, {**_saved_places({}), "auto_hidden": folded}
-
-    def _saved_files(self) -> list[str]:
-        """Those the saved layout shows; the one opened last is the current one."""
-        return sorted(set(panel_names(self.layout.value)) & set(self.core.workspace.files()), key=lambda path: path == self._saved_current)
 
     def _reopen_files(self, paths: list[str]) -> None:
         """So that the saved layout comes back as it was."""
@@ -2474,32 +1834,10 @@ class _Window(prism.Model):
                 if path in self._saved_carets and path in self._documents:
                     self._documents[path].set_caret(*self._saved_carets[path])
 
-    def _save_layout(self) -> None:
-        if self.core.persist_dir is not None:
-            write_atomic(self.core.persist_dir / "layout.kept", self._layout_text())
-
-    def _layout_text(self) -> str:
-        return json.dumps(
-            {
-                "version": _LAYOUT_VERSION,
-                "tools_apart": True,
-                "sized": True,
-                "layout": self.layout.value,
-                "auto_hidden": self.layout.auto_hidden,
-                "closed": [name for name in self.layout.closed if name not in self.core.panels.held_back],
-                "floating": self.layout.floating,
-                "auto_open": self.layout.auto_open,
-                "places": self.layout.places,
-                "current": self.current_file.value,
-                "debug_bar": self.debug_bar.place,
-                "carets": {path: self._documents[path].caret for path in self.open_files.to_list() if path in self._documents},
-            }
-        )
-
     def _tab_title(self, key: str) -> str:
         if is_diagram_key(key) and self._diagram_tabs is not None:
             return self._diagram_tabs.title(key)
-        return _tab_title(key, self._library)
+        return title_of_tab(key, self._library)
 
     def _retitle(self, key: str) -> None:
         """The dock asks for the titles again when its list changes."""
@@ -2508,42 +1846,18 @@ class _Window(prism.Model):
             self.open_files.set(names.index(key), key)
 
     def _tab_tooltip(self, key: str) -> str:
-        if key in _TOOL_TITLES:
-            return _TOOL_TITLES[key]
+        if key in TOOL_TITLES:
+            return TOOL_TITLES[key]
         if any(
             is_one(key) for is_one in (is_page_key, is_value_key, is_diagram_key, is_review_key, is_github_key, is_pull_key, is_run_key, is_release_key)
         ):
             return key
         return str(self.core.workspace.root / key)
 
-    def _is_library(self, path: str) -> bool:
-        return is_library(self.core.workspace.root, path)
-
-    def _open_library(self, path: str) -> None:
-        """A file outside the workspace (a debugged frame's library): a read-only tab, kept
-        out of the documents the project and its language servers share."""
-        try:
-            text = read_regular(
-                self.core.workspace.root / path, _MAX_LIBRARY_BYTES, allow_symlink=True
-            ).decode("utf-8").replace("\r\n", "\n")
-        except (OSError, ValueError) as error:
-            self.status.value = f"{path} cannot be shown: {error}"
-            return
-        if path not in self._documents:
-            self._library.add(path)
-            self._new_document(path, text, library=True)
-        if path in self.open_files.to_list():
-            self.current_file.value = path
-        else:
-            self.open_files.push(path)
-        self._path = path
-        self._refresh_status()
-        self._refresh_problems()
-
     def _open(self, path: str, *, recent: bool = True, focus: bool = True) -> None:
         """`focus`: the user asked for it, so the keyboard goes to its text."""
-        if self._is_library(path):
-            self._open_library(path)
+        if self._library_files.is_library(path):
+            self._library_files.open_library(path)
             if focus and path in self._documents:
                 self._documents[path].focus()
             return
@@ -2589,7 +1903,7 @@ class _Window(prism.Model):
         self._path = key
         self._outline.shown(key)
         self._refresh_status()
-        self._refresh_problems()
+        self._marks.refresh_problems()
 
     def _see(self, path: str) -> None:
         """Opened to be looked at: a table as one, not as its text, unless that is open already."""
@@ -2634,7 +1948,7 @@ class _Window(prism.Model):
         source.observe(lambda *_: self._edited(name.path))
         source.set_hover(lambda block, byte: self._hover(name.path, block, byte), markdown=True)
         source.set_gutter_hover(lambda block: self._gutter_hover(name.path, block), markdown=True)
-        source.observe_follow(lambda at: self._post(lambda: self._followed(name.path, at)))
+        source.observe_follow(lambda at: self._post(lambda: self._going.followed(name.path, at)))
         source.set_completer(lambda block, byte: self._offered(name.path, block, byte))
         source.observe_completing(lambda item: self._completed(name.path, item))
         source.set_completion_about(lambda item: self._lsp.about(name.path, source, item), markdown=True)
@@ -2669,7 +1983,7 @@ class _Window(prism.Model):
         return self._scripts.with_kernel_names(path, known, block, byte)
 
     def _completed(self, path: str, item: tuple) -> None:
-        self._imports.taken(path, item, lambda: self._documents[path].text, lambda edits: self._apply_edits(path, edits))
+        self._imports.taken(path, item, lambda: self._documents[path].text, lambda edits: self._changing.apply_edits(path, edits))
 
     def document_renamed(self, old: str, new: str) -> None:
         """The document stays, with its caret, its unsaved edits and what can be undone."""
@@ -2691,11 +2005,11 @@ class _Window(prism.Model):
 
     def _show_project_file(self, path: str) -> None:
         """What is shown with a document because of its name."""
-        if prism.has_markdown and (_is_markdown(path) or is_rst(path)):
+        if prism.has_markdown and (is_markdown(path) or is_rst(path)):
             self._rendered[path] = self.new_document("")
             self._rendered[path].set_link_click(functools.partial(self._follow_in_page, path))
             self._render(path)
-        self._refresh_marks(path)
+        self._marks.refresh_marks(path)
         self._git.opened(path)
 
     def _hover(self, name: str, block: int, byte: int) -> str | None:
@@ -2733,7 +2047,7 @@ class _Window(prism.Model):
         self._said = self._said if self._said is not None and self._said[0] == path else None
         if self._said is not None:
             self.status.value = self._said[1]
-        self._refresh_problems()
+        self._marks.refresh_problems()
         self._neovim.show(self._path)
         self._show_caret(self._path)
         self._look_again(self._path, after=0.0)
@@ -2794,7 +2108,7 @@ class _Window(prism.Model):
             self._assembly.leave()
         if PROFILE_KEY not in names:
             self._profile.lines.leave()
-        names = self._without_diagram_tabs(names) - _TOOL_TITLES.keys()
+        names = self._without_diagram_tabs(names) - TOOL_TITLES.keys()
         for key in self._library - names:
             self._library.discard(key)
             del self._documents[key], self._names[key]
@@ -2847,7 +2161,7 @@ class _Window(prism.Model):
             return
         document = self._documents[path]
         self.core.documents.change(path, document.text)
-        self._post(functools.partial(self._note_edit, path))  # the caret moves once the edit is told
+        self._post(functools.partial(self._going.note_edit, path))  # the caret moves once the edit is told
         self._modified.add(path)
         if path == self._path:
             self._refresh_status()
@@ -2875,7 +2189,7 @@ class _Window(prism.Model):
     def _tidy(self, path: str) -> None:
         edits = tidied(path, self._documents[path].text, editorconfig(self.core.workspace.root, path))
         if edits:
-            self._apply_edits(path, edits)
+            self._changing.apply_edits(path, edits)
 
     def _write(self, path: str, by_user: bool = True) -> None:
         if self._notebooks.has(path):
@@ -2968,110 +2282,6 @@ class _Window(prism.Model):
         self._start.project.refresh()
         self._git.refresh()
 
-    def _facts_changed(self, path: str) -> None:
-        with self._facts_lock:
-            first = not self._facts_waiting
-            self._facts_waiting[path] = None
-        if first:
-            self._post(self._apply_facts_changes)
-
-    def _apply_facts_changes(self) -> None:
-        """A part of the files at a time: the window answers between two."""
-        with self._facts_lock:
-            paths = list(itertools.islice(self._facts_waiting, _FACTS_AT_ONCE))
-            for path in paths:
-                del self._facts_waiting[path]
-            more = bool(self._facts_waiting)
-        try:
-            self._show_facts(paths)
-        finally:
-            if more:
-                self._post(self._apply_facts_changes)
-
-    def _show_facts(self, paths: list[str]) -> None:
-        for path in paths:
-            self._refresh_marks(path)
-        found = self.core.facts.of_files(paths, "diagnostic")
-        before = self.problems_source.errors(paths)
-        self.problems_source.set_files(found)
-        self._news.problems_changed(before, self.problems_source.errors(paths), self._path)
-        self._show_problems()
-        self._unbuilt.look()
-        ran = self.core.facts.of_files(paths, coverage_model.KIND)
-        if any([self.tree_source.set_coverage(path, coverage_model.counts(facts)) for path, facts in ran.items()]):
-            self.files.refresh()
-
-    def _refresh_marks(self, path: str) -> None:
-        document = self._documents.get(path)
-        if document is not None:
-            self.show_marks(path)
-            self._look_again(path)
-            self._outline.problems_told(path)
-            self._show_coverage(path, document)
-
-    def show_marks(self, path: str) -> None:
-        """Under an open file's words: what is misspelt, then its problems, that show where both are."""
-        document = self._documents[path]
-        text = document.text
-        document.set_marks([*self._spelling.marks(path, text), *marks_of(text, self.core.facts.of(path, "diagnostic"))])
-
-    def _show_coverage(self, path: str, document) -> None:
-        """Another text than the one the tests ran keeps what its edits left of the colours."""
-        lines = coverage_model.lines_in(self.core.facts.of(path, coverage_model.KIND), document.text)
-        if lines is not None:
-            document.set_line_coverage(*lines)
-
-    def _start_syntax(self) -> None:
-        if not prism.has_syntax:
-            return
-        folder = default_folder()
-        if _has_definitions(folder):
-            self._syntax_ready(folder)
-        if not is_complete(folder):
-            self._update_syntax(asked=False)
-
-    def _update_syntax(self, *, asked: bool = True) -> None:
-        """`asked`: the user wants to hear of it; at start it is no news. One that runs already answers both."""
-        self._syntax_asked = self._syntax_asked or asked
-        if not prism.has_syntax or self._syntax_downloads:
-            return
-        self._syntax_downloads = True
-        folder = default_folder()
-        self.status.value = "Downloading syntax definitions\u2026"
-        threading.Thread(
-            target=self._fetch_syntax, args=(folder,), name="candide-syntax", daemon=True
-        ).start()
-
-    def _fetch_syntax(self, folder: pathlib.Path) -> None:
-        """On a background thread. A daemon thread, so closing Candide never waits for it."""
-        try:
-            download(folder)
-        except DownloadError as error:
-            _LOGGER.warning("syntax definitions offline: %s", error)
-        except Exception:
-            _LOGGER.exception("syntax definitions failed")
-        self._post(lambda: self._syntax_downloaded(folder))
-
-    def _syntax_downloaded(self, folder: pathlib.Path) -> None:
-        asked, self._syntax_asked, self._syntax_downloads = self._syntax_asked, False, False
-        self._syntax_ready(folder, asked)
-
-    def _syntax_ready(self, folder: pathlib.Path, asked: bool = False) -> None:
-        if _has_definitions(folder):
-            prism.syntax_folder(folder)
-        self._reapply_languages()
-        if _has_definitions(folder) and asked:
-            count = len(prism.syntax_names())
-            self.status.value = f"{count} syntax definition{'s' if count != 1 else ''}"
-        elif _has_definitions(folder):
-            self._refresh_status()
-        else:
-            self.status.value = "Syntax definitions: offline (built-in highlighting)"
-
-    def _reapply_languages(self) -> None:
-        for path, document in self._documents.items():
-            document.set_language(highlight_of(self.core, path))
-
     def _server_status(self, message: str) -> None:
         self.status_events.send(message)
 
@@ -3113,17 +2323,6 @@ class _Window(prism.Model):
         else:
             self.status.value = status_line(self._path, not self.modified)
 
-    def _refresh_problems(self) -> None:
-        """The open file changed: its problems come first."""
-        self.problems_source.set_current(self._path)
-        self._show_problems()
-
-    def _show_problems(self) -> None:
-        new = [node for node in self.problems_source.files() if node not in self._problem_files]
-        self._problem_files.update(new)  # unfolded, once
-        self.problems.expand_all(new)  # reads the rows again, new ones or not
-        self.problem_count.value = count_text(self.problems_source.all())
-
     def _go_to_line(self, path: str, line: int, *, focus: bool = True) -> None:
         self._open(path, focus=focus)
         document = self._documents.get(path)
@@ -3131,32 +2330,6 @@ class _Window(prism.Model):
             document.jump_to(line, 0)
         elif self._notebooks.has(path):
             self._notebooks.go_to_line(path, line)
-
-    def _problem_place(self) -> tuple[str, int, int, int]:
-        here = self._caret_location()
-        if here is None:
-            return self._notebooks.place() or ("", 0, -1, 0)
-        return here.path, 0, here.range.start.line, here.range.start.character
-
-    def _step_problem(self, forward: bool) -> None:
-        fact = self.problems_source.step(self._problem_place(), forward)
-        if fact is None:
-            self.status.value = "No problem to go to"
-            return
-        self._open_problem(fact)
-        self.status.value = fact.message.partition("\n")[0]
-
-    def _open_problem(self, fact) -> None:
-        path, start = fact.location.path, fact.location.range.start
-        if self._refuse_other_computer(path):
-            return
-        self._open(path)
-        if (cell := cell_of(fact)) is not None:
-            self._notebooks.go_to_cell(path, cell - 1, start.line, start.character)
-            return
-        document = self._documents.get(path)
-        if document is not None:
-            document.jump_to(start.line, utf16_to_byte(line_of(document.text, start.line), start.character))
 
     def _caret_moved(self, path: str) -> None:
         self._show_caret(path)
@@ -3188,17 +2361,6 @@ class _Window(prism.Model):
         self.caret_place.value = f"Ln {block + 1}, Col {column + 1}" + (f" ({more})" if more else "")
 
 
-def _valid_place(said: object) -> tuple[float, float]:
-    """Of the bar over the code; the file could be anyone's."""
-    if isinstance(said, list) and len(said) == 2 and all(type(part) in (int, float) and 0 <= part <= 1 for part in said):
-        return said[0], said[1]
-    return 0.5, 0.0
-
-
-def _is_markdown(path: str) -> bool:
-    return path.lower().endswith((".md", ".markdown"))
-
-
 _LINE_EDITS = {
     "Toggle Comment": "comment",
     "Move Line Up": "move_up",
@@ -3226,841 +2388,10 @@ _NEED_FOLDER = {*_BUILD_COMMANDS, "Check the Code", "Build Target\u2026", "Run T
 
 def build_window(core: Core, initial=None) -> prism.Model:
     source = FileTree(core.workspace.root, core.workspace.files(), core.workspace.folders())
-    stack = CallStackSource(core.debugger, core.post, lambda: None)
-    variables = VariablesSource(core.debugger, core.post, lambda: None)
-    watches = WatchesSource(core.debugger, core.post, lambda: None)
-    exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
-    more_source = MoreSource()
-    outline_source = OutlineSource()
-    window_source = WidgetSource()
-    options, targets, dependencies, libraries, changes, wraps = OptionsTable(), TargetsTree(), Rows(), Rows(), ChangeRows(), Items()
-    setup_choices = OptionsTable()
-    package_rows = PackageTable()
-    variable_rows = VariableTable()
-    commits, commit_files = LogTable(), ChangedFiles()
-    used = ProgramTable()
-    trends = TrendRows()
-    timed = FunctionRows()
-    times_taken = TimingRows()
-    parts, steps, uses = part_rows(), step_rows(), use_rows()
-    signals = SignalTree()
-    matrix = MatrixRows()
-    folded = MoreSource()
-    module_uses = HitsTree()
-    test_tree = TestsTree()
-    herdr_tree = HerdrTree()
-    github = GitHubRows()
-    problem_tree = ProblemsTree()
-    hits_tree = HitsTree()
-    review_files = ReviewFiles()
-    agent_leftovers = ActionRows()
-    review_rows = ActionRows()
-
     keys, key_problems = keys_of(core.settings.current)
     for problem in key_problems:
         _LOGGER.warning("a key in the settings is not used: %s", problem)
-    keys_table = KeysTable()
 
-    class Window(_Window):
-        _keys = keys
-        layout = prism.dock_layout(prism.dock_split())
-        open_files = prism.list_field([])
-        current_file = prism.field("")
-        start_title = prism.label(core.workspace.root.name, heading=True)
-        start_button = prism.button(panel_icons.START, primary=False, tooltip="Start page: what the project has, what to do in it, the last files")
-        np_list_popup = prism.popup(modal=True, width=520)
-        np_list_title = prism.label("New Project", heading=True)
-        np_list = prism.list_field([])
-        np_source = prism.text_field("", placeholder=OTHER_PLACEHOLDER)
-        np_next = prism.button("Next")
-        np_form_popup = prism.popup(modal=True, width=560)
-        np_form_title = prism.label("", heading=True)
-        np_notice = prism.label("")
-        np_dest = prism.text_field("", placeholder="Destination folder")
-        np_message = prism.label("", wrap=True)
-        np_ok = prism.field(True)
-        np_idle = prism.field(True)
-        np_list_message = prism.label("", wrap=True)
-        np_list_has_message = prism.field(False)
-        np_create = prism.button("Create")
-        np_cancel = prism.button("Cancel", primary=False)
-        np_trust_popup = prism.popup(modal=True, width=480)
-        np_trust_text = prism.label(trust_question("this template"), wrap=True)
-        np_trust_yes = prism.button("Trust")
-        np_trust_no = prism.button("Cancel", primary=False)
-        files = prism.tree_field(source)
-        symbol_more_source = more_source
-        symbol_more = prism.tree_field(more_source)
-        ol_source = outline_source
-        ol_tree = prism.tree_field(outline_source)
-        ol_note = prism.label("")  # when nothing is listed
-        symbol_diagram = prism.Diagram()
-        symbol_list_shown = prism.field(False)
-        # MenuBar fills them, and shows those with something in them.
-        file_menu = prism.menu("&File", [])
-        file_menu_there = prism.field(False)
-        edit_menu = prism.menu("&Edit", [])
-        edit_menu_there = prism.field(False)
-        view_menu = prism.menu("&View", [])
-        view_menu_there = prism.field(False)
-        go_menu = prism.menu("&Go", [])
-        go_menu_there = prism.field(False)
-        build_menu = prism.menu("&Build", [])
-        build_menu_there = prism.field(False)
-        run_menu = prism.menu("&Run", [])
-        run_menu_there = prism.field(False)
-        cells_menu = prism.menu("&Cells", [])
-        cells_menu_there = prism.field(False)
-        notebook_cell_menu = prism.context_menu(notebook_items())
-        debug_menu = prism.menu("&Debug", [])
-        debug_menu_there = prism.field(False)
-        git_menu = prism.menu("G&it", [])
-        git_menu_there = prism.field(False)
-        keys_menu = prism.menu("My Keys", menus.command_items(keys))
-        has_own_keys = prism.field(bool(menus.command_items(keys)))
-        st_popup = prism.popup(modal=True, width=660, near_top=True)  # its tabs stay under the mouse
-        st_title = prism.label("Settings", heading=True)
-        st_language = prism.choice([])
-        st_server = prism.choice([])
-        st_formatter = prism.choice([])
-        st_theme = prism.choice(list(THEMES.values()))
-        st_zoom = prism.choice([f"{zoom}%" for zoom in ZOOMS])
-        st_font = prism.choice([OWN_FONT])
-        st_shell = prism.choice([OWN_SHELL])
-        st_wrap = prism.choice(list(WRAPS.values()))
-        st_tab_size = prism.choice([])
-        st_build_jobs = prism.choice([])
-        st_build_jobs_here = prism.choice([])
-        st_memory_alert_percent = prism.choice([])
-        st_cpu_alert_minutes = prism.choice([])
-        st_keymap = prism.choice(list(KEYMAPS.values()))
-        st_format = prism.checkbox(False, "Format on save, in every language")
-        st_organize_imports = prism.checkbox(False, "Organize imports on save, in every language")
-        st_close_pairs = prism.checkbox(True, "Close brackets and quotes")
-        st_code_hints = prism.checkbox(False, "Show types and names of arguments within the code")
-        st_python_types = prism.checkbox(
-            False, "Report the type errors of every Python project",
-            tooltip="Without this, only those of a project that sets up a type checker (pyright, mypy, ty…); in the others, what is surely wrong",
-        )
-        st_spelling = prism.checkbox(False, "Underline misspelt words", tooltip="Found by typos, which knows the usual mistakes of English. Quick Fix corrects one")
-        st_kept_headers = prism.checkbox(True, "Keep the namespace, the class and the function one reads at the top")
-        st_indent_guides = prism.checkbox(True, "Show the steps of the indentation as thin lines")
-        st_neovim = prism.checkbox(False, "Neovim keys: your own Neovim edits the text", tooltip="With its configuration, in the folders you trust. Needs nvim")
-        st_web_pictures = prism.checkbox(True, "Pictures from the web in Markdown pages", tooltip="Of the folders you trust. On GitHub's pages, those GitHub hosts")
-        st_notify_label = prism.label("When I am in another program, notify me of")
-        st_notify_agents = prism.checkbox(True, "Agents")
-        st_notify_runs = prism.checkbox(True, "Builds, tests and programs")
-        st_notify_github = prism.checkbox(True, "GitHub")
-        st_notify_monitor = prism.checkbox(True, "Programs using too much")
-        st_keys_source = keys_table
-        st_keys = prism.table_field(keys_table)
-        st_note = prism.label("", wrap=True)  # what is wrong
-        st_keys_hint = prism.label(KEYS_HINT, wrap=True)
-        st_page = prism.tabs()
-        st_suggestions = prism.checkbox(False, "Suggest what comes next while I type: greyed at the caret, Tab takes it")
-        st_ai_url = prism.text_field("", placeholder="http://localhost:8080/v1")
-        st_ai_model = prism.text_field("", placeholder="The first it has")
-        st_ai_key_variable = prism.text_field("", placeholder="None", tooltip="The name of an environment variable, not the key itself: the settings are a plain file")
-        st_ai_certificate = prism.text_field("", placeholder="The system's own", tooltip="A file, for a server whose certificate the system does not know")
-        st_ai_said = prism.label("", wrap=True)
-        st_ai_try = prism.button("Save and Try")
-        st_ai_hint = prism.label(
-            "llama.cpp, Ollama, vLLM or another server that speaks as OpenAI's, with a model made for code. The text around the caret is sent there "
-            "and nowhere else; that of keys, of files such as .env and of what git ignores, never. A model of 1 to 7 billion parameters on this machine is quick enough.",
-            wrap=True,
-        )
-        st_close = prism.button("Close")
-        debug_stack_source = stack
-        debug_stack = prism.tree_field(stack)
-        debug_vars_source = variables
-        debug_vars = prism.tree_field(variables)
-        debug_watches_source = watches
-        debug_watches = prism.tree_field(watches)
-        debug_exceptions_source = exceptions
-        debug_exceptions = prism.tree_field(exceptions)
-        has_exception_filters = prism.field(False)
-        watch_input = prism.text_field("", placeholder="Add watch")
-        debug_vars_menu = prism.context_menu([])
-        watches_menu = prism.context_menu([])
-        debug_console_lines = prism.document()
-        debug_console_input = prism.text_field("", placeholder="Evaluate in the selected frame")
-        debug_paused = prism.field(False)
-        debug_running = prism.field(False)
-        debugging = prism.field(False)  # paused or running
-        debug_bar = prism.floating_bar(shown=False)
-        debug_continue = prism.button(icons.debug_continue, primary=False, flat=True)
-        debug_pause = prism.button(icons.debug_pause, primary=False, flat=True)
-        debug_step_over = prism.button(icons.debug_step_over, primary=False, flat=True)
-        debug_step_into = prism.button(icons.debug_step_into, primary=False, flat=True)
-        debug_step_out = prism.button(icons.debug_step_out, primary=False, flat=True)
-        debug_restart = prism.button(icons.debug_restart, primary=False, flat=True)
-        debug_stop = prism.button(icons.debug_stop, primary=False, flat=True)
-        build_lines = prism.document()
-        wraps_lines = prism.document()
-        run_lines = prism.document()
-        meson_targets_menu = prism.context_menu([])
-        meson_where = prism.choice([], placeholder="Build folder", tooltip="The build folder that is built, run and tested")
-        meson_has_folders = prism.field(False)
-        meson_build = prism.button(panel_icons.MESON, primary=False, flat=True, tooltip="Build")
-        meson_more = prism.menu(icons.ellipsis, more_items(build_system(core)), tooltip="More about the build folder")
-        meson_folder = prism.label("", wrap=True)
-        meson_missing = prism.field(False)
-        meson_untrusted = prism.field(False)
-        meson_trust = prism.button("Trust This Folder\u2026")
-        meson_setup = prism.button("Set Up a Build Folder\u2026")
-        meson_tabs = prism.tabs()
-        meson_options_source = options
-        meson_options = prism.table_field(options)
-        meson_option = prism.label("", wrap=True)  # what the selected one is for
-        meson_option_show = prism.field(False)
-        meson_has_changes = prism.field(False)
-        meson_changes = prism.label("")
-        meson_undo = prism.button("Undo", primary=False)
-        meson_apply = prism.button("Apply")
-        meson_libraries_source = libraries
-        meson_libraries = prism.tree_field(libraries)
-        meson_targets_source = targets
-        meson_targets = prism.tree_field(targets)
-        cmake_dependencies_source = dependencies
-        cmake_dependencies = prism.tree_field(dependencies)
-        cmake_dependencies_none = prism.label("")
-        wraps_rows_source = wraps
-        wraps_rows = prism.tree_field(wraps)
-        wraps_none = prism.label("")
-        wraps_status = prism.button("Status")
-        wraps_update = prism.button("Update")
-        wraps_update_all = prism.button("Update all")
-        wraps_restore = prism.button("Restore")
-        wraps_redownload = prism.button("Redownload")
-        wraps_query = prism.text_field("", placeholder="WrapDB name")
-        wraps_add = prism.button("Add\u2026")
-        wraps_confirm = prism.popup(modal=True, width=480)
-        wraps_question = prism.label(REDOWNLOAD_QUESTION, wrap=True)
-        wraps_yes = prism.button("Redownload")
-        wraps_no = prism.button("Cancel", primary=False)
-        mm_back = prism.button("Back", primary=False)
-        mm_up = prism.button("Up", primary=False)
-        mm_can_back = prism.field(False)
-        mm_can_up = prism.field(False)
-        mm_folder = prism.label("")
-        mm_view = prism.choice(VIEWS, default=VIEWS[0])
-        mm_outside = prism.checkbox(True, "With what is outside")
-        mm_note = prism.label("", wrap=True)
-        mm_diagram = prism.Diagram()
-        mm_drawn = prism.field(True)
-        mm_rows = matrix
-        mm_matrix = prism.table_field(matrix)
-        mm_as_matrix = prism.field(False)
-        mm_more_source = folded
-        mm_more = prism.tree_field(folded)
-        mm_listed = prism.field(False)
-        mm_uses_source = module_uses
-        mm_uses = prism.tree_field(module_uses)
-        mm_uses_there = prism.field(False)
-        mm_uses_said = prism.label("", wrap=True)
-        mm_uses_close = prism.button("Close", primary=False)
-        wv_source = signals
-        wv_signals = prism.tree_field(signals)
-        wv_menu = prism.context_menu(["Go to Code"])
-        wv_row_menu = prism.context_menu([])
-        wv_plot = prism.plot_field()
-        wv_run = prism.button("Simulate", primary=False, tooltip="Run the test bench again")
-        wv_open = prism.button("No waves \u25be", primary=False, tooltip="Other waves: the simulations, and the files that were opened")
-        wv_against = prism.button("Compare \u25be", primary=False, tooltip="Other waves below these, as those of the run before: what differs is red")
-        wv_further = prism.button("\u2212", primary=False, tooltip="Zoom out")
-        wv_closer = prism.button("+", primary=False, tooltip="Zoom in")
-        wv_fit = prism.button("Fit", primary=False, tooltip="The whole simulation")
-        wv_before = prism.button("\u25c0", primary=False, tooltip="The selected signal's change before")
-        wv_after = prism.button("\u25b6", primary=False, tooltip="The selected signal's next change")
-        wv_radix = prism.choice(["names", "hex", "dec", "signed", "bin", "oct", "ascii"], default="hex", tooltip="How the selected signal's values are written")
-        wv_note = prism.label("", tooltip=WAVES_HOW)
-        bl_back = prism.button("Back", primary=False)
-        bl_code = prism.button("Code", primary=False, tooltip="The chosen box in the code")
-        bl_waves = prism.button("Waves", primary=False, tooltip="The chosen wire, or port, in the last simulation's waves")
-        bl_again = prism.button("Read Again", primary=False, tooltip="Reads the design again; one in Python is run for it")
-        bl_filter = prism.text_field("", placeholder="Filter", tooltip="Boxes, registers and wires with these letters in their name, and what is beside them")
-        bl_has_system = prism.field(False)
-        bl_system = prism.checkbox(True, "System", tooltip="The processor, its memories and peripherals with their addresses; off: the top module, box by box")
-        bl_path = prism.label("", tooltip="Double-click a module to go in")
-        bl_note = prism.label("")
-        bl_needs_tool = prism.field(False)
-        bl_setup = prism.button("Set Up Tools\u2026", primary=False, tooltip="What is missing, and how to get it")
-        bl_diagram = prism.Diagram()
-        ch_code = prism.button("Code", primary=False, tooltip="The chosen cell in the code")
-        ch_all = prism.button("All Modules", primary=False, tooltip="Every cell in the colour of its module")
-        ch_path = prism.checkbox(True, "Slowest path")
-        ch_title = prism.label("", tooltip=CHIP_HOW)
-        ch_note = prism.label("", wrap=True)
-        ch_has_note = prism.field(False)
-        ch_plot = prism.plot_field()
-        ch_menu = prism.context_menu([])
-        ch_list = prism.tabs()
-        ch_parts_source = parts
-        ch_parts = prism.table_field(parts)
-        ch_steps_source = steps
-        ch_steps = prism.table_field(steps)
-        ch_which = prism.choice([], tooltip="A path of each clock, nearest to its limit first, then those between clocks and to the pins")
-        ch_has_paths = prism.field(False)
-        ch_uses_source = uses
-        ch_uses = prism.table_field(uses)
-        ti_title = prism.label("", tooltip=TIMING_HOW)
-        ti_beside = prism.label("Compared with")
-        ti_before = prism.choice([], tooltip="A time measured before: the last one, or one at another commit")
-        ti_again = prism.button("Time Again", primary=False)
-        ti_said = prism.label("", wrap=True)
-        ti_has_said = prism.field(False)
-        ti_there = prism.field(False)
-        ti_rows_source = times_taken
-        ti_rows = prism.table_field(times_taken)
-        wn_title = prism.label("", tooltip="Click a widget: its code. Wheel: zoom, drag: move, double click: real size")
-        wn_each_save = prism.checkbox(True, "After each save", tooltip="Builds and draws it again when a file of the project is saved")
-        wn_again = prism.button("Redraw", primary=False)
-        wn_size = prism.choice(list(_WINDOW_SIZES), next(iter(_WINDOW_SIZES)), tooltip="As the window would be that large; its program is not changed")
-        wn_theme = prism.choice(list(_WINDOW_THEMES), next(iter(_WINDOW_THEMES)), tooltip="With PRISM's light or dark theme in place of its own")
-        wn_source = window_source
-        wn_tree = prism.tree_field(window_source)
-        wn_parts = prism.checkbox(False, "Widgets", tooltip="The widgets of the window, one inside the other. A double click: its code")
-        wn_said = prism.label("", wrap=True)
-        wn_has_said = prism.field(False)
-        wn_there = prism.field(False)
-        wn_picture = prism.image_view()
-        pf_title = prism.label("", wrap=True, tooltip=PROFILE_HOW)
-        pf_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
-        pf_can_ask = prism.field(False)
-        pf_there = prism.field(False)
-        pf_chosen = prism.label("")
-        pf_open = prism.link("Open its code")
-        pf_has_chosen = prism.field(False)
-        pf_plot = prism.plot_field()
-        pf_has_when, pf_by_time = prism.field(False), prism.field(False)
-        pf_when = prism.link("When each step ran")
-        pf_how_long = prism.link("Where the time went")
-        pf_by = prism.choice(
-            [BY_FUNCTION],
-            default=BY_FUNCTION,
-            tooltip="Each function, each line of the project with what it calls elsewhere, or each thread with how long it waited",
-        )
-        pf_has_lines = prism.field(False)
-        pf_counts = prism.label("", wrap=True, tooltip=PROFILE_COUNTED)
-        pf_has_counts = prism.field(False)
-        pf_rows_source = timed
-        pf_rows = prism.table_field(timed)
-        tr_chart = prism.choice([], placeholder="Chart")
-        tr_back = prism.button("Back", primary=False)
-        tr_title = prism.label("")
-        tr_note = prism.label("", wrap=True)
-        tr_in_detail = prism.field(False)
-        mo_source = used
-        mo_rows = prism.table_field(used)
-        mo_menu = prism.context_menu([])
-        mo_title = prism.label("")
-        mo_one = prism.field(False)
-        mo_all = prism.button("Show all together", primary=False)
-        mo_machine = prism.label("")
-        mo_cpu = prism.plot_field()
-        mo_memory = prism.plot_field()
-        tr_has_plot = prism.field(False)
-        tr_plot = prism.plot_field()
-        tr_rows_source = trends
-        tr_rows = prism.table_field(trends)
-        setup_popup = prism.popup(modal=True, width=620)
-        setup_title = prism.label("New build folder")
-        setup_by_meson = prism.field(True)
-        setup_name = prism.text_field(
-            f"build-{BUILDTYPES[0]}", placeholder="Folder name"
-        )
-        setup_has_sources = prism.field(False)  # several folders of the project can be set up
-        setup_source = prism.choice([], tooltip="The folder to set up: each has a project of its own")
-        setup_buildtype = prism.choice(BUILDTYPES, default=BUILDTYPES[0])
-        setup_has_presets = prism.field(False)
-        setup_by_hand = prism.field(True)  # no preset is chosen
-        setup_preset = prism.choice([], placeholder="No preset", tooltip="What the project prepared: it says the folder and the options")
-        setup_has_native = prism.field(False)
-        setup_has_cross = prism.field(False)
-        setup_has_options = prism.field(False)
-        setup_said = prism.label("")
-        setup_table_source = setup_choices
-        setup_table = prism.table_field(setup_choices)
-        setup_native_title = prism.label("Compilers of this computer (native files)")
-        setup_native = prism.list_field([])
-        setup_add_native = prism.choice([], placeholder="The usual ones")
-        setup_template = prism.button("New from template", primary=False)
-        setup_cross_title = prism.label("Cross files")
-        setup_cross = prism.list_field([])
-        setup_add_cross = prism.choice([], placeholder="This computer")
-        setup_options = prism.text_field(
-            "", placeholder="More options: name=value name=value"
-        )
-        setup_go = prism.button("Set up")
-        setup_cancel = prism.button("Cancel", primary=False)
-        rename_popup = prism.popup(modal=True, width=400)
-        breakpoint_popup = prism.popup(modal=True, width=480)
-        breakpoint_title = prism.label("")
-        breakpoint_text = prism.text_field("", placeholder="Empty clears")
-        value_popup = prism.popup(modal=True, width=480)
-        value_title = prism.label("")
-        value_text = prism.text_field("", placeholder="A new value, as the language of the program writes it")
-        rename_title = prism.label("")
-        rename_name = prism.text_field("", placeholder="New name")
-        quick_open = prism.popup(modal=True, width=640, height=420, near_top=True)  # it stays in place while one types
-        quick_query = prism.text_field("", placeholder="Type to find")
-        quick_hint = prism.label("", wrap=True)
-        quick_results = prism.list_field([])
-        quick_menu = prism.context_menu([])
-        status = prism.label("")
-        server = prism.label("")
-        fl_build = prism.field(False)
-        fl_build_text = prism.label("")
-        fl_build_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
-        fl_build_lacks = prism.field(False)  # a library, and the command that gets it is known
-        fl_build_named = prism.field(False)  # a file names the compiler that is not there
-        fl_build_file = prism.button("", primary=False, tooltip="Where the compiler is said to be")
-        fl_build_c = prism.field(False)  # its C is older than what the compiler takes by default
-        fl_build_allow = prism.button("", primary=False, tooltip="Sets the options of this build folder, and builds again")
-        fl_build_old = prism.field(False)  # it failed in a library that can be updated
-        fl_build_update = prism.button("Update It and Build", primary=False, tooltip="Takes the newest one of WrapDB, configures and builds again")
-        fl_build_get = prism.button("Type It in a Terminal", primary=False, tooltip="You read the command there, and Enter runs it")
-        fl_run = prism.field(False)
-        fl_run_text = prism.label("")
-        fl_run_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
-        fl_run_lacks = prism.field(False)  # what starts it is not there, and the command that gets it is known
-        fl_run_get = prism.button("Type It in a Terminal", primary=False, tooltip="You read the command there, and Enter runs it")
-        fl_run_program = prism.field(False)  # it can be debugged
-        fl_run_debug = prism.button("Debug It", primary=False, tooltip="Runs it again, stops where it fails and shows the variables there")
-        fl_tests = prism.field(False)
-        fl_tests_text = prism.label("")
-        fl_tests_ask = prism.button("Ask an agent\u2026", primary=False, tooltip="Shows what it will be told first")
-        su_popup = prism.popup(modal=True, width=800)
-        su_title = prism.label("What this project and Candide use", heading=True)
-        su_note = prism.label("")
-        su_rows = prism.list_field([])
-        su_refused = prism.field(False)
-        su_offers = prism.button("Offer again what I refused", primary=False, tooltip="The offers above the files refused for this project")
-        su_again = prism.button("Look again", primary=False)
-        su_close = prism.button("Close")
-        of_there = prism.field(False)
-        of_text = prism.label("", wrap=True)
-        of_yes = prism.button("", primary=False)
-        of_no = prism.button("Not for this project", primary=False)
-        bo_title = prism.label("")
-        bo_plugged = prism.label("")
-        bo_note = prism.label("", wrap=True)
-        bo_build = prism.button("Build", primary=False, tooltip="Build for the board")
-        bo_load = prism.button("Load", primary=False, tooltip="Build, and run it on the board")
-        bo_flash = prism.button("Write to Flash\u2026", primary=False, tooltip="Build, and keep it in the board for its next starts")
-        bo_choose = prism.button("Board\u2026", primary=False, tooltip="Say which board the project is for")
-        bo_choice = prism.field(False)  # the user may say it
-        bo_builds = prism.field(False)
-        bo_loads = prism.field(False)
-        bo_flashes = prism.field(False)
-        bo_port = prism.choice([])
-        bo_speed = prism.choice([str(speed) for speed in SPEEDS], default="115200", tooltip="Bauds of the serial port")
-        bo_listen = prism.button("Open", primary=False, tooltip="Show what the board writes on its serial port")
-        bo_lines = prism.document()
-        bo_numbers = prism.field(False)  # the board writes some
-        bo_curves = prism.button("Curves", checked=False, primary=False, tooltip="Draw the numbers the board writes, such as temperature:21.3,humidity:40")
-        bo_drawn = prism.field(False)
-        bo_plot = prism.plot_field()
-        bo_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
-        bo_state = prism.label("", wrap=True)
-        bo_unfinished = prism.label("")
-        bo_ending = prism.button("", primary=False, tooltip="What follows the line that is sent: CR, LF, both or nothing. A click takes the next one")
-        bo_line = prism.text_field("", placeholder="Send a line to the board")
-        me_source = variable_rows
-        me_rows = prism.table_field(variable_rows)
-        me_menu = prism.context_menu([])
-        me_said = prism.label("")
-        pk_source = package_rows
-        pk_rows = prism.table_field(package_rows)
-        pk_menu = prism.context_menu([])
-        pk_environment = prism.label("")
-        pk_change = prism.button("Make it again\u2026", primary=False)
-        pk_choose = prism.button("Choose\u2026", primary=False, tooltip="Use another environment for this project")
-        pk_name = prism.text_field("", placeholder="Add a package: numpy, or numpy>=2")
-        pk_place = prism.choice([THE_PROJECT])
-        pk_places = prism.field(False)
-        pk_add = prism.button("Add")
-        pk_newer = prism.button("Look for newer versions", primary=False)
-        pk_said = prism.label("", wrap=True)
-        pk_idle = prism.field(True)
-        has_unsaved = prism.field(False)
-        unsaved = prism.button("", primary=False, tooltip="Files with edits that are not on the disk yet: click to save them all")
-        nv_there = prism.field(False)
-        nv_mode = prism.label("", tooltip="The mode of Neovim, which has the editors' keys")
-        py_there = prism.field(False)
-        py_state = prism.button("", primary=False, tooltip="The project's Python environment: make it, or make it again")
-        pk_popup = prism.popup(modal=True, width=860, height=480, near_top=True)
-        pk_title = prism.label("", heading=True)
-        pk_close = prism.button("Close", primary=False)
-        pk_go = prism.button("Go There")
-        sn_popup = prism.popup(modal=True, width=640)
-        sn_name = prism.text_field("", placeholder="What you type to have it: main")
-        sn_language = prism.choice([])
-        sn_text = prism.text_area("", rows=8, max_rows=20, mono=True, placeholder="for ${1:x} in ${2:xs}:\n\t$0")
-        sn_note = prism.label("", wrap=True)
-        sn_ready = prism.field(False)
-        sn_cancel = prism.button("Cancel", primary=False)
-        sn_save = prism.button("Save")
-        oc_popup = prism.popup(modal=True, width=640)
-        oc_name = prism.text_field("", placeholder="docs")
-        oc_line = prism.text_field("", placeholder="As in your shell: make html && ls {file}", tooltip="{file}: the shown file; {project}: the project's folder")
-        oc_folder = prism.text_field("", placeholder="The project's")
-        oc_terminal = prism.checkbox(False, "Run it in the Terminal panel, for a program that asks for something")
-        oc_note = prism.label("", wrap=True)
-        oc_ready = prism.field(False)
-        oc_cancel = prism.button("Cancel", primary=False)
-        oc_save = prism.button("Save", primary=False)
-        oc_run = prism.button("Save and Run")
-        ro_popup = prism.popup(modal=True, width=640)
-        ro_program = prism.choice([])
-        ro_arguments = prism.text_field("", placeholder="As in a shell: --fast \"two words\" {file}", tooltip="{file}: the shown file; {project}: the project's folder")
-        ro_variables = prism.text_field("", placeholder="LOG=debug DATA=/tmp/data")
-        ro_folder = prism.text_field("", placeholder="Its own: the project's for a file, the build's for a target")
-        ro_terminal = prism.checkbox(False, "Run it in the Terminal panel, for a program that asks for something")
-        ro_before = prism.choice([])
-        ro_has_before = prism.field(False)
-        ro_note = prism.label("", wrap=True)
-        ro_ready = prism.field(True)
-        ro_cancel = prism.button("Cancel", primary=False)
-        ro_save = prism.button("Save", primary=False)
-        ro_run = prism.button("Save and Run")
-        py_popup = prism.popup(modal=True, width=640)
-        py_title = prism.label("", wrap=True)
-        py_version = prism.text_field("", placeholder="The one the project asks for, or a version: 3.13")
-        py_with = prism.text_field("", placeholder="Nothing more")
-        py_choices = prism.label("", wrap=True)
-        py_itself = prism.checkbox(True, "The project itself, so that your changes count at once")
-        py_commands = prism.text_area("", rows=3, max_rows=8, read_only=True, mono=True)
-        py_no_uv = prism.field(False)
-        py_uv_text = prism.label("With uv it is much faster, and any version of Python can be asked for.", wrap=True)
-        py_get_uv = prism.button("Get uv\u2026", primary=False)
-        py_ready = prism.field(True)
-        py_cancel = prism.button("Cancel", primary=False)
-        py_go = prism.button("Create")
-        log_table = commits
-        log_rows = prism.table_field(commits)
-        log_query = prism.text_field("", placeholder="Search: message, author, branch, hash, or 2025-11")
-        log_note = prism.label("")
-        log_menu = prism.context_menu([])
-        log_text = prism.document()
-        log_files_source = commit_files
-        log_files = prism.tree_field(commit_files)
-        log_title = prism.label("")
-        log_churn = prism.label("", wrap=True)
-        log_one_file = prism.field(False)
-        log_all = prism.button("All commits", primary=False, tooltip="Back to the commits of every branch")
-        log_times = prism.plot_field()
-        log_until = prism.label("")
-        log_jumped = prism.field(False)
-        log_newest = prism.button("Newest", primary=False)
-        log_branch_popup = prism.popup(modal=True, width=400)
-        log_branch_title = prism.label("")
-        log_branch_name = prism.text_field("", placeholder="Name")
-        cm_popup = prism.popup(modal=True, width=560)
-        cm_title = prism.label("")
-        cm_message = prism.text_area("", rows=5, max_rows=16, mono=False, placeholder="Commit message", tooltip="Ctrl+Enter keeps it")
-        cm_note = prism.label("")
-        cm_no = prism.button("Cancel", primary=False)
-        cm_yes = prism.button("Change")
-        git_kind = prism.tabs()
-        git_branch = prism.label("")
-        git_branches = prism.button("", primary=False, tooltip="Switch to another branch, or make one")
-        git_message = prism.text_area("", rows=1, max_rows=10, mono=False, placeholder="Commit message", tooltip="Ctrl+Enter commits")
-        git_commit = prism.button("Commit", primary=False)
-        git_fetch = prism.button(FETCH, primary=False, tooltip="Fetch")
-        git_pull = prism.button(PULL, primary=False, tooltip="Pull")
-        git_push = prism.button(PUSH, primary=False, tooltip="Push")
-        git_more = prism.menu(MORE, [], tooltip="More")
-        pr_popup = prism.popup(modal=True, width=600)
-        pr_target = prism.label("")
-        pr_files = prism.label("")
-        pr_files_show = prism.field(False)
-        pr_base = prism.text_field("", placeholder="Default branch")
-        pr_title = prism.text_field("", placeholder="Title")
-        pr_body = prism.text_area("", rows=6, placeholder="Description")
-        pr_draft = prism.checkbox(False, "Draft")
-        pr_create = prism.button("Create")
-        pr_cancel = prism.button("Cancel", primary=False)
-        gh_kind = prism.tabs()
-        gh_mine = prism.checkbox(False, "Mine", tooltip="Only what you wrote or are assigned to")
-        gh_refresh = prism.button(FETCH, primary=False, tooltip="Read the lists again")
-        gh_new = prism.button("+", primary=False, tooltip="New issue…")
-        gh_new_pull = prism.button("+", primary=False, tooltip="New pull request, from the branch checked out…")
-        gh_menu = prism.context_menu([])
-        gh_note = prism.label("")
-        gh_note_show = prism.field(False)
-        gh_not_ready = prism.field(False)
-        gh_ready = prism.field(True)  # the other way round
-        gh_setup = prism.button("Set up\u2026", primary=False, tooltip="What is missing, and how to get it")
-        gh_rows_source = github
-        gh_rows = prism.tree_field(github)
-        gh_popup = prism.popup(modal=True, width=640)
-        gh_title = prism.text_field("", placeholder="Title")
-        gh_body = prism.text_area("", rows=8, placeholder="Description")
-        gh_create = prism.button("Create")
-        gh_cancel = prism.button("Cancel", primary=False)
-        pv_title = prism.label("")
-        pv_seen = prism.label("")
-        pv_agent = prism.button("Ask an agent", primary=False, tooltip="An agent reads the change and points at what to look at")
-        pv_agent_show = prism.field(False)
-        pv_next = prism.button("Next file", primary=False, tooltip="This one was seen: show the next one")
-        pv_send = prism.button("Submit…")
-        pv_send_show = prism.field(True)
-        pv_note = prism.label("")
-        pv_note_show = prism.field(False)
-        pv_files_source = review_files
-        pv_files = prism.tree_field(review_files)
-        pv_file = prism.label("")
-        pv_open = prism.button("Open file", primary=False, tooltip="The file itself, at this line")
-        pv_open_show = prism.field(False)
-        pv_above = prism.button("↑", primary=False, tooltip="Previous change")
-        pv_below = prism.button("↓", primary=False, tooltip="Next change")
-        pv_diff = prism.document("")
-        pv_is_text = prism.field(True)
-        pv_is_sides = prism.field(False)  # a file that is not text: what it was, beside what it is
-        pv_before = prism.document("")
-        pv_now = prism.document("")
-        pv_place = prism.label("")
-        pv_talk = prism.document("")
-        pv_talk_beside = prism.field(True)
-        pv_talk_below = prism.field(False)
-        pv_may_type = prism.field(False)
-        pv_may_write = prism.field(False)
-        pv_text = prism.text_area("", rows=4, placeholder="A comment or a question")
-        pv_may_delete = prism.field(False)
-        pv_save = prism.button("Add to my review", primary=False, tooltip="Sent with the review, not before")
-        pv_ask = prism.button("Ask the agent", primary=False)
-        pv_may_ask = prism.field(False)
-        pv_resolve = prism.button("Resolve", primary=False, tooltip="This conversation needs nothing more")
-        pv_may_resolve = prism.field(False)
-        pv_delete = prism.button("Delete", primary=False)
-        pv_send_popup = prism.popup(modal=True, width=560)
-        pv_summary = prism.label("")
-        pv_verdict = prism.radio("Comment", list(VERDICTS))
-        pv_body = prism.text_area("", rows=5, placeholder="What you think of it as a whole")
-        pv_send_now = prism.button("Send")
-        pv_send_cancel = prism.button("Cancel", primary=False)
-        ag_session = prism.choice([], placeholder="No session")
-        ag_plus = prism.button("+", primary=False, tooltip="New agent session")
-        ag_header = prism.label(NO_SESSION)
-        ag_auto = prism.checkbox(False, "Auto-approve", tooltip="Say yes to everything this session asks")
-        ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Pull request…", "Continue", "Discard", "Stop", "Close"], tooltip="What to do with this agent")
-        ag_transcript = prism.document("")
-        ag_menu = prism.context_menu([])
-        ag_left_source = agent_leftovers
-        ag_left = prism.tree_field(agent_leftovers)
-        ag_has_left = prism.field(False)
-        ag_busy = prism.field(False)
-        ag_next = prism.label("")  # the message that goes when the turn ends
-        ag_next_show = prism.field(False)
-        ag_next_back = prism.button(icons.discard, primary=False, tooltip="Take it back to the prompt, to change it or not send it")
-        ag_prompt = prism.text_area(
-            "",
-            rows=1,
-            max_rows=10,
-            mono=False,
-            placeholder="Ask the agent: / commands, @ files, # symbols",
-            tooltip="Enter sends, Shift+Enter starts a new line. Paste a picture to show it to the agent.",
-        )
-        ag_cancel = prism.button("Cancel", primary=False)
-        ag_matches = prism.list_field([])
-        ag_matches_show = prism.field(False)
-        ag_model = prism.menu("Model", [], tooltip="The model that answers")
-        ag_model_show = prism.field(False)
-        ag_thought_level = prism.menu("Effort", [], tooltip="How long it thinks")
-        ag_thought_level_show = prism.field(False)
-        ag_mode = prism.menu("Mode", [], tooltip="What it may do without asking")
-        ag_mode_show = prism.field(False)
-        ag_others = prism.menu(AGENTS_MORE, [], tooltip="Its other options")
-        ag_others_show = prism.field(False)
-        ag_usage = prism.label("", wrap=True)
-        ag_usage_show = prism.field(False)
-        ag_ask_has = prism.field(False)
-        ag_ask_text = prism.label("", wrap=True)
-        ag_ask_0 = prism.button("")
-        ag_ask_1 = prism.button("", primary=False)
-        ag_ask_2 = prism.button("", primary=False)
-        ag_ask_3 = prism.button("", primary=False)
-        ag_ask_show_0 = prism.field(False)
-        ag_ask_show_1 = prism.field(False)
-        ag_ask_show_2 = prism.field(False)
-        ag_ask_show_3 = prism.field(False)
-        ag_discard_popup = prism.popup(modal=True, width=480)
-        ag_discard_text = prism.label("", wrap=True)
-        ag_discard_yes = prism.button("Discard")
-        ag_discard_no = prism.button("Cancel", primary=False)
-        ag_popup = prism.popup(modal=True, width=600)
-        rv_active = prism.field(False)
-        rv_title = prism.label("")
-        rv_keep_all = prism.button("Keep all", primary=False)
-        rv_rows_source = review_rows
-        rv_rows = prism.tree_field(review_rows)
-        rv_done = prism.field(False)
-        rv_done_text = prism.label(ALL_REVIEWED)
-        rv_discard = prism.button("Discard", primary=False)
-        ag_past = prism.choice([NEW_SESSION])
-        ag_is_new = prism.field(True)
-        ag_place_show = prism.field(True)
-        ag_new_auto_show = prism.field(True)
-        ag_unasked = prism.field(False)
-        ag_unasked_text = prism.label("Others wrote part of this, and this agent's commands are not asked here.", wrap=True)
-        ag_agent = prism.choice([], placeholder="Agent")
-        ag_place = prism.choice([THIS_FOLDER, OWN_COPY], default=THIS_FOLDER)
-        ag_place_note = prism.label("", wrap=True)
-        ag_project = prism.choice([], tooltip="Another project you trust: the agent gets a worktree there")
-        ag_projects_show = prism.field(False)
-        ag_machine = prism.choice([THIS_COMPUTER], tooltip="Where the agent works: it can be on a clone of this project elsewhere, over ssh")
-        ag_machine_show = prism.field(False)
-        ag_elsewhere = prism.text_field("", placeholder="box:~/prog/project")
-        ag_elsewhere_show = prism.field(False)
-        ag_elsewhere_note = prism.label("", wrap=True)
-        ag_elsewhere_noted = prism.field(False)
-        ag_issue = prism.label("")
-        ag_issue_show = prism.field(False)
-        ag_task = prism.text_area("", rows=6, max_rows=12, mono=False)
-        ag_may_continue = prism.field(True)
-        ag_new_auto = prism.checkbox(False, "Auto-approve")
-        ag_start = prism.button("Start")
-        ag_cancel_new = prism.button("Cancel", primary=False)
-        git_rows_source = changes
-        git_rows = prism.tree_field(changes)
-        git_none = prism.label("")
-        trust_popup = prism.popup(modal=True, width=480)
-        trust_text = prism.label("", wrap=True)
-        trust_yes = prism.button("Trust")
-        trust_no = prism.button("Not now", primary=False)
-        gt_menu = prism.context_menu([])
-        df_menu = prism.context_menu([])
-        bl_there = prism.field(False)
-        bl_line = prism.button("", primary=False, tooltip="Who wrote the caret's line (git blame): opens the commit in the History tab")
-        sa_popup = prism.popup(modal=True, width=420)
-        sa_text = prism.label("Set your changes aside for later: the files go back to the last commit", tooltip="git stash")
-        sa_name = prism.text_field("", placeholder="A name to know them by")
-        sa_new_there = prism.field(False)
-        sa_new = prism.checkbox(True, "The new files too", tooltip="git stash --include-untracked")
-        sa_yes = prism.button("Set aside", tooltip="git stash push")
-        sa_no = prism.button("Cancel", primary=False)
-        og_there = prism.field(False)
-        og_text = prism.label("", wrap=True)
-        og_ready = prism.field(False)
-        og_can_skip = prism.field(False)
-        og_go = prism.button("Continue", tooltip="Once no conflict is left (git --continue)")
-        og_skip = prism.button("Skip", primary=False, tooltip="Go on without this commit (git --skip)")
-        og_abort = prism.button("Abort", primary=False, tooltip="Back to where the branch was (git --abort)")
-        discard_popup = prism.popup(modal=True, width=480)
-        discard_text = prism.label("", wrap=True)
-        discard_yes = prism.button("Discard")
-        discard_no = prism.button("Cancel", primary=False)
-        files_menu = prism.context_menu([])
-        editor_menu = prism.context_menu(editor_items())
-        problems_menu = prism.context_menu(output_items(copy_selection=True, clear=False))
-        console_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
-        build_output_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
-        run_output_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
-        debug_console_menu = prism.context_menu(output_items(copy_selection=True, clear=True))
-        file_name_popup = prism.popup(modal=True, width=400)
-        file_name_title = prism.label("")
-        file_name = prism.text_field("", placeholder="Name")
-        delete_confirm = prism.popup(modal=True, width=480)
-        delete_text = prism.label("", wrap=True)
-        delete_yes = prism.button("Delete")
-        delete_no = prism.button("Cancel", primary=False)
-        pc_popup = prism.popup(modal=True, width=560)
-        pc_title = prism.label("")
-        pc_text = prism.label("", wrap=True)
-        pc_yes = prism.button("Apply")
-        pc_no = prism.button("Cancel", primary=False)
-        qt_popup = prism.popup(modal=True, width=480)
-        qt_text = prism.label("", wrap=True)
-        qt_can_save = prism.field(False)
-        qt_save = prism.button("Save all and quit")
-        qt_quit = prism.button("Quit anyway", primary=False)
-        qt_can_stop = prism.field(False)
-        qt_stop = prism.button("Stop the project", primary=False)
-        qt_cancel = prism.button("Cancel", primary=False)
-        ct_popup = prism.popup(modal=True, width=480)
-        ct_text = prism.label("", wrap=True)
-        ct_save = prism.button("Save and close")
-        ct_discard = prism.button("Close without saving", primary=False)
-        ct_cancel = prism.button("Cancel", primary=False)
-        tm_tabs = prism.list_field([])
-        tm_current = prism.tabs()
-        tm_new = prism.button("+", primary=False, tooltip="Open another shell in the project's folder")
-        tm_more = prism.menu(MORE, [RENAME, RESTART], tooltip="More")
-        tm_name_popup = prism.popup(modal=True, width=400)
-        tm_name_title = prism.label("Name of this terminal")
-        tm_name = prism.text_field("", placeholder="Name")
-        tm_confirm = prism.popup(modal=True, width=480)
-        tm_confirm_text = prism.label("", wrap=True)
-        tm_yes = prism.button("Yes")
-        tm_no = prism.button("Cancel", primary=False)
-        hd_source = herdr_tree
-        hd_rows = prism.tree_field(herdr_tree)
-        hd_menu = prism.context_menu([])
-        hd_plus = prism.button("+", primary=False, tooltip="Start an agent or a shell that goes on when Candide closes")
-        hd_more = prism.menu(MORE, HERDR_MORE, tooltip="More")
-        hd_message = prism.label("", wrap=True)
-        hd_has_message = prism.field(True)
-        hd_popup = prism.popup(modal=True, width=480)
-        hd_machine = prism.choice([])
-        hd_folder = prism.text_field("", placeholder="Folder there; empty for the home folder")
-        hd_what = prism.choice([])
-        hd_task = prism.text_area("", rows=5, placeholder="What it has to do")
-        hd_start = prism.button("Start")
-        hd_cancel = prism.button("Cancel", primary=False)
-        hd_target_popup = prism.popup(modal=True, width=400)
-        hd_target_title = prism.label("A machine to add, as for ssh")
-        hd_target = prism.text_field("", placeholder="user@host, or a Host of your ssh config")
-        tests_source = test_tree
-        tests_rows = prism.tree_field(test_tree)
-        tests_menu = prism.context_menu([])
-        tests_run = prism.button("Run all", tooltip="Run every test of the project")
-        tests_run_failed = prism.button("Run failed", primary=False)
-        tests_find = prism.button("Find", primary=False, tooltip="Look for new tests, without running any")
-        tests_stop = prism.button("Stop", primary=False)
-        tests_coverage = prism.checkbox(
-            False, "Coverage", tooltip="Also show in the editors which lines the tests ran"
-        )
-        tests_failed_only = prism.checkbox(False, "Failed only")
-        tests_on_save = prism.checkbox(False, "Run on save", tooltip="Each time you save a file, run again what ran last")
-        tests_summary = prism.label("")
-        tests_idle = prism.field(True)
-        tests_by_pytest = prism.field(True)  # else Meson runs them
-        tests_counted = prism.field(True)  # the lines they run can be, when asked: Meson and CMake have a build option
-        tests_busy = prism.field(False)
-        se_source = hits_tree
-        se_rows = prism.tree_field(hits_tree)
-        se_menu = prism.context_menu([])
-        se_query = prism.text_field("", placeholder="Search in the project's files")
-        se_case = prism.button("Aa", checked=False, primary=False, tooltip="Match case")
-        se_words = prism.button("ab", checked=False, primary=False, tooltip="Whole words")
-        se_regex = prism.button(".*", checked=False, primary=False, tooltip="Regular expression")
-        se_where = prism.text_field(
-            "", placeholder="In: src, *.py, !tests",
-            tooltip="Folders, names or patterns. Files git ignores are searched when a path asks for them: ./build",
-        )
-        se_summary = prism.label("")
-        se_hint = prism.field(hints.SEARCH)
-        se_replacing = prism.button("Replace", checked=False, primary=False, tooltip="Show or hide the replacement")
-        se_replace_row = prism.field(False)
-        se_replace_with = prism.text_field("", placeholder="Replace with ($1: the first group of a regular expression)")
-        se_replace = prism.button("Replace all\u2026", primary=False)
-        se_undo = prism.button("Undo", primary=False, tooltip="Take the last replacement back, in every file")
-        se_can_undo = prism.field(False)
-        se_replace_popup = prism.popup(modal=True, width=480)
-        se_replace_text = prism.label("", wrap=True)
-        se_replace_yes = prism.button("Replace")
-        se_replace_no = prism.button("Cancel", primary=False)
-        problems_source = problem_tree
-        problems = prism.tree_field(problem_tree)
-        problem_count = prism.label("")
-        caret_place = prism.label("")
-        console_lines = prism.document()
-        console_input = prism.text_field("", placeholder="A line of Python")
-        tree_events = prism.channel(0)
-        status_events = prism.channel("")
-        calls = prism.channel(0)
-
-    window = Window(core, source, initial)
+    window = with_fields(_Window, core, source, keys)(core, source, initial)
     window._post(core.settled.set)  # runs once the window does
     return window

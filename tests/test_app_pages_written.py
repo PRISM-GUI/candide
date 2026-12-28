@@ -56,7 +56,7 @@ def test_a_picture_has_no_place_in_a_program(window, tmp_path):
 
 def test_format_document_aligns_the_tables(window):
     document = _shown(window, "doc/guide.md", 0, 5)
-    window._post(lambda: window._replace_text("doc/guide.md", "a|b\n-|-\nlong|1\n\nc|d\n-|-\nlong|1\n"))
+    window._post(lambda: window._changing.replace_text("doc/guide.md", "a|b\n-|-\nlong|1\n\nc|d\n-|-\nlong|1\n"))
     window._post(lambda: (document.set_caret(0, 0), document.set_caret(2, 1, extend=True), window._edit_chosen("Format Selection")))
     first = "| a    | b   |\n| ---- | --- |\n| long | 1   |\n"
     window.app.wait_until(lambda: document.text == first + "\nc|d\n-|-\nlong|1\n", 20)

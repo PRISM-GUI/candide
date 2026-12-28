@@ -27,7 +27,7 @@ class ExtractSide:
         document = self.w._documents.get(path)
         if document is None:
             self.w.status.value = "Open a file first"
-        elif self.w._refuse_library("edited here"):
+        elif self.w._library_files.refuse_library("edited here"):
             return
         elif document.language != "python":
             self._ask_server(label)
@@ -62,7 +62,7 @@ class ExtractSide:
         document = self.w._documents[path]
         new = made.applied(document.text)
         Source(new)  # refused, rather than a file that Python cannot read
-        self.w._replace_text(path, new)
+        self.w._changing.replace_text(path, new)
         size = len(made.name.encode())
         select(document, [((line, byte), (line, byte + size)) for line, byte in made.places])
         document.focus()
@@ -82,9 +82,9 @@ class ExtractSide:
             self.w.status.value = f"{label} failed: {error}"
             return
         if len(actions) == 1:
-            self.w._apply_fix(path, actions[0])
+            self.w._changing.apply_fix(path, actions[0])
         elif actions:
-            self.w._quick.choose([(action.title, functools.partial(self.w._apply_fix, path, action)) for action in actions], f"{label}: which?")
+            self.w._quick.choose([(action.title, functools.partial(self.w._changing.apply_fix, path, action)) for action in actions], f"{label}: which?")
         else:
             self.w.status.value = f"{label}: nothing for this selection, or this language's server does not do it"
 

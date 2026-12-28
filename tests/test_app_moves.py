@@ -203,7 +203,7 @@ def test_a_link_out_of_the_project_is_not_written_through(project, tmp_path):
             assert window.status.value == "Renamed to b.hpp"
             for path in ("link.cpp", "../outside.cpp", str(outside)):  # whatever a language server names
                 assert not window._moves._edit(path, path, [_edit(path, 0, 0, 1, "X")], {})
-            window._post(lambda: left.extend(window._apply_everywhere([_edit("link.cpp", 0, 0, 1, "X")])))
+            window._post(lambda: left.extend(window._changing.apply_everywhere([_edit("link.cpp", 0, 0, 1, "X")])))
             app.wait_until(lambda: left == ["link.cpp"], 5)  # a renamed symbol, a quick fix
     finally:
         window.close()

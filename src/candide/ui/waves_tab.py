@@ -440,7 +440,7 @@ class WavesSide:
 
     def _go_to(self, place) -> None:
         at = Position(place.line, 0)
-        self.w._jump_to(self.w._here(), Location(place.path, Range(at, at)), "")
+        self.w._going.jump_to(self.w._here(), Location(place.path, Range(at, at)), "")
 
     # Beside other waves
 

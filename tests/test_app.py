@@ -22,7 +22,8 @@ from candide.core.output import OutputEvent
 
 prism = pytest.importorskip("prism")
 
-from candide.app import _LAYOUT_VERSION, build_window
+from candide.app import build_window
+from candide.ui.kept_layout import LAYOUT_VERSION
 from candide.core import server_choice, tools
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
@@ -249,7 +250,7 @@ def test_a_broken_place_entry_is_dropped(tmp_path):
     (tmp_path / ".candide" / "layout.kept").write_text(
         json.dumps(
             {
-                "version": _LAYOUT_VERSION,
+                "version": LAYOUT_VERSION,
                 "layout": layout,
                 "floating": ["problems"],
                 "places": [good, {"name": "log", "x": "left"}, "junk", {"x": 1}],
@@ -440,7 +441,7 @@ def test_reset_layout_folds_every_tool_panel_and_keeps_the_open_files(tmp_path):
             window.layout.auto_hidden = []
             window.layout.value = prism.dock_split(prism.dock_group("files", "run"), prism.dock_group("a.py"))
             app.wait_until(lambda: window.layout.value["parts"], 5)
-            window._post(window._reset_layout)
+            window._post(window._kept_layout.reset_layout)
             app.wait_until(lambda: window.layout.value["panels"] == ["a.py"], 5)
             tools = {name for name, _title, _build in window.core.panels.entries()}
             assert {entry["name"] for entry in window.layout.auto_hidden} == tools
@@ -545,7 +546,7 @@ def test_a_broken_closed_floating_or_auto_open_entry_is_ignored(tmp_path):
     (tmp_path / ".candide" / "layout.kept").write_text(
         json.dumps(
             {
-                "version": _LAYOUT_VERSION,
+                "version": LAYOUT_VERSION,
                 "layout": layout,
                 "closed": "console",
                 "floating": [3, None],
@@ -589,7 +590,7 @@ def test_a_broken_auto_hidden_entry_is_dropped(tmp_path):
     (tmp_path / ".candide" / "layout.kept").write_text(
         json.dumps(
             {
-                "version": _LAYOUT_VERSION,
+                "version": LAYOUT_VERSION,
                 "layout": layout,
                 "auto_hidden": [
                     {"name": "files", "side": "middle"},
@@ -608,7 +609,7 @@ def test_a_broken_auto_hidden_entry_is_dropped(tmp_path):
 
 
 def test_an_auto_hidden_entry_keeps_the_panel_it_docks_back_beside():
-    from candide.app import _valid_auto_hidden
+    from candide.ui.kept_layout import _valid_auto_hidden
 
     kept = _valid_auto_hidden([{"name": "files", "side": "left", "beside": "start"}])
     assert kept[0]["beside"] == "start"
@@ -634,7 +635,7 @@ def test_a_saved_layout_of_this_version_is_restored(tmp_path):
         "parts": [],
     }
     (candide_dir / "layout.kept").write_text(
-        json.dumps({"version": _LAYOUT_VERSION, "layout": saved}), encoding="utf-8"
+        json.dumps({"version": LAYOUT_VERSION, "layout": saved}), encoding="utf-8"
     )
     core = open_workspace(tmp_path)
     window = build_window(core)
@@ -725,16 +726,16 @@ def test_problems_refresh_happens_on_the_logic_thread(tmp_path):
     core = open_workspace(tmp_path)
     window = build_window(core)
     threads = []
-    refresh = window._show_problems
+    refresh = window._marks.show_problems
 
     def spy():
         threads.append(prism.is_logic_thread())
         refresh()
 
-    window._show_problems = spy
+    window._marks.show_problems = spy
     try:
         with prism.headless(window, timeout=10) as app:
-            thread = threading.Thread(target=window._facts_changed, args=("a.py",))
+            thread = threading.Thread(target=window._marks.facts_changed, args=("a.py",))
             thread.start()
             thread.join()
             app.wait_until(lambda: threads, 5)
@@ -1001,7 +1002,7 @@ def test_a_failing_layout_save_does_not_skip_close(tmp_path):
         raise OSError("disk full")
 
     core.close = record
-    window._save_layout = explode
+    window._kept_layout.save_layout = explode
     window.close()
 
     assert closed == [True] and window._folded._stopped.is_set()  # its thread holds the window
@@ -1061,7 +1062,7 @@ def test_a_layout_naming_none_of_the_panels_is_kept_and_the_dock_fits_it(tmp_pat
         "parts": [],
     }
     (candide_dir / "layout.kept").write_text(
-        json.dumps({"version": _LAYOUT_VERSION, "layout": layout}), encoding="utf-8"
+        json.dumps({"version": LAYOUT_VERSION, "layout": layout}), encoding="utf-8"
     )
     window = build_window(open_workspace(tmp_path))
     try:
@@ -1638,9 +1639,9 @@ def test_a_definition_outside_the_workspace_opens_read_only_and_back_returns(tmp
             app.wait_until(lambda: window.current_path == str(header), 5)
             assert window._documents[str(header)].selection == ((1, 4), (1, 10))
             assert window._tab_title(str(header)) == "lib.py (read-only)"
-            window._post(window._go_back)
+            window._post(window._going.go_back)
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window._post(window._go_forward)
+            window._post(window._going.go_forward)
             app.wait_until(lambda: window.current_path == str(header), 5)
     finally:
         window.close()
@@ -2340,7 +2341,7 @@ def test_ctrl_click_follows_the_symbol_like_f12(tmp_path, monkeypatch):
         with prism.headless(window, timeout=10) as app:
             window.open_file("a.py")
             app.wait_until(lambda: window.current_path == "a.py", 5)
-            window._post(lambda: window._followed("a.py", (1, 0)))
+            window._post(lambda: window._going.followed("a.py", (1, 0)))
             app.wait_until(lambda: window.current_path == "b.py", 5)
     finally:
         window.close()
@@ -2505,7 +2506,7 @@ def test_f2_renames_in_the_open_file_and_on_disk(tmp_path, monkeypatch):
             app.press_keys(["F2"])
             app.wait_until(lambda: window.rename_popup.open, 5)
             assert window.rename_name.value == "f"
-            window._post(lambda: window._rename("g"))
+            window._post(lambda: window._renaming.rename("g"))
             app.wait_until(
                 lambda: window._documents["a.py"].text == "def g(): pass\ng()\n", 5
             )
@@ -2528,7 +2529,7 @@ def test_a_rename_reaches_a_file_only_a_plugin_holds(tmp_path, monkeypatch):
         with prism.headless(window, timeout=10):
             window.core.documents.open("a.py", lease=True)
             assert "a.py" not in window._documents
-            window._apply_edits("a.py", [TextEdit("a.py", _span("a.py", 0, 4, 5).range, "g")])
+            window._changing.apply_edits("a.py", [TextEdit("a.py", _span("a.py", 0, 4, 5).range, "g")])
             assert (tmp_path / "a.py").read_text().startswith("def g()")
     finally:
         window.close()
@@ -2548,7 +2549,7 @@ def test_mixed_edits_to_an_open_file_undo_as_one_step(tmp_path, monkeypatch):
                 TextEdit("a.py", _span("a.py", 0, 0, 3).range, "async def"),
                 TextEdit("a.py", _span("a.py", 0, 9, 13).range, "return 1"),
             ]
-            window._post(lambda: window._apply_edits("a.py", edits))
+            window._post(lambda: window._changing.apply_edits("a.py", edits))
             app.wait_until(
                 lambda: (
                     window._documents["a.py"].text == "async def f(): return 1\nf()\n"
@@ -2576,7 +2577,7 @@ def test_a_refused_rename_says_why_and_changes_nothing(tmp_path, monkeypatch):
             app.wait_until(lambda: window._documents["a.py"].caret == (0, 4), 5)
             app.press_keys(["F2"])
             app.wait_until(lambda: window.rename_popup.open, 5)
-            window._post(lambda: window._rename("g"))
+            window._post(lambda: window._renaming.rename("g"))
             app.wait_until(lambda: "cannot rename a builtin" in window.status.value, 5)
             assert window._documents["a.py"].text == "def f(): pass\nf()\n"
     finally:
@@ -2981,13 +2982,13 @@ def test_a_fix_the_server_does_itself_is_asked_for_the_selection_and_applied(tmp
             window._documents["a.py"].set_caret(0, 4)
             window._documents["a.py"].set_caret(0, 5, extend=True)
             app.wait_until(lambda: window._documents["a.py"].selection == ((0, 4), (0, 5)), 5)
-            window._post(window._quick_fix)
+            window._post(window._changing.quick_fix)
             app.wait_until(lambda: window.quick_results.to_list() == ["Extract", "Refused"], 5)
             asked = server.action_asks[0].range
             assert (asked.start.character, asked.end.character) == (4, 5)
             window._post(lambda: window._quick.open_row(0))
             app.wait_until(lambda: window._documents["a.py"].text == "def f(): pass\nh()\n", 5)
-            window._post(window._quick_fix)
+            window._post(window._changing.quick_fix)
             app.wait_until(lambda: window.quick_open.open, 5)
             window._post(lambda: window._quick.open_row(1))
             app.wait_until(lambda: window.status.value == "Refused: not here", 5)
@@ -3469,7 +3470,7 @@ def test_the_problems_menu_copies_the_selected_problem(tmp_path, monkeypatch):
     from candide.core.location import Location, Position, Range
 
     copied = []
-    monkeypatch.setattr("candide.app.copy_text", lambda text: copied.append(text) or True)
+    monkeypatch.setattr("candide.ui.marks_side.copy_text", lambda text: copied.append(text) or True)
     window = build_window(open_workspace(tmp_path))
     facts = [
         Fact("diagnostic", Location("a.py", Range(Position(n, 0), Position(n, 0))), "test", None, f"m{n}") for n in (0, 1)
@@ -3482,8 +3483,8 @@ def test_the_problems_menu_copies_the_selected_problem(tmp_path, monkeypatch):
             row = source.child_at(source.root_at(0), 1)
             window._post(lambda: window.problems.reveal(row))
             app.wait_until(lambda: window.problems.selected == row, 5)
-            window._problems_menu_choice("Copy")
-            window._problems_menu_choice("Copy all")
+            window._marks.problems_menu_choice("Copy")
+            window._marks.problems_menu_choice("Copy all")
         assert copied == ["a.py:2:1: note: m1", "a.py:1:1: note: m0\na.py:2:1: note: m1"]
     finally:
         window.close()
@@ -3493,8 +3494,8 @@ def test_the_editor_menu_runs_the_command_of_its_item(tmp_path, monkeypatch):
     window = build_window(open_workspace(tmp_path))
     seen = []
     try:
-        monkeypatch.setattr(window, "_format_document", lambda: seen.append("format"))
-        monkeypatch.setattr(window, "_find_references", lambda: seen.append("refs"))
+        monkeypatch.setattr(window._changing, "format_document", lambda: seen.append("format"))
+        monkeypatch.setattr(window._going, "find_references", lambda: seen.append("refs"))
         window._editor_menu_choice("Format Document")
         window._editor_menu_choice("Find References")
         assert seen == ["format", "refs"]
@@ -3634,7 +3635,7 @@ def test_kde_definitions_download_in_the_background_and_color_open_editors(tmp_p
 
 
 def test_files_written_as_others_have_their_colors(tmp_path, monkeypatch):
-    from candide.app import highlight_of
+    from candide.ui.file_looks import highlight_of
 
     core = open_workspace(tmp_path)
     monkeypatch.setattr(prism, "has_syntax", True)
@@ -3751,7 +3752,7 @@ def test_a_download_of_the_definitions_that_runs_already_answers_the_one_asked_f
 
 
 def test_highlight_of_asks_prism_for_a_kde_name_when_no_plugin_has_one(tmp_path, monkeypatch):
-    from candide.app import highlight_of
+    from candide.ui.file_looks import highlight_of
 
     monkeypatch.setattr(prism, "has_syntax", True)
     monkeypatch.setattr(prism, "syntax_for", lambda name: "Toy" if name == "a.toy" else None)
@@ -4480,8 +4481,8 @@ def test_the_facts_of_thousands_of_files_do_not_hold_the_window(tmp_path):
     place = Range(Position(0, 0), Position(0, 1))
     try:
         with prism.headless(window, timeout=60):
-            applied, real = [], window._apply_facts_changes
-            window._apply_facts_changes = lambda: applied.append(1) or real()
+            applied, real = [], window._marks.apply_facts_changes
+            window._marks.apply_facts_changes = lambda: applied.append(1) or real()
             core.facts.replace_files("imports", {name: [Fact("uses", Location(name, place), "imports", None)] for name in names})
             assert applied == [] and not window._facts_waiting
             core.facts.replace_files("build", {name: [Fact("diagnostic", Location(name, place), "build", 1, "w")] for name in names})
@@ -4493,14 +4494,14 @@ def test_the_facts_of_thousands_of_files_do_not_hold_the_window(tmp_path):
 def test_a_failure_while_showing_facts_does_not_stop_the_rest(tmp_path, monkeypatch):
     window = build_window(open_workspace(tmp_path))
     try:
-        monkeypatch.setattr("candide.app._FACTS_AT_ONCE", 1)
+        monkeypatch.setattr("candide.ui.marks_side._FACTS_AT_ONCE", 1)
         posted = []
         monkeypatch.setattr(window, "_post", lambda call, **_: posted.append(call) or True)
-        window._facts_changed("a.py")
-        window._facts_changed("b.py")
-        monkeypatch.setattr(window, "_show_problems", lambda: 1 / 0)
+        window._marks.facts_changed("a.py")
+        window._marks.facts_changed("b.py")
+        monkeypatch.setattr(window._marks, "show_problems", lambda: 1 / 0)
         with pytest.raises(ZeroDivisionError):
-            window._apply_facts_changes()
+            window._marks.apply_facts_changes()
         assert len(posted) == 2 and list(window._facts_waiting) == ["b.py"]
     finally:
         window.close()

@@ -48,7 +48,7 @@ class ProjectChanges:
     def make(self, title: str, changes: list[Change], then: Callable[[], None] = lambda: None) -> None:
         """Edits of text are made at once, and are the editor's to undo. `then` follows."""
         if not touches_files(changes):
-            self.w._apply_everywhere(changes)
+            self.w._changing.apply_everywhere(changes)
             self.w.status.value = title
             then()
         elif said := self._refusal(changes):
@@ -113,7 +113,7 @@ class ProjectChanges:
             document = self.w._documents.get(path)
             self._file(path)
             before = self._content(path)
-            self.w._apply_edits(path, some)
+            self.w._changing.apply_edits(path, some)
             after = self._content(path)
             if document is None:
                 self._made.append((path, functools.partial(self._put_back, path, before, after)))

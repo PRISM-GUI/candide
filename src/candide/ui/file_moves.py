@@ -164,7 +164,7 @@ class FileMoves:
         document = self.w._documents.get(path)
         if document is not None and before in asked_on and document.text != asked_on[before]:
             return False  # typed in meanwhile: the places are not the same any more
-        return not is_outside(path) and self.w._could_apply(path, edits)
+        return not is_outside(path) and self.w._changing.could_apply(path, edits)
 
     def follow(self, old: str, new: str) -> None:
         """Logic thread, once `old` is `new` on disk."""

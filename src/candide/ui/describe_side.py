@@ -20,7 +20,7 @@ class DescribeSide:
         document = self.w._documents.get(self.w._path)
         if document is None:
             self.w.status.value = "Open a file first"
-        elif not self.w._refuse_library("edited here"):
+        elif not self.w._library_files.refuse_library("edited here"):
             try:
                 blank = self._blank(self.w._path, document)
             except CannotChange as why:

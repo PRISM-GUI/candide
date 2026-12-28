@@ -70,7 +70,7 @@ def _choose(app, window, *files):
     for path in files:
         window.open_file(path)
         app.wait_until(lambda: window.current_path == path, 5)
-    window._post(window._quick_fix)
+    window._post(window._changing.quick_fix)
     app.wait_until(lambda: window.quick_open.open, 5)
     window._post(lambda: window._quick.open_row(0))
 
@@ -185,9 +185,9 @@ def test_renaming_a_symbol_can_rename_a_file(opened, tmp_path):
         app.wait_until(lambda: window.current_path == "a.py", 5)
         window._documents["a.py"].set_caret(0, 7)
         app.wait_until(lambda: window._documents["a.py"].caret == (0, 7), 5)
-        window._post(window._show_rename)
+        window._post(window._renaming.show_rename)
         app.wait_until(lambda: window.rename_popup.open, 5)
-        window._post(lambda: window._rename("c"))
+        window._post(lambda: window._renaming.rename("c"))
         app.wait_until(lambda: window.pc_popup.open, 5)
         assert window.pc_title.value == "Rename b to c"
         _press(app, window, window.pc_yes)

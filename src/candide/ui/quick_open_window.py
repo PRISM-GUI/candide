@@ -220,5 +220,5 @@ class QuickOpenSide:
         here = self.w._here()
         self._show_rows(
             [symbol_label(symbol, place) for symbol in symbols],
-            [functools.partial(self.w._jump_to, here, symbol.location, "") for symbol in symbols],
+            [functools.partial(self.w._going.jump_to, here, symbol.location, "") for symbol in symbols],
         )

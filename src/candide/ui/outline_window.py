@@ -186,4 +186,4 @@ class OutlineSide:
     def _go(self, node: int) -> None:
         entry = self.w.ol_source.entry(node)
         if entry is not None:
-            self.w._jump_to(self.w._here(), entry.symbol.location, "")
+            self.w._going.jump_to(self.w._here(), entry.symbol.location, "")

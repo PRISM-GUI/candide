@@ -64,7 +64,7 @@ class TidyFixesSide:
         """Their changes on the texts as they are now, a file's at once; then the problems they came from go."""
         core = self.w.core
         fixed = tidy_fixes.made([fix for _fact, fix in pairs], functools.partial(text_now, core))
-        unwritten = self.w._apply_everywhere([_whole(path, text_now(core, path), text) for path, text in fixed.texts.items()])
+        unwritten = self.w._changing.apply_everywhere([_whole(path, text_now(core, path), text) for path, text in fixed.texts.items()])
         self.w.status.value = told(core, pairs, fixed, unwritten)
 
 

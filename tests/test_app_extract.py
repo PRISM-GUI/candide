@@ -76,7 +76,7 @@ def test_another_language_asks_its_server(shown):
         window.open_file("a.cpp")
         app.wait_until(lambda: window.current_path == "a.cpp", 5)
         made = []
-        window._apply_fix = lambda path, action: made.append((path, action.title))
+        window._changing.apply_fix = lambda path, action: made.append((path, action.title))
         window._extract._answered("Extract Variable", "a.cpp", server.code_actions_async(None))
         assert made == [("a.cpp", "Extract subexpression to variable")]
 

@@ -258,7 +258,7 @@ class DebugSide:
         if self.w._path is None:
             self.w.status.value = "Open a file first"
             return
-        if self.w._refuse_library("debugged"):
+        if self.w._library_files.refuse_library("debugged"):
             return
         self.debug_program(self.w._path, None)
 

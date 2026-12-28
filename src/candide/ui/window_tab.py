@@ -179,7 +179,7 @@ class WindowSide:
             self.w.status.value = f"{name} is not in the files of this project"
             return
         at = Position(place.line, place.column)
-        self.w._jump_to(self.w._here(), Location(place.path, Range(at, at)), "")
+        self.w._going.jump_to(self.w._here(), Location(place.path, Range(at, at)), "")
 
 
 def _short(name: str) -> str:

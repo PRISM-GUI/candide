@@ -60,7 +60,7 @@ def _problem(path, line, severity="error"):
 
 def test_f4_goes_from_an_error_to_the_next_across_files(window):
     with prism.headless(window, timeout=20) as app:
-        _on_logic_thread(window, app, lambda: window._step_problem(True))
+        _on_logic_thread(window, app, lambda: window._marks.step_problem(True))
         assert window.status.value == "No problem to go to"
         window.core.facts.replace("me", "a.txt", [_problem("a.txt", 0, "warning"), _problem("a.txt", 2)])
         window.core.facts.replace("me", "b.txt", [_problem("b.txt", 1)])

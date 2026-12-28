@@ -544,7 +544,7 @@ def test_a_problem_of_the_code_is_said_in_its_cell(tmp_path):
         assert "no such name" in said[0][0] and said[0][1] == []
         problems = shown.window.problems_source
         shown.until(lambda: problems.text() == "a.ipynb, cell 2, 2:1: error: no such name")
-        shown.window._post(lambda: shown.window._open_problem(problems.all()[0]))
+        shown.window._post(lambda: shown.window._marks.open_problem(problems.all()[0]))
         shown.until(lambda: shown.tab.chosen is shown.cells[1] and first.code.caret == (1, 0))
         facts.replace("pyright", name, [])
         shown.until(lambda: not first.problems and not problems.all())
@@ -571,11 +571,11 @@ def test_f4_goes_from_a_problem_of_a_cell_to_the_next_and_to_files(tmp_path):
             shown.until(lambda: window._path != "z.txt" and shown.tab.chosen is shown.cells[at] and shown.tab.view.code.caret == caret)
 
         for at, caret in ((0, (1, 0)), (0, (1, 4)), (2, (0, 2))):
-            window._post(lambda: window._step_problem(True))
+            window._post(lambda: window._marks.step_problem(True))
             in_cell(at, caret)
-        window._post(lambda: window._step_problem(True))
+        window._post(lambda: window._marks.step_problem(True))
         shown.until(lambda: window._path == "z.txt" and window._documents["z.txt"].caret == (1, 1))
-        window._post(lambda: window._step_problem(False))
+        window._post(lambda: window._marks.step_problem(False))
         in_cell(2, (0, 2))
 
 
@@ -607,9 +607,9 @@ def test_f12_goes_to_the_cell_or_the_file_that_defines_a_name(tmp_path, monkeypa
         assert shown.press("F12", 2)
         shown.until(lambda: shown.tab.chosen is shown.cells[1] and shown.docs(1)[0].caret[0] == 1)
         assert asked[0].path == "a.ipynb.cells.py" and asked[0].range.start.line == 2
-        shown.window._post(shown.window._go_back)
+        shown.window._post(shown.window._going.go_back)
         shown.until(lambda: shown.tab.chosen is shown.cells[2])
-        shown.window._post(shown.window._go_forward)
+        shown.window._post(shown.window._going.go_forward)
         shown.until(lambda: shown.tab.chosen is shown.cells[1])
 
 
@@ -627,7 +627,7 @@ def test_a_name_is_renamed_in_every_cell_and_in_the_files_at_once(tmp_path, monk
         shown.app.press_keys(["F2"])
         shown.until(lambda: shown.window.rename_popup.open)
         assert shown.window.rename_name.value == "rate"
-        shown.window._post(lambda: shown.window._rename("speed"))
+        shown.window._post(lambda: shown.window._renaming.rename("speed"))
         shown.until(lambda: nb.source_of(shown.cells[2]) == "%time rate\nspeed + speed")
         assert [nb.source_of(cell) for cell in shown.cells[:2]] == ["é = 1; speed = 2", "rate"]
         assert (asked[0][0].path, asked[0][0].range.start.character, asked[0][1]) == ("a.ipynb.cells.py", 8, "speed")
@@ -645,13 +645,13 @@ def test_the_uses_of_a_name_are_listed_by_cell_and_a_choice_goes_there(tmp_path,
         answer.set_result([Location(path, Range(Position(line, at), Position(line, at + 4))) for path, line, at in places])
         monkeypatch.setattr(window.core.code_model, "references_async", lambda at: asked.append(at) or answer)
         shown.until(lambda: window._notebooks.place_in_code() is not None)
-        window._post(window._find_references)
+        window._post(window._going.find_references)
         shown.until(lambda: window.quick_open.open)
         assert window._quick._labels == ["used.py:1  rate = 1", "a.ipynb, cell 1:1  from used import rate", "a.ipynb, cell 3:2  print(rate)"]
         assert asked[0].path == "a.ipynb.cells.py"
         window._post(lambda: window._quick.open_row(2))
         shown.until(lambda: shown.tab.chosen is shown.cells[2] and shown.tab.view.code.caret[0] == 1)
-        window._post(window._go_back)
+        window._post(window._going.go_back)
         shown.until(lambda: shown.tab.chosen is shown.cells[0])
 
 

@@ -47,7 +47,7 @@ def test_the_symbol_graph_says_how_to_fill_it_until_it_is(window):
 
 
 def test_the_problems_and_the_search_say_what_will_be_there(window):
-    assert _says(window._build_problems, hints.PROBLEMS) and _says(window._search.build, hints.SEARCH)
+    assert _says(window._marks.build_problems, hints.PROBLEMS) and _says(window._search.build, hints.SEARCH)
     window.se_query.value = "nowhere"
     assert not _says(window._search.build, hints.SEARCH)
     window.se_query.value = ""

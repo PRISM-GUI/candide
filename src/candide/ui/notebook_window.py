@@ -678,7 +678,7 @@ class NotebookSide:
 
     def _show_definition(self, here: Location, found: list[Location]) -> None:
         in_the_cells = [place for place in found if place.path == here.path]
-        self.w._jump_to(here, next(iter(in_the_cells or found), None), "No definition found")
+        self.w._going.jump_to(here, next(iter(in_the_cells or found), None), "No definition found")
 
     def go_to_code(self, place: Location) -> bool:
         """To a place of the cells' code; whether it is one."""
@@ -793,7 +793,7 @@ class NotebookSide:
 
     def _list_problems(self, tab: _Tab, problems: list[Fact]) -> None:
         self.w.problems_source.set_file(tab.path, problems)
-        self.w._show_problems()
+        self.w._marks.show_problems()
 
     def _pressed(self, view: CellView, doc, key: str) -> bool:
         """A key in a cell that is not its editor's."""

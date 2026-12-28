@@ -133,7 +133,7 @@ class KeptVersions:
             return
         w._open(path)
         if path in w._documents and path not in w._library:
-            w._replace_text(path, data.decode("utf-8").replace("\r\n", "\n"))
+            w._changing.replace_text(path, data.decode("utf-8").replace("\r\n", "\n"))
             w._say_of(path, f"{path} as of {day(int(version.time))}, not saved yet: undo goes back")
 
     def _take_back_notebook(self, version: Version, data: bytes) -> None:

@@ -71,7 +71,7 @@ _POSTED = {
     "window.go_to_file": (lambda w: w._quick.show(), "Opens Go to File."),
     "window.settings": (lambda w: w._settings.show(), "Opens the settings and the keys."),
     "window.go_to_definition": (
-        lambda w: w._go_to_definition(),
+        lambda w: w._going.go_to_definition(),
         "Goes to the definition of the symbol at the caret.",
     ),
     "window.run_file": (
@@ -119,7 +119,7 @@ _POSTED = {
     "window.zoom_reset": (lambda w: w._settings.zoom(0), "Everything in the window at its usual size."),
     "window.terminal": (lambda w: w._terminals.toggle(), "Shows or hides the Terminal panel."),
     "window.new_terminal": (lambda w: w._terminals.new(), "Opens a new shell in the Terminal panel."),
-    "window.reset_layout": (lambda w: w._reset_layout(), "Folds every tool panel away on its side of the window."),
+    "window.reset_layout": (lambda w: w._kept_layout.reset_layout(), "Folds every tool panel away on its side of the window."),
     "window.module_map": (lambda w: w._show_module_map(), "Shows which folders and files of the project use which."),
     "window.show_assembly": (
         lambda w: w._assembly.show(),
@@ -240,7 +240,7 @@ _POSTED = {
         "Shows where a program of the project crashed, from what is left of it: picks one.",
     ),
     "window.update_syntax": (
-        lambda w: w._update_syntax(),
+        lambda w: w._syntax.update_syntax(),
         "Downloads the newest KDE syntax definitions and colors with them.",
     ),
     "window.switch_branch": (

@@ -188,7 +188,7 @@ class ProfileSide:
         w = self.w
         if w._path is None:
             w.status.value = "Open a file first"
-        elif not w._refuse_library("run"):
+        elif not w._library_files.refuse_library("run"):
             self._run("run.profile_file", path=w._path)
 
     def profile_test(self, id: str) -> None:
@@ -224,7 +224,7 @@ class ProfileSide:
         w = self.w
         if w._path is None:
             w.status.value = "Open a C or C++ file first"
-        elif not w._refuse_library("compiled"):
+        elif not w._library_files.refuse_library("compiled"):
             self._run("run.profile_compiling", path=w._path)
 
     def takes(self, path: str) -> bool:
@@ -344,7 +344,7 @@ class ProfileSide:
         elif (self.w.core.workspace.root / function.path).is_file():
             at = Position(function.line - 1, 0)
             path = workspace_key(self.w.core.workspace.root, function.path)
-            self.w._jump_to(self.w._here(), Location(path, Range(at, at)), "")
+            self.w._going.jump_to(self.w._here(), Location(path, Range(at, at)), "")
         else:
             self.w.status.value = f"{function.path} is not there"
 
@@ -369,7 +369,7 @@ class ProfileSide:
             self._unknown(function)
         else:
             self.w.status.value = ""
-            self.w._jump_to(self.w._here(), location, "")
+            self.w._going.jump_to(self.w._here(), location, "")
 
     def _unknown(self, function: Function) -> None:
         self.w.status.value = f"Where {profiles.short_cpp(function.name)} is in the code is not known"

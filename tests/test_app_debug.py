@@ -13,7 +13,8 @@ prism = pytest.importorskip("prism")
 
 from conftest import menu_items
 from candide.ui import debug_window
-from candide.app import _LAYOUT_VERSION, build_window
+from candide.app import build_window
+from candide.ui.kept_layout import LAYOUT_VERSION
 from candide.ui import menus
 from candide.core import debug_adapters
 from candide.core.core import open_workspace
@@ -763,7 +764,7 @@ def test_a_current_version_layout_is_kept_and_the_debug_panel_still_shows(tmp_pa
     candide_dir.mkdir()
     saved = {"panels": ["files", "problems", "run"], "active": 0, "vertical": False, "sizes": [], "parts": []}
     (candide_dir / "layout.kept").write_text(
-        json.dumps({"version": _LAYOUT_VERSION, "layout": saved}), encoding="utf-8"
+        json.dumps({"version": LAYOUT_VERSION, "layout": saved}), encoding="utf-8"
     )
     window = build_window(open_workspace(tmp_path))
     try:

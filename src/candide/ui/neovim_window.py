@@ -365,7 +365,7 @@ class NeovimSide:
             self._say(f"cannot read {path}: {error}")
             return
         if path not in self.w._library:
-            self.w._replace_text(path, text.replace("\r\n", "\n"))
+            self.w._changing.replace_text(path, text.replace("\r\n", "\n"))
             self.w._modified.discard(path)
             self.w._refresh_status()
 

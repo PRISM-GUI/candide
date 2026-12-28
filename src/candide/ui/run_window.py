@@ -67,7 +67,7 @@ class RunSide:
         w = self.w
         if w._path is None:
             w.status.value = "Open a file first"
-        elif not w._refuse_library("run"):
+        elif not w._library_files.refuse_library("run"):
             self._run(w._path)
 
     def choose_target(self) -> None:

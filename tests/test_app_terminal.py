@@ -177,7 +177,7 @@ def test_a_panel_left_open_has_a_shell_again_in_a_folder_one_trusts(window, tmp_
     with prism.headless(window, timeout=60) as app:
         window._post(lambda: window._menu_bar._view_chosen("Terminal"))
         _started(app, window)
-        window._post(window._save_layout)
+        window._post(window._kept_layout.save_layout)
         window._post(lambda: setattr(window.status, "value", "saved"))
         app.wait_until(lambda: window.status.value == "saved", 5)
     window.close()

@@ -421,4 +421,4 @@ class ChipSide:
             self._say("Where this is in the code is not known")
             return
         at = Position(sources[-1].line, 0)
-        self.w._jump_to(self.w._here(), Location(sources[-1].path, Range(at, at)), "")
+        self.w._going.jump_to(self.w._here(), Location(sources[-1].path, Range(at, at)), "")

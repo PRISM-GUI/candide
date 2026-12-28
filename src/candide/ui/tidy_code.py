@@ -32,7 +32,7 @@ class TidyCode:
             steps.append((w.core.code_model.organize_imports_async, _NOT_SORTED))
         language = w.core.languages.for_path(path)
         if settings.format_on_save and (language is None or server_choice.formats_on_save(language)):
-            steps.append((w._formatting, _NOT_FORMATTED))
+            steps.append((w._changing.formatting, _NOT_FORMATTED))
         self._run(path, steps)
 
     def _run(self, path: str, steps: list) -> None:
@@ -46,7 +46,7 @@ class TidyCode:
             elif not self._is_as_asked(path, asked_on):
                 return  # typed in since: the next save does it
             elif edits := _of(path, future.result()):
-                self.w._apply_edits(path, edits)
+                self.w._changing.apply_edits(path, edits)
                 self.w._write(path)
             self._run(path, rest)
 
@@ -68,7 +68,7 @@ class TidyCode:
         elif not self._is_as_asked(path, asked_on):
             self.w.status.value = "The file changed meanwhile: organize its imports again"
         else:
-            self.w._apply_edits(path, edits)
+            self.w._changing.apply_edits(path, edits)
             self.w.status.value = "Imports organized"
 
     def _is_as_asked(self, path: str, asked_on: str) -> bool:

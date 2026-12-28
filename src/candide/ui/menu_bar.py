@@ -207,7 +207,7 @@ class MenuBar:
             "Chip": self.w._chip.show,
             "Profile": self.w._profile.show,
             "Candide Console": self.w._consoles.show_scripting,
-            "Reset Layout": self.w._reset_layout,
+            "Reset Layout": self.w._kept_layout.reset_layout,
             "Show or Hide the Last Panel": self.w._toggle_panel,
             "Move Tab to the Other Side": lambda: self.w._move_tab(self.w.current_file.value),
         }
