@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import concurrent.futures
+import threading
 from collections.abc import Callable
 
 from candide.agents.commit_prompt import commit_task
@@ -11,6 +13,7 @@ AMEND, UNDO, LEAVE = "Amend the last commit", "Undo the last commit", "Do not am
 ASK_MESSAGE = "Ask an agent for the message\u2026"
 _NAMED = 3
 _LONGEST_MESSAGE = 10_000
+_ANSWER_SECONDS = 5.0
 
 
 def unsaved_question(files: list[str]) -> str:
@@ -57,15 +60,21 @@ class CommitBox:
         message = message.strip()
         if not message or len(message) > _LONGEST_MESSAGE:
             return f"A message has between 1 and {_LONGEST_MESSAGE} characters"
+        if self.w._logic_thread in (None, threading.get_ident()):
+            return self._proposed(message)
+        answer: concurrent.futures.Future = concurrent.futures.Future()
+        if not self.w._post(lambda: answer.set_result(self._proposed(message)), owed=True):
+            return "The window is closed"
+        return answer.result(_ANSWER_SECONDS)
+
+    def _proposed(self, message: str) -> str:
+        """In the box, unless the user wrote there meanwhile: what the agent is told."""
         if self.w.git_message.value.strip() not in ("", self._replaceable.strip()):
             return "The user wrote a message meanwhile, which stays: write yours in the conversation"
         self._replaceable = message
-        self.w._post(lambda: self._proposed(message))
-        return "It is in the Git pane, for the user to read and commit"
-
-    def _proposed(self, message: str) -> None:
         self._show_message(message)
         self.w.status.value = "The agent's commit message is in the Git pane"
+        return "It is in the Git pane, for the user to read and commit"
 
     def show(self, staged: list[str], to_stage: list[str]) -> None:
         could_ask = bool(self._staged or self._to_stage)

@@ -56,9 +56,21 @@ def scroll(document, top: int) -> None:
         document.scroll_to_line(top, "top")
 
 
+def step_document(document, places: list[int], forward: bool, what: str) -> str | None:
+    """To the next of `places` after the caret, or the one before; None once there, else what the status bar says."""
+    caret = document.caret[0]
+    ahead = (at for at in places if at > caret) if forward else (at for at in reversed(places) if at < caret)
+    if (place := next(ahead, None)) is None:
+        return f"No {what} {'below' if forward else 'above'}"
+    document.jump_to(place, 0)
+    return None
+
+
 @contextlib.contextmanager
 def undone_apart(document):
     """One edit of the window's own: Ctrl+Z takes it back alone, not with what was typed before it or is after."""
     document.break_undo_group()
-    yield
-    document.break_undo_group()
+    try:
+        yield
+    finally:
+        document.break_undo_group()

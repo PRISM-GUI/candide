@@ -6,6 +6,7 @@ import pytest
 from candide.plugins.github import GitHub
 from candide.ui.github_window import KINDS
 from candide.plugins.github_model import Job, Run
+from git_help import git
 from test_app_agents import _git, _on_logic_thread
 from test_app_github import _rows, folder, github, window  # noqa: F401  (fixtures)
 
@@ -52,6 +53,13 @@ def test_a_failed_run_shows_its_log_and_its_errors_join_the_problems(ci, window)
 
 def test_an_error_on_a_file_changed_since_is_not_a_problem(ci, window, folder):  # noqa: F811
     (folder / "a.txt").write_text("new line\none\n")
+    with prism.headless(window, timeout=30) as app:
+        key, tab = _open(window, app, ci["run"])
+        assert window._github.ci._facts[key] == {} and "bad (changed since)" in tab.document.text
+
+
+def test_an_error_on_a_file_git_does_not_track_is_not_a_problem(ci, window, folder):  # noqa: F811
+    git(folder, "rm", "--cached", "a.txt")
     with prism.headless(window, timeout=30) as app:
         key, tab = _open(window, app, ci["run"])
         assert window._github.ci._facts[key] == {} and "bad (changed since)" in tab.document.text

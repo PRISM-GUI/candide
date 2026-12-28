@@ -138,3 +138,19 @@ def test_nothing_changed_has_no_message_to_ask_for(repo):
     with shown(repo) as (window, app):
         app.wait_until(lambda: "Amend the last commit" in window.git_more.items, 10)
         assert not [item for item in window.git_more.items if "agent" in item]
+
+
+def test_a_message_that_arrives_after_the_user_typed_stays_out(repo):
+    write(repo, a_txt="one\ntwo\nthree\n")
+    with shown(repo) as (window, app):
+        app.wait_until(lambda: "Amend the last commit" in window.git_more.items, 10)
+        box, said = window._git.box, []
+
+        def typed_then_proposed():
+            window.git_message.value = "what I typed"
+            said.append(box._proposed("from the agent"))
+
+        window._post(typed_then_proposed)
+        app.wait_until(lambda: said, 10)
+        assert window.git_message.value == "what I typed"
+        assert "meanwhile" in said[0]

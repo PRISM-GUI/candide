@@ -52,9 +52,9 @@ class History:
         self._at = max(self._at - 1, 0)
         return self._entries[self._at]
 
-    def newer(self) -> str:
+    def newer(self, current: str) -> str:
         if self._at is None:
-            return self._draft
+            return current
         self._at += 1
         if self._at >= len(self._entries):
             self._at = None

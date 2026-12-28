@@ -131,6 +131,14 @@ class Git:
         _, out, _ = self._run_bytes([*diff, "--", named(path)])
         return out
 
+    def same_at(self, commit: str, path: str) -> bool:
+        """Whether the file here is as it was at `commit`: a file git does not track, or that `commit` has not, is not."""
+        if not self._in_index(path):
+            return False
+        if self._run(["git", "cat-file", "-e", f"{commit}:./{path}"])[0] != 0:
+            return False
+        return self._run(["git", "diff", "--quiet", commit, "--", named(path)])[0] == 0
+
     def apply_part(self, act: str, path: str, seen: bytes, chosen: Collection[int]) -> tuple[bool, str]:
         """STAGE, UNSTAGE or DISCARD the lines `chosen` of the diff the user saw, `seen` (their places in it)."""
         diff = parse(seen)

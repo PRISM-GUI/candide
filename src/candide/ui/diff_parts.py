@@ -13,6 +13,7 @@ from candide.plugins.git_patch import FileDiff, PatchHunk, changed_lines, hunk_a
 from candide.plugins.notebook_parts import CellDiff
 from candide.ui.clipboard import copy_text
 from candide.ui.context_menus import selected_lines, selected_text
+from candide.ui.editor_keys import step_document
 
 _ACTS = {"Stage": STAGE, "Unstage": UNSTAGE, "Discard": DISCARD}
 _DONE = {STAGE: "Staged", UNSTAGE: "Unstaged", DISCARD: "Discarded"}
@@ -163,13 +164,8 @@ class DiffParts:
     def step(self, forward: bool) -> None:
         """To the next change of the tab shown, or the one before."""
         key = self.w.current_file.value
-        document, places = self._side.diffs[key], self._shown[key].places
-        caret = document.caret[0]
-        ahead = (at for at in places if at > caret) if forward else (at for at in reversed(places) if at < caret)
-        if (place := next(ahead, None)) is not None:
-            document.jump_to(place, 0)
-        else:
-            self.w.status.value = f"No change {'below' if forward else 'above'}"
+        if (said := step_document(self._side.diffs[key], self._shown[key].places, forward, "change")) is not None:
+            self.w.status.value = said
 
     def act_here(self, *words: str) -> None:
         """The first of `words` that the tab shown offers, on what is selected in it or the change at the caret."""

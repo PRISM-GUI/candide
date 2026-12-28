@@ -41,9 +41,15 @@ def test_history_walks_back_and_forth_and_ends_on_the_draft():
     assert history.older("draft") == "b = 2"
     assert history.older("b = 2") == "a = 1"
     assert history.older("a = 1") == "a = 1"
-    assert history.newer() == "b = 2"
-    assert history.newer() == "draft"
-    assert history.newer() == "draft"
+    assert history.newer("a = 1") == "b = 2"
+    assert history.newer("b = 2") == "draft"
+    assert history.newer("draft") == "draft"
+
+
+def test_down_before_any_up_keeps_what_is_being_typed():
+    history = History()
+    history.add("a = 1")
+    assert history.newer("typed") == "typed"
 
 
 def test_history_skips_a_repeat_and_restarts_after_an_entry():

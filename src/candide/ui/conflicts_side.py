@@ -13,7 +13,7 @@ from candide.core.notebook_merge import Kept, side_taken
 from candide.plugins.git_model import FileChange, GitStatus
 from candide.plugins.git_ongoing import GitOngoing, Ongoing, set_aside
 from candide.ui.clipboard import copy_text
-from candide.ui.editor_keys import undone_apart
+from candide.ui.editor_keys import step_document, undone_apart
 from candide.ui.git_view import ASK_CONFLICT, MARK_SOLVED, MERGE_CELLS, after_discarding
 from candide.ui.notebook_cells import ASK_HERE
 
@@ -116,16 +116,19 @@ class ConflictsSide:
             self._side.read(lambda git, path=path: GitOngoing(git).kept_beside_cells(path), functools.partial(self._read_notebook, path))
 
     def _read_notebook(self, path: str, done) -> None:
-        if path in self._beside and done.exception() is None:
-            self._beside[path] = done.result()
-            self.w._notebooks.show_again(path)
+        if path not in self._beside:
+            return  # git was read again meanwhile: another file is beside this one now
+        try:
+            beside = done.result()
+        except Exception as error:
+            self._say(f"Cannot read {path}: {error}")
+            return
+        self._beside[path] = beside
+        self.w._notebooks.show_again(path)
 
     def edited(self, path: str) -> None:
         if path in self._files:
             self.w._post(lambda: self._show(path))
-
-    def has(self, path: str) -> bool:
-        return path in self._shown
 
     def has(self, path: str) -> bool:
         return path in self._files
@@ -150,12 +153,8 @@ class ConflictsSide:
     def step(self, forward: bool) -> None:
         path = self.w.current_file.value
         document = self.w._documents[path]
-        places, caret = [each.begin for each in find(document.text)], document.caret[0]
-        ahead = (at for at in places if at > caret) if forward else (at for at in reversed(places) if at < caret)
-        if (place := next(ahead, None)) is not None:
-            document.jump_to(place, 0)
-        else:
-            self.w.status.value = f"No conflict {'below' if forward else 'above'}"
+        if (said := step_document(document, [each.begin for each in find(document.text)], forward, "conflict")) is not None:
+            self.w.status.value = said
 
     def choose(self, label: str, path: str, first: str, second: str) -> None:
         """An item of a conflicted file's row."""

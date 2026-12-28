@@ -96,7 +96,7 @@ class DataPage(FilePage):
             lambda: (
                 self.head(vb),
                 vb.hstack(lambda: (vb.visible_if(self.has_tables, lambda: vb.widget(self.tables)), vb.widget(self.where))),
-                vb.hstack(lambda: [vb.widget(each) for each in (plot, self.first, both, self.second, against, self.across)] and vb.spacer()),
+                vb.hstack(lambda: [vb.widget(each) for each in (plot, self.first, both, self.second, against, self.across)] + [vb.spacer()]),
                 *[vb.visible_if(drawn, lambda shown=shown: vb.canvas(shown)) for drawn, shown in zip(self.drawn, self.plots)],
                 vb.table(self.table),
             )
@@ -172,7 +172,10 @@ class DataPage(FilePage):
             self.later(lambda: (wanted, across, file.points(across, wanted)), self._plotted)
 
     def _imaged(self, done: Future) -> None:
-        if done.exception() is not None or done.result().cells is None:
+        if (error := done.exception()) is not None:
+            self.note.value = f"Not drawn: {error}"
+            return
+        if done.result().cells is None:
             return
         plot, (cells, among) = self.plots[0], done.result()
         plot.replace_series([])
@@ -182,7 +185,8 @@ class DataPage(FilePage):
         plot.reset_view()
 
     def _plotted(self, done: Future) -> None:
-        if done.exception() is not None:  # another file came meanwhile
+        if (error := done.exception()) is not None:
+            self.note.value = f"Not drawn: {error}"
             return
         wanted, across, points = done.result()
         is_time = next((column.is_time for column in self.source.file.columns if column.name == across), False)

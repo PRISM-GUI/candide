@@ -8,6 +8,7 @@ import pytest
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core import science_file
+from candide.core.data_file import DataFile
 from candide.core.science_file import MissingPackage
 from candide.ui.data_page import IMAGE
 from candide.ui.file_pages import said_size
@@ -71,6 +72,53 @@ def test_a_table_of_many_columns_is_drawn_as_an_image(window, tmp_path):
     page._plotted = lambda done, real=page._plotted: (real(done), drawn.append(done.result()[0]))
     page.first.value = "b"
     window.app.wait_until(lambda: drawn == [["b"]], 20)
+
+
+def test_a_plot_that_cannot_be_drawn_says_why(window, monkeypatch):
+    page = _see(window, "data/a.csv")
+    window.app.wait_until(lambda: page.note.value == "3 rows, 3 columns", 20)
+
+    def fails(across, names):
+        raise ValueError("no points for that")
+
+    monkeypatch.setattr(DataFile, "points", fails)
+    page.first.value = "speed"
+    window.app.wait_until(lambda: page.note.value == "Not drawn: no points for that", 20)
+
+
+def test_the_row_that_chooses_what_to_plot_shows_its_widgets(window):
+    page = _see(window, "data/a.csv")
+    window.app.wait_until(lambda: page.note.value == "3 rows, 3 columns", 20)
+    rows = []
+
+    class Views:
+        def widget(self, field):
+            return field
+
+        def spacer(self):
+            return "|"
+
+        def canvas(self, shown):
+            return "canvas"
+
+        def table(self, table):
+            return "table"
+
+        def hstack(self, build):
+            rows.append(list(build()))
+            return "row"
+
+        def vstack(self, build):
+            build()
+            return "stack"
+
+        def visible_if(self, field, build):
+            return "if"
+
+    window._post(lambda: page.build(Views()))
+    window.app.wait_until(lambda: len(rows) == 2, 20)
+    plot, and_, against = page.says
+    assert rows[1] == [plot, page.first, and_, page.second, against, page.across, "|"]
 
 
 def test_a_database_shows_its_tables_one_at_a_time(window, tmp_path):

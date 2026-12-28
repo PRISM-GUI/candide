@@ -146,7 +146,7 @@ class CiSide:
 
         @functools.cache
         def same(path: str) -> bool:
-            return git._run(["git", "diff", "--quiet", commit, "--", path])[0] == 0
+            return git.same_at(commit, path)
 
         return same
 

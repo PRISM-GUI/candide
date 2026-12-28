@@ -414,7 +414,7 @@ class ScriptResults:
         elif key == "Up" and at == 0:
             self._write_line(script, script.history.older(text))
         elif key == "Down" and at == text.count("\n"):
-            self._write_line(script, script.history.newer())
+            self._write_line(script, script.history.newer(text))
         else:
             return False
         return True

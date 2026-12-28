@@ -1080,7 +1080,7 @@ class _Window(prism.Model):
         self._post(self._diagram_tabs.show_known)
 
     def _diagram_menu(self, diagram_of, title: str, acts=None) -> ExportMenu:
-        return ExportMenu(diagram_of, title, self.core.workspace.root, lambda text: setattr(self.status, "value", text), acts)
+        return ExportMenu(diagram_of, title, self.core.workspace.root, lambda text: self._post(lambda: setattr(self.status, "value", text)), acts)
 
     def _open_tool_tab(self, key: str) -> None:
         if key in self.open_files.to_list():

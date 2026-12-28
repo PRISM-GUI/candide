@@ -4,6 +4,7 @@ import pytest
 
 from candide.core import notebook as nb
 from candide.plugins.git_model import FileChange, GitStatus
+from candide.plugins.git_ongoing import GitOngoing
 from git_help import choose, commit, git, made, notebook, rows, shown
 
 _MARKED = "<<<<<<< "
@@ -192,6 +193,22 @@ def test_a_notebook_says_what_both_sides_changed_beside_its_text(tmp_path):
         app.wait_until(lambda: "own was kept (" in tab.note.value and "fast was kept (" in first.said.value, 10)
         window._post(lambda: window._git.conflicts._solved("a.ipynb"))
         app.wait_until(lambda: not tab.note_there.value and not tab.may_take.value and "both sides" not in first.said.value, 10)
+
+
+def test_a_notebook_that_cannot_be_read_beside_its_cells_says_so(tmp_path, monkeypatch):
+    made(tmp_path, a_ipynb=_with_beside(notebook("a", "b"), "python3", []))
+    git(tmp_path, "switch", "-c", "fix")
+    commit(tmp_path, "theirs", a_ipynb=_with_beside(notebook("a", "b2"), "lab", ["slow"]))
+    git(tmp_path, "switch", "main")
+    commit(tmp_path, "mine", a_ipynb=_with_beside(notebook("a2", "b"), "own", ["fast"]))
+    git(tmp_path, "merge", "fix", check=False)
+
+    def fails(ongoing, path):
+        raise OSError("the object is gone")
+
+    monkeypatch.setattr(GitOngoing, "kept_beside_cells", fails)
+    with shown(tmp_path) as (window, app):
+        app.wait_until(lambda: window.status.value == "Cannot read a.ipynb: the object is gone", 10)
 
 
 def test_an_agent_is_asked_about_one_cell_of_a_notebook(tmp_path, monkeypatch):
