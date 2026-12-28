@@ -69,6 +69,9 @@ _WELL_KNOWN = frozenset(
 )
 
 
+_COLLECTION = "galaxy.yml"  # of an Ansible collection, at its top
+
+
 def not_run_by_python(line: str) -> tuple[str, ...]:
     """What `python -m` did not find, which it says in other words than an import."""
     return tuple(_NOT_RUN.findall(line))
@@ -111,6 +114,8 @@ def packages_for(root: pathlib.Path, folder: pathlib.Path, project: PythonProjec
             continue
         if not any((folder / there).exists() for there in (wanted[name], f"{wanted[name]}.py")):  # its own module, not found from there
             found.setdefault(wanted[name], name)
+    if "ansible" in wanted and (folder / _COLLECTION).is_file():  # what runs any collection, though few name it
+        found.setdefault(wanted["ansible"], "ansible-core")
     return {module: found[module] for module in wanted.values() if module in found}
 
 

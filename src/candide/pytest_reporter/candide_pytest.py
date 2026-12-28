@@ -4,11 +4,13 @@ result, one JSON object a line, to the file CANDIDE_PYTEST_REPORT names.
 Runs in the project's Python, whatever it has: only the standard library and pytest here.
 """
 
+import importlib
 import importlib.util
 import json
 import os
 import re
 import sys
+import types
 
 import pytest
 
@@ -20,6 +22,8 @@ BUILT = "CANDIDE_BUILT"  # what the build makes: before the sources of the same 
 DJANGO_SETTINGS = "DJANGO_SETTINGS_MODULE"  # set by Candide when the project is a Django one
 _MAX_MESSAGE = 2000
 _COLOURS = re.compile(r"\x1b\[[0-9;]*m")
+_MAX_GALAXY = 100000
+_OF_GALAXY = re.compile(r"""^(namespace|name):[ \t]*["']?([a-z_][a-z0-9_]*)["']?[ \t]*(?:#.*)?$""", re.M)
 _PLACES = (
     re.compile(r"^(\S.*?):(\d+): in ", re.M),
     re.compile(r'^(?:E\s+)?\s*File "(.+?)", line (\d+)', re.M),
@@ -35,9 +39,59 @@ _import_what_is_built()
 
 
 def pytest_load_initial_conftests(early_config, args):
+    _stand_in_for_its_collection(str(getattr(early_config, "rootpath", None) or early_config.rootdir))
     # The tests repeat in this process too: xdist shares them out once.
     if (os.environ.get(ONE_PROCESS) or os.environ.get(REPEAT)) and early_config.pluginmanager.hasplugin("xdist"):
         args.append("-n0")
+
+
+def _stand_in_for_its_collection(root):
+    """The code of an Ansible collection imports itself as ansible_collections.NAMESPACE.NAME, the folders it lies in once it is
+    installed: here the project stands for the last one. Not with pytest-ansible, which does it its own way."""
+    named = _collection_at(root)
+    if named is None or _is_there("pytest_ansible") or _is_there(named):
+        return
+    parent = None
+    for name in ("ansible_collections", named.rpartition(".")[0], named):
+        module = _imported(name) if name != named else None
+        if module is None:
+            module = types.ModuleType(name)
+            module.__path__ = [root] if name == named else _installed(name)
+            sys.modules[name] = module
+        if parent is not None:
+            setattr(parent, name.rpartition(".")[2], module)
+        parent = module
+
+
+def _collection_at(root):
+    try:
+        with open(os.path.join(root, "galaxy.yml"), encoding="utf-8", errors="replace") as file:
+            text = file.read(_MAX_GALAXY)
+    except OSError:
+        return None
+    said = dict(reversed(_OF_GALAXY.findall(text)))
+    return "ansible_collections.{namespace}.{name}".format(**said) if len(said) == 2 else None
+
+
+def _installed(name):
+    """The folders where Ansible keeps the other collections, or those of one namespace."""
+    kept = os.environ.get("ANSIBLE_COLLECTIONS_PATH") or os.pathsep.join(["~/.ansible/collections", "/usr/share/ansible/collections"])
+    folders = (os.path.join(os.path.expanduser(each), *name.split(".")) for each in kept.split(os.pathsep) if each)
+    return [folder for folder in folders if os.path.isdir(folder)]
+
+
+def _is_there(name):
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _imported(name):
+    try:
+        return importlib.import_module(name)
+    except ImportError:
+        return None
 
 
 def pytest_configure(config):

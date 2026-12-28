@@ -22,8 +22,12 @@ _CMAKE = re.compile(r"CMake Error at (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+)
 _CALLED = re.compile(r"  (?P<file>(?:[A-Za-z]:)?[^:]+):(?P<line>\d+) \((?P<command>[^)]*)\)$")
 _GOES_ON = re.compile(r"[a-z]|/|[A-Z]:[/\\]")  # a sentence, or the path that CMake sets apart in the middle of one
 _PLACELESS = "CMake Error: "
+_OF_PYTHON = "ERROR: Unhandled python "  # an error in Meson itself, or of a program it could not start: it keeps which one for itself
+_STOPPED = "What stopped Meson: "
+_NUMBER = re.compile(r"^\[Errno -?\d+\] ")
 _SEE_THE_LOG = "A full log can be found at "
 _MOST_LOG, _MOST_PRINTED = 1_000_000, 40  # letters read of its end, and lines shown
+_MOST_SAID = 500
 PRINTED = "What the command printed:"
 _CALLS = "Call Stack (most recent call first):"
 # What a function of the project does for the one who calls it: the mistake is in what it was given. And the commands that read a file, not a function.
@@ -74,6 +78,16 @@ def with_the_log(line: str, log: Callable[[], str]) -> list[str]:
     return [*_printed(log()[-_MOST_LOG:]), line] if line.startswith(_SEE_THE_LOG) else [line]
 
 
+def with_the_error(line: str, info: Callable[[], object]) -> list[str]:
+    """After the line in which Meson says that Python stopped it, the error, from its file of the build folder: `info` reads it."""
+    if not line.startswith(_OF_PYTHON):
+        return [line]
+    said = info()
+    errors = said.get("error_list") if isinstance(said, dict) else None
+    said = [_NUMBER.sub("", " ".join(each.split())) for each in errors if isinstance(each, str)] if isinstance(errors, list) else []
+    return [line, *(f"{_STOPPED}{each[:_MOST_SAID]}" for each in said[:1] if each)]
+
+
 def _printed(log: str) -> list[str]:
     before, stopped, _ = log.rpartition("ERROR: Command `")
     _rest, there, errors = before.rpartition("\n--- stderr ---\n")
@@ -109,6 +123,8 @@ def first_reason(lines: Iterable[str]) -> str:
             return match["said"].removeprefix("Problem encountered: ")
         if _CMAKE.match(line):
             return _error_of(_paragraphs(plain[at + 1:])[0])
+        if line.startswith(_STOPPED):
+            return line.removeprefix(_STOPPED)
         if line.startswith(_PLACELESS):
             return line.removeprefix(_PLACELESS)
     return ""

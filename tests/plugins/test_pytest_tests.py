@@ -872,3 +872,44 @@ def test_the_script_gives_five_when_no_place_had_a_test(tmp_path):
 def test_the_script_stops_at_a_place_that_is_interrupted(tmp_path):
     done, lines = _places_script(tmp_path, [("a", "0"), ("b", "2"), ("c", "0")])
     assert (done.returncode, lines) == (2, ["a 0", "b 2"])
+
+
+COLLECTION = {
+    "galaxy.yml": "---\nnamespace: 'community'\nname: demo  # its name\nversion: 1.0.0\nauthors:\n  - name: x\n",
+    "plugins/module_utils/sums.py": "def double(x):\n    return 2 * x\n",
+    "plugins/modules/twice.py": "from ansible_collections.community.demo.plugins.module_utils.sums import double\n",
+    "tests/unit/conftest.py": "from ansible_collections.community.demo.plugins.modules import twice\n",
+    "tests/unit/test_twice.py": "from ansible_collections.community.demo.plugins.modules.twice import double\n\n\ndef test_it():\n    assert double(2) == 4\n",
+}
+
+
+@pytest.mark.parametrize("options", [[], ["-n2"]])
+def test_an_ansible_collection_imports_itself(make, monkeypatch, options):
+    if options and importlib.util.find_spec("xdist") is None:
+        pytest.skip("needs pytest-xdist")
+    monkeypatch.setenv("PYTEST_ADDOPTS", " ".join(options))
+    core = make(COLLECTION)
+    core.commands.run("tests.run")
+    assert _results(core) == {"tests/unit/test_twice.py::test_it": "OK"}
+    assert not (core.workspace.root / "ansible_collections").exists()
+
+
+def test_a_project_whose_galaxy_file_names_no_module_is_run_as_any_other(make):
+    core = make({**SUITE_OF_ONE, "galaxy.yml": "namespace: ../x\nname: a b\n"})
+    core.commands.run("tests.run")
+    assert _results(core) == {"test_one.py::test_one": "OK"}
+
+
+SUITE_OF_ONE = {"test_one.py": "def test_one():\n    pass\n"}
+
+
+def test_the_other_collections_that_are_installed_are_found(make, monkeypatch, tmp_path_factory):
+    kept = tmp_path_factory.mktemp("collections")
+    tools = kept / "ansible_collections" / "community" / "tools" / "plugins"
+    tools.mkdir(parents=True)
+    (tools / "one.py").write_text("ONE = 1\n")
+    monkeypatch.setenv("ANSIBLE_COLLECTIONS_PATH", str(kept))
+    uses = "from ansible_collections.community.tools.plugins.one import ONE\n\n\ndef test_one():\n    assert ONE == 1\n"
+    core = make({"galaxy.yml": "namespace: community\nname: demo\n", "test_one.py": uses})
+    core.commands.run("tests.run")
+    assert _results(core) == {"test_one.py::test_one": "OK"}

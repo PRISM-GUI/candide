@@ -245,3 +245,10 @@ def test_what_everybody_knows_is_offered_to_a_folder_that_names_nothing(tmp_path
     assert packages_for(tmp_path, tmp_path, PythonProject(), ("numpy",)) == {}
     (tmp_path / "uv.toml").write_text("")
     assert packages_for(tmp_path, tmp_path, PythonProject(), ("PIL",)) == {}
+
+
+def test_a_collection_needs_ansible_though_it_does_not_say_so(tmp_path):
+    (tmp_path / "requirements.txt").write_text("pytest\n")
+    assert packages_for(tmp_path, tmp_path, read_project(tmp_path), ["ansible"]) == {}
+    (tmp_path / "galaxy.yml").write_text("namespace: community\nname: demo\n")
+    assert packages_for(tmp_path, tmp_path, read_project(tmp_path), ["ansible"]) == {"ansible": "ansible-core"}

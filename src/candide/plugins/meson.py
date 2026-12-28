@@ -16,7 +16,7 @@ from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.build_plugin import result_of
 from candide.plugins.build_model import BuildModel, ReadText, json_list, json_of, python_paths
 from candide.plugins.set_up_plugin import SetUpPlugin
-from candide.plugins.configure_messages import with_the_log
+from candide.plugins.configure_messages import with_the_error, with_the_log
 from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, cross_to_begin_with, machine_files, meson_options, options_given
 from candide.plugins.meson_model import files_of_tests, python_of, read_model
 from candide.plugins.meson_wraps import (
@@ -159,7 +159,8 @@ class MesonPlugin(SetUpPlugin):
 
     def _reader(self, folder: pathlib.Path) -> Callable[[str], list[str]]:
         log = lambda: self._core.runner.read_text(folder / "meson-logs" / "meson-log.txt") or ""
-        return lambda line: with_the_log(line, log)
+        info = lambda: json_of(self._core.runner.read_text, folder / "meson-info" / "meson-info.json")
+        return lambda line: [shown for each in with_the_log(line, log) for shown in with_the_error(each, info)]
 
     def _on_active(self, argv_of, cancellable: bool, then=None, cwd: pathlib.Path | None = None, **how) -> RunResult:
         folder = self._core.workspace.active_build

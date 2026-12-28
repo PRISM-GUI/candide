@@ -272,6 +272,18 @@ def test_the_browsers_that_tests_lack_are_offered(window):  # noqa: F811
         assert window.fl_run_text.value == "Playwright's browsers are not on this computer: playwright install"
 
 
+def test_the_ansible_collection_that_tests_lack_is_named(window):  # noqa: F811
+    lacks = "E   ModuleNotFoundError: No module named 'ansible_collections.community.internal_test_tools'"
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "python -m pytest", "tests", "error", lacks)
+        app.wait_until(lambda: window.fl_run.value and "collection" in window.fl_run_text.value, 5)
+        assert window.fl_run_text.value == "The tests need the Ansible collection community.internal_test_tools" and not window.fl_run_lacks.value
+        (window.core.workspace.root / "requirements.yml").write_text("collections:\n  - community.internal_test_tools\n")
+        _run(window, "python -m pytest", "tests", "error", lacks)
+        app.wait_until(lambda: window.fl_run_lacks.value, 5)
+        assert window.fl_run_text.value.endswith("community.internal_test_tools: ansible-galaxy collection install community.internal_test_tools")
+
+
 def test_the_file_that_names_a_compiler_that_is_not_there_opens(window):  # noqa: F811
     root = window.core.workspace.root
     (root / "sparc.ini").write_text("[binaries]\nc = '/opt/none/sparc-rtems-gcc'\n")

@@ -15,6 +15,7 @@ from shutil import which
 import prism
 
 from candide.agents.issue_prompt import failure_task, problems_task
+from candide.core import ansible
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import SET_UP
 from candide.core.files import read_regular
@@ -23,7 +24,7 @@ from candide.core.packages_named import modules_not_found
 from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
-from candide.core.workspace import is_network_path, is_vendored
+from candide.core.workspace import environment_python, is_network_path, is_vendored
 from candide.plugins import pico_sdk
 from candide.plugins.cargo_messages import failed_script
 from candide.plugins.configure_messages import another_failed, first_reason, says_where
@@ -204,7 +205,12 @@ class FailureSide:
 
     def _never_started(self, lines: list[str]) -> str:
         """The program that cargo was to start the user's with, as probe-rs for one of a board, or the browsers of its tests, when they
-        are not there."""
+        are not there; or the collection that those of an Ansible one need."""
+        if collection := ansible.lacking(map(strip_ansi, lines[-_LAST:])):
+            root = self.w.core.workspace.root
+            self._starts_it = ansible.installing(root, environment_python(root), collection)
+            self.w.fl_run_lacks.value = bool(self._starts_it) and prism.has_terminal
+            return f"The tests need the Ansible collection {collection}" + (f": {self._starts_it}" if self._starts_it else "")
         browsers = missing_library(_of_playwright(lines)) if any("playwright" in line for line in lines[-_LAST:]) else None
         starter = browsers if browsers and browsers.kind == "browsers" else missing_library(line for line in lines[-_LAST:] if NEVER_STARTED in line)
         tested = None if starter else program_of_a_test(lines[-_LAST:], which)

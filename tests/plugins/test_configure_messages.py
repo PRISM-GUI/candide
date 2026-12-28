@@ -3,7 +3,7 @@
 import pytest
 
 from candide.core.ansi import strip_ansi
-from candide.plugins.configure_messages import another_failed, configure_errors, configure_warnings, first_reason, says_where, with_the_log
+from candide.plugins.configure_messages import another_failed, configure_errors, configure_warnings, first_reason, says_where, with_the_error, with_the_log
 
 MODULE = """\
 CMake Error at /usr/share/cmake/Modules/FindPackageHandleStandardArgs.cmake:290 (message):
@@ -275,3 +275,20 @@ def test_the_error_of_a_project_that_the_build_sets_up_is_at_that_projects_line(
     assert _said(tmp_path, OF_ANOTHER.replace(" -S {source}", "")) == []  # make does not show the command
     assert another_failed(OF_ANOTHER.splitlines()) == "glut, which the build sets up itself: Failed to find the glu.h header file."
     assert another_failed(["[1/2] Re-running CMake...", *OF_ANOTHER.splitlines()[4:]]) == another_failed(["Performing configure step for 'a'", "a.c:1:1: error: no"]) == ""
+
+
+UNHANDLED = "ERROR: Unhandled python OSError. This is probably not a Meson bug, but an issue with your build environment."
+
+
+def test_an_error_of_python_in_meson_is_said_with_what_it_was():
+    info = {"error": True, "error_list": ["[Errno 2] No such file or directory: '/usr/bin/python'"]}
+    said = with_the_error(UNHANDLED, lambda: info)
+
+    assert said == [UNHANDLED, "What stopped Meson: No such file or directory: '/usr/bin/python'"]
+    assert first_reason(said) == "No such file or directory: '/usr/bin/python'"
+
+
+@pytest.mark.parametrize("info", [None, [], {}, {"error_list": "x"}, {"error_list": [1, None]}, {"error_list": [""]}])
+def test_a_file_of_meson_that_does_not_say_it_adds_nothing(info):
+    assert with_the_error(UNHANDLED, lambda: info) == [UNHANDLED]
+    assert with_the_error("ERROR: other", lambda: info) == ["ERROR: other"]
