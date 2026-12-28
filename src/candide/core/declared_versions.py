@@ -251,10 +251,16 @@ def filled(words: Sequence[str], **values: object) -> list[str]:
     return [one for word in words for one in _filled(word, values)]
 
 
+def _no_option(path: str) -> str:
+    """The same file, by a name that no program takes for one of its options."""
+    return f"./{path}" if path.startswith("-") else path
+
+
 def _filled(word: str, values: dict) -> list[str]:
     if _PATHS in word and "paths" in values:
-        return [word.replace(_PATHS, str(path)) for path in values["paths"]]
+        return [word.replace(_PATHS, _no_option(path)) for path in values["paths"]]
     for name in _FILLED:
         if name in values:
-            word = word.replace("{" + name + "}", str(values[name]))
+            value = _no_option(values[name]) if name == "path" else str(values[name])
+            word = word.replace("{" + name + "}", value)
     return [word]

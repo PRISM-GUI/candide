@@ -93,6 +93,30 @@ def test_a_file_deleted_without_saying_is_no_part_of_a_commit(hg):
     assert dict(hg.changes()) == {"gone.py": "!", "new.py": "?"}
 
 
+@needs_hg
+def test_a_file_named_as_a_pattern_or_an_option_is_that_file_alone(hg):
+    for name in ("re:.", "glob:**", "--config"):
+        (hg.root / name).write_text("mine\n")
+        assert hg.add(name)[0]
+    ok, said = hg.commit("these three", ["re:.", "glob:**", "--config"])
+    assert ok, said
+    assert dict(hg.changes()) == {"a.py": "M", "gone.py": "!", "new.py": "?"}
+    assert hg.text("re:.") == "mine\n"
+    (hg.root / "re:.").write_text("changed\n")
+    assert hg.discard("re:.")[0] and dict(hg.changes())["a.py"] == "M"
+
+
+@needs_hg
+def test_a_file_out_of_the_project_is_not_read_nor_committed(hg):
+    outside = hg.root.parent / "secret.txt"
+    outside.write_text("secret\n")
+    (hg.root / "links").symlink_to(hg.root.parent)
+    for path in ("../secret.txt", str(outside), "links/secret.txt"):
+        assert hg.diff(path) == ""
+    ok, said = hg.commit("no", ["../secret.txt"])
+    assert not ok and "not a file of the project" in said
+
+
 @needs_svn
 def test_the_file_of_subversion_reads_a_working_copy(tmp_path):
     """The columns of svn's status and its letters, against a real one: a change, a file deleted without saying, one
@@ -119,6 +143,9 @@ def test_the_file_of_subversion_reads_a_working_copy(tmp_path):
     (root / "icon@2x.txt").write_text("a name svn would cut" + chr(10))
     assert versions.add("icon@2x.txt")[0] and versions.commit("an icon", ["icon@2x.txt"])[0]
     assert versions.text("icon@2x.txt") == "a name svn would cut" + chr(10)
+    (root / "--force").write_text("a file" + chr(10))
+    assert versions.add("--force")[0] and versions.commit("it", ["--force"])[0]
+    assert "--force" not in dict(versions.changes())
 
 
 @needs_hg

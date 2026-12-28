@@ -14,11 +14,11 @@ letters = { "R" = "D" }  # "!" is a file deleted without telling hg: no letter o
 command = ["log", "-l", "{count}", "-T", '{node|short}\t{author|person}\t{date|isodate}\t{desc|firstline}\n']
 pattern = '^(?P<commit>\S+)\t(?P<author>[^\t]*)\t(?P<date>[^\t]*)\t(?P<subject>.*)$'
 
-[commands]
-text = ["cat", "-r", ".", "--", "{path}"]
-commit = ["commit", "-m", "{message}", "--", "{paths}"]
-add = ["add", "--", "{path}"]
-discard = ["revert", "--no-backup", "--", "{path}"]
+[commands]  # relpath: the file of that very name, where hg reads "re:." as a pattern
+text = ["cat", "-r", ".", "--", "relpath:{path}"]
+commit = ["commit", "-m", "{message}", "--", "relpath:{paths}"]
+add = ["add", "--", "relpath:{path}"]
+discard = ["revert", "--no-backup", "--", "relpath:{path}"]
 show = ["log", "-p", "--git", "-r", "{commit}"]
 branch = ["branch"]
 update = ["pull", "-u"]

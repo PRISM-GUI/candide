@@ -19,9 +19,10 @@ from candide.core.declared_versions import (
     version_control_of,
 )
 from candide.core import programs
-from candide.core.files import read_regular
+from candide.core.files import is_own_file, read_regular
 from candide.core.notebook import MOST_BYTES
 from candide.core.trust import Trust
+from candide.core.workspace import names_a_project_file
 
 _SECONDS = 10.0
 _NETWORK_SECONDS = 60.0
@@ -61,6 +62,8 @@ class Versions:
 
     def text(self, path: str) -> str | None:
         """The file as it was committed; None when it is not there."""
+        if not names_a_project_file(path):
+            return None
         code, out, _err = self._run(filled(self.declared.commands.text, path=path))
         return out.decode("utf-8", "replace") if code == 0 else None
 
@@ -73,6 +76,8 @@ class Versions:
 
     def disk_text(self, path: str) -> str:
         """The file as it is on the disk; "" when it is not there or is no text."""
+        if not names_a_project_file(path) or not is_own_file(self.root.resolve(), path):
+            return ""
         try:
             return read_regular(self.root / path, MOST_BYTES, allow_symlink=False).decode()
         except (OSError, ValueError):
@@ -80,6 +85,8 @@ class Versions:
 
     def commit(self, message: str, paths: list[str]) -> tuple[bool, str]:
         """Commit those files, with that message."""
+        if outside := next((path for path in paths if not names_a_project_file(path)), None):
+            return False, f"{outside} is not a file of the project"
         return self._command("commit", _HOOK_SECONDS, message=message, paths=paths)
 
     def add(self, path: str) -> tuple[bool, str]:

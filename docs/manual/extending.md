@@ -106,10 +106,10 @@ command = ["log", "-l", "{count}", "-T", '{node|short}\t{author|person}\t{date|i
 pattern = '^(?P<commit>\S+)\t(?P<author>[^\t]*)\t(?P<date>[^\t]*)\t(?P<subject>.*)$'
 
 [commands]                                # only `text` has to be there
-text = ["cat", "-r", ".", "--", "{path}"]                   # prints the file as it was committed
-commit = ["commit", "-m", "{message}", "--", "{paths}"]     # "{paths}" becomes one word for each file
-add = ["add", "--", "{path}"]
-discard = ["revert", "--no-backup", "--", "{path}"]
+text = ["cat", "-r", ".", "--", "relpath:{path}"]                   # prints the file as it was committed
+commit = ["commit", "-m", "{message}", "--", "relpath:{paths}"]     # "{paths}" becomes one word for each file
+add = ["add", "--", "relpath:{path}"]
+discard = ["revert", "--no-backup", "--", "relpath:{path}"]
 show = ["log", "-p", "--git", "-r", "{commit}"]
 branch = ["branch"]
 update = ["pull", "-u"]

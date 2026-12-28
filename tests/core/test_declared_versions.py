@@ -38,7 +38,7 @@ def test_our_files_describe_mercurial_and_subversion():
     assert mercurial.changes.command == ["status", "-0", "."] and mercurial.changes.separator == "\0"
     assert mercurial.changes.letters == {"R": "D"}
     assert mercurial.history is not None and "{count}" in mercurial.history.command
-    assert mercurial.commands.text == ["cat", "-r", ".", "--", "{path}"]
+    assert mercurial.commands.text == ["cat", "-r", ".", "--", "relpath:{path}"]
     assert found["subversion"].history is None
     assert found["subversion"].changes.letters == {"C": "U"}  # a conflict, which is no letter of a commit
 
@@ -103,12 +103,14 @@ def test_a_command_is_filled_and_each_path_is_a_word_of_its_own():
         "-m",
         "two words",
         "--",
-        "a b.py",
-        "c.py",
+        "relpath:a b.py",
+        "relpath:c.py",
     ]
     assert filled(["log", "-l", "{count}"], count=5) == ["log", "-l", "5"]
     assert filled(mercurial.history.command, count=50)[-1] == r"{node|short}\t{author|person}\t{date|isodate}\t{desc|firstline}\n"
     assert filled(["{unknown}", "{path}"], path="a.py") == ["{unknown}", "a.py"]
+    assert filled(["{path}"], path="--config=x") == ["./--config=x"]  # a file, for a program whose words have no "--"
+    assert filled(["{paths}@"], paths=["-a", "b"]) == ["./-a@", "b@"]
 
 
 def test_the_project_s_own_folder_is_enough(tmp_path):
