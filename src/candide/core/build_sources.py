@@ -21,6 +21,7 @@ PROJECT_FILES = (
 TOP = "."
 _HARDWARE = (".v", ".sv", ".vhd", ".vhdl")  # a design; what is below simulates it
 _IS_A_PROJECT = re.compile(r"^[ \t]*project[ \t]*\(", re.MULTILINE | re.IGNORECASE)
+_OF_ESP_IDF = re.compile(r"\b(?:idf_component_register|register_component)[ \t]*\(")  # and as it was before 4.0
 _DEEPEST = 2
 _TRIALS = ("tests/", "samples/")  # of a Zephyr module: programs of their own, built only when it has no other
 _MOST = 40
@@ -48,11 +49,7 @@ def _is_a_module_of_zephyr(root: pathlib.Path, file: str) -> bool:
 
 def is_a_part_of_esp_idf(root: pathlib.Path, file: str) -> bool:
     """A component, which the projects that use it build: its own are its examples. Many an Arduino library is one too."""
-    return file == "CMakeLists.txt" and "idf_component_register(" in _without_spaces(project_text(root, {}, file) or "")
-
-
-def _without_spaces(text: str) -> str:
-    return re.sub(r"[ \t]+", "", text)
+    return file == "CMakeLists.txt" and _OF_ESP_IDF.search(project_text(root, {}, file) or "") is not None
 
 
 def _projects_below(root: pathlib.Path, files: Collection[str], file: str) -> tuple[str, ...]:

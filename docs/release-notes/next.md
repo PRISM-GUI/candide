@@ -254,6 +254,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - When a pinned package is compiled because it is not made for a Python as new as yours, as numpy 2.1.2 for 3.14, one line says so while it compiles, and
   offers the newest Python that has it ready. An old package whose `setup.py` uses `pkg_resources`, numpy, Cython or torch without asking for it, as
   pycocotools, is built all the same.
+- What a build lacks is named more often with the command that installs it: a C header that Meson looks for, Cython, Vala, the library that a
+  project's own `Find….cmake` looks for. A header that one of the project's submodules brings is said to be there, once it is fetched.
 - A folder that holds PlatformIO projects, and is none itself, says so in one line and opens the one you choose in its own window.
 - A project that uses ty is not judged by another type checker.
 - When the first set-up of a CMake or Meson project fails, "Build" shows the set-up form again. Before, it built the half-made folder and failed.

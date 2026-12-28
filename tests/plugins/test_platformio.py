@@ -312,10 +312,11 @@ def test_who_builds_a_project_that_has_another_build_file_too(tmp_path, tools):
     root = made(tmp_path)
     (root / "CMakeLists.txt").write_text("project(library)\n")
     assert platformio.activate(new_core(root)) is None
-    (root / "CMakeLists.txt").write_text("include($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(it)\n")
-    stop = platformio.activate(new_core(root))
-    assert stop is not None
-    stop()
+    for of_esp_idf in ("include($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(it)\n", "set(COMPONENT_SRCS a.cpp)\nregister_component()\n"):
+        (root / "CMakeLists.txt").write_text(of_esp_idf)
+        stop = platformio.activate(new_core(root))
+        assert stop is not None
+        stop()
 
 
 def test_a_build_never_loads_whatever_the_file_names_as_its_target(tmp_path, tools):

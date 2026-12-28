@@ -23,6 +23,7 @@ _SAID = (
     ("pkgconfig", re.compile(r"configure: error: Package requirements \(.{1,2000}?\) were not met: No package '([^']+)' found")),
     ("pkgconfig", re.compile(r"Package '([^']+)' was not found\b")),  # pkgconf 2, of one or in its search path
     ("pkgconfig", re.compile(r"\w headers not found; install (?:lib)?(\w+) development package")),  # GLFW's
+    ("program", re.compile(r"ERROR: Unknown compiler\(s\): \[\['(cython)'")),
     ("compiler", re.compile(r"ERROR: Unknown compiler\(s\): \[\['([^']+)'\]\]")),
     ("compiler", re.compile(r"The CMAKE_\w+_COMPILER: (\S[^:]*?) is not a full path (?:to an existing compiler tool|and was not found)")),
     ("program", re.compile(r"ERROR: Program '([^' ]+)[^']*' not found")),
@@ -179,6 +180,7 @@ _ASKED = re.compile(
     r"^\s*pkg_(?:check_modules|search_module)\s*\(\s*\w+(?:\s+(?:QUIET|REQUIRED|IMPORTED_TARGET|GLOBAL|NO_CMAKE_PATH|NO_CMAKE_ENVIRONMENT_PATH))*\s+\"?([^\s\"<>=)]+)",
     re.MULTILINE,
 )
+_FIND_LIBRARY = re.compile(r"^\s*find_library\s*\(\s*\w+\s+(?:NAMES\s+)?\"?([a-z][\w.+-]*)", re.MULTILINE)
 _SET = re.compile(r"^\s*set\s*\(\s*(\w+)\s+\"?([\w.+-]+)\"?\s*\)", re.MULTILINE)
 
 
@@ -251,14 +253,14 @@ def header_of_a_library(lines: Iterable[str], own: Iterable[str]) -> Missing | N
 
 def asked_of_pkg_config(library: Missing, lines: Iterable[str], read: Callable[[str], str | None]) -> Missing:
     """By the name that pkg-config, and so its package, knows it by: what CMake looks for with a module of its own, as FindLibpsl.cmake,
-    has the name of the module, which no package brings. The module says the other."""
+    has the name of the module, which no package brings. The module says the other, or the library's own."""
     said = " ".join(" ".join(map(strip_ansi, lines)).split())
     if library.kind != "cmake" or _known(library.name) or (module := _MODULE.search(said)) is None:
         return library
     text = read(module[1]) or ""
     asked = _ASKED.search(text)
     if asked is None:
-        return library
+        return Missing(found[1], "library") if (found := _FIND_LIBRARY.search(text)) else library
     name = next((each[2] for each in _SET.finditer(text) if asked[1] == f"${{{each[1]}}}"), asked[1]) if asked[1].startswith("$") else asked[1]
     return Missing(name, "pkgconfig") if _PLAIN.fullmatch(name) else library
 

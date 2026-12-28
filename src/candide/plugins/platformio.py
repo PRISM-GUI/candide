@@ -4,7 +4,6 @@ environment whose platform is native: on a board, a test would replace its progr
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import json
 import logging
@@ -18,6 +17,7 @@ from functools import partial
 from candide.core import machine
 from candide.core.board import Board as ProjectsBoard
 from candide.core.board_addresses import BoardAddresses
+from candide.core.build_sources import is_a_part_of_esp_idf
 from candide.core.facts import Fact
 from candide.core.files import project_text, write_atomic
 from candide.core.programs import find
@@ -55,10 +55,10 @@ def activate(core):
 
 
 def _is_cmakes_own(root: pathlib.Path) -> bool:
-    """A CMakeLists.txt, but for the one ESP-IDF wants, which pio builds too."""
-    with contextlib.suppress(OSError):
-        return "IDF_PATH" not in (root / "CMakeLists.txt").read_text(encoding="utf-8", errors="replace")
-    return False
+    """A CMakeLists.txt, but for those ESP-IDF wants, of a project or of a component: pio builds them too."""
+    if not (root / "CMakeLists.txt").is_file() or is_a_part_of_esp_idf(root, "CMakeLists.txt"):
+        return False
+    return "IDF_PATH" not in (project_text(root, {}, "CMakeLists.txt") or "")
 
 
 class _Build:
