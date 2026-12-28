@@ -66,8 +66,16 @@ class ToolchainPlugin(BuildPlugin):
         self._worker.shutdown(cancel_futures=True)
 
     def _commands(self):
-        kept = ("folders", "model", "tests", "build", "build_target", "test", "test_one", "cancel")
-        return {name: entry for name, entry in super()._commands().items() if name in kept}
+        return {
+            "folders": (self.folders, False),
+            "model": (self.model, False),
+            "tests": (self.tests, False),
+            "build": (self.build, True),
+            "build_target": (self.build_target, True),
+            "test": (self.test, True),
+            "test_one": (self.test_one, True),
+            "cancel": (self.cancel, False),
+        }
 
     # What a tool fills in
 

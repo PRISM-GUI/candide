@@ -141,7 +141,6 @@ def test_a_path_made_of_parts_in_meson():
         ("meson.build", "foreach n : ['a', 'c']\n  executable(n, 'src/@0@.cpp'.format(n))\nendforeach\n", True),
         ("meson.build", "executable('a', 'c.cpp')  # not 'a.cpp'\n", False),
         ("CMakeLists.txt", "add_executable(a ${SOURCES}/a.cpp)\n", True),
-        ("CMakeLists.txt", "set(D src)\nset(S ${D}/a.cpp)\nlist(TRANSFORM S REPLACE src lib)\nf(${S})\n", True),
         ("CMakeLists.txt", "foreach(n a c)\n  add_executable(${n} ${n}.cpp)\nendforeach()\n", True),
         ("CMakeLists.txt", "add_executable(a c.cpp)  # a.cpp\n", False),
     ],

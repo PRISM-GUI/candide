@@ -209,34 +209,6 @@ def test_stopping_with_unsaved_edits_asks(folder, at_work):
     assert process.wait(20) == 0 and (folder / "a.txt").read_text() == "one\n"
 
 
-def test_the_files_with_edits_are_read_on_the_windows_thread(folder, at_work):
-    process, client = at_work("""
-        import threading
-        import candide.ui.project_host as host
-        from candide.ui.unsaved import Unsaved
-        real = host.build_window
-
-        class Watched(Unsaved):
-            def __iter__(self):
-                assert threading.get_ident() == window._logic_thread, "read away from the window's thread"
-                return super().__iter__()
-
-        def watched(core):
-            global window
-            window = real(core)
-            window._modified = Watched(window._unsaved_changed)
-            window._post(lambda: window._open("a.txt"))
-            window._post(lambda: window._documents["a.txt"].set_text("two\\n"))
-            return window
-
-        host.build_window = watched
-    """)
-    client.call("show")
-    _window(client)
-    _until(lambda: client.call("unsaved") == ["a.txt"])
-    assert process.poll() is None
-
-
 def test_a_folder_whose_project_is_stopping_is_opened_once_it_has(folder, at_work):
     _process, client = at_work("""
         import time

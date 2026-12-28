@@ -162,14 +162,14 @@ class DataPage(FilePage):
         if file is not None and self.first.value == IMAGE:
             numbers = [column.name for column in file.columns if column.is_number]
             self.drawn[0].value, self.drawn[1].value = True, False
-            self.later(lambda: file.grid(numbers), self._imaged)
+            self.later(lambda: file.grid(numbers), lambda done: self._imaged(done) if self.source.file is file else None)
             return
         wanted = list(dict.fromkeys(choice.value for choice in (self.first, self.second) if choice.value not in (None, NO_PLOT)))
         for n, drawn in enumerate(self.drawn):
             drawn.value = file is not None and n < len(wanted)
         if file is not None and wanted:
             across = None if self.across.value == _ROW_NUMBER else self.across.value
-            self.later(lambda: (wanted, across, file.points(across, wanted)), self._plotted)
+            self.later(lambda: (wanted, across, file.points(across, wanted)), lambda done: self._plotted(done) if self.source.file is file else None)
 
     def _imaged(self, done: Future) -> None:
         if (error := done.exception()) is not None:

@@ -1637,12 +1637,7 @@ class _Window(prism.Model):
 
     def unsaved_files(self) -> list[str]:
         """Any thread."""
-        if self._logic_thread in (None, threading.get_ident()):
-            return list(self._modified)
-        answer: concurrent.futures.Future = concurrent.futures.Future()
-        if not self._post(lambda: answer.set_result(list(self._modified)), owed=True):
-            return []  # it is gone
-        return answer.result(timeout=30)
+        return list(self._modified)  # copied in one step: no need to ask the window's thread, which may wait for the one that asks
 
     def reopen(self) -> bool:
         """Closes the window to open the folder again: agents, plugins and GitHub start with the

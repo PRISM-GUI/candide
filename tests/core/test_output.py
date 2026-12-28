@@ -44,11 +44,13 @@ def test_a_run_started_meanwhile_is_told_after_the_one_before(monkeypatch):
     class Channels(dict):
         def __setitem__(self, run, channel):
             super().__setitem__(run, channel)
-            started.start()
-            started.join(0.5)  # the other start waits for the lock, when this one holds it to its end
+            if channel == "build" and not started.ident:
+                started.start()
+                started.join(0.5)  # the other start waits for the lock, when this one holds it to its end
 
     monkeypatch.setattr(output, "_channels", Channels())
     output.start("first")
+    started.join()
     assert [event.title for event in seen] == ["first", "second"]
 
 

@@ -129,7 +129,7 @@ def test_two_failed_tests_of_one_name_are_not_told_apart():
 
 
 def test_a_parameter_whose_text_holds_a_double_colon_finds_its_section():
-    printed = _PRINTED.replace("TestB.test_c[a-1]", "TestB.test_c[a::1]")
+    printed = [line.replace("TestB.test_c[a-1]", "TestB.test_c[a::1]") for line in _PRINTED]
     assert section_of(printed, "t/test_a.py::TestB::test_c[a::1]").splitlines()[1:] == ["the other"]
 
 

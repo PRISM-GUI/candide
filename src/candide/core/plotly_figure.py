@@ -91,8 +91,8 @@ def _rgb(colour: str) -> tuple[int, int, int]:
     if not (found := re.fullmatch(r"(rgba?|hsla?)\(\s*([\d.]+%?)[, ]+([\d.]+%?)[, ]+([\d.]+%?)[^)]*\)", colour)):
         raise ValueError(f"a colour that is not read: {colour}")
     if found[1].startswith("rgb"):
-        return _whole(*(255 * _share(each, 255) for each in found.groups()[2:]))
-    hue, share, light = (float(each.removesuffix("%")) for each in found.groups()[2:])
+        return _whole(*(255 * _share(each, 255) for each in found.groups()[1:]))
+    hue, share, light = (float(each.removesuffix("%")) for each in found.groups()[1:])
     return _whole(*(255 * each for each in colorsys.hls_to_rgb(hue / 360, light / 100, share / 100)))
 
 

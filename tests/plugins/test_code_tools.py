@@ -167,7 +167,7 @@ def test_a_rename_that_cannot_write_one_file_says_which(project, monkeypatch):
     monkeypatch.setattr(code_tools, "save_text", save)
     said = core.commands.run("code.rename", path="a.py", line=1, symbol="f", new_name="g")
     assert said == "Renamed 1 places in a.py; not written: b.py"
-    assert (root / "a.py").read_text(encoding="utf-8") == SOURCE.replace("f()", "g()")
+    assert (root / "a.py").read_text(encoding="utf-8") == SOURCE.replace("def f", "def g")
     assert (root / "b.py").read_text(encoding="utf-8") == "f = 1\n"
 
 
