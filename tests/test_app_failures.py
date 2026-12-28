@@ -230,12 +230,14 @@ def test_what_starts_a_program_of_a_board_is_offered(window, monkeypatch):  # no
 
 
 def test_a_program_that_the_tests_start_is_offered(window, monkeypatch):  # noqa: F811
-    monkeypatch.setattr("candide.ui.failures.which", lambda name: None if name == "podman" else f"/usr/bin/{name}")
+    monkeypatch.setattr("candide.ui.failures.which", lambda name: None if name in ("podman", "poetry") else f"/usr/bin/{name}")
     monkeypatch.setattr("candide.ui.failures.package_manager", lambda: "dnf")
     said = "\x1b[31mE   FileNotFoundError: [Errno 2] No such file or directory: '{}'\x1b[0m"
     with prism.headless(window, timeout=30) as app:
         _run(window, "python -m pytest", "tests", "error", said.format("podman"))
         app.wait_until(lambda: window.fl_tests_text.value == "podman is not installed: sudo dnf install podman" and window.fl_run_lacks.value, 5)
+        _run(window, "python -m pytest", "tests", "error", said.format("poetry"))
+        app.wait_until(lambda: window.fl_tests_text.value == "poetry is not installed: sudo dnf install poetry", 5)
         _run(window, "python -m pytest", "tests", "error", said.format("git"))  # there: it is a file that was not found
         app.wait_until(lambda: window.fl_tests_text.value.startswith("The tests failed") and not window.fl_run_lacks.value, 5)
 

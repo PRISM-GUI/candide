@@ -49,6 +49,11 @@ def test_an_sdk_cloned_without_its_parts_has_no_usb(tmp_path):
         ("include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)", True),
         ("# include(pico_sdk_import.cmake)", False),
         ("project(a)", False),
+        ("if (PICO_SDK_PATH)\n\tinclude(cmake/pico_sdk_import.cmake)\nendif()", False),  # libwebsockets: a library of the computer first
+        ("if(DEFINED ENV{PICO_SDK_PATH})\ninclude($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)\nelse()\ninclude(pico_sdk_import.cmake)\nendif()", True),
+        ("if (NOT PICO_SDK_PATH)\nset(PICO_SDK_PATH x)\ninclude(pico_sdk_import.cmake)\nendif()", True),
+        ("if (PICO_BOARD)\nif (X)\nendif()\nendif()\ninclude(pico_sdk_import.cmake)", True),
+        ("endif()\nif (X)\ninclude(pico_sdk_import.cmake)", True),
     ],
 )
 def test_a_project_is_known_by_what_it_includes(cmake, known):

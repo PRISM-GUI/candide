@@ -13,7 +13,10 @@ PATH = "PICO_SDK_PATH"
 _REPOSITORY = "https://github.com/raspberrypi/pico-sdk.git"  # its main branch is the last release
 _USUAL = ("pico/pico-sdk", "pico-sdk", ".pico-sdk/sdk/*")  # in the home folder; the last is the Visual Studio Code extension's
 _SYSTEM = pathlib.Path("/usr/share/pico-sdk")
-_IMPORT = re.compile(r"^[^#\n]*include\s*\([^)\n]*pico_sdk_import\.cmake", re.MULTILINE)
+_IMPORT = re.compile(r"[^#\n]*include\s*\([^)\n]*pico_sdk_import\.cmake")
+_BLOCK = re.compile(r"[ \t]*(if|else|elseif|endif)[ \t]*\(", re.IGNORECASE)
+_WHEN_ASKED = re.compile(r"\bPICO_(?:SDK_PATH|BOARD|PLATFORM)\b")
+_NOT = re.compile(r"\bNOT\b")
 _CACHED_BOARD = re.compile(r"^PICO_BOARD:\w+=(\S+)$", re.MULTILINE)
 _SAID_BOARD = re.compile(r'^[^#\n]*set\s*\(\s*PICO_BOARD\s+"?(\w+)', re.MULTILINE)
 _BOARDS = {"pico": "pico", "pico_w": "pico", "pico2": "pico2", "pico2_w": "pico2"}  # a W is the same chip and flash, with a radio
@@ -47,8 +50,18 @@ def usb_command(sdk: pathlib.Path) -> str:
 
 
 def is_pico(cmake: str) -> bool:
-    """Whether a CMakeLists.txt is a project's of the SDK."""
-    return _IMPORT.search(cmake) is not None
+    """Whether a CMakeLists.txt is a project's of the SDK, and not one that can be built for a Pico too when it is told so."""
+    asked: list[bool] = []  # by each `if` around the line: whether it is only for who gives the SDK
+    for line in cmake.splitlines():
+        if _IMPORT.match(line) and not any(asked):
+            return True
+        if (word := _BLOCK.match(line)) is None:
+            continue
+        if word[1].lower() == "if":
+            asked.append(_WHEN_ASKED.search(line) is not None and _NOT.search(line) is None)
+        elif asked and asked.pop() is not None and word[1].lower() != "endif":
+            asked.append(False)
+    return False
 
 
 def brings_its_own(cmake: str, environment: Mapping[str, str] = os.environ, home: pathlib.Path | None = None) -> bool:
