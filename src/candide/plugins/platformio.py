@@ -173,7 +173,7 @@ class PlatformioPlugin(BuildPlugin):
             return
         try:
             kept = {**self._saved(), "environment": self._chosen}
-            write_atomic(self._core.persist_dir / f"{self._build.name}.json", json.dumps(kept))
+            write_atomic(self._core.persist_dir / f"{self._build.name}.kept", json.dumps(kept))
         except OSError:
             _LOGGER.exception("cannot save the chosen environment")
 

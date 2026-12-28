@@ -9,25 +9,25 @@ from candide.core.own_commands import kept_commands, OwnCommand, OwnCommandError
 
 
 def test_commands_are_kept_in_their_order_and_one_keeps_its_place_under_a_new_name(tmp_path):
-    kept = kept_commands(tmp_path / "commands.json")
+    kept = kept_commands(tmp_path / "commands.kept")
     kept.keep("docs", OwnCommand("make html", "doc"))
     kept.keep("serve", OwnCommand("npm start", terminal=True))
     kept.keep("manual", OwnCommand("make html", "doc"), instead_of="docs")
     kept.keep("late", OwnCommand("true"), instead_of="forgotten")
-    again = kept_commands(tmp_path / "commands.json")
+    again = kept_commands(tmp_path / "commands.kept")
     assert list(again.all().items()) == [
         ("manual", OwnCommand("make html", "doc")), ("serve", OwnCommand("npm start", terminal=True)), ("late", OwnCommand("true"))
     ]
     again.forget("serve")
-    assert list(kept_commands(tmp_path / "commands.json").all()) == ["manual", "late"]
+    assert list(kept_commands(tmp_path / "commands.kept").all()) == ["manual", "late"]
 
 
 def test_what_another_wrote_there_is_read_with_care(tmp_path):
     entries = {"a": {"line": "ls", "folder": 3, "terminal": "yes"}, "b": {"line": 4}, "c": "ls", "d": {"line": "ls\nrm x"}, "": {"line": "ls"}}
-    (tmp_path / "commands.json").write_text(json.dumps(entries))
-    assert kept_commands(tmp_path / "commands.json").all() == {"a": OwnCommand("ls")}
-    (tmp_path / "commands.json").write_text("[")
-    assert kept_commands(tmp_path / "commands.json").all() == {}
+    (tmp_path / "commands.kept").write_text(json.dumps(entries))
+    assert kept_commands(tmp_path / "commands.kept").all() == {"a": OwnCommand("ls")}
+    (tmp_path / "commands.kept").write_text("[")
+    assert kept_commands(tmp_path / "commands.kept").all() == {}
 
 
 _ODD = "a b $(touch hacked) `touch hacked` \" ' $HOME;touch hacked.py"

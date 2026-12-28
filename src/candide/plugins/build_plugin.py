@@ -359,14 +359,14 @@ class BuildPlugin:
     def _saved(self) -> dict:
         if self._core.persist_dir is None:
             return {}
-        saved = read_json(self._core.persist_dir / f"{self._build.name}.json", _MAX_SAVED_BYTES, allow_symlink=False)
+        saved = read_json(self._core.persist_dir / f"{self._build.name}.kept", _MAX_SAVED_BYTES, allow_symlink=False)
         return saved if isinstance(saved, dict) else {}
 
     def _save(self, **changes) -> None:
         if self._core.persist_dir is None:
             return
         try:
-            file = self._core.persist_dir / f"{self._build.name}.json"
+            file = self._core.persist_dir / f"{self._build.name}.kept"
             file.write_text(json.dumps({**self._saved(), **changes}), encoding="utf-8")
         except OSError:
             _LOGGER.exception("cannot save the choices about the build folders")

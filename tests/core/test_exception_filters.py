@@ -36,7 +36,7 @@ def test_observers_hear_an_offer_and_a_toggle():
 
 
 def test_the_choices_survive_a_save_and_a_load_and_unknown_ids_are_ignored(tmp_path):
-    file = tmp_path / "exception_filters.json"
+    file = tmp_path / "exception_filters.kept"
     first = ExceptionFilters()
     first.offer([RAISED, UNCAUGHT])
     first.toggle("raised")
@@ -98,7 +98,7 @@ def test_a_toggle_is_saved_in_the_project_and_loaded_when_it_is_opened_again(tmp
     try:
         first.exception_filters.offer([RAISED, UNCAUGHT])
         first.exception_filters.toggle("raised")
-        saved = json.loads((tmp_path / ".candide" / "exception_filters.json").read_text(encoding="utf-8"))
+        saved = json.loads((tmp_path / ".candide" / "exception_filters.kept").read_text(encoding="utf-8"))
         assert saved == {"raised": True}
     finally:
         first.close()

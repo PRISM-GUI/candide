@@ -40,7 +40,7 @@ class RecentFiles:
 
     def __init__(self, root: pathlib.Path, folder: pathlib.Path | None):
         self._root = root
-        self._file = folder / "recent_files.json" if folder is not None else None
+        self._file = folder / "recent_files.kept" if folder is not None else None
         stored = read_json(self._file, _MAX_BYTES, allow_symlink=False) if self._file else None
         paths = [path for path in stored if isinstance(path, str)] if isinstance(stored, list) else []
         self._paths = [path for path in paths[:KEPT_FILES] if self._is_ours(path)]

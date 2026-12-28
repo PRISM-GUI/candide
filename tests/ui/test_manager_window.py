@@ -538,7 +538,7 @@ def test_the_agent_used_in_a_folder_is_proposed_once_it_is_read(rig, tmp_path, m
     app = rig()
     for name in ("slow", "other"):
         (tmp_path / name / ".candide").mkdir(parents=True)
-        History(tmp_path / name / ".candide" / "agents.json").prompted("vibe", "c1", "folder", "", "hello")
+        History(tmp_path / name / ".candide" / "agents.kept").prompted("vibe", "c1", "folder", "", "hello")
     read, go_on = History.__init__, threading.Event()
 
     def slow(self, file, *more):

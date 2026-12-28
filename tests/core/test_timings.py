@@ -286,7 +286,7 @@ def test_said_change_formats(factor, said):
 
 
 def test_keep_and_read_round_trip(tmp_path):
-    file = tmp_path / "timings.json"
+    file = tmp_path / "timings.kept"
     m1 = _measure("prog", (Timed("", (1.0, 2.0)),), "2024-01-01T00:00:00")
     m2 = _measure("prog", (Timed("", (3.0, 4.0)),), "2024-01-02T00:00:00")
     assert keep(file, m1) == [m1]
@@ -299,19 +299,19 @@ def test_read_missing_file(tmp_path):
 
 
 def test_read_damaged_file(tmp_path):
-    file = tmp_path / "timings.json"
+    file = tmp_path / "timings.kept"
     file.write_text("not json", encoding="utf-8")
     assert read(file) == []
 
 
 def test_read_wrong_shape(tmp_path):
-    file = tmp_path / "timings.json"
+    file = tmp_path / "timings.kept"
     file.write_text('{"not": "a list"}', encoding="utf-8")
     assert read(file) == []
 
 
 def test_keep_limit_per_program(tmp_path):
-    file = tmp_path / "timings.json"
+    file = tmp_path / "timings.kept"
     for i in range(60):
         keep(file, _measure("prog", (Timed("", (float(i),)),), f"2024-01-01T00:00:{i:02d}"))
     result = read(file)
@@ -321,7 +321,7 @@ def test_keep_limit_per_program(tmp_path):
 
 
 def test_keep_limit_total(tmp_path):
-    file = tmp_path / "timings.json"
+    file = tmp_path / "timings.kept"
     for i in range(600):
         keep(file, _measure(f"prog{i % 20}", (Timed("", (float(i),)),), f"2024-01-01T00:00:{i % 60:02d}"))
     assert len(read(file)) == 500

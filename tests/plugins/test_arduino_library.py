@@ -70,7 +70,7 @@ def _compiled(tools):
 
 
 def _kept(core):
-    return json.loads((core.persist_dir / "arduino.json").read_text())
+    return json.loads((core.persist_dir / "arduino.kept").read_text())
 
 
 # What is a project
@@ -228,7 +228,7 @@ def test_the_sketch_and_the_board_stay_for_the_next_window(tmp_path, tools):  # 
 def test_a_kept_value_of_another_kind_is_ignored(tmp_path, tools):  # noqa: F811
     kept = tmp_path / "kept"
     kept.mkdir()
-    (kept / "arduino.json").write_text(json.dumps({"sketch": 3, "board": ["arduino:avr:uno"]}))
+    (kept / "arduino.kept").write_text(json.dumps({"sketch": 3, "board": ["arduino:avr:uno"]}))
     core = opened(library(tmp_path, examples=("clock", "ssd1306")), kept)
     try:
         assert core.commands.run("arduino.sketches")[0] == "examples/clock/clock.ino"
@@ -243,7 +243,7 @@ def test_a_kept_value_of_another_kind_is_ignored(tmp_path, tools):  # noqa: F811
 def test_a_kept_choice_that_is_no_longer_one_is_ignored(tmp_path, tools, kept):  # noqa: F811
     folder = tmp_path / "kept"
     folder.mkdir()
-    (folder / "arduino.json").write_text(json.dumps(kept))
+    (folder / "arduino.kept").write_text(json.dumps(kept))
     core = opened(library(tmp_path, examples=("clock", "ssd1306")), folder)
     try:
         assert core.commands.run("arduino.sketches")[0] == "examples/clock/clock.ino"

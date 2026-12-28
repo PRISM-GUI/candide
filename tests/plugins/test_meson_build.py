@@ -309,7 +309,7 @@ def test_select_works_when_the_change_waits_for_the_ui_thread(project):
     for call in queued:
         call()
     assert core.workspace.active_build.name == "build-two"
-    assert json.loads((project / ".candide" / "meson.json").read_text()) == {"active": "build-two"}
+    assert json.loads((project / ".candide" / "meson.kept").read_text()) == {"active": "build-two"}
 
 
 @pytest.mark.timeout(30)

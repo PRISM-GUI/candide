@@ -12,7 +12,7 @@ from candide.core.workspace import is_vendored
 
 _LOGGER = logging.getLogger(__name__)
 _FILE = "Cargo.toml"
-_SAVED = "cargo.json"  # what Candide keeps of a build, as build_plugin writes it
+_SAVED = "cargo.kept"  # what Candide keeps of a build, as build_plugin writes it
 _MOST_BYTES = 100_000
 _APART = 1000  # of a folder that has thousands
 _TRIED = frozenset({"examples", "tests", "fixtures", "benches", "templates"})  # their crates are made to be tried, not built

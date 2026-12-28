@@ -136,7 +136,7 @@ def test_what_a_killed_candide_used_is_kept(tmp_path, child, monkeypatch):
     monkeypatch.setattr("candide.plugins.monitor.ASIDE_EVERY", 0.1)
     core = open_workspace(tmp_path)
     core.monitor._interval = 0.05
-    aside = tmp_path / ".candide" / "peaks.json"
+    aside = tmp_path / ".candide" / "peaks.kept"
     _read_until(core.monitor, lambda: aside.exists() and "hungry" in aside.read_text())
     left = aside.read_text()
     core.close()
@@ -160,11 +160,11 @@ def test_what_a_killed_candide_used_is_kept(tmp_path, child, monkeypatch):
 @pytest.mark.parametrize("text", ["{", "[]", '{"a": {"first": "x"}}', '{"a": {"first": 0, "last": 1e300}}'])
 def test_a_file_of_peaks_that_makes_no_sense_is_dropped(tmp_path, text):
     (tmp_path / ".candide").mkdir()
-    (tmp_path / ".candide" / "peaks.json").write_text(text)
+    (tmp_path / ".candide" / "peaks.kept").write_text(text)
     core = open_workspace(tmp_path)
     try:
         core.monitor.stop()
         assert core.facts.query("select * from usage_history") == []
-        assert not (tmp_path / ".candide" / "peaks.json").exists()
+        assert not (tmp_path / ".candide" / "peaks.kept").exists()
     finally:
         core.close()

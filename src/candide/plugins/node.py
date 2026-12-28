@@ -21,7 +21,7 @@ from candide.core.files import read_json
 from candide.core.js_moves import JS_SUFFIXES
 from candide.core.setup import Check, OwnCommand
 from candide.core.workspace import BuildFolder
-from candide.plugins import node_tests
+from candide.plugins import node_messages, node_tests
 from candide.plugins.build_model import SCRIPT, BuildModel, Target, Test, TestResult
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.below import folders_with, typed_in
@@ -78,7 +78,7 @@ class NodeBuild:
 
 
 class ScriptMessages:
-    """What a script prints, shown as it is: tsc's errors are among those a compiler's are read as. `folder`: where it runs."""
+    """What a script prints, shown as it is. `folder`: where it runs."""
 
     compiled = True
 
@@ -89,7 +89,7 @@ class ScriptMessages:
         return [line]
 
     def problems(self, failed: bool, text: list[str]) -> list[Fact]:
-        return diagnostics(text, self._folder, self._root)
+        return [*diagnostics(text, self._folder, self._root), *node_messages.facts(text, self._folder, self._root)]
 
 
 class NodePlugin(ToolchainPlugin):

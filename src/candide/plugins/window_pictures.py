@@ -73,7 +73,7 @@ class WindowPictures:
 
     def _drawn(self, name: str, program: Program) -> dict:
         picture = self._folder() / (re.sub(r"[^A-Za-z0-9._-]+", "_", name)[-_MOST_NAME:] + ".png")
-        widgets = picture.with_suffix(".json")
+        widgets = picture.with_suffix(".widgets")
         for old in (picture, widgets):
             old.unlink(missing_ok=True)
         lines: deque[str] = deque(maxlen=_LAST_LINES)

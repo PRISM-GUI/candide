@@ -87,5 +87,5 @@ def test_what_last_worked_is_there_the_next_time(tmp_path):
     [["a" * 40]], "text", [[1, {}]], [["a" * 40, {"b": 1}]],
 ])
 def test_a_file_a_cloned_project_shipped_names_nothing_outside(tmp_path, snapshots):
-    (tmp_path / "last_good.json").write_text(json.dumps({"snapshots": snapshots, "good": [["build", "ninja", 0]]}))
+    (tmp_path / "last_good.kept").write_text(json.dumps({"snapshots": snapshots, "good": [["build", "ninja", 0]]}))
     assert LastGood(tmp_path).get(("build", "ninja")) is None

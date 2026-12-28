@@ -246,7 +246,7 @@ def test_a_broken_place_entry_is_dropped(tmp_path):
     layout = window.layout.value
     window.close()
     good = {"name": "problems", "x": 1.0, "y": 2.0, "width": 30.0, "height": 40.0}
-    (tmp_path / ".candide" / "layout.json").write_text(
+    (tmp_path / ".candide" / "layout.kept").write_text(
         json.dumps(
             {
                 "version": _LAYOUT_VERSION,
@@ -311,7 +311,7 @@ def test_an_old_layout_file_is_ignored(tmp_path):
         "sizes": [],
         "parts": [],
     }
-    (candide_dir / "layout.json").write_text(json.dumps(old), encoding="utf-8")
+    (candide_dir / "layout.kept").write_text(json.dumps(old), encoding="utf-8")
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
@@ -325,7 +325,7 @@ def test_the_panels_below_a_former_candide_kept_low_open_higher_once(tmp_path):
 
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     build_window(open_workspace(tmp_path)).close()
-    saved = tmp_path / ".candide" / "layout.json"
+    saved = tmp_path / ".candide" / "layout.kept"
     payload = json.loads(saved.read_text(encoding="utf-8"))
     payload["auto_hidden"] = [{**_side_bar("files", "left"), "size": 240}, {**_side_bar("problems", "bottom"), "size": 220}]
     for sized, height in ((False, 300), (True, 220)):
@@ -399,7 +399,7 @@ def test_a_tool_panel_an_older_candide_left_among_the_files_goes_to_its_side(tmp
 
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     build_window(open_workspace(tmp_path)).close()
-    saved = tmp_path / ".candide" / "layout.json"
+    saved = tmp_path / ".candide" / "layout.kept"
     payload = json.loads(saved.read_text(encoding="utf-8"))
     del payload["tools_apart"]
     payload["layout"] = prism.dock_group("start", "problems", "symbol_graph", active=1)
@@ -478,7 +478,7 @@ def test_the_file_that_was_shown_is_the_current_one_again(tmp_path, said):
         window.open_file("b.py")
         app.wait_until(lambda: window.current_path == "b.py", 10)
     window.close()
-    saved = window.core.persist_dir / "layout.json"
+    saved = window.core.persist_dir / "layout.kept"
     if not said:  # by a Candide from before
         layout = json.loads(saved.read_text(encoding="utf-8"))
         del layout["current"]
@@ -542,7 +542,7 @@ def test_a_broken_closed_floating_or_auto_open_entry_is_ignored(tmp_path):
     window = build_window(open_workspace(tmp_path))
     layout = window.layout.value
     window.close()
-    (tmp_path / ".candide" / "layout.json").write_text(
+    (tmp_path / ".candide" / "layout.kept").write_text(
         json.dumps(
             {
                 "version": _LAYOUT_VERSION,
@@ -586,7 +586,7 @@ def test_a_broken_auto_hidden_entry_is_dropped(tmp_path):
     window = build_window(open_workspace(tmp_path))
     layout = window.layout.value
     window.close()
-    (tmp_path / ".candide" / "layout.json").write_text(
+    (tmp_path / ".candide" / "layout.kept").write_text(
         json.dumps(
             {
                 "version": _LAYOUT_VERSION,
@@ -633,7 +633,7 @@ def test_a_saved_layout_of_this_version_is_restored(tmp_path):
         "sizes": [],
         "parts": [],
     }
-    (candide_dir / "layout.json").write_text(
+    (candide_dir / "layout.kept").write_text(
         json.dumps({"version": _LAYOUT_VERSION, "layout": saved}), encoding="utf-8"
     )
     core = open_workspace(tmp_path)
@@ -1038,7 +1038,7 @@ def test_a_wrong_layout_shape_falls_back_to_the_default(tmp_path):
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     candide_dir = tmp_path / ".candide"
     candide_dir.mkdir()
-    (candide_dir / "layout.json").write_text('{"foo": 1}', encoding="utf-8")
+    (candide_dir / "layout.kept").write_text('{"foo": 1}', encoding="utf-8")
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:
@@ -1060,7 +1060,7 @@ def test_a_layout_naming_none_of_the_panels_is_kept_and_the_dock_fits_it(tmp_pat
         "sizes": [],
         "parts": [],
     }
-    (candide_dir / "layout.json").write_text(
+    (candide_dir / "layout.kept").write_text(
         json.dumps({"version": _LAYOUT_VERSION, "layout": layout}), encoding="utf-8"
     )
     window = build_window(open_workspace(tmp_path))
@@ -1094,7 +1094,7 @@ def test_saving_the_layout_replaces_a_symlink(tmp_path):
     candide_dir.mkdir()
     target = tmp_path / "elsewhere.json"
     target.write_text("keep", encoding="utf-8")
-    link = candide_dir / "layout.json"
+    link = candide_dir / "layout.kept"
     link.symlink_to(target)
 
     core = open_workspace(tmp_path)
@@ -1114,14 +1114,14 @@ def test_a_planted_temp_symlink_is_not_written_through(tmp_path):
     candide_dir.mkdir()
     target = tmp_path / "elsewhere.txt"
     target.write_text("keep", encoding="utf-8")
-    (candide_dir / "layout.json.tmp").symlink_to(target)
+    (candide_dir / "layout.kept.tmp").symlink_to(target)
 
     core = open_workspace(tmp_path)
     window = build_window(core)
     window.close()
 
     assert target.read_text(encoding="utf-8") == "keep"
-    assert json.loads((candide_dir / "layout.json").read_text(encoding="utf-8"))
+    assert json.loads((candide_dir / "layout.kept").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("name", ["facts.duckdb", "facts.duckdb.wal"])
@@ -1950,7 +1950,7 @@ def test_the_files_a_saved_layout_shows_open_again(tmp_path):
     finally:
         first.close()
     saved = json.loads(
-        (tmp_path / ".candide" / "layout.json").read_text(encoding="utf-8")
+        (tmp_path / ".candide" / "layout.kept").read_text(encoding="utf-8")
     )
     assert _centre(saved["layout"]) == ["a.py", "b.py"]
 
@@ -3899,7 +3899,7 @@ def test_the_run_menu_runs_the_shown_file_into_the_run_panel(tmp_path):
 def test_a_deeply_nested_layout_file_falls_back_to_the_default(tmp_path):
     (tmp_path / "a.py").write_text("", encoding="utf-8")
     (tmp_path / ".candide").mkdir()
-    (tmp_path / ".candide" / "layout.json").write_text("[" * 500_000, encoding="utf-8")
+    (tmp_path / ".candide" / "layout.kept").write_text("[" * 500_000, encoding="utf-8")
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:

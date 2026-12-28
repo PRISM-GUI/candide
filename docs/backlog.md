@@ -88,7 +88,7 @@ More plots:
 
 Done 2026-12-16: Claude Code and opencode side by side in the Agents panel, with Candide's tools
 over MCP, a preamble, folder or worktree sessions, merge/discard and auto mode. Since 2026-12-22 a
-past session can be continued: `.candide/agents.json` finds it, the agent replays it (`session/load`).
+past session can be continued: `.candide/agents.kept` finds it, the agent replays it (`session/load`).
 
 Left:
 - Done 2026-12-23: a session can start *workers*, here or in another trusted project (`agents.*`,

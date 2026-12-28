@@ -29,7 +29,7 @@ def test_a_planted_temporary_symlink_does_not_redirect_the_write(tmp_path):
 
 
 def test_a_planted_temporary_symlink_does_not_redirect_the_breakpoints_save(tmp_path):
-    victim, target = _planted(tmp_path, "breakpoints.json")
+    victim, target = _planted(tmp_path, "breakpoints.kept")
 
     write_saved(target, {"a.py": [{"line": 1}]})
 
@@ -66,7 +66,7 @@ def test_a_symlinked_breakpoints_file_is_neither_read_nor_written(tmp_path):
     (tmp_path / "a.py").write_text("x\n", encoding="utf-8")
     victim = tmp_path / "victim.json"
     victim.write_text('{"a.py": [{"line": 0}]}', encoding="utf-8")
-    link = tmp_path / "breakpoints.json"
+    link = tmp_path / "breakpoints.kept"
     link.symlink_to(victim)
 
     assert read_saved(link, tmp_path, is_valid) == {}

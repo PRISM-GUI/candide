@@ -299,11 +299,11 @@ def open_workspace(root: pathlib.Path, host: Core | None = None, opening: bool =
     if opening:
         core.settled.clear()
     if persist_dir is not None:
-        core.run_options = KeptRunOptions(persist_dir / "run_options.json")
-        core.own_commands = kept_commands(persist_dir / "commands.json")
-        line_marks.keep(core.breakpoints, persist_dir / "breakpoints.json", root, breakpoints.is_valid)
-        line_marks.keep(core.bookmarks, persist_dir / "bookmarks.json", root, bookmarks.is_valid)
-        _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.json")
+        core.run_options = KeptRunOptions(persist_dir / "run_options.kept")
+        core.own_commands = kept_commands(persist_dir / "commands.kept")
+        line_marks.keep(core.breakpoints, persist_dir / "breakpoints.kept", root, breakpoints.is_valid)
+        line_marks.keep(core.bookmarks, persist_dir / "bookmarks.kept", root, bookmarks.is_valid)
+        _keep_exception_filters(core.exception_filters, persist_dir / "exception_filters.kept")
     _loaded, core.plugin_failures = load_plugins(core)
     workspace.watch()
     if host is None:  # an agent's worktree is reviewed as a whole
@@ -352,7 +352,20 @@ def _persist_dir(root: pathlib.Path) -> pathlib.Path | None:
             _LOGGER.warning("not persisting: %s is a symlink", candidate / name)
             return None
     _ignore_in_git(candidate)
+    _rename_old(candidate)
     return candidate
+
+
+def _rename_old(folder: pathlib.Path) -> None:
+    """The files Candide keeps in a project were .json until 2026-12-28: `prettier --check .` and the like, which know nothing of the .gitignore here,
+    took them for the project's own and failed."""
+    for old in folder.glob("*.json"):
+        kept = old.with_suffix(".kept")
+        try:
+            if old.is_file() and not old.is_symlink() and not kept.exists():
+                old.rename(kept)
+        except OSError:
+            _LOGGER.exception("could not rename %s", old)
 
 
 def _ignore_in_git(folder: pathlib.Path) -> None:

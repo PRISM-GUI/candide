@@ -19,7 +19,7 @@ from candide.plugins.run import RUN_CHANNEL, Program, RunPlugin, target_made_of
 
 COMMAND = "run.time"
 KEPT = "run.timings"  # what the times kept of a program are read with
-_FILE = "timings.json"
+_FILE = "timings.kept"
 _MOST_SECONDS = 600.0  # one run, then it is ended
 _LEAST, _MOST = 5, 30  # runs, when the time it takes decides: fewer cannot tell a change from chance
 _MOST_SECONDS_IN_ALL = 10.0

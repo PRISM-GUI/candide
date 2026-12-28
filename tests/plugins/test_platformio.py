@@ -206,7 +206,7 @@ def test_the_chosen_environment_is_used_and_kept(tmp_path, tools, monkeypatch):
     core = opened(root, kept)
     assert core.commands.run("platformio.boards") == {"uno": "atmelavr, uno", "nano": "atmelavr, nano"}
     assert core.commands.run("platformio.use_board", board="nano") == "nano  (atmelavr, nano)"
-    assert json.loads((kept / "platformio.json").read_text()) == {"environment": "nano"}
+    assert json.loads((kept / "platformio.kept").read_text()) == {"environment": "nano"}
     assert (root / "platformio.ini").read_text() == INI  # the choice is not written into the project's file
     assert core.commands.run("platformio.build").exit_code == 0
     assert _asked(tools) == ["run --environment nano --jobs 4 --target buildprog", "run --environment nano --target compiledb"]

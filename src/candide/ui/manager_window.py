@@ -1087,7 +1087,7 @@ class ManagerWindow(prism.Model):
         self.add_agent.value = now = self.add_agent.value or next((spec.title for spec in self._agents), None)
         if folder is not None:
             self._read_aside(
-                lambda: History(folder / ".candide" / "agents.json").entries(), functools.partial(self._used_there, label, now)
+                lambda: History(folder / ".candide" / "agents.kept").entries(), functools.partial(self._used_there, label, now)
             )
 
     def _used_there(self, label: str, before: str | None, past: list[Past]) -> None:

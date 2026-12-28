@@ -568,3 +568,13 @@ def test_a_python_project_with_a_formatter_of_node_is_not_one_of_node(tmp_path, 
     assert is_node_project(tmp_path) == is_one
     (tmp_path / "pyproject.toml").unlink()
     assert is_node_project(tmp_path)
+
+
+def test_what_a_bundler_says_goes_to_the_problems(opened, tmp_path):
+    says = "console.log('ERROR in ./src/a.js 2:4-9'); console.log(\"Module not found: Error: Can't resolve 'x' in '/a/src'\"); process.exit(1)"
+    package = json.dumps({"name": "app", "scripts": {"build": "node say.cjs"}})
+    core = opened(write(tmp_path, {"package.json": package, "say.cjs": says, "src/a.js": "1;\n2;\n"}))
+    until(lambda: core.commands.run("node.model").targets)
+    assert core.commands.run("node.build").errors == 1
+    [problem] = facts(core, "diagnostic")
+    assert (problem["path"], problem["start_line"], problem["message"]) == ("src/a.js", 1, "Can't resolve 'x'")

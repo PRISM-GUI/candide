@@ -2434,7 +2434,7 @@ class _Window(prism.Model):
         """The saved arrangement and where the other panels went, else the default with none."""
         persist_dir = self.core.persist_dir
         if persist_dir is not None:
-            path = persist_dir / "layout.json"
+            path = persist_dir / "layout.kept"
             if path.is_file():
                 payload = read_json(path, _MAX_LAYOUT_BYTES, allow_symlink=False)
                 # A name the app no longer has (a deleted file, a plugin's panel) just leaves
@@ -2476,7 +2476,7 @@ class _Window(prism.Model):
 
     def _save_layout(self) -> None:
         if self.core.persist_dir is not None:
-            write_atomic(self.core.persist_dir / "layout.json", self._layout_text())
+            write_atomic(self.core.persist_dir / "layout.kept", self._layout_text())
 
     def _layout_text(self) -> str:
         return json.dumps(

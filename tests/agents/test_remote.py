@@ -42,7 +42,7 @@ def box(root, tmp_path_factory, monkeypatch):
 @pytest.fixture
 def rig(root, box):
     core = open_workspace(root)
-    rig = Rig(core, history=History(root / ".candide" / "agents.json"))
+    rig = Rig(core, history=History(root / ".candide" / "agents.kept"))
     yield rig
     rig.sessions.close()
     core.close()
@@ -251,7 +251,7 @@ def test_a_lost_connection_is_said_and_the_conversation_goes_on(rig, box):
 
 def test_it_continues_after_candide_closed(root, box):
     def opened():
-        return Rig(open_workspace(root), history=History(root / ".candide" / "agents.json"))
+        return Rig(open_workspace(root), history=History(root / ".candide" / "agents.kept"))
 
     first = opened()
     session_id = first.sessions.open("fake", "worktree", False, elsewhere=box.place)

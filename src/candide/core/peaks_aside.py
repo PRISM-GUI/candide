@@ -21,7 +21,7 @@ _PEAKS = pydantic.TypeAdapter(dict[str, Peak])
 
 class PeaksAside:
     def __init__(self, folder: pathlib.Path | None):
-        self._file = folder / "peaks.json" if folder is not None else None
+        self._file = folder / "peaks.kept" if folder is not None else None
 
     def write(self, peaks: Mapping[str, Peak]) -> None:
         if self._file is None:

@@ -37,7 +37,7 @@ def found_again(kept: Iterable[Line], lines: Sequence[str]) -> list[int]:
 class ClosedSections:
     def __init__(self, folder: pathlib.Path | None):
         """`folder`: None keeps nothing on disk."""
-        self._file = folder / "closed_sections.json" if folder is not None else None
+        self._file = folder / "closed_sections.kept" if folder is not None else None
         stored = read_json(self._file, _MAX_BYTES, allow_symlink=False) if self._file else None
         self._files: dict[str, list[Line]] = _checked(stored)
 

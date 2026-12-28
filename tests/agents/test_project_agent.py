@@ -20,7 +20,7 @@ _ALLOW = (("yes", "Allow", "allow_once"),)
 @pytest.fixture
 def make(window, tmp_path):  # noqa: F811
     def one(conversation="", ask=None):
-        history = History(tmp_path / "agents.json")
+        history = History(tmp_path / "agents.kept")
         if conversation:
             history.prompted("fake", conversation, "folder", "", "first question")
         rig = window["make"](history=history, ask=ask)

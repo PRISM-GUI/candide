@@ -142,3 +142,18 @@ def test_a_gitignore_already_in_the_candide_folder_is_kept(tmp_path):
         assert (tmp_path / ".candide" / ".gitignore").read_text() == "facts.duckdb\n"
     finally:
         core.close()
+
+
+def test_no_file_of_candide_looks_like_one_of_the_project(tmp_path):
+    """`prettier --check .` took them for the project's own, and failed."""
+    kept = tmp_path / ".candide"
+    kept.mkdir()
+    (kept / "layout.json").write_text("{}")
+    (kept / "breakpoints.json").write_text("old")
+    (kept / "breakpoints.kept").write_text("{}")
+    core = open_workspace(tmp_path)
+    try:
+        assert (kept / "layout.kept").read_text() == "{}" and not (kept / "layout.json").exists()
+        assert (kept / "breakpoints.kept").read_text() == "{}"
+    finally:
+        core.close()

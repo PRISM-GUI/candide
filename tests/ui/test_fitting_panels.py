@@ -53,11 +53,11 @@ def test_a_panel_that_was_only_folded_goes_when_nothing_needs_it_and_one_docked_
     window = _window(tmp_path)
     try:
         assert _hidden(window) == ALL
-        saved = json.loads((window.core.persist_dir / "layout.json").read_text())
+        saved = json.loads((window.core.persist_dir / "layout.kept").read_text())
         folded = [entry for entry in saved["auto_hidden"] if entry["name"] != "console"]
         layout = {"panels": [], "active": 0, "vertical": True, "sizes": [0.7, 0.3], "parts": [saved["layout"], {"panels": ["console"], "active": 0, "vertical": False, "sizes": [], "parts": []}]}
         window.close()
-        (window.core.persist_dir / "layout.json").write_text(json.dumps({**saved, "layout": layout, "auto_hidden": folded}))
+        (window.core.persist_dir / "layout.kept").write_text(json.dumps({**saved, "layout": layout, "auto_hidden": folded}))
         window = _window(tmp_path)
         assert _hidden(window) == ALL - {"console"}
     finally:

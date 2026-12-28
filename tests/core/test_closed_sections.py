@@ -27,7 +27,7 @@ def test_what_is_closed_is_there_the_next_time_and_follows_a_rename(tmp_path):
 
 def test_a_file_a_cloned_project_shipped_is_checked(tmp_path):
     kept = {"/etc/passwd": [[0, "x"]], "a.py": [[0, "x"], ["0", "x"], [0], 3, [True, "x"]], "b.py": 4}
-    (tmp_path / "closed_sections.json").write_text(json.dumps(kept))
+    (tmp_path / "closed_sections.kept").write_text(json.dumps(kept))
     again = ClosedSections(tmp_path)
     assert again.paths() == ["a.py"] and again.heads("a.py", "x") == [0]
     ClosedSections(None).write("{}")

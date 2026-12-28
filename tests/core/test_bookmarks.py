@@ -36,7 +36,7 @@ def test_they_are_kept_for_the_next_time(tmp_path):
     core = open_workspace(tmp_path)
     assert [(path, line, each.text) for path, line, each in core.bookmarks.all()] == [("a.py", 1, "two")]
     core.close()
-    file = tmp_path / ".candide" / "bookmarks.json"
+    file = tmp_path / ".candide" / "bookmarks.kept"
     file.write_text(json.dumps({"a.py": [{"line": -1, "text": ""}, {"line": 0}, {"line": "1", "text": ""}, {"line": 0, "text": "x" * 9000}, 3], "../b": []}))
     core = open_workspace(tmp_path)
     assert [(line, len(each.text)) for line, each in core.bookmarks.items("a.py")] == [(0, 200)]

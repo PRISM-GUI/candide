@@ -53,7 +53,7 @@ def test_the_offer_chooses_the_crate_and_the_folder_opens_again(tmp_path):
             assert [text for text, _act in window._quick.choices] == ["a", "ex/x"]
             window._post(lambda: window._quick.open_row(1))
             app.wait_until(lambda: window.reopening, 20)
-        assert json.loads((tmp_path / ".candide/cargo.json").read_text(encoding="utf-8"))["crate"] == "ex/x/Cargo.toml"
+        assert json.loads((tmp_path / ".candide/cargo.kept").read_text(encoding="utf-8"))["crate"] == "ex/x/Cargo.toml"
     finally:
         window.close()
 

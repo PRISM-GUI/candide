@@ -762,7 +762,7 @@ def test_a_current_version_layout_is_kept_and_the_debug_panel_still_shows(tmp_pa
     candide_dir = tmp_path / ".candide"
     candide_dir.mkdir()
     saved = {"panels": ["files", "problems", "run"], "active": 0, "vertical": False, "sizes": [], "parts": []}
-    (candide_dir / "layout.json").write_text(
+    (candide_dir / "layout.kept").write_text(
         json.dumps({"version": _LAYOUT_VERSION, "layout": saved}), encoding="utf-8"
     )
     window = build_window(open_workspace(tmp_path))

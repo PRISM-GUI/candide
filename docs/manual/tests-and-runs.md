@@ -123,7 +123,7 @@ such imports in a file run by its path.
 "Run > Run Options…" says how the shown file, or a target of the build, runs: its arguments (as in a shell; under the form, each one as
 the program gets it), its variables (`LOG=debug`), its folder, and whether it runs, is debugged and profiled in the Terminal panel, for a program that asks for
 something to be typed. `{file}` stands for the shown file, `{project}` for the project's folder, and what a program ran with before is in a list.
-It is kept for each program in `.candide/run_options.json`, follows a file that is renamed, and Run, Debug and
+It is kept for each program in `.candide/run_options.kept`, follows a file that is renamed, and Run, Debug and
 Profile all use it. Agents read it with `run.options`, and change it with `run.set_options` once you agree.
 
 ## Your own commands
@@ -133,7 +133,7 @@ Give it a name, the line as in your shell, and a folder if it is not the project
 palette, with what it runs. Its lines go to the Run panel, or it runs in the Terminal panel when it asks for something. "Run Again" and "Stop" work
 as for a program. `{file}` stands for the shown file and `{project}` for the project's folder; a script it starts finds them in `CANDIDE_FILE` and `CANDIDE_PROJECT`. In a line for another shell, write the variable, in single quotes: `sh -c 'cat "$CANDIDE_FILE"'`. The project's Python environment is active.
 
-A right click in the list changes or removes a command. They are kept in `.candide/commands.json`, and run only in a folder you trust. Agents
+A right click in the list changes or removes a command. They are kept in `.candide/commands.kept`, and run only in a folder you trust. Agents
 see them with `run.own_commands` and run one with `run.own`, once you agree.
 
 ## Profiles

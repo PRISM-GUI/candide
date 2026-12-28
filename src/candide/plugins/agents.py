@@ -16,7 +16,7 @@ def activate(core: Core):
         return None
     sessions = Sessions(
         core,
-        history=History(core.persist_dir / "agents.json" if core.persist_dir else None),
+        history=History(core.persist_dir / "agents.kept" if core.persist_dir else None),
     )
     core.agents = sessions
     core.commands.command("agents.list")(lambda: _list(sessions))

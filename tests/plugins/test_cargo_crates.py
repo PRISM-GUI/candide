@@ -39,18 +39,18 @@ def test_what_is_kept_is_read_and_written(tmp_path):
     assert kept_crate(None) == "" and kept_crate(tmp_path) == ""
     keep_crate(tmp_path, "examples/rp/Cargo.toml")
     assert kept_crate(tmp_path) == "examples/rp/Cargo.toml"
-    assert json.loads((tmp_path / "cargo.json").read_text(encoding="utf-8")) == {"crate": "examples/rp/Cargo.toml"}
+    assert json.loads((tmp_path / "cargo.kept").read_text(encoding="utf-8")) == {"crate": "examples/rp/Cargo.toml"}
 
 
 def test_what_the_build_kept_beside_it_stays(tmp_path):
-    (tmp_path / "cargo.json").write_text(json.dumps({"features": {"slow": True}}), encoding="utf-8")
+    (tmp_path / "cargo.kept").write_text(json.dumps({"features": {"slow": True}}), encoding="utf-8")
     keep_crate(tmp_path, "a/Cargo.toml")
-    assert json.loads((tmp_path / "cargo.json").read_text(encoding="utf-8")) == {"features": {"slow": True}, "crate": "a/Cargo.toml"}
+    assert json.loads((tmp_path / "cargo.kept").read_text(encoding="utf-8")) == {"features": {"slow": True}, "crate": "a/Cargo.toml"}
 
 
 @pytest.mark.parametrize("said", ['{"crate": 3}', '{"crate": ["a/Cargo.toml"]}', "[]", '"crate"', "no json at all"])
 def test_a_file_that_says_something_else_chooses_nothing(tmp_path, said):
-    (tmp_path / "cargo.json").write_text(said, encoding="utf-8")
+    (tmp_path / "cargo.kept").write_text(said, encoding="utf-8")
     assert kept_crate(tmp_path) == ""
 
 
@@ -58,11 +58,11 @@ def test_a_file_that_says_something_else_chooses_nothing(tmp_path, said):
 def test_a_link_to_another_file_chooses_nothing(tmp_path):
     elsewhere = tmp_path / "elsewhere.json"
     elsewhere.write_text('{"crate": "a/Cargo.toml"}', encoding="utf-8")
-    (tmp_path / "cargo.json").symlink_to(elsewhere)
+    (tmp_path / "cargo.kept").symlink_to(elsewhere)
     assert kept_crate(tmp_path) == ""
 
 
 def test_a_file_that_cannot_be_written_says_nothing(tmp_path):
-    (tmp_path / "cargo.json").mkdir()  # where a file belongs, the folder of one is not written over
+    (tmp_path / "cargo.kept").mkdir()  # where a file belongs, the folder of one is not written over
     keep_crate(tmp_path, "a/Cargo.toml")
     assert kept_crate(tmp_path) == ""

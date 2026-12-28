@@ -164,7 +164,7 @@ class ArduinoPlugin(BuildPlugin):
             if self._core.persist_dir is None:
                 self._choices |= values
             else:
-                write_atomic(self._core.persist_dir / f"{self._build.name}.json", json.dumps({**self._saved(), **values}))
+                write_atomic(self._core.persist_dir / f"{self._build.name}.kept", json.dumps({**self._saved(), **values}))
         except OSError:
             _log.exception("cannot keep the choices about the sketch")
             self._choices |= values

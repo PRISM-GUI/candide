@@ -543,7 +543,7 @@ def test_a_layout_saved_before_the_panel_existed_folds_it_at_the_bottom(project)
     old = {
         "panels": ["files", "start"], "active": 0, "vertical": False, "sizes": [], "parts": [],
     }
-    (project / ".candide" / "layout.json").write_text(
+    (project / ".candide" / "layout.kept").write_text(
         json.dumps({"version": 5, "layout": old}), encoding="utf-8"
     )
     core = open_workspace(project)

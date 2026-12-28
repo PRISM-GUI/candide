@@ -257,7 +257,7 @@ def test_a_session_opened_elsewhere_is_selected_on_its_first_event(window):
 def test_the_saved_layout_has_version_7_and_the_agents_panel(window):
     persist = window.core.persist_dir
     window.close()
-    payload = json.loads((persist / "layout.json").read_text())
+    payload = json.loads((persist / "layout.kept").read_text())
     assert payload["version"] == 7
     assert "agents" in [entry["name"] for entry in payload["auto_hidden"]]
 

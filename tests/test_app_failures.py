@@ -508,7 +508,7 @@ def test_a_failed_test_is_given_with_what_changed_since_it_passed_in_an_earlier_
         _ran(first, app, "1 passed")
         key = ("test", "python -m pytest test_one.py::test_two")
         app.wait_until(lambda: first._failures._good.get(key), 10)
-        app.wait_until(lambda: "test_two" in _text(in_git / ".candide" / "last_good.json"), 10)
+        app.wait_until(lambda: "test_two" in _text(in_git / ".candide" / "last_good.kept"), 10)
     first.close()
     (in_git / "code_of.py").write_text("def two():\n    return 22222\n")
     again = build_window(open_workspace(in_git))
@@ -538,3 +538,17 @@ def test_a_script_that_fails_before_the_packages_are_there_says_so(tmp_path):
             assert window.fl_build_text.value == "The project's packages are not installed: npm install"
     finally:
         window.close()
+
+
+@pytest.mark.parametrize(("command", "lines", "expected"), [
+    ("yarn install", ["error Invariant Violation: could not find a copy of vite"], "The packages are not installed. yarn says: Invariant Violation: could not find a copy of vite"),
+    ("npm install", ["npm error code 1", "npm error path /p/node_modules/canvas", "npm error command failed"], "The packages are not installed: the install script of canvas failed"),
+    ("npm run build", ["error during build:", "  Build failed with 1 error:", "", '  [MISSING_EXPORT] "b" is not exported by "src/b.ts".'], 'The build says: "b" is not exported by "src/b.ts".'),
+])
+def test_what_stopped_the_tools_of_javascript_is_said(window, command, lines, expected):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        run = window.core.output.start(command, "build")
+        window.core.output.write(run, lines)
+        window.core.output.finish(run, "exited with code 1", "error")
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert window.fl_build_text.value == expected

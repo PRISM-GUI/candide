@@ -25,7 +25,7 @@ from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
 from candide.core.setup import Typed, package_manager
 from candide.core.workspace import environment_python, is_network_path, is_vendored
-from candide.plugins import pico_sdk
+from candide.plugins import node_install, node_messages, pico_sdk
 from candide.plugins.cargo_messages import failed_script
 from candide.plugins.configure_messages import another_failed, first_reason, says_where
 from candide.plugins.last_good import Key, LastGood, changed_since, snapshot
@@ -54,6 +54,8 @@ _NODE_CAUSE = re.compile(r"\s*\[cause\]: (?:\w*Error(?: \[\w+\])?: )?(\S.+)")
 _MAKE_STOPPED = re.compile(r"(?:[^\s:]+:\d+|g?make(?:\[\d+\])?): \*\*\* (?!missing separator)(.+?)\.?  Stop\.$")
 _MAKE_SAYS = re.compile(r"\*\*\* Error: (.+)")  # by the hand of who wrote the Makefile, as the kernel does
 _LINKER_STOPPED = re.compile(r"(?:^|[/\\])(?:ld(?:[.-]\w+)*|collect2)(?:\.exe)?: error: (?!ld returned)(.+)")
+_INSTALLS = re.compile(r"(?:^|[\s/\\])(?:npm|pnpm|yarn|bun)\S{0,40} install$")
+_VITE_COUNTS, _VITE_CODE = re.compile(r"Build failed with \d+ errors?:"), re.compile(r"^\[[A-Z_]+\] (?:Error: )?")  # Vite 8 and later
 _IN_A_FILE = re.compile(r"\.\w{1,6}[:(]\d")  # an error at a line, whatever the tool
 _FOLDERS = re.compile(r"(?:[^\s/\\:(]*[/\\])+(?=[^\s/\\])")
 _NO_TEST = re.compile(r"collected 0 items\s*$")
@@ -78,7 +80,8 @@ def _of_playwright(lines: list[str]) -> list[str]:
 
 def _reason_of_vite(lines: list[str]) -> str:
     after = itertools.dropwhile(lambda line: line.strip() != "error during build:", map(strip_ansi, lines[-_LAST:]))
-    return next((line.strip() for line in itertools.islice(after, 1, None) if line.strip()), "")
+    said = (line.strip() for line in itertools.islice(after, 1, None))
+    return next((_VITE_CODE.sub("", line) for line in said if line and not _VITE_COUNTS.match(line)), "")
 
 
 def _worked(done: Future) -> bool:
@@ -224,6 +227,9 @@ class FailureSide:
 
     def _lacks(self, command: str, lines: list[str]) -> str:
         """The library that the build looked for or did not compile, if that is why it failed."""
+        if _INSTALLS.search(command) and (said := node_install.reason(lines)):
+            self._gets, self.w.fl_build_lacks.value = "", False
+            return f"The packages are not installed. {said}"[:_LONGEST * 2]
         if self.w._meson.system == "node" and (packages := self.w.core.commands.run("node.lacks")):
             self._gets, self.w.fl_build_lacks.value = "", False
             return f"The project's packages are not installed: {packages}"
@@ -329,13 +335,22 @@ class FailureSide:
             return f"The linker says: {_FOLDERS.sub('', of_linker)[:_LONGEST]}"
         if what == "The tests failed" and any(map(_NO_TEST.match, map(strip_ansi, lines[-_LAST:]))):
             return "pytest found no test"
+        if package := node_install.script_failed(lines):
+            return f"The packages are not installed: the install script of {package} failed"
         if modules := modules_not_found(lines):
             return f"{what}: Python has no module {modules[0]}"
         if names := held_back(lines):
             return f"The packages are installed, but pnpm did not run the install scripts of {', '.join(names)}"[:_LONGEST]
         key = self.w._keys.get("window.next_problem", "")
-        placed = any(map(_IN_A_FILE.search, map(strip_ansi, lines))) if what == "The build failed" else what == _NOT_SET_UP and says_where(lines)
+        placed = self._placed(lines) if what == "The build failed" else what == _NOT_SET_UP and says_where(lines)
         return f"{what}. {key} goes to the first error" if key and placed else what
+
+    def _placed(self, lines: list[str]) -> bool:
+        """Whether an error is told at a line of a file, whatever the tool."""
+        if any(map(_IN_A_FILE.search, map(strip_ansi, lines))):
+            return True
+        root = self.w.core.workspace.root
+        return self.w._meson.system == "node" and bool(node_messages.facts(lines, root, root))
 
     @property
     def can_ask(self) -> bool:

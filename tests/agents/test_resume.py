@@ -21,7 +21,7 @@ def make(tmp_path):
 
     def rig():
         core = open_workspace(root)
-        made.append(Rig(core, history=History(root / ".candide" / "agents.json")))
+        made.append(Rig(core, history=History(root / ".candide" / "agents.kept")))
         return made[-1]
 
     yield rig

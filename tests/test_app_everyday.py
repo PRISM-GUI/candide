@@ -62,7 +62,7 @@ def test_recent_files_come_back_and_name_only_the_projects(folder, tmp_path_fact
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, lambda: (window._open("a.txt"), window._open("src/b.txt")))
     window.close()
-    kept = folder / ".candide" / "recent_files.json"
+    kept = folder / ".candide" / "recent_files.kept"
     assert json.loads(kept.read_text()) == ["src/b.txt", "a.txt"]
     outside = tmp_path_factory.mktemp("elsewhere") / "secret.txt"
     outside.write_text("x")
@@ -109,7 +109,7 @@ def test_the_tree_finds_the_open_file_in_a_large_project(tmp_path):
 def test_what_is_folded_is_written_soon_for_a_candide_that_is_killed(folder, monkeypatch):
     monkeypatch.setattr("candide.ui.folded_code._EVERY", 0.1)
     (folder / "a.py").write_text("def f():\n    x\n\ndef g():\n    z\n")
-    file = folder / ".candide" / "closed_sections.json"
+    file = folder / ".candide" / "closed_sections.kept"
     kept = lambda: json.loads(file.read_text()) if file.exists() else {}
     window = build_window(open_workspace(folder))
     with prism.headless(window, timeout=20) as app:

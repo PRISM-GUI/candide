@@ -151,7 +151,7 @@ class KeptEdits:
         folder = self.w.core.persist_dir
         text = self._asked(self.w._layout_text) if folder is not None else None
         if text is not None and text != self._layout:
-            write_atomic(folder / "layout.json", text)
+            write_atomic(folder / "layout.kept", text)
             self._layout = text
 
     # What comes back
