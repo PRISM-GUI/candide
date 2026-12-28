@@ -25,7 +25,7 @@ def _sources(root, texts, file="CMakeLists.txt"):
 BELOW = {
     "pc/CMakeLists.txt": CMAKE, "stm32/CMakeLists.txt": CMAKE, "stm32/lib/CMakeLists.txt": CMAKE, "parts/CMakeLists.txt": "add_library(x x.c)\n",
     "examples/one/CMakeLists.txt": CMAKE, "a/b/c/CMakeLists.txt": CMAKE, "third_party/fmt/CMakeLists.txt": CMAKE, "main.cpp": "",
-    "-x/CMakeLists.txt": CMAKE,
+    "-x/CMakeLists.txt": CMAKE, ".github/CMakeLists.txt": CMAKE,
 }
 
 

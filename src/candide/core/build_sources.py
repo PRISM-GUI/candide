@@ -64,9 +64,10 @@ def _projects_below(root: pathlib.Path, files: Collection[str], file: str) -> tu
 
 
 def _folders_with(files: Collection[str], file: str) -> list[str]:
-    """The nearest to the top first, those for another system last. None that a program would read as an option."""
+    """The nearest to the top first, those for another system last. None that a program would read as an option,
+    nor what a project keeps for its CI."""
     folders = (path.removesuffix(f"/{file}") for path in files if path.endswith(f"/{file}") and not is_vendored(path))
-    return sorted((folder for folder in folders if folder.count("/") < _DEEPEST and not folder.startswith("-")), key=lambda folder: (_is_for_another(folder), folder.count("/"), folder))
+    return sorted((folder for folder in folders if folder.count("/") < _DEEPEST and not folder.startswith(("-", "."))), key=lambda folder: (_is_for_another(folder), folder.count("/"), folder))
 
 
 def _is_for_another(folder: str, system: str = sys.platform) -> bool:

@@ -15,12 +15,12 @@ from candide.core.python_folder import python_folder
 _LOGGER = logging.getLogger(__name__)
 _SKIPPED = {".git", "__pycache__", ".venv", ".candide", "node_modules", ".pio"}
 _VENV_PYTHONS = ("bin/python", "Scripts/python.exe")
-_PACKAGE_FOLDERS = {"site-packages", "dist-packages"}
+_PACKAGE_FOLDERS = {"site-packages", "dist-packages", "node_modules"}
 
 
 def is_library(root: pathlib.Path, path: str) -> bool:
     """Whether `path` (relative to `root`, or absolute) is somebody else's code: outside the
-    root, in a virtualenv folder (found by its pyvenv.cfg) or in a site-packages folder."""
+    root, in a virtualenv folder (found by its pyvenv.cfg) or among installed packages."""
     if is_network_path(path) and not pathlib.PurePath(path).is_relative_to(root):
         return True  # by its text: asked for a file, that computer would be told who the user is
     try:
@@ -35,7 +35,7 @@ def is_library(root: pathlib.Path, path: str) -> bool:
 
 _VENDORED = {
     "subprojects", "third_party", "third-party", "thirdparty", "3rdparty", "vendor", "vendored", "extern", "externals",
-    "node_modules", *_PACKAGE_FOLDERS,
+    *_PACKAGE_FOLDERS,
 }
 
 

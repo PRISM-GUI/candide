@@ -301,7 +301,7 @@ def test_a_library_file_is_outside_the_root_or_in_a_virtualenv_or_in_site_packag
     assert is_library(root, str(outside))
     assert is_library(root, "env/lib/api.py")
     assert is_library(root, str(root / "env" / "lib" / "api.py"))
-    assert is_library(root, "vendor/site-packages/api.py")
+    assert is_library(root, "vendor/site-packages/api.py") and is_library(root, "node_modules/.pnpm/vitest@5/node_modules/vitest/index.js")
     assert not is_library(root, "src/main.py")
     assert not is_library(root, str(root / "src" / "main.py"))
 
