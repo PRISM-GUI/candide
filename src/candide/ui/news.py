@@ -14,7 +14,7 @@ from candide.core.desktop import Desktop
 from candide.core.output import OutputEvent
 
 LONG_SECONDS = 10  # what ends sooner is not worth a notification
-_PANEL_OF = {"build": "build", "run": "run", "tests": "tests"}  # by a run's channel
+_PANELS = {"build", "run", "tests"}  # by a run's channel
 _WHAT = {"build": "Build", "run": "Program", "tests": "Tests"}
 
 
@@ -105,7 +105,7 @@ class NewsSide:
     # Builds, tests and programs
 
     def _output(self, event: OutputEvent) -> None:
-        if event.kind != "lines" and event.channel in _PANEL_OF:
+        if event.kind != "lines" and event.channel in _PANELS:
             self.w._post(lambda: self._run_said(event, time.monotonic()))
 
     def _run_said(self, event: OutputEvent, now: float) -> None:
@@ -114,7 +114,7 @@ class NewsSide:
             return
         start, began = self._runs.pop(event.run, (event, now))
         failed = event.tone == "error"
-        panel = _PANEL_OF[event.channel]
+        panel = event.channel
         title, text = f"{_WHAT[event.channel]} {'failed' if failed else 'done'}", event.summary or start.title
         if failed:
             self.mark(panel, f"{title}: {text}")

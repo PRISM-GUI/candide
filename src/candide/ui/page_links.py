@@ -118,15 +118,19 @@ def _without_closing_marks(words: str) -> str:
     return bare.rstrip() if not bare or bare[-1] in " \t" else words
 
 
-def heading_line(text: str, name: str) -> int | None:
-    """The line of the heading a `#name` link goes to; the second of two alike is `name-1`."""
-    wanted, seen = urllib.parse.unquote(name).lower(), {}
+def slugs(text: str) -> Iterator[tuple[int, str, str]]:
+    """Each heading's line, its words, and the address a `#name` link gives it: the second of two alike is `name-1`."""
+    seen: dict[str, int] = {}
     for line, words in headings(text):
         slug = slug_of(words)
         count = seen[slug] = seen.get(slug, -1) + 1
-        if wanted == (f"{slug}-{count}" if count else slug):
-            return line
-    return None
+        yield line, words, f"{slug}-{count}" if count else slug
+
+
+def heading_line(text: str, name: str) -> int | None:
+    """The line of the heading a `#name` link goes to; the second of two alike is `name-1`."""
+    wanted = urllib.parse.unquote(name).lower()
+    return next((line for line, _words, slug in slugs(text) if wanted == slug), None)
 
 
 def line_of_fragment(text: str, fragment: str) -> int | None:

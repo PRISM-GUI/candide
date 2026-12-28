@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable, Iterator
 from urllib.parse import quote
 
 from candide.ui.file_pages import PICTURES
-from candide.ui.page_links import headings, place_of, slug_of
+from candide.ui.page_links import place_of, slugs
 
 OPENS = ("](", "/", "#")
 _TYPED = re.compile(r"(!?)\[[^\]]*\]\(<?([^()\s<>]*)$")
@@ -37,9 +37,6 @@ def _files(page: str, files: Iterable[str], is_picture: bool) -> Iterator[tuple[
 def _headings(typed: str, address: str, page: str, text_of: Callable[[str], str | None]) -> Iterator[tuple[str, str, str]]:
     place = place_of(address, page)
     text = text_of(place.path) if place is not None and place.path.lower().endswith((".md", ".markdown")) else None
-    seen: dict[str, int] = {}
-    for _line, words in headings(text or ""):
-        slug = slug_of(words)
-        count = seen[slug] = seen.get(slug, -1) + 1
-        name = f"{address}#{slug}-{count}" if count else f"{address}#{slug}"
+    for _line, words, slug in slugs(text or ""):
+        name = f"{address}#{slug}"
         yield name, name, words

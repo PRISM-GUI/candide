@@ -15,7 +15,7 @@ from candide.ui.clipboard import copy_text
 
 PANEL = "python"
 THE_PROJECT = "To the project"
-_COLUMNS = ("Package", "Version", "Newest", "Asked by")
+_COLUMNS = (("Package", 116), ("Version", 62), ("Newest", 62), ("Asked by", 110))
 _REMOVE, _PAGE, _COPY = "Remove", "Open its page on PyPI", "Copy its name"
 _ASKED_FOR = 4  # places or packages named in a cell
 
@@ -37,10 +37,10 @@ class PackageTable:
         return len(self._cells)
 
     def header(self, col: int) -> str:
-        return _COLUMNS[col]
+        return _COLUMNS[col][0]
 
     def column_width(self, col: int) -> float:
-        return (116, 62, 62, 110)[col]
+        return _COLUMNS[col][1]
 
     def cell_text(self, row: int, col: int) -> str:
         return self._cells[row][col] if row < len(self._cells) else ""

@@ -300,7 +300,6 @@ class NotebookSide:
 
     def _open_as_text(self, path: str, error: Exception, focus: bool) -> None:
         w = self.w
-        self._as_text.add(path)
         del self._tabs[path]
         front = w.current_file.value == path
         if path in (names := w.open_files.to_list()):
@@ -496,11 +495,22 @@ class NotebookSide:
 
     def _make_view(self) -> CellView:
         acts = Acts(
-            self._chosen_in, self._typed, self._moved, self._pressed, self._edit_text, self._pressed_in, self._build_tools,
-            lambda view, block, page: self._pictures.show(self._tab_of(view).path, block, page), self._open_place,
-            lambda view: [self._file(self._tab_of(view).path).parent, self._root],
-            self._complete, self._completed, self._about, self._hover, self._answer,
-            self._ask_agent,
+            chosen=self._chosen_in,
+            typed=self._typed,
+            moved=self._moved,
+            pressed=self._pressed,
+            edit=self._edit_text,
+            pressed_in=self._pressed_in,
+            build_tools=self._build_tools,
+            show_page=lambda view, block, page: self._pictures.show(self._tab_of(view).path, block, page),
+            open_place=self._open_place,
+            bases=lambda view: [self._file(self._tab_of(view).path).parent, self._root],
+            complete=self._complete,
+            completed=self._completed,
+            about=self._about,
+            hover=self._hover,
+            answer=self._answer,
+            ask_agent=self._ask_agent,
         )
         view = CellView(self.w, f"cell{len(self._views)}", acts)
         self._views[view.name] = view

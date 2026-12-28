@@ -136,11 +136,17 @@ class PdfPage(FilePage):
     def _copy(self, label: str) -> None:
         if label == _COPY_PAGE:
             page = self.pages.page
-            self.later(lambda: pdf_file.text_of(self._path, [page], self._password), lambda done: None if done.exception() else copy_text(done.result()))
+            self.later(lambda: pdf_file.text_of(self._path, [page], self._password), self._copied)
         elif selected := self.pages.selection:
             copy_text(selected)
         else:
             self.w.status.value = "Select some text first: drag over it"
+
+    def _copied(self, done: Future) -> None:
+        if (error := done.exception()) is not None:
+            self.note.value = str(error)
+            return
+        copy_text(done.result())
 
     # Going to a place
 

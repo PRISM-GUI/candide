@@ -8,6 +8,7 @@ from pdf_help import locked_pdf, small_pdf
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.pdf_file import PdfError
 from plugins.test_papers import tools, written  # noqa: F401  (a fixture)
 
 pytest.importorskip("pypdfium2")
@@ -63,6 +64,16 @@ def test_the_text_of_a_page_is_copied(window, monkeypatch):
     window.app.wait_until(lambda: copied and "Hello waves" in copied[0], 20)
     window._post(lambda: page._copy("Copy"))
     window.app.wait_until(lambda: "Select some text" in window.status.value, 20)
+
+
+def test_the_text_of_a_page_that_cannot_be_read_says_so(window, monkeypatch):
+    def unreadable(*_args):
+        raise PdfError("it cannot be read")
+
+    monkeypatch.setattr("candide.ui.pdf_page.pdf_file.text_of", unreadable)
+    page = _see(window, "book.pdf")
+    window._post(lambda: page._copy("Copy the Page's Text"))
+    window.app.wait_until(lambda: page.note.value == "it cannot be read", 20)
 
 
 def test_a_pdf_with_a_password_asks_for_it(window):

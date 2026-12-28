@@ -10,7 +10,6 @@ from candide.core import kernel_variables
 from candide.core import notebook as nb
 from candide.core.trust import Trust
 from candide.ui import notebook_page
-from candide.ui.window_tools import WindowTools
 
 _MOST_CELLS = 50
 _MOST_TEXT = 6000  # characters of a source or a result
@@ -26,7 +25,7 @@ class NotebookTools:
 
     def __init__(self, window):
         self.w = window
-        self._ask = WindowTools(window)._read
+        self._ask = window._tools.read
 
     def cells(self, path: str, first: int = 1, count: int = 20) -> dict:
         """Cells of a Jupyter notebook of the project, from number `first`: source, results as text (a picture is only

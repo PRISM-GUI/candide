@@ -24,7 +24,7 @@ class WindowTools:
         """What the user looks at now: the shown file with the caret's 1-based line, the text they
         selected, the open files and those with unsaved edits. Ask it when they say "this", "here"
         or "the selected code"."""
-        return self._read(self._context)
+        return self.read(self._context)
 
     def show_file(self, path: str, line: int = 0) -> str:
         """Opens a file of the project in the user's editor, at a 1-based line (0: where it was):
@@ -54,11 +54,11 @@ class WindowTools:
         fields = {"run": "run_lines", "build": "build_lines", "console": "console_lines", "debug_console": "debug_console_lines"}
         if panel not in fields:
             return f"no panel {panel!r}: one of {', '.join(fields)}"
-        return _last(self._read(lambda: getattr(self.w, fields[panel]).text), lines) or "empty"
+        return _last(self.read(lambda: getattr(self.w, fields[panel]).text), lines) or "empty"
 
     def terminal_text(self, lines: int = 100) -> str:
         """The last lines of the terminal the user has in front."""
-        term = self._read(self.w._terminals.in_front)
+        term = self.read(self.w._terminals.in_front)
         return "no terminal is open" if term is None else _last(term.text, lines) or "empty"
 
     def _context(self) -> dict:
@@ -72,7 +72,7 @@ class WindowTools:
             here |= {"line": document.caret[0] + 1, "selected": chosen[:_MOST_SELECTED]}
         return here | {"open_files": sorted(w._documents), "unsaved": sorted(w._modified)}
 
-    def _read(self, read):
+    def read(self, read):
         answer: concurrent.futures.Future = concurrent.futures.Future()
 
         def run() -> None:
