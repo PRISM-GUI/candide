@@ -76,6 +76,10 @@ def test_a_file_that_imports_machine_is_for_a_board():
     assert for_a_board({"main.py": "import machine\n"}.get, "main.py")
 
 
+def test_a_module_of_a_board_that_a_dot_names_is_for_a_board():
+    assert for_a_board({"main.py": "import esp32.ulp\n"}.get, "main.py")
+
+
 def test_a_file_that_imports_a_module_which_imports_machine_is_for_a_board():
     files = {"main.py": "import helper\n", "helper.py": "from machine import Pin\n"}
     assert for_a_board(files.get, "main.py")

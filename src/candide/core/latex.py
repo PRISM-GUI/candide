@@ -60,7 +60,7 @@ def _told(text: str, what: str) -> str | None:
 def _joined(beside: str, name: str) -> str:
     parts: list[str] = []
     for part in (pathlib.PurePosixPath(beside).parent / name).parts:
-        if part == ".." and parts:
+        if part == ".." and parts and parts[-1] != "..":
             parts.pop()
         elif part != ".":
             parts.append(part)

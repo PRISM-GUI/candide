@@ -230,6 +230,12 @@ def test_a_gone_child_with_no_files_left_under_it_is_skipped():
     assert v.links == ()
 
 
+def test_a_gone_file_under_a_child_that_is_kept_is_skipped():
+    v = folder_view([("a/kept.py", "a/sub/gone.py")], ["a/kept.py", "a/sub/other.py"], "a")
+    assert v.nodes == (Node("a/sub", "folder", 1), Node("a/kept.py", "file", 1))
+    assert v.links == ()
+
+
 def test_the_view_stays_fast_on_a_wide_root():
     files = [f"d{i}/f{j}.py" for i in range(2000) for j in range(5)]
     started = time.process_time()

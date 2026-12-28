@@ -84,7 +84,7 @@ def for_a_board(read: Callable[[str], str | None], path: str) -> bool:
             found = _project_module(read, current, name)
             if found is not None:
                 left.append(found)
-            elif name in MODULES:
+            elif name.partition(".")[0] in MODULES:
                 return True
     return False
 

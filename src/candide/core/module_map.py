@@ -71,11 +71,11 @@ def folder_view(
     for src, dst in uses:
         if not src.startswith(prefix) and not dst.startswith(prefix):
             continue
+        if src not in file_set or dst not in file_set:
+            continue  # one end is a file that no longer exists
         s, d = _map_end(src, folder, prefix), _map_end(dst, folder, prefix)
         if s == d:
             continue
-        if any(p.startswith(prefix) and not counts.get(p) for p in (s, d)):
-            continue  # one end is a file that no longer exists
         weights[(s, d)] = weights.get((s, d), 0) + 1
 
     children |= {p for pair in weights for p in pair if p.startswith(prefix)}

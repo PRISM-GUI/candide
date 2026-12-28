@@ -62,19 +62,18 @@ class LineMarks[Mark: LineMark]:
         """Adds the mark, or removes it when there; True when it is there now."""
         with self._lock:
             now = set(self._marks.get(path, ())) ^ {line}
-        self.set_lines(path, now)
+            changed = self._replace_lines(path, now)
+        if changed:
+            self._notify(path)
         return line in now
 
     def set_lines(self, path: str, lines) -> None:
         """The file's lines are now `lines` (a line's number was clicked): those already there keep
         their mark, the others are new."""
         with self._lock:
-            old = self._marks.get(path, {})
-            new = {line: old[line] if line in old else self._new() for line in set(lines)}
-            if new == old:
-                return
-            self._store(path, new)
-        self._notify(path)
+            changed = self._replace_lines(path, lines)
+        if changed:
+            self._notify(path)
 
     def follow(self, path: str, marks: list[tuple[int, str, int | None]]) -> None:
         """The editor's marks after an edit, (line, gutter kind, tag): each one moves to
@@ -136,6 +135,15 @@ class LineMarks[Mark: LineMark]:
                 self._observers.remove(callback)
 
         return unsubscribe
+
+    def _replace_lines(self, path: str, lines) -> bool:
+        """The file's marks become those of `lines`; True when that changed them. The lock is held."""
+        old = self._marks.get(path, {})
+        new = {line: old[line] if line in old else self._new() for line in set(lines)}
+        if new == old:
+            return False
+        self._store(path, new)
+        return True
 
     def _store(self, path: str, marks: dict[int, Mark]) -> None:
         if marks:

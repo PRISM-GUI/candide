@@ -84,7 +84,7 @@ def lines_before(old: str, new: str, first: int, last: int) -> tuple[int, int] |
 
 def _lines(text: str) -> list[str]:
     """As git counts them: str.splitlines also cuts at form feeds and others."""
-    return text.replace("\r\n", "\n").removesuffix("\n").split("\n")
+    return text.replace("\r\n", "\n").removesuffix("\n").split("\n") if text else []
 
 
 def _same(one: list[str], other: list[str]) -> int:

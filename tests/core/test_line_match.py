@@ -27,6 +27,10 @@ def test_where_lines_were(new, asked, before):
     assert lines_before(OLD, new, *asked) == before
 
 
+def test_a_text_that_was_empty_has_no_line_before_it():
+    assert lines_before("", "a\nb\n", 1, 2) is None
+
+
 def test_an_unchanged_line_is_always_found():
     rng = random.Random(3)
     for _ in range(300):

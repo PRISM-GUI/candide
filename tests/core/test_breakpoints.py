@@ -1,3 +1,6 @@
+import sys
+import threading
+
 import pytest
 
 from candide.core.breakpoints import Breakpoints
@@ -9,6 +12,29 @@ def test_toggling_adds_a_breakpoint_then_removes_it():
     assert breakpoints.toggle("a.py", 3) is True
     assert breakpoints.lines("a.py") == [3]
     assert breakpoints.toggle("a.py", 3) is False
+    assert breakpoints.lines("a.py") == []
+
+
+def test_toggling_the_same_line_from_two_threads_leaves_it_as_it_was():
+    breakpoints = Breakpoints()
+    start = threading.Barrier(2)
+
+    def toggle_it():
+        start.wait()
+        for _ in range(300):
+            breakpoints.toggle("a.py", 3)
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    threads = [threading.Thread(target=toggle_it) for _ in range(2)]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        sys.setswitchinterval(interval)
+
     assert breakpoints.lines("a.py") == []
 
 

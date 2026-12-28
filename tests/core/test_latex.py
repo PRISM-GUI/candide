@@ -24,6 +24,7 @@ def test_the_paper_of_a_part_is_the_file_that_holds_it():
 
 def test_a_root_out_of_the_project_is_no_paper():
     assert paper_of("a.tex", {"a.tex": "% !TeX root = ../../etc/b.tex"}) is None
+    assert paper_of("a.tex", {"a.tex": "% !TeX root = ../../etc/b.tex", "etc/b.tex": "\\documentclass{article}"}) is None
 
 
 @pytest.mark.parametrize(
