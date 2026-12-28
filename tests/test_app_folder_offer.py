@@ -5,6 +5,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.plugins.toolchain import ToolError
 from candide.ui.folder_offer import projects_below
 
 INI = "[env:uno]\nplatform = atmelavr\nboard = uno\nframework = arduino\n"
@@ -77,3 +78,27 @@ def test_the_only_folder_with_a_makefile_is_said(opened, tmp_path):
     with prism.headless(window, timeout=30) as app:
         app.wait_until(lambda: _offer(window) is not None, 10)
         assert _offer(window).text == "firmware is built with make, from its own folder."
+
+
+def test_a_command_that_lacks_a_program_offers_the_way_to_get_it(tmp_path):
+    (tmp_path / "a.py").touch()
+    window = build_window(open_workspace(tmp_path))
+
+    def lacks():
+        raise ToolError("the Pico SDK is not installed: File > Set Up Tools says how to get it")
+
+    window.core.commands.command("tests.lacks")(lacks)
+    window.core.commands.command("tests.fine")(lambda: "fine")
+    try:
+        with prism.headless(window, timeout=30) as app:
+            window._post(lambda: window._run_command("tests.lacks"))
+            app.wait_until(lambda: window.of_text.value == "The Pico SDK is not installed." and window.of_there.value, 10)
+            assert window.of_yes.text == "Set Up Tools\u2026"
+            window.of_yes.value += 1
+            app.wait_until(lambda: window.su_popup.open, 10)
+            window._post(lambda: window._run_command("tests.lacks"))
+            app.wait_until(lambda: "setup.lacking" in window._offers._waiting, 10)
+            window._post(lambda: window._run_command("tests.fine"))
+            app.wait_until(lambda: "setup.lacking" not in window._offers._waiting, 10)
+    finally:
+        window.close()

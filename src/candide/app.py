@@ -226,6 +226,7 @@ _SETS_OWN_STATUS = (_CHOOSE_SERVER, _WINDOW_PICTURE, _TIME)
 _INSTALLED = {_INSTALL_SERVER: "The language server is installed", "debug.install_adapter": "The debugger is installed"}
 # a run's outcome is the status as it is: "stopped", "exited with code 0"
 # Posted window commands that run code, build, debug or download: an agent must ask first.
+_LACKING = "setup.lacking"  # the offer to get what the last command needed
 _BUILDS = (".build", ".build_target", ".wipe_rebuild", ".setup", ".setup_preset", ".reconfigure")
 _RUN_COMMANDS = (
     "run.file", "run.target", "run.own", "run.again", "run.profile_file", "run.profile_target", "run.profile_compiling", "run.sizes", "run.open_profile", "python.create_environment", "window.stop",
@@ -931,6 +932,7 @@ class _Window(prism.Model):
 
     def _run_command(self, name: str, /, *, worker=None, **args):
         self._busy = self.status.value = f"{menus.said(name)}\u2026"
+        self._offers.withdraw(_LACKING)
         future = self._submitted(name, worker or self._runner, args)
         future.add_done_callback(
             lambda future: self._post(lambda: self._command_done(name, future, functools.partial(self._run_command, name, worker=worker, **args)))
@@ -953,6 +955,12 @@ class _Window(prism.Model):
         if self._busy and self.status.value.startswith(self._busy):
             self.status.value = f"{self._busy} {said}"
 
+    def _offer_what_lacks(self, error: str) -> None:
+        """A command that needs a program says where to get it; here is the way there."""
+        if "Set Up Tools" in error:
+            said = error.partition(": ")[0]
+            self._offers.make(Offer(_LACKING, f"{said[:1].upper()}{said[1:]}.", "Set Up Tools\u2026", lambda: self._setup.show(), "Not now", kept=False, first=True))
+
     def _command_done(self, name: str, future, again: Callable[[], object] = lambda: None) -> None:
         self._busy = ""
         if self._arduino.done(name, future, again):
@@ -966,6 +974,7 @@ class _Window(prism.Model):
             if type(error).__module__.partition(".")[0] != "candide":  # else it is what a command says on purpose
                 _LOGGER.exception("command %s failed", name)
             self.status.value = f"{menus.said(name)} failed: {error}"
+            self._offer_what_lacks(str(error))
             return
         if getattr(result, "out_of_memory", False):
             self._meson.lacked_memory(again)

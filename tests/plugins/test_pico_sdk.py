@@ -52,6 +52,10 @@ def test_the_board_is_the_build_folders_then_the_projects_then_a_pico():
     assert pico_sdk.board_name("PICO_BOARD:STRING=pimoroni_tiny2350", project) == ""
 
 
-def test_an_sdk_the_project_gets_itself_is_not_asked_for():
-    assert pico_sdk.brings_its_own("set(PICO_SDK_FETCH_FROM_GIT on)") and pico_sdk.brings_its_own("include(${picoVscode})")
+def test_an_sdk_the_project_gets_itself_is_not_asked_for(tmp_path):
+    """The extension's file is named by each project it makes, also where the extension never was."""
+    assert pico_sdk.brings_its_own("set(PICO_SDK_FETCH_FROM_GIT on)") and not pico_sdk.brings_its_own("include(${picoVscode})", home=tmp_path)
+    (tmp_path / ".pico-sdk/cmake").mkdir(parents=True)
+    (tmp_path / ".pico-sdk/cmake/pico-vscode.cmake").touch()
+    assert pico_sdk.brings_its_own("include(${picoVscode})", home=tmp_path)
     assert not pico_sdk.brings_its_own("include(pico_sdk_import.cmake)")

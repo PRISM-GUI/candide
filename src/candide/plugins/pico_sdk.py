@@ -17,7 +17,8 @@ _IMPORT = re.compile(r"^[^#\n]*include\s*\([^)\n]*pico_sdk_import\.cmake", re.MU
 _CACHED_BOARD = re.compile(r"^PICO_BOARD:\w+=(\S+)$", re.MULTILINE)
 _SAID_BOARD = re.compile(r'^[^#\n]*set\s*\(\s*PICO_BOARD\s+"?(\w+)', re.MULTILINE)
 _BOARDS = {"pico": "pico", "pico_w": "pico", "pico2": "pico2", "pico2_w": "pico2"}  # a W is the same chip and flash, with a radio
-_ITS_OWN = ("PICO_SDK_FETCH_FROM_GIT", "picoVscode")
+_FETCH = "PICO_SDK_FETCH_FROM_GIT"
+_EXTENSION = ".pico-sdk/cmake/pico-vscode.cmake"
 
 
 def find(environment: Mapping[str, str] = os.environ, home: pathlib.Path | None = None) -> pathlib.Path | None:
@@ -50,9 +51,10 @@ def is_pico(cmake: str) -> bool:
     return _IMPORT.search(cmake) is not None
 
 
-def brings_its_own(cmake: str, environment: Mapping[str, str] = os.environ) -> bool:
-    """Whether the project gets the SDK by itself."""
-    return _ITS_OWN[0] in environment or any(word in cmake for word in _ITS_OWN)
+def brings_its_own(cmake: str, environment: Mapping[str, str] = os.environ, home: pathlib.Path | None = None) -> bool:
+    """Whether the project gets the SDK by itself. One made by the Visual Studio Code extension asks the extension's file, when it is there."""
+    by_extension = "picoVscode" in cmake and ((home or pathlib.Path.home()) / _EXTENSION).is_file()
+    return by_extension or _FETCH in environment or _FETCH in cmake
 
 
 def board_name(cache: str, cmake: str) -> str:
