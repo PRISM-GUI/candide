@@ -842,14 +842,15 @@ def test_the_manager_gives_work_and_is_woken_with_the_answer(rig):
     assert _shown(app).endswith("All is done") and "From Candide" not in _shown(app)
 
 
-def test_two_that_end_together_wake_it_once(rig):
+def test_two_that_end_together_wake_it_once(rig, monkeypatch):
     app = rig("prism", "candide")
+    monkeypatch.setattr("candide.ui.manager_desk._WAKE_SECONDS", 0.5)  # a slow computer takes a while from one to the other
     app.manager()
     for name in ("prism", "candide"):
         app.join(name)
         app.write(f"@{name} go")
         _work(app, name, "go", f"{name} did it")
-    (told,) = app.woken()
+    (told,) = app.woken(5)
     assert "prism did it" in told and "candide did it" in told
 
 

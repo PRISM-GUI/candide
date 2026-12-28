@@ -81,6 +81,6 @@ def test_a_real_program_built_twice(built):
 
 def test_no_build_folder_is_said(tmp_path):
     core = open_workspace(tmp_path)
-    with pytest.raises(RuntimeError, match="Meson, CMake, Cargo, Go, Node, Arduino, PlatformIO and FPGA"):
+    with pytest.raises(RuntimeError, match="none of its build systems has a file here"):
         core.fact_readers["binaries"]()
     core.close()
