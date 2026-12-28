@@ -113,3 +113,11 @@ def test_the_ram_of_an_esp32_is_the_one_variables_go_to():
 def test_what_is_not_known_is_not_said():
     assert esp_usage(100, 1000, 0.25) == "10.0 % of its place in the flash used, 25.0 % of the RAM"
     assert esp_usage(100, 0, 0.25) == "25.0 % of the RAM" and esp_usage(0, 0, None) == ""
+
+
+def test_what_begins_where_a_memory_ends_is_not_in_it():
+    """As the disk image that DeskHop keeps after its program: "134.0 % of the flash used"."""
+    found = segments(elf((0x10000000, 0x10000000, b"code" * 25, 100), (0x10000064, 0x10000064, b"disk" * 10, 40)))
+    linked = {"FLASH": Memory(0x10000000, 100), "DISK_IMAGE": Memory(0x10000064, 80)}
+    assert usage(found, FLASH, RAM, linked) == "100.0 % of the flash used, 50.0 % of DISK_IMAGE used"
+    assert not Memory(0, 10).holds(10) and Memory(0, 10).holds(9) and Memory(0, 10).holds(0, 10)

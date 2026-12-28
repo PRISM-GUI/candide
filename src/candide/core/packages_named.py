@@ -81,7 +81,7 @@ def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tup
     """The modules whose absence made a test fail, from what each said. A part of a module that is there counts only when it
     is one the project has to build, one of `built`."""
     names = itertools.chain.from_iterable(map(_lacking_in, outputs))
-    return tuple(dict.fromkeys(name for name in names if "." not in name or name in built))
+    return tuple(dict.fromkeys(name for name in names if name.isidentifier() or name in built))
 
 
 def _lacking_in(output: str) -> Iterator[str]:

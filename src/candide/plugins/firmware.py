@@ -34,7 +34,7 @@ class Memory:
     size: int
 
     def holds(self, address: int, size: int = 0) -> bool:
-        return self.start <= address and address + size <= self.start + self.size
+        return self.start <= address and address + max(size, 1) <= self.start + self.size
 
 
 @dataclass(frozen=True)

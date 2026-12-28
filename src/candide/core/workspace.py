@@ -49,6 +49,13 @@ def is_vendored(path: str) -> bool:
     return not _VENDORED.isdisjoint(path.lower().split("/")[:-1])
 
 
+def template_folder(path: str) -> str:
+    """The folder of a project's template that `path` is in, named by what it is filled with, as "{{cookiecutter.name}}"; "" for none."""
+    parts = path.split("/")
+    at = next((index for index, part in enumerate(parts[:-1]) if "{{" in part or "{%" in part), None)
+    return "" if at is None else "/".join(parts[:at + 1])
+
+
 def vendored_part(path: str) -> str:
     """The name of what is_vendored() tells, as its folder has it: "fmt" for subprojects/fmt/src/a.cc; else ""."""
     parts = path.split("/")

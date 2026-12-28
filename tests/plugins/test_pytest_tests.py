@@ -913,3 +913,13 @@ def test_the_other_collections_that_are_installed_are_found(make, monkeypatch, t
     core = make({"galaxy.yml": "namespace: community\nname: demo\n", "test_one.py": uses})
     core.commands.run("tests.run")
     assert _results(core) == {"test_one.py::test_one": "OK"}
+
+
+def test_the_files_of_a_template_hold_no_test_of_the_project(make):
+    core = make({
+        "tests/test_a.py": "def test_x(): pass\n",
+        "{{cookiecutter.repo}}/tests/test_{{cookiecutter.name}}.py": "import {{cookiecutter.name}}\n",
+        "templates/{{ cookiecutter.repo }}/tests/test_b.py": "import nothing_of_ours\n",
+    })
+    assert core.commands.run("tests.run").not_found == ()
+    assert core.commands.run("tests.list") == ["tests/test_a.py::test_x  OK"]

@@ -252,3 +252,7 @@ def test_a_collection_needs_ansible_though_it_does_not_say_so(tmp_path):
     assert packages_for(tmp_path, tmp_path, read_project(tmp_path), ["ansible"]) == {}
     (tmp_path / "galaxy.yml").write_text("namespace: community\nname: demo\n")
     assert packages_for(tmp_path, tmp_path, read_project(tmp_path), ["ansible"]) == {"ansible": "ansible-core"}
+
+
+def test_what_is_no_name_of_a_module_is_none():
+    assert modules_not_found(["ModuleNotFoundError: No module named 'test_{{cookiecutter'", "ModuleNotFoundError: No module named 'yaml'"]) == ("yaml",)

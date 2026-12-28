@@ -23,7 +23,7 @@ from candide.core import packages_named
 from candide.core.python_env import pyproject_of, read_project
 from candide.core.python_folder import python_folder
 from candide.core.trust import Trust
-from candide.core.workspace import is_vendored, project_python, vendored_folders, worktree_owner
+from candide.core.workspace import is_vendored, project_python, template_folder, vendored_folders, worktree_owner
 from candide.plugins import coverage_model, pytest_places
 from candide.plugins.build_model import shown_path
 from candide.plugins.hdl_cocotb import are_tests
@@ -262,12 +262,12 @@ class PytestPlugin:
             return replace(told, runs=_times_run(following.records)) if repeat > 1 and not told.problem else told
 
     def _test_files(self) -> list[str]:
-        """The files of the project that hold its tests: not somebody else's code, and none of a simulator's."""
+        """The files of the project that hold its tests: not somebody else's code, no template of a file, and none of a simulator's."""
         root = self._core.workspace.root
         files = self._core.workspace.files()
         named = named_as_tests(root)
         not_ours = set(_of_a_simulator(root, files))
-        return [file for file in files if named(file) and not is_vendored(file) and file not in not_ours]
+        return [file for file in files if named(file) and not is_vendored(file) and not template_folder(file) and file not in not_ours]
 
     def _places(self, files: list[str]) -> tuple[str, ...]:
         """Where pytest runs, when one Python cannot import the tests of the project: () when it can."""
@@ -285,7 +285,7 @@ class PytestPlugin:
         argv += configured_below(root)
         argv += python_files_option(root, self._core.workspace.files())
         if not chosen:
-            argv += [f"--ignore={path}" for path in (*vendored_folders(root), *_of_a_simulator(root, self._core.workspace.files()))]
+            argv += [f"--ignore={path}" for path in _left_out(root, self._core.workspace.files())]
         covered: list[tuple[str, pathlib.Path]] = []
         if coverage:
             report = where / "coverage.json"
@@ -323,9 +323,9 @@ class PytestPlugin:
         return [python, str(_PLACES), str(plan)], _title(running), covered
 
     def _ignored_below(self, root: pathlib.Path, place: str, places: Iterable[str], all_of_it: bool) -> list[str]:
-        """What a place leaves out: the other places below it, and, when `all_of_it` runs, somebody else's code and a simulator's files."""
+        """What a place leaves out: the other places below it, and, when `all_of_it` runs, what holds no test of the project."""
         inside = _inside(place)
-        others = [*vendored_folders(root), *_of_a_simulator(root, self._core.workspace.files())] if all_of_it else []
+        others = _left_out(root, self._core.workspace.files()) if all_of_it else []
         paths = [*others, *(other for other in places if other != place)]
         return sorted({str(root / path) for path in paths if inside(path)})
 
@@ -699,6 +699,11 @@ def has_tests(root: pathlib.Path, files: list[str], system: str | None = None) -
     named = named_as_tests(root)
     ours = {file for file in files if (named(file) or _USUAL_NAME.fullmatch(pathlib.PurePosixPath(file).name)) and not is_vendored(file)}
     return bool(ours.difference(_of_a_simulator(root, files)))
+
+
+def _left_out(root: pathlib.Path, files: list[str]) -> list[str]:
+    """What pytest would take for tests of the project: somebody else's code, the templates of files, and those of a simulator."""
+    return [*vendored_folders(root), *sorted({template_folder(file) for file in files} - {""}), *_of_a_simulator(root, files)]
 
 
 def _of_a_simulator(root: pathlib.Path, files: list[str]) -> list[str]:
