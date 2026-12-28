@@ -172,9 +172,10 @@ def adding(
     project: PythonProject | None, python: pathlib.Path, wanted: str, place: str, *, uv: str | None
 ) -> list[list[str]]:
     """The commands that install `wanted` and write it in the project's pyproject.toml; a requirements file is
-    `noted`'s. `place`: PROJECT, an extra or a group (a new name makes a group)."""
-    installed = installation(python, wanted, uv=uv)
-    if project is None or not project.declared or uv is None or place in project.files:
+    `noted`'s, and a file that Poetry writes is left to `poetry add`. `place`: PROJECT, an extra or a group (a new name makes a group)."""
+    indexes = project.indexes if project is not None else ()
+    installed = installation(python, wanted, uv=uv, indexes=indexes)
+    if project is None or not project.declared or project.by_poetry or uv is None or place in project.files:
         return [installed]
     if project.by_uv:
         return [[uv, "add", *_place(project, place), wanted]]
@@ -185,10 +186,11 @@ def removing(
     project: PythonProject | None, python: pathlib.Path, name: str, asked: tuple[str, ...], *, uv: str | None,
     kept: Installed | None = None,
 ) -> list[list[str]]:
-    """`kept`: what the environment was made with. `uv remove` alone would take the extras out too."""
+    """`kept`: what the environment was made with. `uv remove` alone would take the extras out too, and a file that
+    Poetry writes is left to `poetry remove`."""
     asked = tuple(place for place in asked if project is None or place not in project.files)
     gone = [uv, "pip", "uninstall", "--python", str(python), name] if uv else [str(python), *PIP, "uninstall", "-y", name]
-    if project is None or not project.declared or uv is None:
+    if project is None or not project.declared or project.by_poetry or uv is None:
         return [gone]
     if project.by_uv and asked:
         after = gone if kept is None else [uv, "sync", *_kept(project, kept)]
@@ -203,11 +205,12 @@ def _kept(project: PythonProject, kept: Installed) -> list[str]:
 
 def updating(project: PythonProject | None, python: pathlib.Path, name: str, wanted: list[str], *, uv: str | None) -> list[list[str]]:
     """`wanted`: the package as the project asks for it, empty when it does not."""
+    indexes = project.indexes if project is not None else ()
     if uv is None:
-        return [[str(python), *PIP, "install", "--upgrade", *(wanted or [name])]]
+        return [[str(python), *PIP, "install", "--upgrade", *indexes, *(wanted or [name])]]
     if project is not None and project.by_uv:
         return [[uv, "lock", "--upgrade-package", name], [uv, "sync", "--inexact"]]
-    return [[uv, "pip", "install", "--python", str(python), "--upgrade-package", name, *(wanted or [name])]]
+    return [[uv, "pip", "install", "--python", str(python), *indexes, "--upgrade-package", name, *(wanted or [name])]]
 
 
 def _place(project: PythonProject, place: str) -> list[str]:

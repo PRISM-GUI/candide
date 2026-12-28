@@ -166,3 +166,13 @@ def test_a_requirements_file_beside_a_project_table_is_not_a_group():
     project = PythonProject(declared=True, files=("requirements_dev.txt",))
     assert adding(project, PY, "a", "requirements_dev.txt", uv="uv") == [["uv", "pip", "install", "--python", str(PY), "a"]]
     assert removing(project, PY, "a", ("requirements_dev.txt",), uv="uv") == [["uv", "pip", "uninstall", "--python", str(PY), "a"]]
+
+
+def test_a_project_of_poetry_keeps_its_own_packages():
+    project = PythonProject(declared=True, by_poetry=True, extras=("docs",), groups=("dev",))
+    install = ["uv", "pip", "install", "--python", str(PY), "a"]
+    assert adding(project, PY, "a", "", uv="uv") == [install]
+    assert adding(project, PY, "a", "docs", uv="uv") == [install]
+    gone = [["uv", "pip", "uninstall", "--python", str(PY), "a"]]
+    assert removing(project, PY, "a", ("project", "dev"), uv="uv") == gone
+    assert removing(project, PY, "a", ("project", "dev"), uv="uv", kept=Installed("", ("docs",), False)) == gone

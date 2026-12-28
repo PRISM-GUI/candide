@@ -71,6 +71,8 @@ class PythonPackages:
             lambda: file and note_requirement(file, wanted),
         )
         name = name_in(wanted)
+        if project is not None and project.by_poetry:
+            return f"{wanted} is installed. Poetry keeps this project's packages: poetry add {wanted}"
         if name in self._asked():
             return f"{wanted} is installed, and in the project's files"
         return f"{wanted} is installed. The project's files do not name it"

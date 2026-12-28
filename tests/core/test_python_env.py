@@ -4,6 +4,7 @@ import pytest
 
 from candide.core import refused
 from candide.core.python_env import creation, installing_itself, is_making, python_named, read_project, sees_the_system, version_of
+from candide.core.python_packages import adding, updating
 
 PACKAGE = """
 [project]
@@ -335,3 +336,114 @@ def test_a_file_named_test_requirements_is_one_too(tmp_path):
     project = read_project(tmp_path)
     assert project.files == ("docs_requirements.txt", "requirements-requirements.txt", "requirements.txt", "test-requirements.txt")
     assert project.suggested == ("requirements.txt", "test-requirements.txt")
+
+
+POETRY = """
+[tool.poetry]
+name = "demo"
+version = "1.0"
+description = ""
+
+[tool.poetry.dependencies]
+python = "^3.9"
+requests = "^2.31"
+pytest = { version = "^8", optional = true }
+pytest-cov = { version = "^5", optional = true }
+
+[tool.poetry.extras]
+test = ["pytest", "pytest-cov"]
+
+[tool.poetry.group.docs.dependencies]
+sphinx = "^7"
+
+[tool.poetry.group.dev.dependencies]
+ruff = "^0.5"
+
+[tool.poetry.dev-dependencies]
+black = "^24"
+
+[[tool.poetry.source]]
+name = "mine"
+url = "https://pypi.mine.example/simple"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+"""
+
+INDEX = ["--index-url", "https://pypi.mine.example/simple"]
+
+
+def test_a_project_of_poetry_is_read_from_its_own_table(tmp_path):
+    found = _project(tmp_path, POETRY)
+    assert found.by_poetry and found.declared and not found.package
+    assert found.choices == ("test", "docs", "dev") and found.suggested == ("test", "dev")
+    assert found.poetry_groups == ("docs", "dev") and found.with_pytest == ("test",)
+    (tmp_path / "demo").mkdir()
+    assert read_project(tmp_path).package
+
+
+def test_the_commands_for_a_project_of_poetry(tmp_path):
+    (tmp_path / "demo").mkdir()
+    found = _project(tmp_path, POETRY)
+    assert found.package
+    assert creation(tmp_path, found, uv="uv", with_=("test", "dev")) == [
+        ["uv", "venv", ".venv"],
+        ["uv", "pip", "install", "--python", ".venv", *INDEX, "-e", ".[test]", "ruff>=0.5,<0.6", "black>=24,<25"],
+    ]
+    into = ["uv", "pip", "install", "--python", ".venv", *INDEX]
+    assert creation(tmp_path, found, uv="uv", itself=False)[1] == [*into, "requests>=2.31,<3.0"]
+
+
+def test_a_project_of_poetry_that_is_no_package_gets_what_it_asks_for(tmp_path):
+    found = _project(tmp_path, POETRY)
+    assert not found.package
+    assert creation(tmp_path, found, uv="uv", with_=("test",)) == [
+        ["uv", "venv", ".venv"],
+        ["uv", "pip", "install", "--python", ".venv", *INDEX, "requests>=2.31,<3.0", "pytest>=8,<9", "pytest-cov>=5,<6"],
+    ]
+
+
+def test_a_project_of_poetry_with_pip(tmp_path):
+    made, installed = creation(tmp_path, _project(tmp_path, POETRY), uv=None, with_=("dev",))
+    assert made[1:] == ["-I", "-m", "venv", ".venv"]
+    assert pathlib.Path(installed[0]).parts[0] == ".venv"
+    assert installed[4:] == ["install", *INDEX, "requests>=2.31,<3.0", "ruff>=0.5,<0.6", "black>=24,<25"]
+
+
+def test_a_lock_of_uv_beside_what_only_poetry_says_is_not_followed(tmp_path):
+    (tmp_path / "uv.lock").write_text("")
+    found = _project(tmp_path, POETRY)
+    assert not found.by_uv and "requests>=2.31,<3.0" in creation(tmp_path, found, uv="uv")[1]
+
+
+def test_a_project_that_poetry_says_is_no_package_is_not_installed(tmp_path):
+    said = '[project]\nname = "demo"\ndependencies = ["a"]\n[tool.poetry]\npackage-mode = false\n[build-system]\nrequires = ["poetry-core"]\nbuild-backend = "poetry.core.masonry.api"\n'
+    found = _project(tmp_path, said)
+    assert not found.package and "-e" not in creation(tmp_path, found, uv="uv")[1]
+
+
+def test_what_is_added_later_comes_from_the_indexes_of_poetry(tmp_path):
+    (tmp_path / "demo").mkdir()
+    found = _project(tmp_path, POETRY)
+    python = tmp_path / ".venv" / "bin" / "python"
+    assert installing_itself(python, found, uv="uv") == [["uv", "pip", "install", "--python", str(python), *INDEX, "-e", "."]]
+    assert adding(found, python, "a", "", uv="uv") == [["uv", "pip", "install", "--python", str(python), *INDEX, "a"]]
+    assert updating(found, python, "a", [], uv=None)[0][-4:] == ["--upgrade", *INDEX, "a"]
+
+
+def test_pip_does_not_mix_the_indexes_of_poetry(tmp_path):
+    found = _project(tmp_path, POETRY + '[[tool.poetry.source]]\nname = "more"\nurl = "https://more.example/simple"\npriority = "supplemental"\n')
+    with pytest.raises(ValueError, match="pip would mix them"):
+        creation(tmp_path, found, uv=None)
+    assert "--extra-index-url" in creation(tmp_path, found, uv="uv")[1]
+
+
+def test_the_python_a_project_of_poetry_takes_is_proposed(tmp_path):
+    said = '[tool.poetry]\nname = "a"\n[tool.poetry.dependencies]\npython = "{}"\n'
+    for version, named in {">=3.9,<3.12": "3.11", "^3.12": "3.14", "^3.9": "", "*": "", ">=3.6,<3.7": "", "~3.12": "3.12"}.items():
+        (tmp_path / "pyproject.toml").write_text(said.format(version))
+        assert python_named(tmp_path) == named
+    (tmp_path / ".python-version").write_text("3.11\n")  # uv reads it itself
+    assert python_named(tmp_path) == ""
+

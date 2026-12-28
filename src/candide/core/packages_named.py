@@ -13,6 +13,7 @@ import shlex
 import tomllib
 from collections.abc import Collection, Container, Iterable, Iterator
 
+from candide.core import poetry
 from candide.core.files import read_regular
 from candide.core.python_env import PythonProject, pyproject_of
 from candide.core.python_needs import included
@@ -229,7 +230,8 @@ def _pipfile_asks_pypi(text: str) -> bool:
 
 
 def _sources(folder: pathlib.Path) -> set[str]:
-    return set(map(canonical, _table(_table(_table(pyproject_of(folder), "tool"), "uv"), "sources")))
+    said = pyproject_of(folder)
+    return set(map(canonical, (*_table(_table(_table(said, "tool"), "uv"), "sources"), *poetry.from_elsewhere(said))))
 
 
 def _table(said: dict, name: str) -> dict:

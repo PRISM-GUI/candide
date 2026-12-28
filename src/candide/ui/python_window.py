@@ -345,7 +345,7 @@ class PythonSide:
         self._start_making({"include": include, "version": "", "install_project": note.itself if note else True, "system_packages": True})
 
     def _command(self, *packages: str) -> str:
-        program, *rest = installation(self._envs.current.python, *packages, uv=uv_program())
+        program, *rest = installation(self._envs.current.python, *packages, uv=uv_program(), indexes=(self._envs.project() or PythonProject()).indexes)
         inside = f"{self._envs.root}{os.sep}"
         return shlex.join([pathlib.Path(program).name, *(part.replace(inside, "") for part in rest)])
 

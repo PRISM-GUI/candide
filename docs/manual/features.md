@@ -98,6 +98,8 @@ installs what the project asks for; it shows the commands first. When the depend
 A folder of notebooks or scripts says nothing of what it needs: its environment begins empty, made when you first run something that needs one.
 When no file says what the code needs, Candide then offers to install what it imports, of the packages everybody knows.
 A repository of several packages (a uv workspace) gets all of them, as they are in the folder.
+A project that still keeps what it needs in `[tool.poetry]` (Poetry 1) is read as any other: its dependencies, extras and groups are installed,
+the Python it asks for is proposed, and the indexes it names are used; its file stays Poetry's, written by `poetry add`.
 An old project may import a module that Python itself no longer has (`imp`, `distutils`, `cgi`…): one line says since which version, and offers to make the environment
 with the last Python that has it. The same when it asks for a package too old for your Python (`matplotlib==3.2.2` cannot be built with Python 3.14): PyPI is asked
 for which Python that version was last made. uv downloads that Python when it is not there. And when a package has to be compiled and the library it wraps is not on

@@ -34,6 +34,8 @@ def needs_of(root: pathlib.Path, project: PythonProject) -> str:
     said = pyproject_of(root)
     table = said.get("project")
     asked = [{key: table.get(key) for key in _SAID} if isinstance(table, dict) else None, said.get("dependency-groups")]
+    if project.indexes:
+        asked.append(list(project.indexes))
     digest = hashlib.sha256(json.dumps(asked, sort_keys=True, default=str).encode())
     for path in _files(root, project)[1:]:
         digest.update(path.relative_to(root).as_posix().encode() + b"\0" + _read(path) + b"\0")
