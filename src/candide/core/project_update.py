@@ -42,9 +42,7 @@ class Updated:
 def made_from(root: Path) -> Made | None:
     answers = root / ANSWERS
     try:
-        if answers.is_symlink() or answers.stat().st_size > _MAX_BYTES:
-            return None
-        said = yaml.safe_load(answers.read_text(encoding="utf-8"))
+        said = yaml.safe_load(read_regular(answers, _MAX_BYTES, allow_symlink=False).decode("utf-8"))
     except (OSError, ValueError, yaml.YAMLError, RecursionError):
         return None
     if not isinstance(said, dict) or not isinstance(said.get("_src_path"), str):
@@ -117,4 +115,6 @@ def _said(problem: str) -> str:
 
 def _names(root: Path, *asked: str) -> list[str]:
     done = subprocess.run(["git", *_GIT_SAFE, "-C", str(root), *asked, "-z"], capture_output=True, text=True)
+    if done.returncode:
+        raise NewProjectError(f"git could not say what the update changed: {done.stderr.strip()}")
     return [name for name in done.stdout.split("\0") if name]

@@ -49,6 +49,19 @@ def test_what_is_not_a_dependency_does_not_count(made):
     assert not _outdated(made)
 
 
+def test_editing_setup_cfg_alone_makes_the_environment_outdated(made):
+    _settings(made, "numpy", at=60)
+    write_note(made / ".venv", Installed(needs_of(made, read_project(made)), ("dev",), True))
+    assert not _outdated(made)
+    _settings(made, "scipy", at=200)
+    assert _outdated(made)
+
+
+def _settings(root, needs, *, at):
+    (root / "setup.cfg").write_text(f"[options]\ninstall_requires =\n    {needs}\n")
+    os.utime(root / "setup.cfg", (at, at))
+
+
 def test_a_lock_file_and_requirements_count(made, tmp_path_factory):
     (made / "uv.lock").write_text("one")
     assert _outdated(made)

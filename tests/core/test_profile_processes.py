@@ -1,3 +1,5 @@
+import pathlib
+
 from candide.core import profile_processes
 from candide.core.profile_processes import with_processes
 
@@ -31,3 +33,18 @@ def test_those_that_are_too_many_or_are_links_are_said(tmp_path, monkeypatch):
         (tmp_path / f"{process}-1.folded").write_text("MainThread;" + "work (/a.py:3) 1\n" * 1 + "x" * 200 * process)
     text, said = with_processes("MainThread;a 1", tmp_path)
     assert "secret" not in text and said.endswith("; 1 processes more are not counted")
+
+
+def test_a_file_that_goes_before_it_is_read_does_not_take_the_others_with_it(tmp_path, monkeypatch):
+    (tmp_path / "7-1.folded").write_text("MainThread;work (/a.py:3) 200\n")
+    (tmp_path / "8-1.folded").write_text("MainThread;gone (/b.py:1) 100\n")
+    lstat = pathlib.Path.lstat
+
+    def sized(self, *args, **keywords):
+        if self.name == "8-1.folded":
+            raise FileNotFoundError(self)
+        return lstat(self, *args, **keywords)
+
+    monkeypatch.setattr(pathlib.Path, "lstat", sized)
+    text, _said = with_processes("MainThread;a 1", tmp_path)
+    assert "work (/a.py:3) 200" in text

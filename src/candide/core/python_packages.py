@@ -198,7 +198,8 @@ def removing(
 
 
 def _kept(project: PythonProject, kept: Installed) -> list[str]:
-    choices = [part for name in kept.include if name in project.choices for part in ("--extra" if name in project.extras else "--group", name)]
+    syncable = (*project.extras, *project.groups)
+    choices = [part for name in kept.include if name in syncable for part in ("--extra" if name in project.extras else "--group", name)]
     return [*choices, *([] if kept.itself else ["--no-install-project"])]
 
 

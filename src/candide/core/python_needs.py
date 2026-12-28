@@ -65,7 +65,7 @@ def is_outdated(root: pathlib.Path, environment: pathlib.Path, project: PythonPr
     if project is None or not is_noted(environment):
         return False
     since = installed_at(environment)
-    if not any(_written_at(path) > since for path in _files(root, project)):  # looked at every two seconds: cheap first
+    if not any(_written_at(path) > since for path in [*_files(root, project), root / "setup.cfg"]):  # looked at every two seconds: cheap first
         return False
     note = read_note(environment)
     return note is not None and note.needs != needs_of(root, project)

@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 
@@ -102,6 +103,17 @@ def test_a_source_that_git_would_take_for_an_option(tmp_path):
     (tmp_path / ".copier-answers.yml").write_text('_src_path: "--upload-pack=x.git"\n')
     with pytest.raises(NewProjectError, match="Not a template"):
         update(tmp_path, lambda source: True, run=lambda *_args, **_said: pytest.fail("ran"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a pipe is Unix's")
+def test_a_pipe_where_the_answers_are_is_refused_at_once(tmp_path):
+    os.mkfifo(tmp_path / ".copier-answers.yml")
+    assert made_from(tmp_path) is None
+
+
+def test_a_git_command_that_fails_is_not_taken_for_no_change(tmp_path):
+    with pytest.raises(NewProjectError, match="could not say what the update changed"):
+        project_update._names(tmp_path, "diff", "--name-only", "HEAD")
 
 
 PRISM_QUESTIONS = """name:

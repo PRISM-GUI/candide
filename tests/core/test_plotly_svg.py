@@ -83,6 +83,13 @@ def test_a_histogram_counts():
     assert named[0][3] == pytest.approx(2 * named[1][3], abs=0.5)
 
 
+def test_a_histogram_that_lies_counts_as_its_own_bins_say():
+    values = list(range(100))
+    few = _boxes(_drawn({"type": "histogram", "orientation": "h", "y": values, "nbinsx": 2}))
+    many = _boxes(_drawn({"type": "histogram", "orientation": "h", "y": values, "nbinsx": 2, "nbinsy": 20}))
+    assert len(many) > len(few)
+
+
 def test_a_box_and_what_is_far_from_it():
     svg = _drawn({"type": "box", "y": [1, 2, 3, 4, 5, 50], "name": "speed"})
     assert svg.count("<circle") == 1 and "speed" in _texts(svg)

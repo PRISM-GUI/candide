@@ -17,7 +17,7 @@ _HELPS = re.compile(r"[\\/]multiprocessing[\\/](?:resource_tracker|forkserver)\.
 
 def with_processes(text: str, folder: pathlib.Path) -> tuple[str, str]:
     """The folded `text` of the program with that of the processes it started, under one name; and what is to be said."""
-    files = sorted(folder.glob("*.folded"), key=lambda path: path.lstat().st_size, reverse=True)
+    files = sorted(folder.glob("*.folded"), key=_size, reverse=True)
     of_code: list[str] = []  # the lines of code each says
     found, left_out, room = [], len(files[_MOST:]), MOST_BYTES
     for path in files[:_MOST]:
@@ -37,6 +37,13 @@ def with_processes(text: str, folder: pathlib.Path) -> tuple[str, str]:
     lines = [f"{name if thread == 'MainThread' else f'{thread}, in {name}'};{rest}" for work in found for thread, rest in work]
     said = [f"with {name}, whose times add up" if found else "", f"{left_out} processes more are not counted" if left_out else ""]
     return "\n".join([text.rstrip("\n"), *lines, *of_code]), "; ".join(filter(None, said))
+
+
+def _size(path: pathlib.Path) -> int:
+    try:
+        return path.lstat().st_size
+    except OSError:
+        return 0
 
 
 def _work(text: str) -> list[tuple[str, str]]:

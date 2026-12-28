@@ -274,7 +274,8 @@ def _steps(traces: list[Trace], values: list[float]) -> tuple[float, float, int]
         step = size / 1000 if axis.kind == "date" else float(size)
         start = low if start is None else start
     else:
-        most = next((int(trace.said[name]) for trace in traces for name in ("nbinsx", "nbinsy") if trace.said.get(name)), 0)
+        counted = "nbinsy" if traces[0].lies else "nbinsx"
+        most = next((int(trace.said[counted]) for trace in traces if trace.said.get(counted)), 0)
         most = most or min(max(math.ceil(2 * len(values) ** (1 / 3)), 5), 60)
         step = round_step((high - low) / most) if high > low else 1.0
         start = math.floor(low / step) * step

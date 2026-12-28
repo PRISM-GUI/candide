@@ -44,6 +44,19 @@ def test_a_link_that_leads_into_the_project_is_not_followed(project, monkeypatch
     assert find_program("vibe-acp", [project]) is None
 
 
+def test_a_program_the_project_brings_is_not_found_by_its_whole_name(project, tmp_path):
+    own = write_program(tmp_path, "vibe-acp", "pass\n")
+    assert programs.find(str(project / "bin" / "vibe-acp"), outside=[project]) is None
+    assert os.path.normcase(programs.find(str(own), outside=[project])) == os.path.normcase(str(own))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="making a link needs a right on Windows")
+def test_a_link_that_leads_into_the_project_is_not_followed_by_its_whole_name(project, tmp_path):
+    (tmp_path / "links").mkdir()
+    (tmp_path / "links" / "vibe-acp").symlink_to(project / "vibe-acp")
+    assert programs.find(str(tmp_path / "links" / "vibe-acp"), outside=[project]) is None
+
+
 def test_the_users_own_is_found_behind_the_projects(project, monkeypatch, tmp_path):
     (tmp_path / "bin").mkdir()
     own = write_program(tmp_path / "bin", "vibe-acp", "pass\n")

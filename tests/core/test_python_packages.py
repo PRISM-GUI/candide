@@ -84,6 +84,12 @@ def test_the_commands_of_a_uv_project():
         adding(UV, PY, "a", "--dev", uv="uv")
 
 
+def test_only_an_extra_or_a_group_is_kept_by_a_sync():
+    project = PythonProject(by_uv=True, declared=True, extras=("docs",), groups=("dev",), parts=("packages/one",))
+    made = Installed("", ("docs", "dev", "packages/one"), True)
+    assert removing(project, PY, "a", ("project",), uv="uv", kept=made)[1] == ["uv", "sync", "--extra", "docs", "--group", "dev"]
+
+
 def test_the_commands_of_a_project_without_a_lock():
     install = ["uv", "pip", "install", "--python", str(PY), "a"]
     assert adding(OWN, PY, "a", "new", uv="uv") == [install, ["uv", "add", "--frozen", "--group", "new", "a"]]
