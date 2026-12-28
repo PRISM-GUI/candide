@@ -257,6 +257,18 @@ def test_a_pytest_too_old_for_its_python_is_said_so(make, monkeypatch, tmp_path,
     assert answer.missing == "pytest>=7" and str(answer).startswith("The pytest of ") and "is too old for this Python" in str(answer)
 
 
+@pytest.mark.parametrize("gone", ["path", "startdir"])
+def test_a_conftest_written_for_an_older_pytest_is_said_so(make, monkeypatch, tmp_path, gone):
+    """As blivet's: pytest 9 stops before the first test."""
+    from conftest import write_program
+
+    core = make()
+    said = f"Argument(s) {{'{gone}'}} are declared in the hookimpl but can not be found in the hookspec"
+    monkeypatch.setattr(pytest_tests, "project_python", lambda _root: write_program(tmp_path, "python-new", f"print({said!r})\nraise SystemExit(1)\n"))
+    answer = core.commands.run("tests.run")
+    assert answer.missing == "pytest<9" and str(answer).startswith("A conftest.py of the project is written for a pytest before 9")
+
+
 def test_modules_that_are_not_installed_are_named(make):
     core = make({
         "test_a.py": "import not_there_a\ndef test_x(): pass\n",

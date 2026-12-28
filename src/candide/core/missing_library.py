@@ -53,6 +53,7 @@ _WRAPPED = (
     ("gcc", re.compile(r"command '(?:\S*/)?(?:\S+-)?gcc' failed: No such file or directory|No such file or directory: '(?:\S+-)?gcc'")),
     ("gcc-c++", re.compile(r"command '(?:\S*/)?(?:\S+-)?g\+\+' failed: No such file or directory|No such file or directory: '(?:\S+-)?g\+\+'")),
 )
+_OF_PYTHON = re.compile(r"FileNotFoundError: \[Errno 2\] No such file or directory: '([\w.+-]{1,60})'", re.ASCII)
 NEVER_STARTED = "(never executed)"  # cargo, of a program that is not there
 _MANAGERS = ("dnf", "apt", "pacman", "brew")
 _PACKAGES = {
@@ -245,6 +246,9 @@ _OF_A_SCRIPT = {
     **{name: (name,) * 4 for name in (*_PROGRAMS, "openssl", "git", "jq", "curl", "wget", "unzip", "zip", "perl", "ruby", "make", "m4", "bc", "gawk", "rsync", "ccache")},
     **{name: ("gcc", "build-essential", "gcc", "gcc") for name in ("gcc", "cc", "x86_64-linux-gnu-gcc", "aarch64-linux-gnu-gcc")},
     **{name: ("gcc-c++", "build-essential", "gcc", "gcc") for name in ("g++", "c++", "x86_64-linux-gnu-g++", "aarch64-linux-gnu-g++")},
+    "podman": ("podman",) * 4,
+    "skopeo": ("skopeo",) * 4,
+    "buildah": ("buildah",) * 3 + (None,),
     "dtc": ("dtc", "device-tree-compiler", "dtc", "dtc"),
     "latexmk": ("latexmk", "latexmk", "texlive-binextra", "texlive"),
     "ninja": ("ninja-build", "ninja-build", "ninja", "ninja"),
@@ -313,6 +317,12 @@ class Missing(NamedTuple):
     kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "runtime", "header", "include", "program", "command", "compiler", "ros", "rust target" or "browsers" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so; of "browsers", the command that gets them, () when they lack libraries
     lacking_in: str = ""  # the folder of the Qt that has not this part of it, when no package can add it there
+
+
+def program_of_a_test(lines: Iterable[str], where: Callable[[str], str | None]) -> Missing | None:
+    """The program that Python was to start and `where`, as shutil.which, does not find: a file may have the same words when it is not there."""
+    found = (match[1] for line in lines if (match := _OF_PYTHON.search(strip_ansi(line))))
+    return next((Missing(name, "command") for name in dict.fromkeys(found) if name in _OF_A_SCRIPT and where(name) is None), None)
 
 
 def wrapped_library(lines: Iterable[str]) -> Missing | None:

@@ -50,7 +50,9 @@ _MAX_IDS_CHARS = 20_000  # Windows refuses a command line over 32 767 characters
 _TOLD = 20  # failures described in a command's answer
 _NEWER = "pytest>=7"  # which gets the newest that this Python takes
 _DJANGO_ERRORS = ("ImproperlyConfigured", "AppRegistryNotReady")  # what Django's tests fail with, without pytest-django
+_OLDER = "pytest<9"  # which took `path` and `startdir` out of what it gives to a hook
 _NEEDS = {
+    _OLDER: "A conftest.py of the project is written for a pytest before 9, newer in {}",
     _NEWER: "The pytest of {} is too old for this Python",
     "pytest": "pytest is not installed for {}",
     "pytest-cov": "Coverage needs pytest-cov, which is not installed for {}",
@@ -58,6 +60,7 @@ _NEEDS = {
 }
 _REQUIRED = "ERROR: Missing required plugins: "
 _PLUGIN = re.compile(r"[A-Za-z0-9][\w-]{0,60}", re.ASCII)
+_OF_OLD_HOOKS = re.compile(r"Argument\(s\) \{'(?:path|startdir)'(?:, '(?:path|startdir)')?\} are declared in the hookimpl but can not be found in the hookspec")
 _INTERNAL = re.compile(r"INTERNALERROR> (.*)")
 _FRAME = re.compile(r'\s*File "([^"\n]+)", line (\d+)')
 _FAILED_START = (3, 4)  # pytest's internal error, and options it refuses
@@ -409,6 +412,8 @@ def _missing(finished: Finished, told: list[dict]) -> str:
         return "pytest-cov"
     if not told and _is_too_old(finished.lines):
         return _NEWER
+    if not told and any(map(_OF_OLD_HOOKS.match, map(strip_ansi, finished.lines))):
+        return _OLDER
     if _lacks_pytest_django(told) and _failed_without_django_settings(told):
         return "pytest-django"
     return ""

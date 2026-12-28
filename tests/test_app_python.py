@@ -264,6 +264,23 @@ def test_what_would_not_help_is_not_offered(tmp_path, monkeypatch, requires, see
         window.close()
 
 
+def test_the_rpm_of_pypi_that_is_there_is_not_offered_again(tmp_path, monkeypatch):
+    """It only leads to that of the system, which the project's environment may see."""
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\ndependencies = ["rpm"]\n')
+    _a_quiet_environment(tmp_path)
+    there = tmp_path / ".venv/lib/python3.14/site-packages/rpm-0.5.0.dist-info"
+    there.mkdir(parents=True)
+    (there / "METADATA").write_text("Metadata-Version: 2.1\nName: rpm\nVersion: 0.5.0\n")
+    _the_modules_of_the_system(tmp_path, monkeypatch, ("rpm",))
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            assert _offers_for(window, app, ("rpm",)) == "Make it"
+    finally:
+        window.close()
+
+
 def test_a_module_that_is_nowhere_of_the_system_is_offered_nothing(tmp_path, monkeypatch):
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1"\n')
     _a_quiet_environment(tmp_path)

@@ -59,6 +59,7 @@ def _run(window, title, channel, tone, line="a.txt:1: error: \x1b[31mbad\x1b[0m"
     ("make test", "\x1b[1mcollected 0 items\x1b[0m", "tests", "pytest found no test"),
     ("make test", "ModuleNotFoundError: No module named 'toml'", "tests", "The tests failed: Python has no module toml"),
     ("npm run build", "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'esbuild' imported from /p/build.js", "build", "Node says: Cannot find package 'esbuild'"),
+    ("npm run build", "  [cause]: Error: Docusaurus found broken links!", "build", "The build says: Docusaurus found broken links!"),
     ("npm run build", "Error: Cannot find module './x/y'", "build", "Node says: Cannot find module './x/y'"),
     ("npm run test", "/bin/sh: line 1: openssl: command not found", "tests", "openssl is not found: sudo dnf install openssl"),
 ])
@@ -157,6 +158,17 @@ def test_what_starts_a_program_of_a_board_is_offered(window, monkeypatch):  # no
         _run(window, "./app", "run", "error", "fatal error: fmt/core.h: No such file or directory")
         app.wait_until(lambda: not window.fl_run_lacks.value, 5)
         assert window.fl_run_text.value.startswith("The program failed")
+
+
+def test_a_program_that_the_tests_start_is_offered(window, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("candide.ui.failures.which", lambda name: None if name == "podman" else f"/usr/bin/{name}")
+    monkeypatch.setattr("candide.ui.failures.package_manager", lambda: "dnf")
+    said = "\x1b[31mE   FileNotFoundError: [Errno 2] No such file or directory: '{}'\x1b[0m"
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "python -m pytest", "tests", "error", said.format("podman"))
+        app.wait_until(lambda: window.fl_tests_text.value == "podman is not installed: sudo dnf install podman" and window.fl_run_lacks.value, 5)
+        _run(window, "python -m pytest", "tests", "error", said.format("git"))  # there: it is a file that was not found
+        app.wait_until(lambda: window.fl_tests_text.value.startswith("The tests failed") and not window.fl_run_lacks.value, 5)
 
 
 def test_configure_says_itself_why_it_stops(window):  # noqa: F811

@@ -9,6 +9,7 @@ import pathlib
 import re
 import shlex
 from concurrent.futures import Future
+from shutil import which
 
 import prism
 
@@ -16,7 +17,7 @@ from candide.agents.issue_prompt import failure_task, problems_task
 from candide.core.ansi import strip_ansi
 from candide.core.build_system import SET_UP
 from candide.core.files import read_regular
-from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, header_of_a_library, is_an_autotool, missing_library, named_in, placed_in
+from candide.core.missing_library import NEVER_STARTED, Missing, asked_of_pkg_config, command_for, header_of_a_library, is_an_autotool, missing_library, named_in, placed_in, program_of_a_test
 from candide.core.packages_named import modules_not_found
 from candide.core.old_c import OldC, old_c, options
 from candide.core.output import OutputEvent
@@ -44,6 +45,7 @@ _BUTTONS = {  # of each panel's line: what it is shown for, and the button
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|g?make (?:\S+ )*(?:test|check)$|ctest(\.exe)?)\b")
 _BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|arduino-cli(\.exe)? compile|(npm|pnpm|yarn|bun) run)(\.exe)?\b|(^|/)g?make(?: -\S+)*(?: all)?$")
 _NODE_LACKS = re.compile(r"Error(?: \[\w+\])?: (Cannot find (?:module|package) '[^'\n]{1,200}')")
+_NODE_CAUSE = re.compile(r"\s*\[cause\]: (?:\w*Error(?: \[\w+\])?: )?(\S.+)")
 _MAKE_STOPPED = re.compile(r"(?:[^\s:]+:\d+|g?make(?:\[\d+\])?): \*\*\* (?!missing separator)(.+?)\.?  Stop\.$")
 _MAKE_SAYS = re.compile(r"\*\*\* Error: (.+)")  # by the hand of who wrote the Makefile, as the kernel does
 _LINKER_STOPPED = re.compile(r"(?:^|[/\\])(?:ld(?:[.-]\w+)*|collect2)(?:\.exe)?: error: (?!ld returned)(.+)")
@@ -183,17 +185,20 @@ class FailureSide:
     def _why(self, panel: str, channel: str, command: str, lines: list[str]) -> str:
         if channel == "build":
             return self._lacks(command, lines)
-        return self._never_started(lines) if panel == "run" else ""
+        return self._never_started(lines) if panel == "run" or channel == TESTS_CHANNEL else ""
 
     def _never_started(self, lines: list[str]) -> str:
         """The program that cargo was to start the user's with, as probe-rs for one of a board, or the browsers of its tests, when they
         are not there."""
         browsers = missing_library(lines[-_LAST:]) if any("playwright" in line for line in lines[-_LAST:]) else None
         starter = browsers if browsers and browsers.kind == "browsers" else missing_library(line for line in lines[-_LAST:] if NEVER_STARTED in line)
-        self._starts_it = (starter and command_for(starter, package_manager())) or ""
+        tested = None if starter else program_of_a_test(lines[-_LAST:], which)
+        self._starts_it = (command := starter or tested) and command_for(command, package_manager()) or ""
         self.w.fl_run_lacks.value = bool(self._starts_it) and prism.has_terminal
         if starter and starter.kind == "browsers":
             return _browsers_said(starter, self._starts_it)
+        if tested:
+            return f"{tested.name} is not installed" + (f": {self._starts_it}" if self._starts_it else "")
         return f"{starter.name}, which starts it, is not installed" + (f": {self._starts_it}" if self._starts_it else "") if starter else ""
 
     def _lacks(self, command: str, lines: list[str]) -> str:
@@ -274,6 +279,8 @@ class FailureSide:
             return f"configure says: {of_configure[:_LONGEST]}"
         if of_node := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _NODE_LACKS.match(line))), ""):
             return f"Node says: {of_node[:_LONGEST]}"
+        if of_node := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _NODE_CAUSE.match(line))), ""):
+            return f"The build says: {of_node[:_LONGEST]}"
         if of_make := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _MAKE_STOPPED.match(line))), ""):
             return f"make says: {of_make[:_LONGEST]}"
         if what == _NOT_SET_UP and (reason := first_reason(lines)):

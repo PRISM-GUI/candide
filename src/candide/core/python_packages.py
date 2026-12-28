@@ -84,6 +84,10 @@ def packages_of(environment: pathlib.Path) -> list[pathlib.Path]:
     return [*environment.glob("lib/python*/site-packages"), *environment.glob("Lib/site-packages")]
 
 
+def has(environment: pathlib.Path, package: str) -> bool:
+    return canonical(name_in(package)) in {canonical(name) for each in _distributions(environment) if (name := each.metadata.get("Name"))}
+
+
 def asked_by(root: pathlib.Path, project: PythonProject) -> dict[str, tuple[str, ...]]:
     """Each package the project's files name, and where."""
     asked: dict[str, dict[str, None]] = {}

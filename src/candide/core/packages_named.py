@@ -19,6 +19,7 @@ from candide.core.python_needs import included
 from candide.core.python_packages import canonical, name_in, needs_named, requirement
 
 NO_MODULE = "ModuleNotFoundError"
+_RPM_SHIM = "Failed to import system RPM module"  # the `rpm` of PyPI, which only leads to that of the system
 _NOT_FOUND = re.compile(r"No module named '([^'\n]{1,200})'")
 _NOT_RUN = re.compile(r"^\S[^\n]*: No module named ([A-Za-z_]\w{0,99})$")
 _MESON_LACKS = re.compile(r"ERROR: \S+ is missing modules: ([\w., ]{1,500})")
@@ -50,7 +51,7 @@ _WELL_KNOWN = frozenset(
     gmpy2 gmsh h5netcdf h5py httpx humanize hypothesis igraph imageio ipykernel ipython ipywidgets jax jinja2 joblib jsonpickle jsonschema keras
     keyring lightgbm llvmlite lmfit lxml markdown markdown-it-py matplotlib mpi4py mpmath msgpack msgspec nbformat netcdf4 networkx nibabel nltk numba
     numcodecs numexpr numpy openai opencv-python openpyxl orjson packaging paho-mqtt pandas paramiko patsy pillow pint platformdirs playwright plotly
-    polars prettytable psutil psycopg2-binary pyarrow pybind11 pycdfpp pycryptodome pydantic pydot pyelftools pygame pygments pymongo pymupdf pyopengl
+    polars prettytable psutil psycopg2-binary pyarrow pyparsing pybind11 pycdfpp pycryptodome pydantic pydot pyelftools pygame pygments pymongo pymupdf pyopengl
     pypdf pypdfium2 pyqt5 pyqt6 pyqtgraph pyserial pyside2 pyside6 pysocks pytest pytest-cov pytest-mock python-dateutil python-docx pytz pyusb
     pyvista pywavelets pyyaml pyzmq qtpy redis regex reportlab requests rich s3fs scikit-image scikit-learn scipy seaborn selenium setuptools shapely
     simpy sounddevice soundfile spacepy speasy spiceypy sqlalchemy starlette statsmodels structlog sunpy sympy tables tabulate tensorflow termcolor
@@ -73,6 +74,8 @@ def modules_not_found(outputs: Iterable[str], built: Container[str] = ()) -> tup
 
 def _lacking_in(output: str) -> Iterator[str]:
     yield from _NOT_FOUND.findall(output)
+    if _RPM_SHIM in output:
+        yield "rpm"
     for modules in _MESON_LACKS.findall(output):
         yield from filter(None, re.split(r"[, ]+", modules))
 
