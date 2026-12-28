@@ -283,6 +283,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - The reason a Go test failed with testify is shown ("Not equal: expected: 1 actual: 2") in place of "fail".
 - A JavaScript project without a `build` script is built by its `compile` one, as the extensions of Visual Studio Code.
 - **Projects of Keil µVision** (a `.uvprojx`, or the older `.uvproj`, which µVision makes on Windows for many boards of STM32 and GD32 chips): one click writes the CMake files that build them with GCC, with the linker script that the memories of the chip make, the startup file of the project in the words of GCC, the words of ARM's compiler that GCC lacks, and FreeRTOS's port for GCC when the project has it. They are built, loaded and debugged as any other project for a board.
+- A build that stops on the empty folder of a git submodule says so, and no longer names a library to install.
+- With Go 1.25 and later, the failures of Ginkgo's tests are shown at their line again: that version breaks the colours of what tests print.
 - A C project with a little Go or JavaScript in a folder below (crun) is built by its own Makefile, and a C library that Zephyr can use too (wolfSSL) from its top.
 - A program that the tests start and that is not installed (`podman`, `git`, `make`…) is named with its command. A `conftest.py` written for a pytest before 9 is said so, and that pytest is offered.
 - **Modules that only the system's own Python has** (`rpm`, `gi`, `dnf`, `selinux`, `libvirt`, `systemd`…): when the tests of a project on Fedora, Debian or Arch lack one, one line makes its environment again with `/usr/bin/python3`, which sees the packages of the system, or names the package of the system that brings it, with the command that installs it.

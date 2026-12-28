@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
+
 from candide.core.setup import Typed
 from candide.plugins.git_submodules import GitSubmodules, Submodules
 from candide.ui.offers import Offer
 
 MISSING, BEHIND, FAILED = "git.submodules", "git.submodules.behind", "git.submodules.failed"
+_COMMAND = re.compile(r"\s-[cIo]")  # of a compiler: it names the folders of the project, there or not
 _BY_HAND = "git submodule update --init --recursive"  # where git may ask for a password
 
 
@@ -48,6 +52,11 @@ class SubmodulesOffer:
         """The one left empty that has the library, by its folder's name; "" when none does."""
         wanted = library.partition("/")[0].lower()
         return next((path for path in self._seen.missing if path.rpartition("/")[2].lower() == wanted), "")
+
+    def named_in(self, lines: Iterable[str]) -> str:
+        """The one left empty whose folder a build stopped on, as CMake does: "does not contain a CMakeLists.txt file"."""
+        said = [f" {line.strip()} " for line in lines if not _COMMAND.search(line)] if self._seen.missing else []
+        return next((path for line in said for path in self._seen.missing if re.search(rf"[\s\"'/]{re.escape(path)}[\s\"',:;/]", line)), "")
 
     def _update(self) -> None:
         paths = [*self._seen.missing, *self._seen.behind]

@@ -45,6 +45,20 @@ def test_what_cannot_be_fetched_goes_to_a_terminal(cloned, monkeypatch):
         assert typed[0].command == "git submodule update --init --recursive"
 
 
+@pytest.mark.parametrize(("line", "is_it"), [
+    ("    {root}/lib", True), ("make: *** lib: No such file or directory.  Stop.", True), ("cc -I{root}/lib -c a.c", False), ("  {root}/library is empty", False),
+])  # fmt: skip
+def test_a_build_that_stops_on_an_empty_one_says_so(cloned, line, is_it):
+    with shown(cloned) as (window, app):
+        app.wait_until(_offered(window, "keeps another one in lib"), 10)
+        output = window.core.output
+        run = output.start("cmake -S . -B b", "build")
+        output.write(run, ["CMake Error at CMakeLists.txt:4 (add_subdirectory):", "  The source directory", "", line.replace("{root}", str(cloned)), "", '  Could not find a package configuration file provided by "coap-3" with any of', "  the following names:"])
+        output.finish(run, "exited with code 1", "error")
+        app.wait_until(lambda: window.fl_build.value, 5)
+        assert (window.fl_build_text.value == "The build needs lib, a git submodule that is not fetched yet") is is_it
+
+
 def test_a_header_that_an_empty_one_brings_is_not_to_be_installed(cloned):
     with shown(cloned) as (window, app):
         app.wait_until(_offered(window, "keeps another one in lib"), 10)
