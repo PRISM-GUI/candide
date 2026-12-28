@@ -417,3 +417,17 @@ def test_a_failed_test_is_given_with_what_changed_since_it_passed_in_an_earlier_
 
 def _text(file):
     return file.read_text() if file.exists() else ""
+
+
+def test_a_script_that_fails_before_the_packages_are_there_says_so(tmp_path):
+    (tmp_path / "package.json").write_text('{"scripts": {"build": "webpack"}, "devDependencies": {"webpack": "5"}}')
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))
+    try:
+        with prism.headless(window, timeout=30) as app:
+            app.wait_until(lambda: next(iter(window._offers._waiting), "") == "node.packages", 20)
+            _run(window, "npm run build", "build", "error", "sh: line 1: webpack: command not found")
+            app.wait_until(lambda: window.fl_build.value, 5)
+            assert window.fl_build_text.value == "The project's packages are not installed: npm install"
+    finally:
+        window.close()

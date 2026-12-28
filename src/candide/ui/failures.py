@@ -188,6 +188,9 @@ class FailureSide:
 
     def _lacks(self, command: str, lines: list[str]) -> str:
         """The library that the build looked for or did not compile, if that is why it failed."""
+        if self.w._meson.system == "node" and (packages := self.w.core.commands.run("node.lacks")):
+            self._gets, self.w.fl_build_lacks.value = "", False
+            return f"The project's packages are not installed: {packages}"
         library = missing_library(lines[-_LAST:]) or header_of_a_library(lines[-_LAST:], self.w.core.workspace.files())
         library = library and asked_of_pkg_config(library, lines[-_LAST:], self._read)
         python = self.w._python

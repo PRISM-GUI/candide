@@ -267,7 +267,7 @@ class MesonSide:
             self.w._offers.withdraw(_PACKAGES)
             return
         text = f"The packages that package.json asks for are not installed: {command}"
-        self.w._offers.make(Offer(_PACKAGES, text, "Install them", self._install_packages))
+        self.w._offers.make(Offer(_PACKAGES, text, "Install them", self._install_packages, first=True))
 
     def _install_packages(self) -> None:
         """The package manager may come with them: what the project still lacks is looked at again."""

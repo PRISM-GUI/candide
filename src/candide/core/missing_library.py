@@ -114,12 +114,51 @@ _PACKAGES = {
     "krb5": ("krb5-devel", "libkrb5-dev", "krb5", "krb5"),
     "gdal": ("gdal-devel", "libgdal-dev", "gdal", "gdal"),
     "geos": ("geos-devel", "libgeos-dev", "geos", "geos"),
+    "libelf": ("elfutils-libelf-devel", "libelf-dev", "libelf", "libelf"),
+    "ncurses": ("ncurses-devel", "libncurses-dev", "ncurses", "ncurses"),
+    "readline": ("readline-devel", "libreadline-dev", "readline", "readline"),
+    "uuid": ("libuuid-devel", "uuid-dev", "util-linux-libs", None),
+    "libpcap": ("libpcap-devel", "libpcap-dev", "libpcap", "libpcap"),
+    "alsa": ("alsa-lib-devel", "libasound2-dev", "alsa-lib", None),
+    "libpulse": ("pulseaudio-libs-devel", "libpulse-dev", "libpulse", "pulseaudio"),
+    "libsystemd": ("systemd-devel", "libsystemd-dev", "systemd-libs", None),
+    "libudev": ("systemd-devel", "libudev-dev", "systemd-libs", None),
+    "libevent": ("libevent-devel", "libevent-dev", "libevent", "libevent"),
+    "expat": ("expat-devel", "libexpat1-dev", "expat", "expat"),
+    "gmp": ("gmp-devel", "libgmp-dev", "gmp", "gmp"),
+    "mpfr": ("mpfr-devel", "libmpfr-dev", "mpfr", "mpfr"),
+    "gsl": ("gsl-devel", "libgsl-dev", "gsl", "gsl"),
+    "libarchive": ("libarchive-devel", "libarchive-dev", "libarchive", "libarchive"),
+    "libgit2": ("libgit2-devel", "libgit2-dev", "libgit2", "libgit2"),
+    "pam": ("pam-devel", "libpam0g-dev", "pam", None),
+    "libcap": ("libcap-devel", "libcap-dev", "libcap", None),
+    "libseccomp": ("libseccomp-devel", "libseccomp-dev", "libseccomp", None),
+    "libselinux": ("libselinux-devel", "libselinux1-dev", None, None),
+    "dbus-1": ("dbus-devel", "libdbus-1-dev", "dbus", "dbus"),
+    "jansson": ("jansson-devel", "libjansson-dev", "jansson", "jansson"),
+    "libuv": ("libuv-devel", "libuv1-dev", "libuv", "libuv"),
+    "libzmq": ("zeromq-devel", "libzmq3-dev", "zeromq", "zeromq"),
+    "libtiff-4": ("libtiff-devel", "libtiff-dev", "libtiff", "libtiff"),
+    "libwebp": ("libwebp-devel", "libwebp-dev", "libwebp", "webp"),
+    "sndfile": ("libsndfile-devel", "libsndfile1-dev", "libsndfile", "libsndfile"),
+    "opencv4": ("opencv-devel", "libopencv-dev", "opencv", "opencv"),
+    "pixman-1": ("pixman-devel", "libpixman-1-dev", "pixman", "pixman"),
+    "pango": ("pango-devel", "libpango1.0-dev", "pango", "pango"),
+    "wayland-client": ("wayland-devel", "libwayland-dev", "wayland", None),
+    "xkbcommon": ("libxkbcommon-devel", "libxkbcommon-dev", "libxkbcommon", "libxkbcommon"),
+    "cunit": ("CUnit-devel", "libcunit1-dev", None, "cunit"),
+    "check": ("check-devel", "check", "check", "check"),
+    "cmocka": ("libcmocka-devel", "libcmocka-dev", "cmocka", "cmocka"),
+    "capnp": ("capnproto-devel", "libcapnp-dev", "capnproto", "capnp"),
+    "grpc++": ("grpc-devel", "libgrpc++-dev", "grpc", "grpc"),
+    "absl": ("abseil-cpp-devel", "libabsl-dev", "abseil-cpp", "abseil"),
     "gcc": ("gcc", "gcc", "gcc", None),
     "gcc-c++": ("gcc-c++", "g++", "gcc", None),
 }
 _ALSO = {
     "png": "libpng", "opengl": "gl", "libcurl": "curl", "libssl": "openssl", "libcrypto": "openssl", "lapack": "blas", "openblas": "blas",
     "zstd": "libzstd", "lz4": "liblz4", "libusb": "libusb-1.0", "freetype": "freetype2", "sqlite": "sqlite3", "python": "python3", "glfw": "glfw3",
+    "alsa-lib": "alsa", "ncursesw": "ncurses", "libexpat": "expat", "zeromq": "libzmq", "opencv": "opencv4", "wayland-server": "wayland-client", "pangocairo": "pango",
     "xinerama": "xrandr", "xcursor": "xrandr", "xi": "xrandr", "xext": "xrandr",
 }
 
@@ -128,6 +167,10 @@ _ALSO = {
 _LINKED = {
     "z": "zlib", "ssl": "openssl", "crypto": "openssl", "sdl2main": "sdl2", "gtest_main": "gtest", "gmock_main": "gmock", "lzma": "liblzma", "bz2": "bzip2",
     "usb-1.0": "libusb-1.0", "gtk-4": "gtk4", "glfw": "glfw3", "cblas": "blas", "fftw3f": "fftw3", "fftw3l": "fftw3",
+    "elf": "libelf", "ncursesw": "ncurses", "curses": "ncurses", "tinfo": "ncurses", "pcap": "libpcap", "asound": "alsa", "pulse": "libpulse",
+    "systemd": "libsystemd", "udev": "libudev", "event": "libevent", "event_core": "libevent", "gmpxx": "gmp", "gslcblas": "gsl", "archive":
+    "libarchive", "git2": "libgit2", "cap": "libcap", "seccomp": "libseccomp", "selinux": "libselinux", "uv": "libuv", "zmq": "libzmq", "tiff":
+    "libtiff-4", "webp": "libwebp", "wayland-client": "wayland-client",
 }
 _HEADERS = {
     "glu.h": "glu", "GL/glu.h": "glu", "zlib.h": "zlib", "png.h": "libpng", "curl": "curl", "openssl": "openssl", "fftw3.h": "fftw3", "hdf5.h": "hdf5", "netcdf.h": "netcdf", "mpi.h": "mpi",
@@ -138,6 +181,13 @@ _HEADERS = {
     "cblas.h": "blas", "libpq-fe.h": "libpq", "mysql.h": "mysqlclient", "mysql": "mysqlclient", "libxml": "libxslt", "libxslt": "libxslt",
     "jpeglib.h": "libjpeg", "ffi.h": "libffi", "lber.h": "openldap", "ldap.h": "openldap", "portaudio.h": "portaudio", "cairo.h": "cairo",
     "graphviz": "graphviz", "geos_c.h": "geos", "krb5.h": "krb5", "gssapi": "krb5",
+    "libelf.h": "libelf", "gelf.h": "libelf", "ncurses.h": "ncurses", "curses.h": "ncurses", "readline": "readline", "uuid": "uuid", "pcap.h":
+    "libpcap", "pcap": "libpcap", "alsa": "alsa", "pulse": "libpulse", "systemd": "libsystemd", "libudev.h": "libudev", "event2": "libevent",
+    "expat.h": "expat", "gmp.h": "gmp", "gmpxx.h": "gmp", "mpfr.h": "mpfr", "gsl": "gsl", "archive.h": "libarchive", "archive_entry.h":
+    "libarchive", "git2.h": "libgit2", "security": "pam", "sys/capability.h": "libcap", "seccomp.h": "libseccomp", "selinux": "libselinux", "dbus":
+    "dbus-1", "jansson.h": "jansson", "uv.h": "libuv", "zmq.h": "libzmq", "tiffio.h": "libtiff-4", "webp": "libwebp", "sndfile.h": "sndfile",
+    "opencv2": "opencv4", "pixman.h": "pixman-1", "pango": "pango", "wayland-client.h": "wayland-client", "xkbcommon": "xkbcommon", "CUnit":
+    "cunit", "check.h": "check", "cmocka.h": "cmocka", "capnp": "capnp", "grpcpp": "grpc++", "absl": "absl",
 }
 _OF_WINDOWS = re.compile(r"X11/(?:extensions|Xcursor)/")
 _AUTOTOOLS = re.compile(r"(?:aclocal|auto(?:make|conf|reconf|header)|libtoolize)(?:-[\d.]+)?")
