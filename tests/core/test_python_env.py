@@ -3,7 +3,7 @@ import pathlib
 import pytest
 
 from candide.core import refused
-from candide.core.python_env import creation, installing_itself, is_making, python_named, read_project, sees_the_system, version_of
+from candide.core.python_env import PythonProject, creation, installing_itself, is_making, python_named, read_project, sees_the_system, version_of
 from candide.core.python_packages import adding, updating
 
 PACKAGE = """
@@ -429,7 +429,43 @@ def test_what_is_added_later_comes_from_the_indexes_of_poetry(tmp_path):
     python = tmp_path / ".venv" / "bin" / "python"
     assert installing_itself(python, found, uv="uv") == [["uv", "pip", "install", "--python", str(python), *INDEX, "-e", "."]]
     assert adding(found, python, "a", "", uv="uv") == [["uv", "pip", "install", "--python", str(python), *INDEX, "a"]]
-    assert updating(found, python, "a", [], uv=None)[0][-4:] == ["--upgrade", *INDEX, "a"]
+    assert updating(found, python, "a", [], uv=None)[0][-4:] == [*INDEX, "a", "--upgrade"]
+
+
+ONLY_THERE = POETRY.replace('requests = "^2.31"', 'requests = "^2.31"\ninternal = { version = "^1", source = "corp" }') + """
+[[tool.poetry.source]]
+name = "corp"
+url = "https://corp.example/simple"
+priority = "explicit"
+"""
+
+
+def test_a_package_that_names_its_index_is_taken_from_it_alone(tmp_path):
+    (tmp_path / "demo").mkdir()
+    found = _project(tmp_path, ONLY_THERE)
+    there = ["--index-url", "https://corp.example/simple", "--no-deps", "internal>=1,<2"]
+    assert creation(tmp_path, found, uv="uv")[1] == ["uv", "pip", "install", "--python", ".venv", *there]
+    assert creation(tmp_path, found, uv=None)[1][-4:] == there
+    python = tmp_path / ".venv" / "bin" / "python"
+    for commands in (installing_itself(python, found, uv="uv"), adding(found, python, "Internal>=1.1", "", uv="uv"), updating(found, python, "internal", [], uv="uv")):
+        assert commands[0][:9] == ["uv", "pip", "install", "--python", str(python), *there] and len(commands) == 2
+    assert len(adding(found, python, "other", "", uv="uv")) == 1
+
+
+def test_nothing_is_installed_when_an_index_cannot_be_asked(tmp_path):
+    found = _project(tmp_path, ONLY_THERE.replace("https://corp", "http://corp"))
+    python = tmp_path / ".venv" / "bin" / "python"
+    for ask in (lambda: creation(tmp_path, found, uv="uv"), lambda: installing_itself(python, found, uv="uv"), lambda: adding(found, python, "a", "", uv="uv"), lambda: updating(found, python, "a", [], uv="uv")):
+        with pytest.raises(ValueError, match="its index 'corp' has an address"):
+            ask()
+
+
+def test_a_part_with_an_index_of_its_own_is_not_mixed_with_the_others(tmp_path):
+    for name, said in (("a", ONLY_THERE), ("b", '[project]\nname = "b"\n')):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "pyproject.toml").write_text(said)
+    with pytest.raises(ValueError, match="a takes packages from an index of its own"):
+        creation(tmp_path, PythonProject(parts=("a", "b")), uv="uv", with_=("a", "b"))
 
 
 def test_pip_does_not_mix_the_indexes_of_poetry(tmp_path):

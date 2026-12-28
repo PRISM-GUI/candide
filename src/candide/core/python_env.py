@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.utils import canonicalize_name
 
 from candide.core import poetry, programs, python_workspace, tools
 from candide.core.files import read_regular
@@ -56,6 +57,8 @@ class PythonProject:
     # One of Poetry's groups cannot be asked with `--group`: pip and uv read [dependency-groups], which it is not in.
     poetry_groups: tuple[str, ...] = ()
     indexes: tuple[str, ...] = ()  # pip's options for those that Poetry names, which uv does not read
+    pinned: tuple[poetry.Pinned, ...] = ()  # the needs that only the index they name may give
+    refusal: str = ""  # why nothing can be installed of what it asks for
     compiles: bool = False
     builders: tuple[str, ...] = ()  # what Meson or CMake needs to build it, in its folder too: a generator of bindings say
     # One of Meson's, installed editable, is built again when it is imported: what builds it must stay in its environment.
@@ -170,6 +173,8 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
         by_poetry=by_poetry,
         poetry_groups=_poetry_groups(said, raw),
         indexes=() if by_uv else tuple(part for option in poetry.sources(raw) for part in option.split(" ", 1)),
+        pinned=() if by_uv else poetry.pinned(raw),
+        refusal="" if by_uv else poetry.refusal(raw),
         compiles=any(each.startswith(_COMPILES) for each in (backend, *_backends_below(root, said))),
         builders=builders,
         rebuilds=backend == _REBUILDS and bool(builders),
@@ -309,6 +314,10 @@ def creation(
     files = [name for name in with_ if name in project.files]
     chosen = [name for name in with_ if name in project.parts]
     parts = [each for name in python_workspace.with_those_needed(root, project.parts, chosen, pyproject_of) for each in _part(root, name)] if chosen else []
+    if project.refusal:
+        raise ValueError(project.refusal)
+    for each in python_workspace.members(root, pyproject_of(root), pyproject_of) if project.workspace and not project.by_uv else ():
+        _without_an_index_of_its_own(each, read_project(root / each) or PythonProject())
     if uv is None:
         return _with_pip(root, project, version, extras, groups, files, itself, most, parts, system)
     groups, kept = _asked_groups(project, groups)
@@ -336,7 +345,18 @@ def creation(
     else:
         wanted = _each("--group", groups)
     wanted += [*_group_needs(root, kept), *_each("-r", files), *parts]
-    return [*made, *([uv, "pip", "install", "--python", FOLDER, *project.indexes, *each] for each in (project.builders, wanted) if each)]
+    install = [uv, "pip", "install", "--python", FOLDER]
+    return [*made, *_from_their_index(install, project, ("", *extras, *groups, *kept)), *([*install, *project.indexes, *each] for each in (project.builders, wanted) if each)]
+
+
+def _from_their_index(install: list[str], project: PythonProject, places: Iterable[str] = (), names: Iterable[str] = ()) -> list[list[str]]:
+    """The commands that install the needs that name their index, before the others: they are there when those are looked
+    for, and no other index is asked for them. Those of `places`, or of these `names`."""
+    asked: dict[str, dict[str, None]] = {}
+    for each in project.pinned:
+        if each.place in places or each.name in names:
+            asked.setdefault(each.index, {})[each.need] = None
+    return [[*install, "--index-url", index, "--no-deps", *needs] for index, needs in asked.items()]
 
 
 def _asked_groups(project: PythonProject, names: list[str]) -> tuple[list[str], list[str]]:
@@ -398,11 +418,23 @@ def installation(python: pathlib.Path, *packages: str, uv: str | None, indexes: 
     return [uv, "pip", "install", "--python", str(python), *indexes, *packages]
 
 
+def installations(python: pathlib.Path, project: PythonProject | None, *packages: str, uv: str | None) -> list[list[str]]:
+    """The commands that add packages to the environment of a project, from the indexes it names. ValueError when one cannot be asked."""
+    project = project or PythonProject()
+    if project.refusal:
+        raise ValueError(project.refusal)
+    names = {canonicalize_name(re.split(r"[^\w.-]", each, maxsplit=1)[0]) for each in packages}
+    return [*_from_their_index(installation(python, uv=uv), project, names=names), installation(python, *packages, uv=uv, indexes=project.indexes)]
+
+
 def installing_itself(python: pathlib.Path, project: PythonProject, *, uv: str | None, most: int = 0, members: tuple[str, ...] = ()) -> list[list[str]]:
     """The commands that add the project itself to its environment, editable. `members`: the packages of its workspace."""
     builders = [installation(python, *project.builders, uv=uv, indexes=project.indexes)] if project.builders else []
+    if project.refusal:
+        raise ValueError(project.refusal)
+    first = _from_their_index(installation(python, uv=uv), project, [""])
     own = [*(["."] if project.package else []), *members]
-    return [*builders, installation(python, *_not_apart(project, uv, most), *_each("-e", own), uv=uv, indexes=project.indexes)]
+    return [*first, *builders, installation(python, *_not_apart(project, uv, most), *_each("-e", own), uv=uv, indexes=project.indexes)]
 
 
 def _not_apart(project: PythonProject, uv: str | None, most: int) -> list[str]:
@@ -430,7 +462,7 @@ def _with_pip(root, project, version, extras, groups, files, itself, most, parts
         own += _own_needs(root, extras)
     wanted = [*own, *_each("--group", groups), *_group_needs(root, kept), *_each("-r", files), *parts]
     pip = [str(python_of(pathlib.Path(FOLDER))), *PIP, "install"]
-    return [[python, "-I", "-m", "venv", *clear, *(["--system-site-packages"] if system else []), FOLDER], *([*pip, *project.indexes, *each] for each in (project.builders, wanted) if each)]
+    return [[python, "-I", "-m", "venv", *clear, *(["--system-site-packages"] if system else []), FOLDER], *_from_their_index(pip, project, ("", *extras, *groups, *kept)), *([*pip, *project.indexes, *each] for each in (project.builders, wanted) if each)]
 
 
 def _python_named(version: str) -> str:
@@ -440,9 +472,16 @@ def _python_named(version: str) -> str:
     raise ValueError(f"Python {version} is not on this computer; uv gets any: https://docs.astral.sh/uv")
 
 
+def _without_an_index_of_its_own(folder: str, project: PythonProject) -> None:
+    """One command has one list of indexes: what only its own has would be taken from the others."""
+    if project.indexes or project.pinned or project.refusal:
+        raise ValueError(f"{folder} takes packages from an index of its own: open that folder to make its environment")
+
+
 def _part(root: pathlib.Path, folder: str) -> list[str]:
     """What installs one of the packages that are side by side, with what its own tests need."""
     project = read_project(root / folder) or PythonProject()
+    _without_an_index_of_its_own(folder, project)
     extras = [name for name in project.suggested if name in project.extras]
     if project.by_poetry and not project.package:
         return [*_own_needs(root / folder, extras), *_group_needs(root / folder, [name for name in project.suggested if name in project.groups])]

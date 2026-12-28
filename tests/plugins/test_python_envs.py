@@ -239,7 +239,7 @@ def test_a_package_too_old_for_this_python_is_said_with_the_one_it_was_made_for(
     envs.commands_are(MAKE, "pass")
     envs.create()
     assert envs.too_old is None
-    monkeypatch.setattr(python_envs, "installation", lambda *_a, **_k: [sys.executable, "-c", NOT_BUILT])
+    monkeypatch.setattr(python_envs, "installations", lambda *_a, **_k: [[sys.executable, "-c", NOT_BUILT]])
     with pytest.raises(ValueError, match=r"are not installed: AttributeError: no \(matplotlib 3.2.2 was last made for Python 3.8\)$"):
         envs.install("matplotlib==3.2.2", "numpy")
     assert envs.too_old == ("matplotlib 3.2.2", "3.8")

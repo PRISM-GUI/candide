@@ -21,7 +21,7 @@ from candide.core.missing_library import command_for, wrapped_library
 from candide.core.packages_named import of_pypi
 from candide.core.python_choice import candidates, choose, folder_of
 from candide.core.python_env import (
-    FOLDER, PythonProject, Replacing, can_be_installed, creation, installation, installing_itself, installed_at, is_incomplete, is_of, is_making, mark_incomplete, pyproject_of, python_of, read_project,
+    FOLDER, PythonProject, Replacing, can_be_installed, creation, installation, installations, installing_itself, installed_at, is_incomplete, is_of, is_making, mark_incomplete, pyproject_of, python_of, read_project,
     sees_the_system, takes, uv_program, version_of,
 )
 from candide.core.python_folder import packages_side_by_side, python_folder
@@ -303,7 +303,7 @@ class PythonEnvs:
     def install(self, *packages: str) -> None:
         """Add packages to the project's environment, never to the Python Candide runs on. ValueError says why not."""
         verb, asked = "is" if len(packages) == 1 else "are", [requirement(each) for each in packages]  # never an option, a path or an address
-        self.change(lambda python: [installation(python, *asked, uv=uv_program(), indexes=(self.project() or PythonProject()).indexes)], f"{', '.join(packages)} {verb} not installed")
+        self.change(lambda python: installations(python, self.project(), *asked, uv=uv_program()), f"{', '.join(packages)} {verb} not installed")
 
     def install_itself(self) -> None:
         """The project itself in its environment, editable. ValueError says why not."""

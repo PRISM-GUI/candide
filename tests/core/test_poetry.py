@@ -2,7 +2,7 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
-from candide.core.poetry import by_poetry, from_elsewhere, is_package, requirement, sources, specifier, standard
+from candide.core.poetry import Pinned, by_poetry, from_elsewhere, is_package, pinned, refusal, requirement, sources, specifier, standard
 
 POETRY = {
     "tool": {"poetry": {
@@ -57,16 +57,6 @@ def test_nothing_of_an_untrusted_file_raises():
     assert standard(long_name)["project"]["dependencies"] == []
     many = {"tool": {"poetry": {"dependencies": {f"x{number}": "^1" for number in range(1500)}}}}
     assert len(standard(many)["project"]["dependencies"]) == 1000
-
-
-def test_a_need_of_an_index_that_is_not_asked_is_left_out():
-    """PyPI could have another package of its name."""
-    said = {"tool": {"poetry": {
-        "source": [{"name": "ours", "url": "https://me:secret@pypi.example.org/simple"}, {"name": "torch", "url": "https://download.example.org/cpu", "priority": "explicit"}],
-        "dependencies": {"inner": {"version": "^1", "source": "ours"}, "torch": {"version": "^2", "source": "torch"}},
-        "group": {"dev": {"dependencies": {"inner-tests": {"version": "*", "source": "ours"}, "pytest": "^8"}}},
-    }}}
-    assert standard(said)["project"]["dependencies"] == ["torch>=2,<3"] and standard(said)["dependency-groups"] == {"dev": ["pytest>=8,<9"]}
 
 
 def test_a_need_as_pip_takes_it():
@@ -145,12 +135,54 @@ def test_pypi_named_as_the_index_puts_the_others_beside_it():
     assert sources(said) == ("--extra-index-url https://pypi.mine.example/simple",)
 
 
-def test_a_source_of_its_own_is_used_when_a_need_names_it():
-    source = [{"name": "one", "url": "https://one.example/simple", "priority": "explicit"}]
-    anon = {"tool": {"poetry": {"source": source, "dependencies": {"x": {"version": "^1"}}}}}
-    assert sources(anon) == ()
-    named = {"tool": {"poetry": {"source": source, "dependencies": {"x": {"version": "^1", "source": "one"}}}}}
-    assert sources(named) == ("--extra-index-url https://one.example/simple",)
+SOURCES = [
+    {"name": "one", "url": "https://one.example/simple", "priority": "explicit"},
+    {"name": "Two", "url": "https://two.example/simple", "priority": "explicit"},
+    {"name": "locked", "url": "https://user:pw@locked.example/simple", "priority": "explicit"},
+]
+
+
+def _saying(**poetry):
+    return {"tool": {"poetry": {"name": "demo", "source": SOURCES, **poetry}}}
+
+
+def test_a_need_that_names_its_index_is_tied_to_it():
+    said = _saying(
+        dependencies={"X_y": {"version": "^1", "source": "one"}, "z": "^1"},
+        group={"dev": {"dependencies": {"d": {"version": "*", "source": "two"}, "e": {"version": "^2", "source": "PyPI"}}}},
+    )
+    assert sources(said) == ()
+    assert pinned(said) == (
+        Pinned("", "x-y", "X_y>=1,<2", "https://one.example/simple"),
+        Pinned("dev", "d", "d", "https://two.example/simple"),
+        Pinned("dev", "e", "e>=2,<3", "https://pypi.org/simple"),
+    )
+
+
+def test_a_need_of_several_indexes_names_each_for_its_system():
+    cpu, gpu = "sys_platform == 'darwin'", "sys_platform == 'linux'"
+    said = _saying(dependencies={"torch": [{"version": "2.5.1", "source": "one", "markers": cpu}, {"version": "2.5.1", "source": "two", "markers": gpu}]})
+    assert [(each.need, each.index) for each in pinned(said)] == [
+        (f"torch==2.5.1; {cpu}", "https://one.example/simple"), (f"torch==2.5.1; {gpu}", "https://two.example/simple"),
+    ]
+
+
+def test_an_index_that_poetry_adds_to_the_project_table():
+    said = {"project": {"dependencies": ["x>=1.4"], "optional-dependencies": {"more": ["y"]}}, **_saying(dependencies={"x": {"source": "one"}, "y": {"source": "two"}, "gone": {"source": "one"}})}
+    assert [(each.place, each.need) for each in pinned(said)] == [("", "x>=1.4"), ("more", "y")]
+
+
+@pytest.mark.parametrize(("poetry", "why"), [
+    ({"dependencies": {"x": {"version": "*", "source": "locked"}}}, "its index 'locked' has an address"),
+    ({"dependencies": {"x": [{"version": "*", "source": "locked"}, "*"]}}, "its index 'locked' has an address"),
+    ({"group": {"a": {"dependencies": {"x": {"version": "*", "source": "locked"}}}}}, "its index 'locked' has an address"),
+    ({"dependencies": {"x": {"version": "*", "source": "nowhere"}}}, "x comes from the index 'nowhere'"),
+    ({"source": [{"name": "corp", "url": "http://corp.example/simple"}]}, "its index 'corp' has an address"),
+    ({"source": [{"name": "corp", "url": "http://corp.example/simple", "priority": "supplemental"}]}, "its index 'corp' has an address"),
+    ({"dependencies": {"x": {"version": "*", "source": "one"}}}, ""), ({}, ""),
+])
+def test_an_index_that_cannot_be_asked_is_said(poetry, why):
+    assert refusal(_saying(**poetry)).startswith(why) and bool(refusal(_saying(**poetry))) == bool(why)
 
 
 @pytest.mark.parametrize("url", [

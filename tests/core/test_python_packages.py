@@ -91,8 +91,8 @@ def test_the_commands_of_a_project_without_a_lock():
     assert adding(PythonProject(files=("requirements.txt",)), PY, "a", "", uv="uv") == [install]
     assert adding(OWN, PY, "a", "", uv=None) == [[str(PY), "-I", "-m", "pip", "install", "a"]]
     assert removing(None, PY, "a", (), uv=None) == [[str(PY), "-I", "-m", "pip", "uninstall", "-y", "a"]]
-    assert updating(OWN, PY, "a", ["a<2"], uv=None) == [[str(PY), "-I", "-m", "pip", "install", "--upgrade", "a<2"]]
-    assert updating(OWN, PY, "a", [], uv="uv") == [["uv", "pip", "install", "--python", str(PY), "--upgrade-package", "a", "a"]]
+    assert updating(OWN, PY, "a", ["a<2"], uv=None) == [[str(PY), "-I", "-m", "pip", "install", "a<2", "--upgrade"]]
+    assert updating(OWN, PY, "a", [], uv="uv") == [["uv", "pip", "install", "--python", str(PY), "a", "--upgrade-package", "a"]]
 
 
 def test_a_requirements_file(tmp_path):

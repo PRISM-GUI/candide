@@ -13,7 +13,7 @@ from typing import NamedTuple
 from packaging.requirements import Requirement  # copier brings it
 
 from candide.core.files import read_regular, save_text
-from candide.core.python_env import PIP, PythonProject, installation, pyproject_of, version_of
+from candide.core.python_env import PIP, PythonProject, installations, pyproject_of, version_of
 from candide.core.python_choice import python_in
 from candide.core.python_needs import INSTALLED, Installed, with_included
 from candide.core.python_setup import needs_in_setup
@@ -173,13 +173,12 @@ def adding(
 ) -> list[list[str]]:
     """The commands that install `wanted` and write it in the project's pyproject.toml; a requirements file is
     `noted`'s, and a file that Poetry writes is left to `poetry add`. `place`: PROJECT, an extra or a group (a new name makes a group)."""
-    indexes = project.indexes if project is not None else ()
-    installed = installation(python, wanted, uv=uv, indexes=indexes)
+    installed = installations(python, project, wanted, uv=uv)
     if project is None or not project.declared or project.by_poetry or uv is None or place in project.files:
-        return [installed]
+        return installed
     if project.by_uv:
         return [[uv, "add", *_place(project, place), wanted]]
-    return [installed, [uv, "add", "--frozen", *_place(project, place), wanted]]
+    return [*installed, [uv, "add", "--frozen", *_place(project, place), wanted]]
 
 
 def removing(
@@ -205,12 +204,12 @@ def _kept(project: PythonProject, kept: Installed) -> list[str]:
 
 def updating(project: PythonProject | None, python: pathlib.Path, name: str, wanted: list[str], *, uv: str | None) -> list[list[str]]:
     """`wanted`: the package as the project asks for it, empty when it does not."""
-    indexes = project.indexes if project is not None else ()
-    if uv is None:
-        return [[str(python), *PIP, "install", "--upgrade", *indexes, *(wanted or [name])]]
-    if project is not None and project.by_uv:
+    if project is not None and project.by_uv and uv is not None:
         return [[uv, "lock", "--upgrade-package", name], [uv, "sync", "--inexact"]]
-    return [[uv, "pip", "install", "--python", str(python), *indexes, "--upgrade-package", name, *(wanted or [name])]]
+    *first, last = installations(python, project, *(wanted or [name]), uv=uv)
+    if uv is None:
+        return [[*command, "--upgrade"] for command in (*first, last)]
+    return [*([*command, "--upgrade"] for command in first), [*last, *([] if first else ["--upgrade-package", name])]]
 
 
 def _place(project: PythonProject, place: str) -> list[str]:

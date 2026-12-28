@@ -19,7 +19,7 @@ from candide.core.gone_modules import Gone, gone_module, gone_name
 from candide.core.python_choice import candidates, chosen, folder_of, python_in
 from candide.core.imports_read import imported, text_of
 from candide.core.packages_named import PLUGINS, builders_with, modules_not_found, packages_for, with_its_extra
-from candide.core.python_env import FOLDER, PythonProject, installation, is_of, python_named, sees_the_system, takes, uv_program, version_of
+from candide.core.python_env import FOLDER, PythonProject, installations, is_of, python_named, sees_the_system, takes, uv_program, version_of
 from candide.core.python_needs import read_note
 from candide.core.python_packages import absent, has, lacking_builders, name_in
 from candide.core.setup import Typed, package_manager
@@ -345,9 +345,12 @@ class PythonSide:
         self._start_making({"include": include, "version": "", "install_project": note.itself if note else True, "system_packages": True})
 
     def _command(self, *packages: str) -> str:
-        program, *rest = installation(self._envs.current.python, *packages, uv=uv_program(), indexes=(self._envs.project() or PythonProject()).indexes)
         inside = f"{self._envs.root}{os.sep}"
-        return shlex.join([pathlib.Path(program).name, *(part.replace(inside, "") for part in rest)])
+        try:
+            commands = installations(self._envs.current.python, self._envs.project(), *packages, uv=uv_program())
+        except ValueError as error:
+            return str(error)
+        return " && ".join(shlex.join([pathlib.Path(program).name, *(part.replace(inside, "") for part in rest)]) for program, *rest in commands)
 
     def _install(self, *packages: str, then: Callable[[], None]) -> None:
         named = ", ".join(map(name_in, packages))

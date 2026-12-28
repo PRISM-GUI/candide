@@ -6,8 +6,11 @@ from __future__ import annotations
 import itertools
 import pathlib
 import re
+from typing import NamedTuple
 
+from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]{0,60}[A-Za-z0-9])?")  # of a package, an extra or a group: never an option
@@ -19,13 +22,21 @@ _GIT = re.compile(r"(?!.*\.\.)git\+https://[^\x00-\x20\"'<>\\^`{|}@]+(?:@[\w][\w
 _MARKER = re.compile(r"[A-Za-z0-9_ .'\"()<>=!~,+-]{0,200}")
 _MOST = 1000  # needs of a table: one may hold what another program wrote
 _REPLACING = ("default", "primary", "")  # the priorities of a source that takes PyPI's place
+PYPI = "pypi"  # as Poetry names it
+
+
+class Pinned(NamedTuple):
+    place: str  # an extra or a group; "" for the project's own dependencies
+    name: str
+    need: str
+    index: str  # the address of the only index that may give it
 
 
 def standard(said: dict) -> dict:
     """`said`, a parsed pyproject.toml, as a new dict: what `[tool.poetry]` says is in the standard places."""
     if not isinstance(said, dict) or not (poetry := _table(_table(said, "tool"), "poetry")):
         return dict(said) if isinstance(said, dict) else {}
-    found, poetry = dict(said), _without_those_of_a_refused_index(poetry)
+    found = dict(said)
     if by_poetry(said):
         found["project"] = _project(poetry)
     if groups := _groups(poetry):
@@ -39,25 +50,13 @@ def by_poetry(said: dict) -> bool:
     return isinstance(said, dict) and not isinstance(said.get("project"), dict) and isinstance(poetry.get("dependencies"), dict)
 
 
-def _without_those_of_a_refused_index(poetry: dict) -> dict:
-    """A need of an index that is not asked, as one that wants a password: PyPI may have another package of its name."""
-    listed = poetry.get("source")
-    refused = {str(each.get("name")) for each in (listed if isinstance(listed, list) else ()) if isinstance(each, dict) and each.get("url") and not _plain_address(each["url"])}
-
-    def left(needs: dict) -> dict:
-        return {name: need for name, need in needs.items() if isinstance(name, str) and not (isinstance(need, dict) and str(need.get("source")) in refused)}
-
-    groups = {name: {**group, "dependencies": left(_table(group, "dependencies"))} for name, group in _table(poetry, "group").items() if isinstance(group, dict)}
-    return {**poetry, "group": groups, **{key: left(poetry[key]) for key in ("dependencies", "dev-dependencies") if isinstance(poetry.get(key), dict)}}
-
-
 def _project(poetry: dict) -> dict:
     """What `[project]` says of it: the name, the Python it takes, its dependencies and its extras."""
     needs = _table(poetry, "dependencies")
     found = {key: each for key, each in (("name", _name(poetry.get("name"))), ("requires-python", _version(needs.get("python")))) if each}
     kept = {name: need for name, need in itertools.islice(needs.items(), _MOST) if name != "python" and not (isinstance(need, dict) and need.get("optional") is True)}
     found["dependencies"] = [text for name, need in kept.items() for text in requirement(name, need)]
-    plain = {re.sub(r"[-_.]+", "-", name).lower(): name for name in needs}
+    plain = {re.sub(r"[-_.]+", "-", name).lower(): name for name in needs if isinstance(name, str)}
     for name, listed in itertools.islice(_table(poetry, "extras").items(), _MOST):
         texts = [text for each in (listed if isinstance(listed, list) else ()) if isinstance(each, str) and (key := plain.get(re.sub(r"[-_.]+", "-", each.partition("[")[0]).lower())) for text in requirement(key, needs[key])]
         if texts and _name(name):
@@ -181,19 +180,83 @@ def _accepted(said: str) -> str | None:
 
 
 def sources(said: dict) -> tuple[str, ...]:
-    """pip's options for the indexes `[[tool.poetry.source]]` names: the one that takes PyPI's place, then the others."""
-    poetry = _table(_table(said, "tool"), "poetry")
-    listed = [each for each in (poetry.get("source") if isinstance(poetry.get("source"), list) else [])[:_MOST] if isinstance(each, dict)]
-    needs = [_table(poetry, "dependencies"), _table(poetry, "dev-dependencies"), *(_table(group, "dependencies") for group in _table(poetry, "group").values())]
-    asked = {need["source"] for each in needs for need in each.values() if isinstance(need, dict) and isinstance(need.get("source"), str)}
-    taken = any(str(each.get("name", "")).lower() == "pypi" and _priority(each) in ("default", "primary") for each in listed)
+    """pip's options for the indexes `[[tool.poetry.source]]` names: the one that takes PyPI's place, then the others. One
+    that is only for the packages that name it is none of them."""
+    listed = _listed(said)
+    taken = any(_index_name(each) == PYPI and _priority(each) in ("default", "primary") for each in listed)
     found: list[str] = []
     for source in listed:
-        name, url, option = str(source.get("name", "")), _plain_address(source.get("url")), _priority(source)
-        if name.lower() != "pypi" and url and (option != "explicit" or name in asked):
+        url, option = _plain_address(source.get("url")), _priority(source)
+        if _index_name(source) != PYPI and url and option != "explicit":
             found.append(f"{'--extra-index-url' if taken or option not in _REPLACING else '--index-url'} {url}")
             taken = taken or option in _REPLACING
     return tuple(found)
+
+
+def pinned(said: dict) -> tuple[Pinned, ...]:
+    """The needs that name their index: no other may give them, where a stranger could have put one of the same name."""
+    addresses, table = {PYPI: "https://pypi.org/simple", **{_index_name(each): _plain_address(each.get("url")) for each in _listed(said) if each.get("url")}}, standard(said)
+    poetry, project = _table(_table(said, "tool"), "poetry"), _table(table, "project")
+    own, groups = _table(poetry, "dependencies"), _table(poetry, "group")
+    places = [("", project.get("dependencies"), own), *((name, needs, own) for name, needs in _table(project, "optional-dependencies").items())]
+    for name, needs in _table(table, "dependency-groups").items():
+        places.append((name, needs, _table(groups.get(name), "dependencies") | (_table(poetry, "dev-dependencies") if name == "dev" else {})))
+    return tuple(
+        Pinned(place, name, text, addresses[index])
+        for place, needs, tables in places
+        for name, index, text in _naming_an_index(needs, tables)
+        if addresses.get(index)
+    )
+
+
+def _naming_an_index(needs: object, tables: dict) -> list[tuple[str, str, str]]:
+    """The name, the index and the text of each of `needs` whose table names an index."""
+    texts: dict[str, list[str]] = {}
+    for text in needs if isinstance(needs, list) else ():
+        if isinstance(text, str) and (name := _named_by(text)):
+            texts.setdefault(name, []).append(text)
+    return [
+        (canonicalize_name(key), index, text)
+        for key, one, index in _asking(tables)
+        for text in (requirement(key, one) if one.get("version") else texts.get(canonicalize_name(key), ()))
+        if canonicalize_name(key) in texts
+    ]
+
+
+def refusal(said: dict) -> str:
+    """Why the indexes it names cannot all be asked, "" when they can: without one, PyPI may give the package of a stranger."""
+    poetry = _table(_table(said, "tool"), "poetry")
+    needs = (_table(poetry, "dependencies"), _table(poetry, "dev-dependencies"), *(_table(group, "dependencies") for group in _table(poetry, "group").values()))
+    asked = {index: key for each in needs for key, _one, index in _asking(each)}
+    listed = _listed(said)
+    for source in listed:
+        name = _index_name(source)
+        if name != PYPI and not _plain_address(source.get("url")) and (_priority(source) != "explicit" or name in asked):
+            return f"its index {name[:60]!r} has an address Candide does not use: https and without a password is what it takes. `poetry install` may do it"
+    unknown = next((index for index in asked if index not in {PYPI, *map(_index_name, listed)}), None)
+    return "" if unknown is None else f"{asked[unknown][:60]} comes from the index {unknown[:60]!r}, whose address the file does not say. `poetry install` may do it"
+
+
+def _listed(said: dict) -> list[dict]:
+    listed = _table(_table(said, "tool"), "poetry").get("source")
+    return [each for each in (listed if isinstance(listed, list) else [])[:_MOST] if isinstance(each, dict)]
+
+
+def _index_name(source: dict) -> str:
+    return str(source.get("name", "")).lower()  # as Poetry compares them
+
+
+def _asking(needs: dict) -> list[tuple[str, dict, str]]:
+    """Each table of `needs` that names an index: the package, the table and that index."""
+    each = [(key, one) for key, need in needs.items() if isinstance(key, str) and _name(key) for one in (need if isinstance(need, list) else [need])]
+    return [(key, one, one["source"].lower()) for key, one in each if isinstance(one, dict) and isinstance(one.get("source"), str) and one["source"]]
+
+
+def _named_by(text: str) -> str:
+    try:
+        return canonicalize_name(Requirement(text).name)
+    except InvalidRequirement:
+        return ""
 
 
 def _priority(source: dict) -> str:
@@ -207,7 +270,7 @@ def from_elsewhere(said: dict) -> set[str]:
     poetry = _table(_table(said, "tool"), "poetry")
     needs = (_table(poetry, "dependencies"), _table(poetry, "dev-dependencies"), *(_table(group, "dependencies") for group in _table(poetry, "group").values()))
     apart = ("path", "url", "git", "source")
-    return {name for each in needs for name, need in each.items() if any(isinstance(one, dict) and any(one.get(key) for key in apart) for one in (need if isinstance(need, list) else [need]))}
+    return {name for each in needs for name, need in each.items() if isinstance(name, str) and any(isinstance(one, dict) and any(one.get(key) for key in apart) for one in (need if isinstance(need, list) else [need]))}
 
 
 def is_none(said: dict) -> bool:
