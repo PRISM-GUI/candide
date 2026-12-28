@@ -1,0 +1,25 @@
+%% A diagram that lies, to see how Candide shows it:
+%% Gone is broken (no such class), "resolve --> DiagramsPlugin" is unconfirmed (resolve never uses it),
+%% and "ArrowCheck ..> Resolution" is unconfirmed too (ArrowCheck never names Resolution).
+classDiagram
+  direction LR
+  class Resolution {
+    +status
+    +location
+    +ranges
+  }
+  class ArrowCheck {
+    +status
+    +reason
+  }
+  resolve --> Resolution
+  check --> ArrowCheck
+  resolve --> DiagramsPlugin
+  Gone <|-- Resolution
+  ArrowCheck ..> Resolution
+  click resolve "src/candide/core/diagram_check.py#resolve"
+  click check "src/candide/core/diagram_check.py#check"
+  click Resolution "src/candide/core/diagram_check.py#Resolution"
+  click ArrowCheck "src/candide/core/diagram_check.py#ArrowCheck"
+  click DiagramsPlugin "src/candide/plugins/diagrams.py#DiagramsPlugin"
+  click Gone "src/candide/core/diagram_check.py#Gone"

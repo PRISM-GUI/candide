@@ -1,0 +1,31 @@
+%% How a diagram travels through Candide. Every box is anchored; every arrow should check green.
+flowchart LR
+  subgraph core [Plain data]
+    P[parse]
+    B[mermaid_blocks]
+    R[resolve]
+    C[check]
+  end
+  subgraph plugin [Plugin]
+    D[DiagramsPlugin]
+    L[CoreLsp]
+  end
+  subgraph ui [Panel]
+    S[SymbolGraphPanel]
+    G[diagram_plan]
+  end
+  D -- parses --> P
+  D -- reads blocks --> B
+  D -- resolves boxes --> R
+  D -- checks arrows --> C
+  D ==> L
+  S --> G
+  G -.-> D
+  click P "src/candide/core/mermaid.py#parse"
+  click B "src/candide/core/mermaid.py#mermaid_blocks"
+  click R "src/candide/core/diagram_check.py#resolve"
+  click C "src/candide/core/diagram_check.py#check"
+  click D "src/candide/plugins/diagrams.py#DiagramsPlugin"
+  click L "src/candide/plugins/diagrams.py#CoreLsp"
+  click S "src/candide/ui/symbol_graph_panel.py#SymbolGraphPanel"
+  click G "src/candide/ui/symbol_graph_panel.py#diagram_plan"
