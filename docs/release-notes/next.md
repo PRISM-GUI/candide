@@ -273,6 +273,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - How full a build makes the board is counted in the memories the linker was given: a program in a flash outside of the chip, or with its variables in another RAM than the main one, was said to use 0.0 %.
 - A command that needs a program that is not installed offers "Set Up Tools…" beside what it says.
 - A project made by Raspberry Pi's extension for Visual Studio Code says that the Pico SDK is missing, where the extension is not installed.
+- The Tests panel gives the words with which a `conftest.py` ends the tests ("Please install tmux"), and a Go build names the library it lacks wherever it said so.
+- In a folder that is no git repository, as one unpacked from an archive, a build that lacks a library says which one: its line did not show.
 - A C project with a little Go or JavaScript in a folder below (crun) is built by its own Makefile, and a C library that Zephyr can use too (wolfSSL) from its top.
 - A program that the tests start and that is not installed (`podman`, `git`, `make`…) is named with its command. A `conftest.py` written for a pytest before 9 is said so, and that pytest is offered.
 - **Modules that only the system's own Python has** (`rpm`, `gi`, `dnf`, `selinux`, `libvirt`, `systemd`…): when the tests of a project on Fedora, Debian or Arch lack one, one line makes its environment again with `/usr/bin/python3`, which sees the packages of the system, or names the package of the system that brings it, with the command that installs it.

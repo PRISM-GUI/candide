@@ -71,6 +71,33 @@ def test_why_it_failed_is_said_when_the_output_tells(window, monkeypatch, title,
         assert getattr(window, f"fl_{panel}_text").value == said
 
 
+@pytest.mark.parametrize("line", ["Exit: Please install tmux", "!!!!!!!!!! _pytest.outcomes.Exit: Please install tmux !!!!!!!!!!!"])
+def test_what_a_conftest_says_when_it_ends_the_tests(window, line):  # noqa: F811
+    with prism.headless(window, timeout=30) as app:
+        _run(window, "python -m pytest", "tests", "error", line)
+        app.wait_until(lambda: window.fl_tests.value, 5)
+        assert window.fl_tests_text.value == "The tests say: Please install tmux"
+
+
+def test_what_a_go_package_lacks_may_be_far_above_the_last_line(tmp_path, monkeypatch):
+    """As operator-sdk: SQLite's warnings come after it, of another package."""
+    monkeypatch.setattr("candide.ui.failures.package_manager", lambda: "dnf")
+    (tmp_path / "go.mod").write_text("module example.org/a\n\ngo 1.22\n")
+    (tmp_path / "a.go").write_text("package a\n")
+    window = build_window(open_workspace(tmp_path))  # noqa: F811
+    try:
+        assert window._meson.system == "go"
+        with prism.headless(window, timeout=30) as app:
+            output = window.core.output
+            run = output.start("go build ./...", "build")
+            output.write(run, ["# [pkg-config --cflags  -- gpgme]", "Package gpgme was not found in the pkg-config search path.", *["sqlite3-binding.c:1:1: warning: a"] * 500])
+            output.finish(run, "exited with code 1", "error")
+            app.wait_until(lambda: window.fl_build.value, 5)
+            assert window.fl_build_text.value.startswith("gpgme is not found: sudo dnf install ")
+    finally:
+        window.close()
+
+
 def test_a_failure_offers_an_agent_until_the_next_run(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         _run(window, "ninja -C b", "build", "error")

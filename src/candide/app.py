@@ -2641,7 +2641,7 @@ class _Window(prism.Model):
     def _margin_clicked(self, path: str, block: int) -> None:
         if self._profile.lines.has(path):
             self._profile.show_line(path, block)
-        else:
+        elif self._git.repository:
             self._git.authors.clicked(path, block)
 
     def _picture_pasted(self, path: str, mime: str, data: bytes) -> None:

@@ -223,6 +223,7 @@ class GitSide:
         window.trust_text.value = trust_question(build_system(window.core))
         window.trust_yes.observe(lambda _clicks: self._trusted())
         window.trust_no.observe(lambda _clicks: setattr(window.trust_popup, "open", False))
+        self.submodules = SubmodulesOffer(window, self)
         if not self.repository:
             return
         self._ongoing = GitOngoing(Git(root))
@@ -237,7 +238,6 @@ class GitSide:
         window.core.panels.add(PANEL, "Git", self.build_panel, area="right", icon=panel_icons.CHANGES)
         self.branches = BranchesSide(window, self)
         self.asides = AsidesSide(window, self)
-        self.submodules = SubmodulesOffer(window, self)
         self.blame = BlameSide(window, self)
         self.authors = AuthorsMargin(window, self)
         window.git_fetch.observe(lambda _clicks: self._act_named("fetch"))

@@ -45,6 +45,7 @@ _BUTTONS = {  # of each panel's line: what it is shown for, and the button
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|g?make (?:\S+ )*(?:test|check)$|ctest(\.exe)?)\b")
 _BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|arduino-cli(\.exe)? compile|(npm|pnpm|yarn|bun) run)(\.exe)?\b|(^|/)g?make(?: -\S+)*(?: all)?$")
 _NODE_LACKS = re.compile(r"Error(?: \[\w+\])?: (Cannot find (?:module|package) '[^'\n]{1,200}')")
+_PYTEST_ENDED = re.compile(r"(?:!+ _pytest\.outcomes\.)?Exit: (.+?)(?: !+)?$")  # pytest.exit("Please install tmux"), of a conftest.py
 _NODE_CAUSE = re.compile(r"\s*\[cause\]: (?:\w*Error(?: \[\w+\])?: )?(\S.+)")
 _MAKE_STOPPED = re.compile(r"(?:[^\s:]+:\d+|g?make(?:\[\d+\])?): \*\*\* (?!missing separator)(.+?)\.?  Stop\.$")
 _MAKE_SAYS = re.compile(r"\*\*\* Error: (.+)")  # by the hand of who wrote the Makefile, as the kernel does
@@ -206,8 +207,9 @@ class FailureSide:
         if self.w._meson.system == "node" and (packages := self.w.core.commands.run("node.lacks")):
             self._gets, self.w.fl_build_lacks.value = "", False
             return f"The project's packages are not installed: {packages}"
-        library = missing_library(lines[-_LAST:]) or header_of_a_library(lines[-_LAST:], self.w.core.workspace.files())
-        library = library and asked_of_pkg_config(library, lines[-_LAST:], self._read)
+        last = lines if self.w._meson.system == "go" else lines[-_LAST:]  # go goes on with the other packages: what stopped it may be far above
+        library = missing_library(last) or header_of_a_library(last, self.w.core.workspace.files())
+        library = library and asked_of_pkg_config(library, last, self._read)
         python = self.w._python
         if library and python is not None and python.will_bring(library.name):
             self._gets, self.w.fl_build_lacks.value = "", False
@@ -277,6 +279,8 @@ class FailureSide:
         of_configure = next((line.partition("configure: error: ")[2].strip() for line in map(strip_ansi, reversed(lines[-_LAST:])) if line.startswith("configure: error: ")), "")
         if of_configure:
             return f"configure says: {of_configure[:_LONGEST]}"
+        if of_pytest := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _PYTEST_ENDED.match(line))), ""):
+            return f"The tests say: {of_pytest[:_LONGEST]}"
         if of_node := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _NODE_LACKS.match(line))), ""):
             return f"Node says: {of_node[:_LONGEST]}"
         if of_node := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _NODE_CAUSE.match(line))), ""):
