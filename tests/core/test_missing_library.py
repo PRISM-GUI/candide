@@ -27,6 +27,7 @@ BROWSERS = "Error: Executable doesn't exist at /home/a/.cache/ms-playwright/x\n\
         (["*** Error: Couldn't find a riscv64 version of GCC/binutils."], Missing("riscv64-linux-gnu-gcc", "compiler"), "brew", "brew install riscv64-elf-gcc"),
         (["meson.build:1:0: ERROR: Unknown compiler(s): [['x86_64-linux-gnu-g++']]"], Missing("x86_64-linux-gnu-g++", "compiler"), "apt", "sudo apt install g++-x86-64-linux-gnu"),
         (["/usr/bin/env: \u2018python\u2019: No such file or directory"], Missing("python", "command"), "apt", "sudo apt install python-is-python3"),
+        (["flex -o a.c a.l", "make[2]: flex: No such file or directory", "make[2]: *** [Makefile:82: a.c] Error 127"], Missing("flex", "command"), "dnf", "sudo dnf install flex"),
         (["  Failed to find the glu.h header file."], Missing("glu", "header"), "dnf", "sudo dnf install mesa-libGLU-devel"),
         (["a.c:1:10: fatal error: GL/glu.h: No such file or directory"], Missing("glu", "header"), "apt", "sudo apt install libglu1-mesa-dev"),
         (["/bin/sh: line 1: hash: latexmk: not found"], Missing("latexmk", "command"), "dnf", "sudo dnf install latexmk"),
@@ -127,6 +128,8 @@ def test_the_parts_of_qt_that_have_packages_of_their_own_come_with_it(manager, c
     ("Modules/common.h:15:10: fatal error: lber.h: No such file or directory", "openldap", "sudo apt install libldap-dev libsasl2-dev"),
     ("error: command 'gcc' failed: No such file or directory", "gcc", "sudo apt install gcc"),
     ("error: command '/usr/bin/x86_64-linux-gnu-g++' failed: No such file or directory", "gcc-c++", "sudo apt install g++"),
+    ("cccolutils.c:18:10: fatal error: krb5.h: No such file or directory", "krb5", "sudo apt install libkrb5-dev"),
+    ("hint: This error likely indicates that you need to install a library that provides `a/odd.h` for `odd@1.5`", "a/odd.h", None),
     ("error: command 'gcc' failed with exit code 1", None, None),
     ("error: [Errno 2] No such file or directory: 'data.json'", None, None),
 ])

@@ -41,6 +41,9 @@ LANGUAGE = "python"
 EXTRA_PATHS_SERVERS = ("basedpyright", "pyright")
 
 
+_TRANSLATES = '"_" is not defined'  # what gettext puts among the names of Python as the program starts
+
+
 class PythonLanguage(LspLanguage):
     def __init__(self, core: Core):
         self._scripts = OpenScripts(core, self.restart)
@@ -70,6 +73,7 @@ class PythonLanguage(LspLanguage):
         read = functools.partial(project_text, self._core.workspace.root, self._core.documents.texts())
         if self._asked is not None:
             items = _as_pyright(items, self._asked, read(path) or "")
+        items = [item for item in items if item.message != _TRANSLATES]
         if not self._everything or not self._checks(path):
             files = self._core.workspace.files()
             compiled = CompiledNames(files, read)

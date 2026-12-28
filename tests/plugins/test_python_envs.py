@@ -242,3 +242,11 @@ def test_pypi_is_not_asked_about_a_package_of_another_index(envs, monkeypatch):
     (envs.root / "requirements.txt").write_text("--index-url https://packages.example.org/simple\nmatplotlib==3.2.2\n")
     envs.commands_are(MAKE, NOT_BUILT)
     assert "last made" not in envs.create()
+
+
+def test_what_the_compiler_said_is_the_reason_not_its_whole_command():
+    from candide.plugins.meson_jobs import Finished
+    from candide.plugins.python_envs import _reason
+
+    lines = ("   cccolutils.c:18:10: fatal error: krb5.h: No such file or directory", "   compilation terminated.", "   error: Command '['gcc', '-O3', '-c']' returned non-zero")
+    assert _reason(Finished(1, False, 1.0, lines)) == "error: krb5.h: No such file or directory"

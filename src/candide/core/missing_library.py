@@ -108,6 +108,7 @@ _PACKAGES = {
     "portaudio": ("portaudio-devel", "portaudio19-dev", "portaudio", "portaudio"),
     "cairo": ("cairo-devel", "libcairo2-dev", "cairo", "cairo"),
     "graphviz": ("graphviz-devel", "libgraphviz-dev", "graphviz", "graphviz"),
+    "krb5": ("krb5-devel", "libkrb5-dev", "krb5", "krb5"),
     "geos": ("geos-devel", "libgeos-dev", "geos", "geos"),
     "gcc": ("gcc", "gcc", "gcc", None),
     "gcc-c++": ("gcc-c++", "g++", "gcc", None),
@@ -132,7 +133,7 @@ _HEADERS = {
     "google": "protobuf", "zstd.h": "libzstd", "lz4.h": "liblz4", "lzma.h": "liblzma", "bzlib.h": "bzip2", "libusb-1.0": "libusb-1.0", "Python.h": "python3",
     "cblas.h": "blas", "libpq-fe.h": "libpq", "mysql.h": "mysqlclient", "mysql": "mysqlclient", "libxml": "libxslt", "libxslt": "libxslt",
     "jpeglib.h": "libjpeg", "ffi.h": "libffi", "lber.h": "openldap", "ldap.h": "openldap", "portaudio.h": "portaudio", "cairo.h": "cairo",
-    "graphviz": "graphviz", "geos_c.h": "geos",
+    "graphviz": "graphviz", "geos_c.h": "geos", "krb5.h": "krb5", "gssapi": "krb5",
 }
 _OF_WINDOWS = re.compile(r"X11/(?:extensions|Xcursor)/")
 _AUTOTOOLS = re.compile(r"(?:aclocal|auto(?:make|conf|reconf|header)|libtoolize)(?:-[\d.]+)?")
@@ -156,6 +157,8 @@ _LACKS_HEADER = re.compile(r"fatal error: '?([\w./+-]{1,200})'?(?:: No such file
 _HEADER_PATH = re.compile(r"(?!.*\.\.)[\w+][\w.+-]*(?:/[\w+][\w.+-]*)*")
 _OF_XV6 = "Couldn't find a riscv64 version of GCC/binutils"  # and of those who took its Makefile
 _OF_ROS = re.compile(r"ament_\w+|rcl(?:cpp|py|c)?(?:_\w+)?|ros(?:idl|2|bag2)_?\w*|\w+_(?:msgs|interfaces)")
+_OF_MAKE = re.compile(r"\bg?make(?:\[\d+\])?: ([\w.+-]{1,60}): No such file or directory")  # which starts a plain command without a shell
+_OF_UV = re.compile(r"install a library that provides `([\w./+-]{1,200})`")
 _OF_ENV = re.compile(r"\benv: [\u2018'\"]?([\w.+-]{1,60})[\u2019'\"]?: No such file or directory")
 _CROSS = re.compile(r"([a-z0-9_]+-linux-gnu\w*)-(gcc|g\+\+)")
 _OF_SETUPTOOLS = re.compile(r"\berror: command '([\w.+-]{1,60})' failed: No such file or directory")
@@ -215,7 +218,10 @@ def wrapped_library(lines: Iterable[str]) -> Missing | None:
     """What a package of Python that is compiled here lacks."""
     said = " ".join(" ".join(map(strip_ansi, lines)).split())
     known = next((name for name, words in _WRAPPED if words.search(said)), None)
-    return Missing(known, "header") if known else missing_library([said])
+    if known or (found := missing_library([said])) is not None:
+        return Missing(known, "header") if known else found
+    header = _OF_UV.search(said)
+    return _own_header(header[1]) if header and _HEADER_PATH.fullmatch(header[1]) else None
 
 
 def missing_library(lines: Iterable[str]) -> Missing | None:
@@ -230,7 +236,7 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
         return Missing("riscv64-linux-gnu-gcc", "compiler")
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
     if found is None:
-        name = next((name for name in (*_NO_COMMAND.findall(said), *_OF_ENV.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
+        name = next((name for name in (*_NO_COMMAND.findall(said), *_OF_ENV.findall(said), *_OF_MAKE.findall(said), *_OF_SETUPTOOLS.findall(said)) if name in _OF_A_SCRIPT), None)
         return Missing(name, "command") if name else None
     if found[0] == "header":  # the project's own may be missing too: only one that is known
         header = _own_header(found[1])

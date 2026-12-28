@@ -343,6 +343,7 @@ def test_type_errors_are_told_where_the_project_checks_types_or_the_user_wants_t
     items = [
         Diagnostic(at, "error", 'Cannot access attribute "size" for class "Config"', "reportAttributeAccessIssue"),
         Diagnostic(at, "error", '"arrray" is not a known attribute of module "numpy"', "reportAttributeAccessIssue"),
+        Diagnostic(at, "error", '"_" is not defined', "reportUndefinedVariable"),  # gettext's
     ]
 
     def told() -> int:

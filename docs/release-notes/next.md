@@ -262,6 +262,8 @@ Not released yet. It needs prism-gui 0.1.18.
 - The tests of a JavaScript project are found also when it has no script called `test`, as what Vue's own tool makes (`test:unit`), or one that starts several
   things at once.
 - The tests of a project that tells pytest to leave out its old kind of paths (`-p no:legacypath`), as Astropy does, run: Candide needed them.
+- `make: flex: No such file or directory` is said as what it is: the program to install, with its command. So is the library that a Python package lacks when it is compiled.
+- In a Python program translated with gettext, `_` is not said to be undefined.
 - A failed JavaScript test is shown at a line of the project, not at one of the packages it uses.
 - The tests of a project with vitest 1 or 2 run: they stopped at an option that only vitest 3 knows.
 - Until a C or C++ project is set up, a file whose `config.h` is not there yet shows that one error, not the twenty that come of it.

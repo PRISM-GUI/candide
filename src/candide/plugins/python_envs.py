@@ -92,6 +92,8 @@ def _reason(finished: Finished) -> str:
     said = [strip_ansi(line).strip() for line in finished.lines]
     errors = [line for line in said if re.match(r"(\w*Error|error|ERROR|[×x] .*)\b", line)]
     reason = next(reversed(errors or [line for line in said if line]), "it failed")
+    if reason.startswith("error: Command '["):  # the whole command of the compiler, which said why before
+        reason = next((f"error: {line.partition('fatal error: ')[2]}" for line in said if "fatal error: " in line), reason)
     why = _WHY_NO_SOLUTION.search(" ".join(said)) if "No solution found" in reason else None
     return f"{reason.rstrip(':')}: {why[1]}" if why else reason
 
