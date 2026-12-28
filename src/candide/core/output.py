@@ -1,6 +1,7 @@
 """What tools print while they run (a build, the tests), for whoever shows it."""
 
 import collections
+import contextlib
 import dataclasses
 import itertools
 import logging
@@ -50,6 +51,17 @@ class _Kept:
             self.rest[0] = dataclasses.replace(first, lines=(look + first.lines[0], *first.lines[1:]))
 
 
+def _told(kept: _Kept | None) -> tuple[OutputEvent, list[str], str] | None:
+    if kept is None:
+        return None
+    lines = [line for event in kept.rest for line in event.lines]
+    return kept.start, lines, next((event.summary for event in kept.rest if event.kind == "finish"), "")
+
+
+def _went_wrong(kept: _Kept | None) -> bool:
+    return kept is not None and bool(kept.rest) and kept.rest[-1].kind == "finish" and kept.rest[-1].tone == "error"
+
+
 class Output:
     """Runs, each started, written to and finished; observers see the events in order.
 
@@ -61,6 +73,8 @@ class Output:
         self._ids = itertools.count(1)
         self._observers: list[Callable[[OutputEvent], None]] = []
         self._channels: dict[int, str] = {}  # run -> channel, until it finishes
+        self._together: set[str] = set()  # the channels whose runs are now the steps of one command
+        self._first_failed: dict[str, _Kept] = {}  # channel -> of its last runs together
 
     @property
     def running(self) -> bool:
@@ -90,18 +104,29 @@ class Output:
     def last(self, channel: str) -> tuple[OutputEvent, list[str], str] | None:
         """The last run of `channel`: its start, what it printed, and its end ("" while it runs)."""
         with self._lock:
-            kept = self._kept.get(channel)
-            if kept is None:
-                return None
-            events = list(kept.rest)
-        lines = [line for event in events for line in event.lines]
-        return kept.start, lines, next((event.summary for event in events if event.kind == "finish"), "")
+            return _told(self._kept.get(channel))
+
+    @contextlib.contextmanager
+    def together(self, channel: str):
+        """The runs of `channel` started meanwhile are one: the first that fails is not forgotten when the next ones go well."""
+        with self._lock:
+            self._first_failed.pop(channel, None)
+            self._together.add(channel)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._together.discard(channel)
+
+    def shown(self, channel: str) -> tuple[OutputEvent, list[str], str] | None:
+        """As last(); of runs together, the first that failed."""
+        with self._lock:
+            return _told(self._first_failed.get(channel)) or self.last(channel)
 
     def failed(self, channel: str) -> bool:
-        """Whether its last run ended, and badly."""
+        """Whether its last run ended, and badly; or one of those together."""
         with self._lock:
-            kept = self._kept.get(channel)
-            return kept is not None and bool(kept.rest) and kept.rest[-1].kind == "finish" and kept.rest[-1].tone == "error"
+            return channel in self._first_failed or _went_wrong(self._kept.get(channel))
 
     def observe(
         self, callback: Callable[[OutputEvent], None], past: Callable[[OutputEvent], None] | None = None
@@ -132,5 +157,9 @@ class Output:
     def _keep(self, event: OutputEvent) -> None:
         if event.kind == "start":
             self._kept[event.channel] = _Kept(event)
+            if event.channel not in self._together:
+                self._first_failed.pop(event.channel, None)
         elif (kept := self._kept.get(event.channel)) is not None and kept.start.run == event.run:
             kept.add(event)
+            if event.channel in self._together and _went_wrong(kept):
+                self._first_failed.setdefault(event.channel, kept)

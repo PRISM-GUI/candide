@@ -8,6 +8,7 @@ import dataclasses
 import json
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import tempfile
@@ -100,6 +101,7 @@ class NodePlugin(ToolchainPlugin):
         self.packages: list[NodeProject] = []  # that of the project's own folder first
         self._tested: dict[str, NodeProject] = {}  # by folder, those that have tests of their own
         self._lacking: list[NodeProject] = []  # one for each folder where packages are to be installed
+        self._not_installed: set[str] = set()  # the folders where installing them failed: some may be there
         self._held_back: dict[str, tuple[NodeProject, tuple[str, ...]]] = {}  # by the folder they are installed in, the packages whose scripts did not run
         self._sources: dict[str, Written] = {}  # by id, those of the sources and those a run told of
         self._made = tempfile.TemporaryDirectory(prefix="candide-node-", ignore_cleanup_errors=True)
@@ -126,7 +128,10 @@ class NodePlugin(ToolchainPlugin):
         self._look_for_packages()
 
     def _look_for_packages(self) -> None:
-        self._lacking = list({each.home: each for each in reversed(self.packages) if lacks_packages(each, self._root)}.values())[::-1]
+        self._lacking = list({each.home: each for each in reversed(self.packages) if self._lacks_packages(each)}.values())[::-1]
+
+    def _lacks_packages(self, package: NodeProject) -> bool:
+        return package.home in self._not_installed or lacks_packages(package, self._root)
 
     def _read_tests(self) -> list[Test]:
         return [test for package in self._tested.values() for test in self._read_tests_of(package)]
@@ -191,6 +196,7 @@ class NodePlugin(ToolchainPlugin):
         done, finished = self._in_home(package, "install")
         names = held_back(finished.lines) if finished else ()
         self._still_held_back(package, names)
+        (self._not_installed.discard if done.exit_code == 0 or names else self._not_installed.add)(package.home)
         if not names:
             return done
         return dataclasses.replace(done, exit_code=0, note=f"the install scripts of {', '.join(names)} did not run")
@@ -280,11 +286,12 @@ class NodePlugin(ToolchainPlugin):
     def _test(self, names: list[str], coverage: bool = False) -> RunResult:
         self._check_trusted()
         chosen, started, done = self._known(names), time.time(), []
-        for package, tests in self._by_package(chosen):
-            tested = self._test_package(package, tests, coverage)
-            if tested.run.cancelled or not tested.run.command:
-                return tested.run
-            done.append(tested)
+        with self._core.output.together("build"):
+            for package, tests in self._by_package(chosen):
+                tested = self._test_package(package, tests, coverage)
+                if tested.run.cancelled or not tested.run.command:
+                    return tested.run
+                done.append(tested)
         lines = [tested.lines for tested in done if tested.lines is not None]
         counted = self._count(together(lines), started) if lines else Counted(said=next((tested.uncounted for tested in done if tested.uncounted), ""))
         return self._keep_results(tuple(result for tested in done for result in tested.results), [tested.run for tested in done], not names, counted)
@@ -359,6 +366,8 @@ class NodePlugin(ToolchainPlugin):
         """The script itself, for what it sets and starts first."""
         argv, env = self._manager(package)
         flags = [*self._flags_known(package, framework, _reporting(framework, report)), *counting]
+        if framework is NODE and package.manager == "npm" and (told := _told_beside(package, report)):
+            return [*argv, "exec", "--call", told], env
         between = ["--"] if package.manager == "npm" and flags else []
         return [*argv, "run", package.test_script, *between, *flags], env | _telling(framework, report, {})
 
@@ -445,6 +454,11 @@ def _framework(package: NodeProject) -> tuple[Framework | None, list[str]]:
     return node_tests.framework_of(words), words
 
 
+_SETS_OPTIONS, _KEEPS_OPTIONS = re.compile(r"\bNODE_OPTIONS="), re.compile(r"\$\{?NODE_OPTIONS\b")
+_NODE_TESTS = re.compile(r"(?:^|(?<=\s))node(?=\s(?:[^\s&|;]+\s){0,20}--test(?:\s|$))")
+_REPORTING_NODE = ("--test-reporter=spec", "--test-reporter-destination=stdout", f"--test-reporter={_REPORTER.as_uri()}")
+
+
 def _harmless() -> dict[str, str]:
     """The user's variables that a command's answer may show: agents read it without being allowed to, and a script may name a secret."""
     return {name: value for name, value in os.environ.items() if name in ("NODE_OPTIONS", "NODE_PATH")}
@@ -491,8 +505,20 @@ def _telling(framework: Framework, report: pathlib.Path, given: Mapping[str, str
     """The same for `node --test`, which its script may start through others. `given`: the variables the script sets itself."""
     if framework is not NODE:
         return dict(given)
-    said = (*filter(None, [given.get("NODE_OPTIONS")]), "--test-reporter=spec", "--test-reporter-destination=stdout", f"--test-reporter={_REPORTER.as_uri()}", f'--test-reporter-destination="{report.as_posix()}"')
+    said = (*filter(None, [given.get("NODE_OPTIONS")]), *_REPORTING_NODE, f'--test-reporter-destination="{report.as_posix()}"')
     return {**given, "NODE_OPTIONS": " ".join(said)}
+
+
+def _told_beside(package: NodeProject, report: pathlib.Path) -> str:
+    """A script that sets NODE_OPTIONS itself, `NODE_OPTIONS=--import=tsx node --test`, with the reporter as flags of node, for a POSIX shell; "" when
+    there is another way."""
+    script = package.command_of(package.test_script)
+    apart = f"pre{package.test_script}", f"post{package.test_script}"  # which npm runs with the script alone
+    if os.name == "nt" or not _SETS_OPTIONS.search(script) or _KEEPS_OPTIONS.search(script) or any(map(package.command_of, apart)):
+        return ""
+    flags = shlex.join([*_REPORTING_NODE, f"--test-reporter-destination={report}"])
+    told, times = _NODE_TESTS.subn(lambda node: f"{node[0]} {flags}", script, count=1)
+    return told if times else ""
 
 
 def is_node_project(root: pathlib.Path) -> bool:

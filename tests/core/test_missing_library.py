@@ -1,6 +1,6 @@
 import pytest
 
-from candide.core.missing_library import Missing, asked_of_pkg_config, command_for, header_of_a_library, missing_library, named_in, placed_in, wrapped_library
+from candide.core.missing_library import Missing, asked_of_pkg_config, command_for, header_of_a_library, missing_library, named_in, placed_in, program_of_a_test, wrapped_library
 
 MESON = ["Run-time dependency fmt found: NO (tried pkg-config and cmake)", "", '\x1b[31mmeson.build:9:9: ERROR: Dependency "fmt" not found (tried pkg-config and cmake)\x1b[0m']
 CMAKE = """CMake Error at CMakeLists.txt:3 (find_package):
@@ -255,3 +255,20 @@ def test_a_library_whose_package_is_known_needs_no_other_name():
 ])
 def test_a_header_in_angle_brackets_is_a_librarys(line, own, found):
     assert header_of_a_library(["a.go:6:11: fatal error: btrfs/version.h: No such file or directory", f"    6 | // {line}", "      |  ^~~~"], own) == found
+
+
+@pytest.mark.parametrize("program", ["/p/.vscode-test/vscode-linux-x64-1.151.1/code", "/home/a/.cache/puppeteer/chrome/linux-1/chrome-linux64/chrome"])
+def test_a_browser_that_was_fetched_for_the_tests(program):
+    lacks = missing_library([f"{program}: error while loading shared libraries: libatk-1.0.so.0: cannot open shared object file: No such file"])
+    assert lacks == Missing(program.rpartition("/")[2], "browsers")
+    assert "gtk3" in command_for(lacks, "dnf") and command_for(lacks, "apt") is None
+    assert missing_library(["./app: error while loading shared libraries: libmine.so: cannot open shared object file"]) is None
+
+
+@pytest.mark.parametrize("line", [
+    "FileNotFoundError: [Errno 2] No such file or directory: 'openssl'", "Error: spawn openssl ENOENT", "Error: Could not find openssl on your system on this path: openssl",
+    '    a_test.go:12: exec: "openssl": executable file not found in $PATH',
+])
+def test_the_program_that_a_test_did_not_find(line):
+    assert program_of_a_test([line], lambda _name: None) == Missing("openssl", "command")
+    assert program_of_a_test([line], lambda _name: "/usr/bin/openssl") is None

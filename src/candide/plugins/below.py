@@ -11,7 +11,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
 
 _DEEPEST = 2  # simplify: a package further down counts only when a file of the project names it, as a workspace does
-_NO_PROJECTS = {"test", "tests", "testdata", "fixtures", "__fixtures__", "example", "examples", "template", "templates", "dist", "build", "target"}
+_NO_PROJECTS = {"test", "tests", "testdata", "fixtures", "__fixtures__", "example", "examples", "playground", "playgrounds", "template", "templates", "dist", "build", "target"}
 
 
 def may_have_one(folder: str) -> bool:

@@ -54,7 +54,11 @@ _WRAPPED = (
     ("gcc", re.compile(r"command '(?:\S*/)?(?:\S+-)?gcc' failed: No such file or directory|No such file or directory: '(?:\S+-)?gcc'")),
     ("gcc-c++", re.compile(r"command '(?:\S*/)?(?:\S+-)?g\+\+' failed: No such file or directory|No such file or directory: '(?:\S+-)?g\+\+'")),
 )
-_OF_PYTHON = re.compile(r"FileNotFoundError: \[Errno 2\] No such file or directory: '([\w.+-]{1,60})'", re.ASCII)
+_NOT_STARTED = re.compile(  # by Python, node, the npm package pem, and Go
+    r"FileNotFoundError: \[Errno 2\] No such file or directory: '([\w.+-]{1,60})'|\bspawn ([\w.+-]{1,60}) ENOENT\b"
+    r"|Could not find ([\w.+-]{1,60}) on your system on this path|exec: \"([\w.+-]{1,60})\": executable file not found in ",
+    re.ASCII,
+)
 NEVER_STARTED = "(never executed)"  # cargo, of a program that is not there
 _MANAGERS = ("dnf", "apt", "pacman", "brew")
 _PACKAGES = {
@@ -321,10 +325,13 @@ _SET = re.compile(r"^\s*set\s*\(\s*(\w+)\s+\"?([\w.+-]+)\"?\s*\)", re.MULTILINE)
 # The browsers of Playwright, which its packages do not bring: it says itself, in a frame, how the project gets its own version of them.
 _BROWSERS = re.compile(r"to download new browsers:[ \u2551]+((?:(?:npx|pnpm exec|yarn|yarn dlx|npm exec|bunx|bun x) )?playwright install(?: [a-z][a-z-]*)*)")
 _NOT_LINKED = re.compile(r"ms-playwright\S*: error while loading shared libraries: ")
+# Those that Puppeteer, @vscode/test-electron or Electron's own package fetched.
+_FETCHED = re.compile(r"[/\\](?P<name>chrome|chromium|chrome-headless-shell|electron|code|code-insiders)(?:-wrapper)?: error while loading shared libraries: lib")
 _OF_A_BROWSER = (  # what Chromium is linked with
     "alsa-lib at-spi2-atk at-spi2-core atk cairo cups-libs dbus-libs libX11 libXcomposite libXdamage libXext libXfixes libXrandr libdrm libxkbcommon"
     " mesa-libgbm nspr nss pango"
 )
+_OF_ELECTRON = f"{_OF_A_BROWSER} gtk3 libxkbfile"
 
 
 class Missing(NamedTuple):
@@ -335,8 +342,8 @@ class Missing(NamedTuple):
 
 
 def program_of_a_test(lines: Iterable[str], where: Callable[[str], str | None]) -> Missing | None:
-    """The program that Python was to start and `where`, as shutil.which, does not find: a file may have the same words when it is not there."""
-    found = (match[1] for line in lines if (match := _OF_PYTHON.search(strip_ansi(line))))
+    """The program that a test was to start and `where`, as shutil.which, does not find: a file may have the same words when it is not there."""
+    found = (next(filter(None, match.groups())) for line in lines if (match := _NOT_STARTED.search(strip_ansi(line))))
     return next((Missing(name, "command") for name in dict.fromkeys(found) if name in _OF_A_SCRIPT and where(name) is None), None)
 
 
@@ -354,6 +361,8 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
     said = " ".join(" ".join(map(strip_ansi, lines)).split())
     if (browsers := _BROWSERS.search(said)) is not None or _NOT_LINKED.search(said):
         return Missing("Playwright", "browsers", (browsers[1],) if browsers else ())
+    if fetched := _FETCHED.search(said):
+        return Missing(fetched["name"], "browsers")
     if (qt := _QT_LACKS.search(said)) is not None:
         return Missing(qt[2], "cmake", lacking_in="" if qt[1].startswith(_OF_A_MANAGER) else qt[1])
     if (own := _OF_MESON.search(said)) is not None:
@@ -431,6 +440,8 @@ def command_for(library: Missing, manager: str | None) -> str | None:
     """None when its package is not known."""
     name = library.name.lower()
     if library.kind == "browsers":
+        if library.name != "Playwright":
+            return INSTALLS["dnf"].format(_OF_ELECTRON) if manager == "dnf" else None
         with_libraries = INSTALLS["dnf"].format(_OF_A_BROWSER) if manager == "dnf" else "npx playwright install-deps" if manager == "apt" else None
         return library.parts[0] if library.parts else with_libraries
     if library.kind == "rust target":

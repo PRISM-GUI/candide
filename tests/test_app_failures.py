@@ -62,9 +62,11 @@ def _run(window, title, channel, tone, line="a.txt:1: error: \x1b[31mbad\x1b[0m"
     ("npm run build", "  [cause]: Error: Docusaurus found broken links!", "build", "The build says: Docusaurus found broken links!"),
     ("npm run build", "Error: Cannot find module './x/y'", "build", "Node says: Cannot find module './x/y'"),
     ("npm run test", "/bin/sh: line 1: openssl: command not found", "tests", "openssl is not found: sudo dnf install openssl"),
+    ("npm run test", "Error: spawn openssl ENOENT", "tests", "openssl is not found: sudo dnf install openssl"),
 ])
 def test_why_it_failed_is_said_when_the_output_tells(window, monkeypatch, title, line, panel, said):  # noqa: F811
     monkeypatch.setattr("candide.ui.failures.package_manager", lambda: "dnf")
+    monkeypatch.setattr("candide.ui.failures.which", lambda _name: None)
     with prism.headless(window, timeout=30) as app:
         _run(window, title, "build", "error", line)
         app.wait_until(lambda: getattr(window, f"fl_{panel}").value, 5)

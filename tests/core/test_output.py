@@ -128,3 +128,21 @@ def test_a_colour_opened_before_the_lines_kept_goes_on(monkeypatch):
     for line in "hij":
         output.write(run, [line])
     assert output.last("build")[1] == ["h", "i", "j"]
+
+
+def test_of_runs_together_the_first_that_failed_is_shown():
+    output = Output()
+
+    def ran(title, tone):
+        run = output.start(title)
+        output.write(run, [f"of {title}"])
+        output.finish(run, "ended", tone)
+
+    with output.together("build"):
+        for title, tone in (("a", "muted"), ("b", "error"), ("c", "error"), ("d", "muted")):
+            ran(title, tone)
+    start, lines, _summary = output.shown("build")
+    assert output.failed("build") and (start.title, lines) == ("b", ["of b"])
+    assert output.last("build")[0].title == "d"
+    ran("e", "muted")
+    assert not output.failed("build") and output.shown("build")[0].title == "e"

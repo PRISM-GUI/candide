@@ -578,3 +578,40 @@ def test_what_a_bundler_says_goes_to_the_problems(opened, tmp_path):
     assert core.commands.run("node.build").errors == 1
     [problem] = facts(core, "diagnostic")
     assert (problem["path"], problem["start_line"], problem["message"]) == ("src/a.js", 1, "Can't resolve 'x'")
+
+
+def test_packages_that_could_not_be_installed_are_still_lacking(opened, tmp_path, monkeypatch):
+    core = opened(write(tmp_path, {"package.json": json.dumps({"name": "app", "dependencies": {"left": "file:./gone"}, "scripts": {"build": "left"}})}))
+    until(lambda: core.commands.run("node.lacks"))
+    (tmp_path / "node_modules").mkdir()  # as yarn leaves a half of them
+    monkeypatch.setattr(npm, "of_project", lambda _root: ([npm.node(), "-e", "process.exit(1)"], {}))
+    assert core.commands.run("node.install").exit_code == 1
+    assert core.commands.run("node.lacks") == "npm install"
+    monkeypatch.setattr(npm, "of_project", lambda _root: ([npm.node(), "-e", "process.exit(0)"], {}))
+    assert core.commands.run("node.install").exit_code == 0
+    assert core.commands.run("node.lacks") == ""
+
+
+@posix
+def test_a_script_that_sets_the_options_of_node_itself(opened, tmp_path):
+    files = {
+        "package.json": json.dumps({"name": "a", "scripts": {"test": "echo first && NODE_OPTIONS='--import=./on.mjs' node --test 'test/*.mjs'"}}),
+        "on.mjs": "globalThis.on = 1;\n",
+        "test/a.mjs": "import test from 'node:test';\nimport assert from 'node:assert';\ntest('is on', () => assert.equal(on, 1));\ntest('is off', () => assert.equal(on, 2));\n",
+    }
+    core = opened(write(tmp_path, files))
+    _looked_at(core)
+    ran = core.commands.run("node.test")
+    assert ran.failed_tests == ("test/a.mjs::is off",) and ran.passed_tests == 1
+    assert "first" in core.output.last("build")[1]
+
+
+@posix
+def test_the_package_that_failed_is_not_hidden_by_the_next_one(opened, tmp_path):
+    def package(name, code):
+        return json.dumps({"name": name, "scripts": {"test": f"node -e 'console.log(1);process.exit({code})'"}})
+
+    core = opened(write(tmp_path, {"package.json": json.dumps({"workspaces": ["a", "b"]}), "a/package.json": package("a", 1), "b/package.json": package("b", 0)}))
+    _looked_at(core)
+    core.commands.run("node.test")
+    assert core.output.failed("build") and "a" in core.output.shown("build")[0].title

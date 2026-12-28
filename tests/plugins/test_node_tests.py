@@ -233,6 +233,7 @@ def test_where_the_packages_of_one_below_are(tmp_path):
 @pytest.mark.parametrize("script, others", [
     ("npm test --workspaces", True), ("npm run test -ws --if-present", True), ("pnpm -r test", True), ("turbo run test", True), ("npx nx run-many -t test", True),
     ("yarn workspaces foreach -A run test", True), ("jest -w 4", False), ("vitest", False), ("node --test", False),
+    ("cd client && npm test && cd ../server && npm test && cd ..", True),
 ])
 def test_a_script_that_has_other_packages_run_theirs(script, others):
     assert runs_the_tests_of_others(_project(script)) is others

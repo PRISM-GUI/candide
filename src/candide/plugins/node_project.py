@@ -107,6 +107,8 @@ def folders_up(folder: str) -> list[str]:
 def runs_the_tests_of_others(project: NodeProject) -> bool:
     """Whether its `test` only has other packages run theirs."""
     program, *options = words_run(project, project.test_script) or [""]
+    if program == "cd":  # `cd client && npm test && cd ..`
+        return True
     return program in _RUNS_OTHERS or (program in LOCKS.values() and any(word.partition("=")[0] in _FOR_OTHERS for word in options))
 
 

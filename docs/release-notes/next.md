@@ -311,6 +311,9 @@ Not released yet. It needs prism-gui 0.1.18.
 - The errors of webpack, esbuild, Vite, Rollup, Next.js, Babel and ESLint go to the Problems, each at its line, as those of a compiler.
 - When npm, yarn or pnpm cannot install a project's packages, the line above the output says why.
 - `prettier --check .` and the like no longer fail because of the files Candide keeps in the project's `.candide` folder.
+- Tests of `node --test` are listed one by one also when the project's script sets NODE_OPTIONS itself; and when one package of several fails, its reason
+  stays on the line above the output. The libraries that the browser or the Electron of the tests needs are named with their command.
+- When a project's JavaScript packages could not be installed, Candide goes on offering to install them.
 - A C project with a little Go or JavaScript in a folder below (crun) is built by its own Makefile, and a C library that Zephyr can use too (wolfSSL) from its top.
 - A program that the tests start and that is not installed (`podman`, `git`, `make`…) is named with its command. A `conftest.py` written for a pytest before 9 is said so, and that pytest is offered.
 - **Modules that only the system's own Python has** (`rpm`, `gi`, `dnf`, `selinux`, `libvirt`, `systemd`…): when the tests of a project on Fedora, Debian or Arch lack one, one line makes its environment again with `/usr/bin/python3`, which sees the packages of the system, or names the package of the system that brings it, with the command that installs it.

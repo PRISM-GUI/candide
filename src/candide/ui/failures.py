@@ -93,6 +93,9 @@ def _missing_tool(lines: list[str]) -> str:
 
 
 def _browsers_said(browsers: Missing, command: str) -> str:
+    if browsers.name != "Playwright":
+        what = f"{browsers.name}, which was fetched to run this, needs libraries that are not on this computer"
+        return f"{what}: {command}" if command else what
     what = "Playwright's browsers are not on this computer" if browsers.parts else "Playwright's browsers need libraries that are not on this computer"
     return f"{what}: {command}" if command else what
 
@@ -177,7 +180,7 @@ class FailureSide:
 
     def _show(self, channel: str) -> None:
         """As the channel's last run is now: another may have begun since the event."""
-        last = self.w.core.output.last(channel)
+        last = self.w.core.output.shown(channel)
         if last is None:
             return
         start, lines, summary = last
@@ -215,6 +218,7 @@ class FailureSide:
             self.w.fl_run_lacks.value = bool(self._starts_it) and prism.has_terminal
             return f"The tests need the Ansible collection {collection}" + (f": {self._starts_it}" if self._starts_it else "")
         browsers = missing_library(_of_playwright(lines)) if any("playwright" in line for line in lines[-_LAST:]) else None
+        browsers = browsers if browsers and browsers.kind == "browsers" else missing_library(line for line in lines[-_LAST:] if "loading shared libraries: " in line)
         starter = browsers if browsers and browsers.kind == "browsers" else missing_library(line for line in lines[-_LAST:] if NEVER_STARTED in line)
         tested = None if starter else program_of_a_test(lines[-_LAST:], which)
         self._starts_it = (command := starter or tested) and command_for(command, package_manager()) or ""
@@ -237,7 +241,7 @@ class FailureSide:
             self._gets, self.w.fl_build_lacks.value = pico_sdk.get_command(), prism.has_terminal
             return f"The Pico SDK is not found: {self._gets}"
         last = lines if self.w._meson.system == "go" else lines[-_LAST:]  # go goes on with the other packages: what stopped it may be far above
-        library = missing_library(last) or header_of_a_library(last, self.w.core.workspace.files())
+        library = missing_library(last) or header_of_a_library(last, self.w.core.workspace.files()) or program_of_a_test(last, which)
         library = library and asked_of_pkg_config(library, last, self._read)
         python = self.w._python
         if library and python is not None and python.will_bring(library.name):
