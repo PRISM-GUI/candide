@@ -124,6 +124,10 @@ def test_an_environment_candide_did_not_make_is_left_alone(envs):
         envs.update()
 
 
+def test_changing_the_packages_with_nothing_to_run_ends_at_once(envs):
+    assert envs.change(lambda python: [], "The packages are not installed") is None
+
+
 SYSTEM = str(python_envs.system_python.PYTHON)
 SEES = "version = 3.12.0\ninclude-system-site-packages = true\n"
 

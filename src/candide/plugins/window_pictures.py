@@ -16,8 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from candide.core.core import Core
 from candide.core.files import folder_in, read_regular
-from candide.core.run_options import name_of_target
-from candide.plugins.run import Program, RunPlugin, target_made_of
+from candide.plugins.run import Program, RunPlugin
 
 COMMAND = "run.window_picture"
 NO_PICTURE = "It ended without a picture of its window: only a program made with PRISM (0.1.18 or later) draws one"
@@ -62,14 +61,8 @@ class WindowPictures:
         those around others first, and `said`: what went wrong, or what the program wrote."""
         look = _look(width, height, theme)
         with self._one:
-            started = self._program(program)
+            started = self._run.program_of(program)
             return _none(started) if isinstance(started, str) else self._drawn(program, replace(started, env={**started.env, **look}))
-
-    def _program(self, program: str) -> Program | str:
-        if (target := name_of_target(program) or target_made_of(self._core, program)) is None:
-            return self._run.program_of_file(program)
-        started = self._run.ready(target)
-        return started if isinstance(started, str) else self._run.as_wanted(program, started)
 
     def _drawn(self, name: str, program: Program) -> dict:
         picture = self._folder() / (re.sub(r"[^A-Za-z0-9._-]+", "_", name)[-_MOST_NAME:] + ".png")

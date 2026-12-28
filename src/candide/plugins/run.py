@@ -21,7 +21,7 @@ from candide.core.languages import Language
 from candide.core.location import Location, Position, Range
 from candide.core.python_env import names_its_needs, uv_program
 from candide.core.run_as_module import as_module
-from candide.core.run_options import RunOptions, of_target
+from candide.core.run_options import RunOptions, name_of_target, of_target
 from candide.core.web_app import web_app
 from candide.core.runner import RunHandle
 from candide.core.trust import Trust
@@ -264,6 +264,13 @@ class RunPlugin:
         options.wanted(root, root, shown=".")
         self._core.run_options.keep(program, options)
         return "kept"
+
+    def program_of(self, program: str) -> Program | str:
+        """What runs a program: a file's path, or `target:NAME`; or why nothing does."""
+        if (target := name_of_target(program) or target_made_of(self._core, program)) is None:
+            return self.program_of_file(program)
+        started = self.ready(target)
+        return started if isinstance(started, str) else self.as_wanted(program, started)
 
     def program_of_file(self, path: str, arguments: str | None = None) -> Program | str:
         """What runs a file; or why nothing does."""

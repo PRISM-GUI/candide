@@ -13,9 +13,8 @@ from dataclasses import asdict
 
 from candide.core import timings
 from candide.core.core import Core
-from candide.core.run_options import name_of_target
 from candide.plugins.git import Git
-from candide.plugins.run import RUN_CHANNEL, Program, RunPlugin, target_made_of
+from candide.plugins.run import RUN_CHANNEL, Program, RunPlugin
 
 COMMAND = "run.time"
 KEPT = "run.timings"  # what the times kept of a program are read with
@@ -43,7 +42,7 @@ class Timing:
         before that this one compares with."""
         asked = _asked(runs)
         with self._one:
-            started = self._program(program)
+            started = self._run.program_of(program)
             if isinstance(started, str):
                 return _nothing(started)
             return self._timed(program, started, asked)
@@ -52,12 +51,6 @@ class Timing:
         """The times kept of a program, the newest first, each with its commit and its benchmarks: what run.time says is
         faster or slower. `program`: a file's path, or `target:NAME`, as it was timed."""
         return [asdict(each) for each in reversed(self._measures()) if each.program == program]
-
-    def _program(self, program: str) -> Program | str:
-        if (target := name_of_target(program) or target_made_of(self._core, program)) is None:
-            return self._run.program_of_file(program)
-        started = self._run.ready(target)
-        return started if isinstance(started, str) else self._run.as_wanted(program, started)
 
     def _timed(self, program: str, started: Program, asked: int | None) -> dict:
         commit = _commit(self._core)

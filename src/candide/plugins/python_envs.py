@@ -254,7 +254,7 @@ class PythonEnvs:
             return self._made_again(include, note.itself)
         with self._alone():
             commands = [each for each in self.commands(include, itself=note.itself, keep=True, system=system) if not is_making(each)]
-            finished = self._run(commands) if commands else Finished(0, False, 0.0, ())
+            finished = self._run(commands)
             if finished.exit_code == 0:
                 self._note(include, note.itself)
         self.look()
@@ -356,6 +356,8 @@ class PythonEnvs:
 
     def _run(self, commands: list[list[str]], more: dict[str, str] | None = None, programs: pathlib.Path | None = None) -> Finished:
         """`programs`: of the environment, first on the PATH: a project may be built with the Meson that is in there."""
+        if not commands:
+            return Finished(0, False, 0.0, ())
         # One that is active around Candide, or named by the user's shell, is not this project's.
         env = {"VIRTUAL_ENV": "", "UV_PROJECT_ENVIRONMENT": "", "PYTHONPATH": "", **build_limit.environment(self._most_at_once), **(more or {})}
         env["PATH"] = os.pathsep.join([str(programs or python_of(self.folder / FOLDER).parent), os.environ.get("PATH", "")])
