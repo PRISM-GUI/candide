@@ -431,6 +431,13 @@ def is_make_project(root: pathlib.Path, files: Iterable[str]) -> bool:
     return any(pathlib.PurePath(path).suffix.lower() in CPP_SUFFIXES and not is_vendored(path) for path in files)
 
 
+def is_mostly_c(root: pathlib.Path, files: Iterable[str], others: tuple[str, ...]) -> bool:
+    """One that make builds, and in which a module of another language in a folder below, whose files end with `others`, is but a part."""
+    files = [path for path in files if not is_vendored(path)]
+    of_c = sum(pathlib.PurePath(path).suffix.lower() in CPP_SUFFIXES for path in files)
+    return of_c > sum(path.endswith(others) for path in files) and is_make_project(root, files)
+
+
 def activate(core) -> Callable[[], None] | None:
     if build_system(core) is not None or not is_make_project(core.workspace.root, core.workspace.files()):
         return None

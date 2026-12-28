@@ -17,6 +17,7 @@ from candide.core.ansi import OWN_COLOURS
 from candide.core.workspace import BuildFolder
 from candide.plugins import go_tests
 from candide.plugins.below import folders_with, typed_in
+from candide.plugins.make import is_mostly_c
 from candide.plugins.build_model import BuildModel, Target, Test
 from candide.plugins.compiler_output import shown
 from candide.plugins.coverage_model import Counted, from_go
@@ -315,4 +316,6 @@ def activate(core) -> Callable[[], None] | None:
     root = core.workspace.root
     own = any((root / file).is_file() for file in (_MODULE, _WORK))
     others = any((root / other).is_file() for other in (_OTHERS if own else (*_OTHERS, _NODE)))
-    return GoPlugin(core).stop if not others and modules_of(root) else None
+    if others or not modules_of(root) or (not own and is_mostly_c(root, core.workspace.files(), (".go",))):
+        return None
+    return GoPlugin(core).stop

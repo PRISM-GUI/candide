@@ -25,6 +25,7 @@ from candide.plugins import node_tests
 from candide.plugins.build_model import SCRIPT, BuildModel, Target, Test, TestResult
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.below import folders_with, typed_in
+from candide.plugins.make import is_mostly_c
 from candide.plugins.coverage_model import Counted, Lines, from_lcov, only_code, together
 from candide.plugins.meson_jobs import Finished, RunResult
 from candide.plugins.pnpm_scripts import held_back
@@ -37,6 +38,7 @@ _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml", "go.mod",
 _OF_PYTHON = ("pyproject.toml", "setup.py")
 _REPORTER = pathlib.Path(__file__).with_name("node_reporter.mjs")
 _MOCHA_REPORTER = pathlib.Path(__file__).with_name("mocha_reporter.cjs")
+_OF_NODE = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte", ".css", ".html")
 _GO, _CARGO = "go.mod", "Cargo.toml"
 _MOST_BYTES = 1_000_000  # of a package.json
 _REPORT = "report"  # the file a run of the tests leaves
@@ -516,7 +518,8 @@ def _scripts_of(manifest: pathlib.Path) -> dict:
 
 
 def activate(core) -> Callable[[], None] | None:
-    if is_node_project(core.workspace.root):
+    root = core.workspace.root
+    if is_node_project(root) and ((root / FILE).is_file() or not is_mostly_c(root, core.workspace.files(), _OF_NODE)):
         return NodePlugin(core).stop
     core.scripts_beside = lambda: scripts_beside(core.workspace, core.runner.read_text)
     core.commands.command("node.scripts")(lambda: _names_of(core))

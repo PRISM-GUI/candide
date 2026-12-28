@@ -89,6 +89,16 @@ def test_what_make_builds_and_what_another_does(tmp_path):
     assert not is_make_project(tmp_path, files)
 
 
+@pytest.mark.parametrize("module", [("spec/go.mod", "spec/main.go"), ("web/package.json", "web/index.js")], ids=["go", "node"])
+def test_a_module_below_does_not_take_a_program_in_c(opened, tmp_path, module):
+    """As crun: autotools at the top, and the specification it follows, with a little Go, in a folder."""
+    text = 'module example.com/a\n' if module[0].endswith("mod") else '{"scripts": {"build": "true"}}'
+    files = {"configure.ac": "AC_INIT\n", "a.c": "", "b.c": "", module[0]: text, module[1]: ""}
+    assert build_system(opened(write(tmp_path / "p", files, trusted=False))) == "make"
+    more = {f"{module[1][:-3]}{number}{module[1][-3:]}": "" for number in range(3)}
+    assert build_system(opened(write(tmp_path / "q", {**files, **more}, trusted=False))) != "make"
+
+
 def test_nothing_runs_in_a_folder_that_is_not_trusted(opened, tmp_path):
     core = opened(write(tmp_path, {"Makefile": "$(shell touch ran)\nall:\n\ttouch ran\n", "a.c": ""}, trusted=False))
     assert build_system(core) == "make" and core.commands.run("make.model").targets == ()

@@ -266,6 +266,7 @@ Not released yet. It needs prism-gui 0.1.18.
 - Seventy more libraries are known by their package in Debian, Fedora, Arch and Homebrew: libcap, ncurses, readline, ALSA, systemd, libelf, GMP, OpenCV…
 - A script of `package.json` that fails because the packages are not installed yet says so.
 - Files such as `test-requirements.txt` and `dev-requirements.txt` are offered for the Python environment, like `requirements-test.txt`.
+- A C project with a little Go or JavaScript in a folder below (crun) is built by its own Makefile, and a C library that Zephyr can use too (wolfSSL) from its top.
 - A program that the tests start and that is not installed (`podman`, `git`, `make`…) is named with its command. A `conftest.py` written for a pytest before 9 is said so, and that pytest is offered.
 - **Modules that only the system's own Python has** (`rpm`, `gi`, `dnf`, `selinux`, `libvirt`, `systemd`…): when the tests of a project on Fedora, Debian or Arch lack one, one line makes its environment again with `/usr/bin/python3`, which sees the packages of the system, or names the package of the system that brings it, with the command that installs it.
 - The plugins that a project's pytest settings require (`required_plugins`) are offered when they are not installed and the project names them among its packages too.
