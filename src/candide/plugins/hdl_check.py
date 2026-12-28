@@ -16,7 +16,7 @@ from candide.core.facts import Fact
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE, resolve, shown
 from candide.plugins.hdl_libraries import Libraries, without_consequences
 from candide.plugins.hdl_messages import read_messages
-from candide.plugins.hdl_project import VERILOG, VHDL, VHDL_RULES, in_language
+from candide.plugins.hdl_project import VERILOG, VHDL, VHDL_RULES, include_arguments, in_language
 
 SOURCE = "hdl"
 _FOLDER = "candide-hdl-"  # where GHDL keeps what it read: none in the project for a file that is only saved
@@ -36,15 +36,11 @@ class Group:
 
 def slang(program: str, files: Iterable[str]) -> list[str]:
     # The chip's own blocks (a PLL) are in no file; a simulator says those that are missing.
-    return [program, "--lint-only", "--ignore-unknown-modules", "--timescale", "1ns/1ps", "-Wextra", "--diag-source=false", *_included(files), *files]
+    return [program, "--lint-only", "--ignore-unknown-modules", "--timescale", "1ns/1ps", "-Wextra", "--diag-source=false", *include_arguments(files), *files]
 
 
 def verilator(program: str, files: Iterable[str]) -> list[str]:
-    return [program, "--lint-only", "-Wall", "-Wno-fatal", "-Wno-MODMISSING", "--timing", *_included(files), *files]
-
-
-def _included(files: Iterable[str]) -> list[str]:
-    return [f"-I{place}" for place in dict.fromkeys(path.rpartition("/")[0] or "." for path in files)]
+    return [program, "--lint-only", "-Wall", "-Wno-fatal", "-Wno-MODMISSING", "--timing", *include_arguments(files), *files]
 
 
 class HdlCheck:

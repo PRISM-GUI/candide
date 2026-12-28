@@ -69,8 +69,9 @@ async def wraps(dut):
     ("import cocotb\n", None),
     ("# @cocotb.test()\nimport cocotb\n", None),
     ("from cocotb import test\n@test()\nasync def a(dut): ...\n", 1),
+    ("from cocotb import test\n@test\nasync def a(dut): ...\n", 1),
     ("@test()\ndef a(): ...\n", None),
-], ids=["tests", "none", "comment", "by name", "not cocotb"])
+], ids=["tests", "none", "comment", "by name", "by name, no parentheses", "not cocotb"])
 def test_a_file_with_cocotbs_tests_is_known(text, line):
     at = first_test(text)
     assert (at if at is None else text.count("\n", 0, at)) == line

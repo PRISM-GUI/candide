@@ -1,6 +1,7 @@
 """Changes set aside and taken back, on real repositories."""
 
 import functools
+import shutil
 
 import pytest
 
@@ -54,6 +55,14 @@ def test_each_is_known_by_its_hash_not_by_its_place(repo):
     assert stash.list() == [second]
     assert stash.drop(first.sha) == (False, "This is not set aside any more")
     assert stash.take_back(first.sha)[0] is False
+
+
+def test_a_list_that_git_cannot_do_says_why(repo):
+    write(repo, a_txt="two\n")
+    GitStash(Git(repo)).set_aside("x", new_files=True)
+    shutil.rmtree(repo / ".git")
+    with pytest.raises(RuntimeError, match="not a git repository"):
+        GitStash(Git(repo)).list()
 
 
 def test_nothing_is_taken_back_by_halves(repo):

@@ -166,6 +166,11 @@ def is_header(path: str) -> bool:
     return path.lower().endswith(_HEADERS)
 
 
+def include_arguments(files: Iterable[str]) -> list[str]:
+    """The folders of `files`, once each, for a program that looks there for what they include."""
+    return [f"-I{place}" for place in dict.fromkeys(path.rpartition("/")[0] or "." for path in files)]
+
+
 def in_language(paths: Iterable[str], language: str) -> list[str]:
     return [path for path in paths if language_of(path) == language]
 

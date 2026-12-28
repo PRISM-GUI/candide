@@ -20,7 +20,7 @@ HELPER = pathlib.Path(__file__).parent.parent / "hdl_helper" / "candide_cocotb.p
 NO_TEST_RAN = "cocotb knows no test of this name"
 _LARGEST = 1 << 20
 _RESULT = "candide-cocotb: "
-_TESTS = re.compile(r"^@cocotb\.(?:test|parametrize)\b|^@test\s*\(", re.MULTILINE)
+_TESTS = re.compile(r"^@cocotb\.(?:test|parametrize)\b|^@test(?=[ \t]*(?:\(|$))", re.MULTILINE)
 _IMPORTS = re.compile(r"^\s*(?:from|import)\s+cocotb\b", re.MULTILINE)
 _TOP = re.compile(r"^\s*(?:export\s+)?(?:COCOTB_)?TOPLEVEL\s*[:?]?=\s*(\w+)", re.MULTILINE)
 _OF_TEST = re.compile(r"^(?:test|tb|cocotb)_|_(?:test|tb|cocotb)$", re.IGNORECASE)

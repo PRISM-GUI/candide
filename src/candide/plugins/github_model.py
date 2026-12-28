@@ -91,7 +91,11 @@ _HIDDEN = re.compile(r"<!--.*?(-->|\Z)", re.DOTALL)
 
 def visible(body: str) -> str:
     """The text of an issue or a comment without its hidden parts."""
-    return without_unseen(_HIDDEN.sub("", body).replace("\r\n", "\n")).strip()
+    return without_unseen(without_hidden(body).replace("\r\n", "\n")).strip()
+
+
+def without_hidden(body: str) -> str:
+    return _HIDDEN.sub("", body)
 
 
 _QUOTE = re.compile(r"(?:\s|[*+-]\s|\d+[.)]\s)*>\s?")
@@ -377,7 +381,7 @@ def parse_pull_requests(text: str) -> list[PullRequest]:
         PullRequest(
             number=item["number"],
             title=item["title"],
-            author=item["author"]["login"],
+            author=_login(item["author"]),
             branch=item["headRefName"],
             draft=item["isDraft"],
             checks=_checks(item.get("statusCheckRollup")),

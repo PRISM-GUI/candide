@@ -35,7 +35,10 @@ class GitStash:
         self._git = git
 
     def list(self) -> list[Aside]:
-        return parse_asides(self._git._run(_LIST)[1])
+        code, out, err = self._git._run(_LIST)
+        if code != 0:
+            raise RuntimeError(err.strip() or "git stash list failed")
+        return parse_asides(out)
 
     def set_aside(self, name: str, new_files: bool) -> tuple[bool, str]:
         """`new_files`: those git does not have yet too. The ignored ones stay."""

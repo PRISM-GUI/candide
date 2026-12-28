@@ -26,7 +26,7 @@ from candide.plugins.go_project import FIELDS, Package, packages_of, used_module
 from candide.plugins.go_races import WORDS
 from candide.plugins.go_tests import Written
 from candide.plugins.meson_jobs import RunResult
-from candide.plugins.toolchain import CHECK_SOURCE, ToolchainPlugin, ToolError
+from candide.plugins.toolchain import CHECK_SOURCE, ToolchainPlugin, ToolError, commands_of
 
 _MODULE, _WORK = "go.mod", "go.work"
 _NODE = "package.json"
@@ -110,7 +110,7 @@ class GoPlugin(ToolchainPlugin):
 
     def _module_chosen(self, _folder: BuildFolder | None) -> None:
         if self._looked is not None and self._module != self._looked:
-            self.packages, self._written, self._met, self._benchmarks = [], [], {}, []
+            self.packages, self._written, self._sources, self._met, self._benchmarks = [], [], {}, {}, []
             self._look_soon(0)
 
     def _go(self) -> str:
@@ -186,17 +186,26 @@ class GoPlugin(ToolchainPlugin):
     def build(self) -> RunResult:
         """Build every package with go; its errors become facts."""
         named = self._named()
-        clear = named and all(name == package.program for name, package in named.items())  # go would write one over the other
-        out = [f"-o={self._programs}{os.sep}"] if clear else []
+        if any(name != package.program for name, package in named.items()):  # go would write one over the other, or none
+            return self._built_apart(named)
+        out = [f"-o={self._programs}{os.sep}"] if named else []
         return self._go_run(["build", "-v", *out, *self._everything], whole=True)
+
+    def _built_apart(self, named: dict[str, Package]) -> RunResult:
+        """One program at a time, each in a file of its own."""
+        said = [self._go_run(["build", "-v", f"-o={_program_in(self._programs, name)}", package.name]) for name, package in named.items()]
+        return RunResult(
+            commands_of(said), next((each.exit_code for each in said if each.exit_code), 0), False,
+            sum(each.seconds for each in said), sum(each.errors for each in said), sum(each.warnings for each in said),
+        )
 
     def build_target(self, target: str, for_debugger: bool = False) -> RunResult:
         """Build one program of the project, or the one that runs a benchmark. `for_debugger`: without the optimizations that hide its variables."""
+        flags = [_FOR_DEBUGGER] if for_debugger else []
         if benchmark := next((each for each in self._benchmarks if self._benchmark(each).name == target), None):
-            return self._go_run(["test", "-c", f"-o={_tests_in(self._programs, benchmark.package)}", benchmark.package])
+            return self._go_run(["test", "-c", *flags, f"-o={_tests_in(self._programs, benchmark.package)}", benchmark.package])
         if (package := self._named().get(target)) is None:
             raise ToolError(f"no program named {target!r}")
-        flags = [_FOR_DEBUGGER] if for_debugger else []
         return self._go_run(["build", "-v", *flags, f"-o={_program_in(self._programs, target)}", package.name])
 
     def build_test(self, name: str, for_debugger: bool = False) -> RunResult:

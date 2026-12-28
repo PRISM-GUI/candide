@@ -139,6 +139,14 @@ def test_a_draft_pr_parses():
     ]
 
 
+def test_a_pr_of_a_deleted_account_is_a_ghost():
+    item = _item(24, "Gone", "ghost", "g")
+    item["author"] = None
+    assert parse_pull_requests(json.dumps([item])) == [
+        PullRequest(24, "Gone", "ghost", "g", False, "none")
+    ]
+
+
 def test_label_of_a_passing_pr():
     pr = PullRequest(12, "Fix the parser", "alice", "b", False, "passing")
     assert pr_line(pr) == ("#12 Fix the parser", "alice", "passing")

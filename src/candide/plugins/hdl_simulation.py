@@ -13,7 +13,7 @@ from candide.plugins import hdl_cocotb
 from candide.plugins.hdl_bench import Conversion, prepared
 from candide.plugins.hdl_libraries import Libraries
 from candide.plugins.hdl_mixed import Step, entities_of
-from candide.plugins.hdl_project import PYTHON, STOP, VERILOG, VHDL, VHDL_RULES, Bench, ProjectError, ReadText, in_language
+from candide.plugins.hdl_project import PYTHON, STOP, VERILOG, VHDL, VHDL_RULES, Bench, ProjectError, ReadText, include_arguments, in_language
 from candide.plugins.hdl_python import PROGRAM, import_folders, simulate_step
 
 FOLDER = "build/sim"
@@ -100,9 +100,8 @@ def _by_ghdl(bench: Bench, files: list[str], stop: str, program, folder: str, wa
 
 def _by_icarus(bench: Bench, files: list[str], stop: str, program, folder: str, waves: str):
     made, extra = f"{folder}/{bench.name}.vvp", f"{folder}/candide_waves.v"
-    included = [f"-I{place}" for place in dict.fromkeys(path.rpartition("/")[0] or "." for path in files)]
     return ((extra, _waves_module(bench.unit, waves, stop)),), (
-        (program("iverilog"), "-g2012", "-Wall", "-Wno-timescale", *included, "-s", bench.unit, "-s", "candide_waves",
+        (program("iverilog"), "-g2012", "-Wall", "-Wno-timescale", *include_arguments(files), "-s", bench.unit, "-s", "candide_waves",
          "-o", made, extra, *files),
         (program("vvp"), "-n", made),
     )

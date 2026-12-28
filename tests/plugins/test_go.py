@@ -412,7 +412,18 @@ def test_a_benchmark_is_a_target_which_runs(opened, tmp_path):
     assert core.commands.run("run.target", target="BenchmarkArea (geo)") == "exited with code 0"
     assert "ns/op" in "\n".join(core.output.last("run")[1])
     assert core.commands.run("go.build_target", target="BenchmarkArea (geo)").exit_code == 0
+    assert "-gcflags=all=-N -l" in core.commands.run("go.build_target", target="BenchmarkArea (geo)", for_debugger=True).command
     assert target_made_of(core, "geo/area_bench_test.go") is None  # "Run File" on a file of tests is about the tests
+
+
+@needs_go
+def test_two_programs_of_one_name_are_both_built(opened, tmp_path):
+    twin = 'package main\n\nfunc main() { println("twin") }\n'
+    core = opened(write(tmp_path, {**GO, "tools/hello/main.go": twin}))
+    targets = until(lambda: (found := core.commands.run("go.model").targets) if len(found) == 2 else None)
+    assert [target.name for target in targets] == ["example.com/demo/cmd/hello", "example.com/demo/tools/hello"]
+    assert core.commands.run("go.build").exit_code == 0
+    assert [pathlib.Path(target.filenames[0]).is_file() for target in targets] == [True, True]
 
 
 @needs_go
@@ -476,6 +487,8 @@ def test_the_modules_of_the_folders_below_one_at_a_time(opened, tmp_path):
     until(lambda: core.commands.run("go.tests") == ["web/w_test.go::TestWeb"])
     assert [target.name for target in core.commands.run("go.model").targets] == ["web"] and core.commands.run("go.model").results == ()
     assert core.commands.run("go.test").exit_code == 0
+    with pytest.raises(ToolError, match="no test named"):
+        core.commands.run("go.build_test", name=adds)
 
 
 TESTIFY = """=== RUN   TestDiff
