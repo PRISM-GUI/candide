@@ -49,6 +49,7 @@ _BUTTONS = {  # of each panel's line: what it is shown for, and the button
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|g?make (?:\S+ )*(?:test|check)$|ctest(\.exe)?)\b")
 _BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|arduino-cli(\.exe)? compile|(npm|pnpm|yarn|bun) run)(\.exe)?\b|(^|/)g?make(?: -\S+)*(?: all)?$")
 _NODE_LACKS = re.compile(r"Error(?: \[\w+\])?: (Cannot find (?:module|package) '[^'\n]{1,200}')")
+_VITE_LACKS = re.compile(r"\s*(?:\w*Error: )?(Failed to resolve import \"[^\"\n]{1,200}\" from \"[^\"\n]{1,200}\")")
 _PYTEST_ENDED = re.compile(r"(?:!+ _pytest\.outcomes\.)?Exit: (.+?)(?: !+)?$")  # pytest.exit("Please install tmux"), of a conftest.py
 _NODE_CAUSE = re.compile(r"\s*\[cause\]: (?:\w*Error(?: \[\w+\])?: )?(\S.+)")
 _MAKE_STOPPED = re.compile(r"(?:[^\s:]+:\d+|g?make(?:\[\d+\])?): \*\*\* (?!missing separator)(.+?)\.?  Stop\.$")
@@ -321,6 +322,8 @@ class FailureSide:
             return f"The tests say: {of_pytest[:_LONGEST]}"
         if of_node := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _NODE_LACKS.match(line))), ""):
             return f"Node says: {of_node[:_LONGEST]}"
+        if of_vite := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _VITE_LACKS.match(line))), ""):
+            return f"Vite says: {of_vite[:_LONGEST]}"
         if of_node := next((found[1] for line in map(strip_ansi, lines[-_LAST:]) if (found := _NODE_CAUSE.match(line))), ""):
             return f"The build says: {of_node[:_LONGEST]}"
         if (of_script := failed_script([strip_ansi(line) for line in lines])) is not None and of_script.reason:

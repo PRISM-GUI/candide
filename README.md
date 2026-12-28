@@ -22,12 +22,13 @@ each change. ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/
 - **Languages:** Python, C, C++, Rust, Fortran, JavaScript, TypeScript and Go, from the language server to the debugger;
   LaTeX, HTML, CSS, QML, Bash, Dockerfiles, VHDL, Verilog and a dozen more with less.
   ([which tools](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/languages.md))
-- **Builds and tests:** Meson, CMake, Makefiles, Cargo, Go, npm, uv and pytest, with their errors on the lines. When something
-  lacks (a library, a compiler, a Python environment), Candide says what and offers to get it. ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/building.md))
+- **Builds and tests:** Meson, CMake, Makefiles, SCons, just, Zig, Cargo, Go, npm, uv and pytest, with their errors on the lines. When
+  something lacks (a library, a compiler, a Python environment), Candide says what and offers to get it. ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/building.md))
 - **What went wrong, and where the time goes:** a debugger for each language, memory errors, coverage, profiles, the commit that broke a
   test, and charts of how builds and tests change over the weeks. ([debugging](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/debugging.md),
   [tests and profiles](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/tests-and-runs.md))
 - **Git and GitHub:** parts of a file staged, conflicts, history, issues, pull requests and their review, CI runs.
+  Mercurial and Subversion have their changes, differences and commits.
   ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/github.md))
 - **Your habits:** the keys of VS Code or JetBrains, or your own Neovim editing the text.
   ([more](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/settings.md))
