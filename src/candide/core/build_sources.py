@@ -25,7 +25,8 @@ TOP = "."
 _HARDWARE = (".v", ".sv", ".vhd", ".vhdl")  # a design; what is below simulates it
 _IS_A_PROJECT = re.compile(r"^[ \t]*project[ \t]*\(", re.MULTILINE | re.IGNORECASE)
 _OF_ESP_IDF = re.compile(r"\b(?:idf_component_register|register_component)[ \t]*\(")  # and as it was before 4.0
-_DEEPEST = 2
+_DEEPEST, _DEEPEST_ALONE = 2, 4  # and when none is nearer: `code/samples/blinky`
+_NOT_WORKED_ON = {"cmsis", "test", "tests", "testing", "testdata", "fixtures", "resources", "template", "templates"}  # that deep
 _OF_ZEPHYR = "zephyr/"  # the folder of a module that is there for Zephyr alone
 _TRIALS = ("tests/", "samples/", f"{_OF_ZEPHYR}tests/", f"{_OF_ZEPHYR}samples/")  # of a Zephyr module: programs of their own, built only when it has no other
 _MOST = 40
@@ -64,11 +65,15 @@ def is_a_part_of_esp_idf(root: pathlib.Path, file: str) -> bool:
 def _projects_below(root: pathlib.Path, files: Collection[str], file: str) -> tuple[str, ...]:
     found: list[str] = []
     apart = Trust().needs_its_own(root)
+    near = False  # whether one of `found` is
     for folder in filterfalse(apart, _folders_with(files, file)):
+        if _depth(folder) > _DEEPEST and (near or not _NOT_WORKED_ON.isdisjoint(folder.lower().split("/"))):
+            continue
         if len(found) == _MOST:
             break
         if not any(folder.startswith(f"{above}/") for above in found) and _is_a_project(root, folder, file):
             found.append(folder)
+            near = near or _depth(folder) <= _DEEPEST
     return tuple(found)
 
 
@@ -76,7 +81,11 @@ def _folders_with(files: Collection[str], file: str) -> list[str]:
     """The nearest to the top first, those for another system last. None that a program would read as an option,
     nor what a project keeps for its CI."""
     folders = (path.removesuffix(f"/{file}") for path in files if path.endswith(f"/{file}") and not is_vendored(path))
-    return sorted((folder for folder in folders if folder.removeprefix(_OF_ZEPHYR).count("/") < _DEEPEST and not folder.startswith(("-", "."))), key=lambda folder: (_is_for_another(folder), folder.count("/"), folder))
+    return sorted((folder for folder in folders if _depth(folder) <= _DEEPEST_ALONE and not folder.startswith(("-", "."))), key=lambda folder: (_depth(folder) > _DEEPEST, _is_for_another(folder), folder.count("/"), folder))
+
+
+def _depth(folder: str) -> int:
+    return folder.removeprefix(_OF_ZEPHYR).count("/") + 1
 
 
 def _is_for_another(folder: str, system: str = sys.platform) -> bool:

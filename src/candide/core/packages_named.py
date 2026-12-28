@@ -47,12 +47,14 @@ _CALLED = {  # those whose package has another name
     "attr": "attrs", "Bio": "biopython", "bs4": "beautifulsoup4", "Crypto": "pycryptodome", "cv2": "opencv-python", "dateutil": "python-dateutil",
     "docx": "python-docx", "dotenv": "python-dotenv", "elftools": "pyelftools", "fitz": "pymupdf", "fontTools": "fonttools", "git": "gitpython",
     "jose": "python-jose", "jwt": "pyjwt", "magic": "python-magic", "markdown_it": "markdown-it-py", "OpenGL": "pyopengl", "OpenSSL": "pyopenssl",
-    "paho": "paho-mqtt", "PIL": "pillow", "pkg_resources": "setuptools", "pptx": "python-pptx", "psycopg2": "psycopg2-binary", "pywt": "pywavelets",
+    "paho": "paho-mqtt", "PIL": "pillow", "pkg_resources": "setuptools", "pptx": "python-pptx", "psycopg2": "psycopg2-binary",
+    "pyaudioop": "audioop-lts",  # what pydub asks for last: Python 3.13 has audioop no more
+    "pywt": "pywavelets",
     "serial": "pyserial", "skimage": "scikit-image", "sklearn": "scikit-learn", "socks": "pysocks", "usb": "pyusb", "yaml": "pyyaml", "zmq": "pyzmq",
 }
 # Offered to a project that names them nowhere, as notebooks and scripts do: by the name of the package, each looked at on PyPI.
 _WELL_KNOWN = frozenset(
-    """aiohttp altair appdirs astropy astroquery attrs beautifulsoup4 biopython blosc2 bokeh boto3 botocore cartopy cattrs cdflib certifi cffi click
+    """aiohttp altair appdirs astropy astroquery attrs audioop-lts beautifulsoup4 biopython blosc2 bokeh boto3 botocore cartopy cattrs cdflib certifi cffi click
     cloudpickle cryptography cvxpy cycler cyclopts cython dask ddt defusedxml diskcache django duckdb emcee fastapi flask fonttools fsspec geopandas
     gmpy2 gmsh h5netcdf h5py httpx humanize hypothesis igraph imageio ipykernel ipython ipywidgets jax jinja2 joblib jsonpickle jsonschema keras
     keyring lightgbm llvmlite lmfit lxml markdown markdown-it-py matplotlib mpi4py mpmath msgpack msgspec nbformat netcdf4 networkx nibabel nltk numba

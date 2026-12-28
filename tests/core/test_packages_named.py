@@ -34,6 +34,11 @@ def _project(root, workflow=WORKFLOW):
     return read_project(root)
 
 
+def test_pydub_gets_what_python_no_longer_has(tmp_path):
+    (tmp_path / "requirements.txt").write_text("pydub\n")
+    assert packages_for(tmp_path, tmp_path, read_project(tmp_path), ["pyaudioop"]) == {"pyaudioop": "audioop-lts"}
+
+
 def test_the_modules_that_tests_did_not_find():
     said = ["ModuleNotFoundError: No module named 'ddt'\n", "No module named 'a.b'", "No module named 'demo._core'; No module named 'ddt'", ""]
     assert modules_not_found(said, {"demo._core"}) == ("ddt", "demo._core")

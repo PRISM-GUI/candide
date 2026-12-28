@@ -39,6 +39,12 @@ def test_those_below_that_are_projects_by_themselves(tmp_path):
     assert sources_of(tmp_path, list(BELOW), "CMakeLists.txt") == ("stm32", "examples/one")
 
 
+def test_those_deeper_count_when_none_is_nearer(tmp_path):
+    texts = {"code/samples/ble/CMakeLists.txt": CMAKE, "code/samples/blinky/CMakeLists.txt": CMAKE, "code/lib/CMakeLists.txt": "add_library(x x.c)\n",
+             "code/samples/ble/part/CMakeLists.txt": CMAKE, "src/test/data/it/CMakeLists.txt": CMAKE, "Drivers/CMSIS/NN/CMakeLists.txt": CMAKE, "a/b/c/d/e/CMakeLists.txt": CMAKE}
+    assert _sources(tmp_path, texts) == ("code/samples/ble", "code/samples/blinky")
+
+
 @pytest.mark.parametrize("says", ['idf_component_register (SRCS "a.c")', 'set(COMPONENT_SRCS "a.c")\n\nregister_component()'])
 def test_the_examples_of_a_component_of_esp_idf(tmp_path, says):
     texts = {"CMakeLists.txt": f"{says}\nproject(a)\n", "examples/one/CMakeLists.txt": CMAKE, "a.c": ""}
