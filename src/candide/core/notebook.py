@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import itertools
 import json
 import re
@@ -72,7 +73,7 @@ class Notebook:
         return next((at for at, each in enumerate(self.cells) if each is cell), None)
 
     def frozen(self) -> Notebook:
-        return Notebook({**self.data, "cells": [dict(cell) for cell in self.cells]}, self.style)
+        return Notebook(copy.deepcopy(self.data), self.style)
 
 
 def read(data: bytes) -> Notebook:

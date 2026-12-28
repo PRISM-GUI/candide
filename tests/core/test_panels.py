@@ -1,4 +1,4 @@
-from candide.core.panels import Panels, is_shown, shown
+from candide.core.panels import Panels, across, in_one_group, is_shown, shown
 
 
 def _group(*panels, active=0):
@@ -81,6 +81,12 @@ def test_the_files_group_stays_when_nothing_in_it_can_open_again():
     assert panels.with_documents(after, ["a.py"], "start") == after
     kept = _split(_group("files"), _group("a.py"))
     assert panels.with_documents(kept, ["a.py"], "start") == kept
+
+
+def test_a_tab_moves_beside_an_open_file_and_leaves_the_rest_of_its_group():
+    assert across(_group("console", "a.py"), "a.py", ["a.py"]) is None
+    split = across(_group("console", "a.py", "b.py"), "a.py", ["a.py", "b.py"])
+    assert is_shown(split, "a.py") and in_one_group(split, "console", "b.py")
 
 
 def test_tool_panels_leave_the_open_files_group():

@@ -4,6 +4,7 @@ its colours, its axes."""
 from __future__ import annotations
 
 import base64
+import colorsys
 import html
 import math
 import re
@@ -20,6 +21,12 @@ _PLASMA = ((0.0, "#0d0887"), (0.25, "#7e03a8"), (0.5, "#cc4778"), (0.75, "#f8954
 _TYPES = {"f8": "d", "f4": "f", "i1": "b", "u1": "B", "u1c": "B", "i2": "h", "u2": "H", "i4": "i", "u4": "I"}
 _DATE = re.compile(r"\d{4}-\d\d(?:-\d\d(?:[T ]\d\d:\d\d.*)?)?")
 _COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,24}|(?:rgb|hsl)a?\([\d.,% ]{5,60}\)")
+_NAMED = {
+    "black": (0, 0, 0), "silver": (192, 192, 192), "gray": (128, 128, 128), "grey": (128, 128, 128), "white": (255, 255, 255),
+    "maroon": (128, 0, 0), "red": (255, 0, 0), "purple": (128, 0, 128), "fuchsia": (255, 0, 255), "magenta": (255, 0, 255),
+    "green": (0, 128, 0), "lime": (0, 255, 0), "olive": (128, 128, 0), "yellow": (255, 255, 0), "navy": (0, 0, 128),
+    "blue": (0, 0, 255), "teal": (0, 128, 128), "aqua": (0, 255, 255), "cyan": (0, 255, 255), "orange": (255, 165, 0),
+}
 _TAG = re.compile(r"<[^<>]{1,200}>")
 
 _MOST_TICKS = 200
@@ -73,10 +80,29 @@ def scale_of(said: object) -> list[tuple[float, tuple[int, int, int]]]:
 
 
 def _rgb(colour: str) -> tuple[int, int, int]:
-    if re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
-        return int(colour[1:3], 16), int(colour[3:5], 16), int(colour[5:7], 16)
-    red, green, blue = (min(max(round(float(value)), 0), 255) for value in re.findall(r"[\d.]+", colour)[:3])
-    return red, green, blue
+    """Its red, green and blue: a name, hex of three to eight digits, or what `rgb()` and `hsl()` say."""
+    if not isinstance(colour, str):
+        raise TypeError(f"a colour that is no text: {colour!r}")
+    if named := _NAMED.get(colour.lower()):
+        return named
+    if found := re.fullmatch(r"#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", colour):
+        digits = "".join(digit * 2 for digit in found[1]) if len(found[1]) < 5 else found[1]
+        return int(digits[0:2], 16), int(digits[2:4], 16), int(digits[4:6], 16)
+    if not (found := re.fullmatch(r"(rgba?|hsla?)\(\s*([\d.]+%?)[, ]+([\d.]+%?)[, ]+([\d.]+%?)[^)]*\)", colour)):
+        raise ValueError(f"a colour that is not read: {colour}")
+    if found[1].startswith("rgb"):
+        return _whole(*(255 * _share(each, 255) for each in found.groups()[2:]))
+    hue, share, light = (float(each.removesuffix("%")) for each in found.groups()[2:])
+    return _whole(*(255 * each for each in colorsys.hls_to_rgb(hue / 360, light / 100, share / 100)))
+
+
+def _share(value: str, most: float) -> float:
+    """One of its three, from 0 to 1: in percent when it says so."""
+    return float(value.removesuffix("%")) / (100 if value.endswith("%") else most)
+
+
+def _whole(red: float, green: float, blue: float) -> tuple[int, int, int]:
+    return min(max(round(red), 0), 255), min(max(round(green), 0), 255), min(max(round(blue), 0), 255)
 
 
 def colour_at(scale: list[tuple[float, tuple[int, int, int]]], share: float) -> tuple[int, int, int]:

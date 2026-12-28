@@ -1,4 +1,4 @@
-from candide.core.location import byte_to_utf16, text_slice, utf16_to_byte
+from candide.core.location import byte_to_utf16, text_slice, utf16_length, utf16_to_byte
 
 
 def test_ascii_is_the_same_both_ways():
@@ -13,6 +13,10 @@ def test_emoji_counts_two_utf16_units_and_four_bytes():
 
 def test_accented_letter_is_one_unit_two_bytes():
     assert utf16_to_byte("é=1", 1) == 2 and byte_to_utf16("é=1", 2) == 1
+
+
+def test_the_length_in_utf16_units():
+    assert utf16_length("a😀b") == 4 and utf16_length("é=1") == 3 and utf16_length("") == 0
 
 
 def test_positions_past_the_end_clamp_to_the_line_end():

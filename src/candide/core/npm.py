@@ -114,7 +114,10 @@ def _windows_entry(name: str, packages: Iterable[str]) -> pathlib.Path | None:
     """npm's own entries are scripts for cmd.exe there: the package's file is what node runs."""
     for package in packages:
         entry = _manifest(package).get("bin")
-        relative = entry.get(name) if isinstance(entry, dict) else entry
+        if isinstance(entry, dict):
+            relative = entry.get(name)
+        else:  # one program, under the package's own name
+            relative = entry if name == package_name(package).rpartition("/")[2] else None
         if relative:
             return _folder(package) / relative
     return None

@@ -11,7 +11,7 @@ from json.decoder import scanstring
 from typing import NamedTuple
 
 from candide.core.files import read_regular
-from candide.core.location import Position, Range
+from candide.core.location import Position, Range, utf16_length
 from candide.core.notebook import MOST_BYTES
 
 _SPACE = re.compile(r"[ \t\r\n]*")
@@ -88,7 +88,7 @@ def _characters(text: str, strings: list[tuple[int, int]]) -> Iterator[tuple[tup
 
 def _position(text: str, offset: int) -> Position:
     begin = text.rfind("\n", 0, offset) + 1
-    return Position(text.count("\n", 0, offset), len(text[begin:offset].encode("utf-16-le", "surrogatepass")) // 2)
+    return Position(text.count("\n", 0, offset), utf16_length(text[begin:offset]))
 
 
 def _start(text: str, at: int) -> int:

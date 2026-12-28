@@ -15,7 +15,7 @@ from candide.core.axis_ticks import Ticks, linear_ticks
 from candide.core.mermaid.model import Chart, Series
 from candide.core.plotly_figure import COLOURS, Axis, colour_of, part, scale_of, template_of, values_of, words_of
 from candide.core.plotly_marks import HIGHEST, Bars, Cells, Line, Mark, Photo, Shades
-from candide.core.plotly_traces import Trace, names_of_boxes, of_bars, of_boxes, of_cells, of_picture, of_scatters
+from candide.core.plotly_traces import LOG_BAR_BOTTOM, Trace, names_of_boxes, of_bars, of_boxes, of_cells, of_picture, of_scatters
 from candide.core.svg_marks import (
     LIGHT, LINE, LONGEST_NAME, MARGIN, TEXT, WIDTH, Look, draw_box, draw_legend, draw_line, draw_text, draw_title, shortened, svg_page, widest,
 )
@@ -210,7 +210,7 @@ def _reach(panes: list[_Pane], side: str, axis: Axis) -> tuple[float, float]:
     if axis.kind == "category":
         return -0.5, max(len(axis.names), 1) - 0.5
     marks = [mark for pane in panes for mark in pane.marks]
-    values = [value for mark in marks for value in mark.extent()[side == "y"] if value > -299]
+    values = [value for mark in marks for value in mark.extent()[side == "y"] if axis.kind != "log" or value > LOG_BAR_BOTTOM]
     low, high = (min(values), max(values)) if values else (0.0, 1.0)
     tight = (Cells, Photo, Line) if side == "x" else (Cells, Photo)
     room = 0.0 if all(isinstance(mark, tight) for mark in marks) else 0.05 * (high - low)

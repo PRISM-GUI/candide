@@ -1,3 +1,5 @@
+import threading
+
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.core import Core
@@ -32,6 +34,22 @@ def test_observers_see_start_lines_finish_in_order():
         OutputEvent(1, "finish", summary="done", tone="muted"),
     ]
     assert output.start("again") == 2
+
+
+def test_a_run_started_meanwhile_is_told_after_the_one_before(monkeypatch):
+    output, seen = Output(), []
+    output.observe(seen.append)
+    started = threading.Thread(target=output.start, args=("second",))
+
+    class Channels(dict):
+        def __setitem__(self, run, channel):
+            super().__setitem__(run, channel)
+            started.start()
+            started.join(0.5)  # the other start waits for the lock, when this one holds it to its end
+
+    monkeypatch.setattr(output, "_channels", Channels())
+    output.start("first")
+    assert [event.title for event in seen] == ["first", "second"]
 
 
 def test_a_raising_observer_does_not_stop_the_others():
@@ -114,6 +132,14 @@ def test_only_the_last_lines_of_a_long_run_are_kept():
     output.observe(lambda _event: None, past=past.append)
     lines = [line for event in past for line in event.lines]
     assert past[0].kind == "start" and len(lines) == 5000 and lines[-1] == "5999"
+
+
+def test_one_write_of_more_lines_than_a_run_keeps_keeps_the_newest(monkeypatch):
+    monkeypatch.setattr("candide.core.output.KEPT_LINES", 3)
+    output = Output()
+    run = output.start("big")
+    output.write(run, [str(number) for number in range(10)])
+    assert output.last("build")[1] == ["7", "8", "9"]
 
 
 def test_a_colour_opened_before_the_lines_kept_goes_on(monkeypatch):

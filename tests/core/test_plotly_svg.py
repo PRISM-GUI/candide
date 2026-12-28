@@ -94,6 +94,17 @@ def test_a_table_of_numbers_with_its_colours():
     assert {"0", "1", "2", "nT"} <= set(_texts(svg))
 
 
+def test_a_colour_scale_of_a_name_short_hex_and_hsl_is_drawn_as_it_is():
+    scale = [[0, "red"], [0.5, "#0f0"], [1, "hsl(240, 100%, 50%)"]]
+    stops = set(re.findall(r'stop-color="[^"]*"', _drawn({"type": "heatmap", "z": [[0, 1], [2, 3]], "colorscale": scale})))
+    assert {'stop-color="rgb(255,0,0)"', 'stop-color="rgb(0,255,0)"', 'stop-color="rgb(0,0,255)"'} <= stops
+
+
+def test_a_line_below_where_a_bar_of_a_log_axis_starts_keeps_its_place():
+    svg = _drawn({"y": [-1000, -500], "mode": "lines"})
+    assert all(0 <= y <= 480 for _x, y in _line(svg))
+
+
 def _painted(svg):
     """The size of the picture inside, in pixels, and where it is."""
     data = base64.b64decode(re.search(r'href="data:image/png;base64,([^"]*)"', svg)[1])

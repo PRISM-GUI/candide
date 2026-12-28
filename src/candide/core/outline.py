@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from typing import NamedTuple
 
 from candide.core.code_model import Symbol
-from candide.core.location import Location, Position, Range
+from candide.core.location import Location, Position, Range, utf16_length
 
 HEADING = "heading"
 _CODE = ("function", "method", "constructor", "operator")  # what is declared inside is theirs alone
@@ -91,8 +91,8 @@ def _with_what_is_under(path: str, lines: list[str], found: list[tuple[int, int,
     symbols = []
     for number, (line, level, title) in enumerate(found):
         end = next((later for later, other, _title in found[number + 1 :] if other <= level), len(lines)) - 1
-        name = Location(path, Range(Position(line, 0), Position(line, len(lines[line]))))
-        symbols.append(Symbol(title, HEADING, name, extent=Range(Position(line, 0), Position(end, len(lines[end]) + 1))))
+        name = Location(path, Range(Position(line, 0), Position(line, utf16_length(lines[line]))))
+        symbols.append(Symbol(title, HEADING, name, extent=Range(Position(line, 0), Position(end, utf16_length(lines[end]) + 1))))
     return symbols
 
 
@@ -100,13 +100,18 @@ def _heading_lines(lines: list[str]) -> Iterable[tuple[int, int, str]]:
     fence = ""
     for number, line in enumerate(lines):
         if fenced := _FENCE.match(line):
-            mark = fenced[1]
             if not fence:
-                fence = mark
-            elif mark.startswith(fence):
+                fence = fenced[1]
+            elif _closes_fence(line, fence):
                 fence = ""
         elif not fence and (heading := _HEADING.match(line)) and (title := _title(heading[2])):
             yield number, len(heading[1]), title
+
+
+def _closes_fence(line: str, fence: str) -> bool:
+    """Of the sign that opened it, at least as long, and with nothing else on the line."""
+    fenced = _FENCE.match(line)
+    return fenced is not None and fenced[1][0] == fence[0] and len(fenced[1]) >= len(fence) and not line[fenced.end() :].strip(" \t")
 
 
 def _title_lines(lines: list[str]) -> Iterable[tuple[int, int, str]]:

@@ -43,6 +43,16 @@ def test_the_headings_of_a_page():
     assert entries[at_line(entries, 7)].symbol.name == "Three" and entries[at_line(entries, 1)].symbol.name == "One"
 
 
+def test_a_heading_with_a_letter_outside_the_plane_is_as_long_as_the_server_counts_it():
+    found = headings("a.md", "# a😀")
+    assert (found[0].location.range.end.character, found[0].extent.end.character) == (5, 6)
+
+
+def test_a_fence_line_with_more_after_its_marks_does_not_close_it():
+    text = "```\n```python\n# no\n```\n# yes\n"
+    assert [entry.symbol.name for entry in outline(headings("a.md", text))] == ["yes"]
+
+
 def test_the_sections_of_a_paper():
     text = "\n".join([
         r"\documentclass{article}", r"\section{The \emph{solar} wind} % why", "text", r"  \subsection[Short]{A long title}", r"% \section{no}", r"\begin{verbatim}", r"\section{no}", r"\end{verbatim}",

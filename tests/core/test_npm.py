@@ -39,3 +39,12 @@ def test_a_program_is_there_once_its_entry_is():
     entry.parent.mkdir(parents=True)
     entry.touch()
     assert npm.program("served", ["one"]) == [npm.node(), str(entry)]
+
+
+def test_a_package_with_one_program_gives_it_under_the_packages_name_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(npm, "prefix", lambda: tmp_path)
+    folder = tmp_path / "node_modules" / "pkg"
+    folder.mkdir(parents=True)
+    (folder / "package.json").write_text(json.dumps({"bin": "cli.js"}))
+    assert npm._windows_entry("other", ["pkg"]) is None
+    assert npm._windows_entry("pkg", ["pkg"]) == folder / "cli.js"

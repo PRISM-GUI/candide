@@ -16,6 +16,7 @@ from candide.core.plotly_marks import Bars, Cells, Dots, Line, Mark, Photo, Plac
 
 _MOST_PIXELS = 50_000_000  # of a picture in a figure
 _PICTURE = re.compile(r"data:image/png;base64,[A-Za-z0-9+/=]+")
+LOG_BAR_BOTTOM = -300.0  # where a bar of a log axis starts: below all that is seen
 
 
 @dataclass
@@ -212,7 +213,7 @@ def of_bars(traces: list[Trace], layout: dict) -> list[Mark]:
 
 def _box(trace: Trace, middle: float, half: float, start: float, end: float) -> tuple[float, float, float, float]:
     if _across(trace).kind == "log":  # its bars start below all that is seen
-        start, end = -300.0 if start <= 0 else math.log10(start), math.log10(end) if end > 0 else -300.0
+        start, end = LOG_BAR_BOTTOM if start <= 0 else math.log10(start), math.log10(end) if end > 0 else LOG_BAR_BOTTOM
     return (start, middle - half, end, middle + half) if trace.lies else (middle - half, start, middle + half, end)
 
 

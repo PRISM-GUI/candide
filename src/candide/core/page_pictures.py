@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from candide.core.files import read_regular
+from candide.core.location import utf16_length
 from candide.core.svg_draw import draw_svg, draw_webp
 
 _MOST_BYTES = 20 * 1024 * 1024
@@ -87,7 +88,7 @@ def places_of(address: str, text: str) -> list[tuple[int, int, int]]:
     """Where `text` names it: the line, from 0, and its first and last column, in UTF-16 as facts count."""
     named = re.compile(rf"(?<![\w./%-]){re.escape(address)}(?![\w%-])")
     return [
-        (at, *(len(line[:end].encode("utf-16-le", "surrogatepass")) // 2 for end in found.span()))
+        (at, *(utf16_length(line[:end]) for end in found.span()))
         for at, line in enumerate(text.split("\n"))
         for found in named.finditer(line)
     ]

@@ -46,3 +46,7 @@ def text_slice(line_text: str, start: int, end: int | None = None) -> str:
     encoded = line_text.encode()
     stop = len(encoded) if end is None else utf16_to_byte(line_text, end)
     return encoded[utf16_to_byte(line_text, start) : stop].decode(errors="ignore")
+
+
+def utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2

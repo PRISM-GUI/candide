@@ -169,14 +169,19 @@ def beside(layout: dict, name: str, other: str) -> dict:
 def across(layout: dict, name: str, documents: Collection[str]) -> dict | None:
     """`layout` with open file `name` in the next group of open files, or in a new one at its right when they are
     all together. None: nothing to be beside of."""
-    groups = [group for group in _groups(layout) if set(group["panels"]) & set(documents)]
+    groups = [group for group in _groups(layout) if _open_panels(group, documents)]
     own = next((at for at, group in enumerate(groups) if name in group["panels"]), None)
-    if own is None or (len(groups) == 1 and len(groups[0]["panels"]) == 1):
+    if own is None or (len(groups) == 1 and _open_panels(groups[0], documents) == [name]):
         return None
     if len(groups) == 1:
-        return beside(layout, next(other for other in groups[0]["panels"] if other != name), name)
-    neighbour = groups[(own + 1) % len(groups)]["panels"][0]
+        return beside(layout, next(other for other in _open_panels(groups[0], documents) if other != name), name)
+    neighbour = _open_panels(groups[(own + 1) % len(groups)], documents)[0]
     return shown(_beside(_without(layout, name), {neighbour}, name), name)
+
+
+def _open_panels(group: dict, documents: Collection[str]) -> list[str]:
+    """Those of its panels that are open documents."""
+    return [name for name in group["panels"] if name in documents]
 
 
 def _groups(layout: dict) -> list[dict]:

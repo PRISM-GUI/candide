@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from candide.core.code_model import TextEdit
-from candide.core.location import Position, Range
+from candide.core.location import Position, Range, utf16_length
 
 
 def tidied(path: str, text: str, said: dict[str, str]) -> list[TextEdit]:
@@ -30,4 +30,4 @@ def _edit(path: str, start: tuple[int, str], end: tuple[int, str], new: str) -> 
 
 
 def _at(line: int, before: str) -> Position:
-    return Position(line, len(before.encode("utf-16-le", "surrogatepass")) // 2)
+    return Position(line, utf16_length(before))

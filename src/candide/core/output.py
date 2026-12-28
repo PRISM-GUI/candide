@@ -40,9 +40,11 @@ class _Kept:
         self._lines = 0
 
     def add(self, event: OutputEvent) -> None:
+        dropped: list[str] = []
+        if len(event.lines) > KEPT_LINES:  # one write may hold more lines than a run keeps
+            dropped, event = list(event.lines[:-KEPT_LINES]), dataclasses.replace(event, lines=event.lines[-KEPT_LINES:])
         self.rest.append(event)
         self._lines += len(event.lines)
-        dropped: list[str] = []
         while self._lines - len(self.rest[0].lines) >= KEPT_LINES:
             self._lines -= len(self.rest[0].lines)
             dropped += self.rest.popleft().lines
@@ -89,17 +91,16 @@ class Output:
         run = next(self._ids)
         with self._lock:
             self._channels[run] = channel
-        self._emit(OutputEvent(run, "start", title=title, channel=channel, cwd=cwd, by_agent=CALLER.get() is not None))
+            self._emit(OutputEvent(run, "start", title=title, channel=channel, cwd=cwd, by_agent=CALLER.get() is not None))
         return run
 
     def write(self, run: int, lines: list[str]) -> None:
-        channel = self._channels.get(run, "build")
-        self._emit(OutputEvent(run, "lines", lines=tuple(lines), channel=channel))
+        with self._lock:
+            self._emit(OutputEvent(run, "lines", lines=tuple(lines), channel=self._channels.get(run, "build")))
 
     def finish(self, run: int, summary: str, tone: str = "muted") -> None:
         with self._lock:
-            channel = self._channels.pop(run, "build")
-        self._emit(OutputEvent(run, "finish", summary=summary, tone=tone, channel=channel))
+            self._emit(OutputEvent(run, "finish", summary=summary, tone=tone, channel=self._channels.pop(run, "build")))
 
     def last(self, channel: str) -> tuple[OutputEvent, list[str], str] | None:
         """The last run of `channel`: its start, what it printed, and its end ("" while it runs)."""
