@@ -339,3 +339,20 @@ def test_a_header_that_brings_others_is_a_hint_unless_the_project_asks(core, tmp
     (tmp_path / ".clangd").write_text("Diagnostics:\n  UnusedIncludes: Strict\n")
     language._publish_diagnostics("a.c", 2, items)
     assert seen == [["hint", "warning"], ["warning", "warning"]]
+
+
+def test_without_a_build_a_header_not_found_hides_the_errors_that_come_of_it(core, tmp_path, monkeypatch):
+    from candide.lsp.session import Diagnostic
+    from candide.plugins.lsp_language import LspLanguage
+
+    language = core.code_model.provider_of("cpp")
+    seen = []
+    monkeypatch.setattr(LspLanguage, "_publish_diagnostics", lambda _self, _path, _version, items: seen.append([item.message for item in items]))
+    place = Range(Position(0, 0), Position(0, 1))
+    follows, unused = Diagnostic(place, "error", "Unknown type name 'gchar'", "unknown_typename"), Diagnostic(place, "warning", "Unused variable 'a'", "-Wunused")
+    lacks = Diagnostic(place, "error", "'config.h' file not found", "pp_file_not_found")
+    language._publish_diagnostics("a.c", 1, [lacks, follows, unused])
+    language._publish_diagnostics("a.c", 1, [follows, unused])
+    (tmp_path / "compile_commands.json").write_text("[]")
+    language._publish_diagnostics("a.c", 1, [lacks, follows])
+    assert seen == [[lacks.message], [follows.message, unused.message], [lacks.message, follows.message]]

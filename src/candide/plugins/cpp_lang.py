@@ -55,7 +55,8 @@ class CppLanguage(LspLanguage):
         if event.kind != "finish" or event.channel != "build" or self._running is None:
             return
         for path in list(self._open):
-            if any((fact.data or {}).get("code") == _NO_HEADER or _LACKS_ONE in fact.message for fact in self._core.facts.of(path, "diagnostic") if fact.source == self._spec.source):
+            said = (fact for fact in self._core.facts.of(path, "diagnostic") if fact.source == self._spec.source)
+            if any(_is_no_header((fact.data or {}).get("code"), fact.message) for fact in said):
                 self._running.read_again(path)
 
     def _document_event(self, event: str, document: Document | None) -> None:
@@ -92,6 +93,8 @@ class CppLanguage(LspLanguage):
 
     def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
         said = [item for item in items if not item.code.startswith(_OF_THE_COMMAND)]
+        if not commands_file(self._core).is_file():
+            said = _without_what_follows(said)
         super()._publish_diagnostics(path, version, said if self._wants_exact_includes() else [_as_advice(item) for item in said])
 
     def _wants_exact_includes(self) -> bool:
@@ -101,6 +104,15 @@ class CppLanguage(LspLanguage):
         except (OSError, ValueError):
             return False
         return _UNUSED_INCLUDES in settings
+
+
+def _is_no_header(code: str | None, message: str) -> bool:
+    return code == _NO_HEADER or _LACKS_ONE in message
+
+
+def _without_what_follows(items: list[Diagnostic]) -> list[Diagnostic]:
+    """Of a file read without its build's command, the headers not found alone: the twenty errors that come of them are not of the file."""
+    return [item for item in items if _is_no_header(item.code, item.message)] or items
 
 
 def _as_advice(item: Diagnostic) -> Diagnostic:

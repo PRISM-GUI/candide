@@ -256,6 +256,7 @@ Not released yet. It needs prism-gui 0.1.18.
   pycocotools, is built all the same.
 - What a build lacks is named more often with the command that installs it: a C header that Meson looks for, Cython, Vala, the library that a
   project's own `Find….cmake` looks for. A header that one of the project's submodules brings is said to be there, once it is fetched.
+- Until a C or C++ project is set up, a file whose `config.h` is not there yet shows that one error, not the twenty that come of it.
 - C and C++ files no longer keep their errors after a build that made the headers they lacked, as those of GLib.
 - "Build" runs `configure` first also in projects that use gnulib, as crun. A Python project with a `package.json` for a formatter alone is no longer
   taken for a Node project.
