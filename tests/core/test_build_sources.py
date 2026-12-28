@@ -84,7 +84,11 @@ def test_the_application_of_a_zephyr_module(tmp_path):
     listed = ["CMakeLists.txt", "app/CMakeLists.txt", "drivers/CMakeLists.txt", "tests/one/CMakeLists.txt"]
     assert sources_of(tmp_path, listed, "CMakeLists.txt") == ("app",)
     assert sources_of(tmp_path, [name for name in listed if name != "app/CMakeLists.txt"], "CMakeLists.txt") == ("tests/one",)
-    assert sources_of(tmp_path, listed[:1], "CMakeLists.txt") == (".",)
+    assert sources_of(tmp_path, listed[:1], "CMakeLists.txt") == ()  # a part of others' builds, as NXP's rpmsg-lite
+    (tmp_path / "zephyr/samples/two").mkdir(parents=True)
+    (tmp_path / "zephyr/samples/two/CMakeLists.txt").write_text("project(two)\n")
+    (tmp_path / "zephyr/CMakeLists.txt").write_text("if(CONFIG_LITE)\n  project (lite C)\nendif()\n")
+    assert sources_of(tmp_path, [listed[0], "zephyr/CMakeLists.txt", "zephyr/samples/two/CMakeLists.txt"], "CMakeLists.txt") == ("zephyr/samples/two",)
     (tmp_path / "CMakeLists.txt").write_text("project(all)\n")
     assert sources_of(tmp_path, listed, "CMakeLists.txt") == (".",)
 

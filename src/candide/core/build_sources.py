@@ -26,7 +26,8 @@ _HARDWARE = (".v", ".sv", ".vhd", ".vhdl")  # a design; what is below simulates 
 _IS_A_PROJECT = re.compile(r"^[ \t]*project[ \t]*\(", re.MULTILINE | re.IGNORECASE)
 _OF_ESP_IDF = re.compile(r"\b(?:idf_component_register|register_component)[ \t]*\(")  # and as it was before 4.0
 _DEEPEST = 2
-_TRIALS = ("tests/", "samples/")  # of a Zephyr module: programs of their own, built only when it has no other
+_OF_ZEPHYR = "zephyr/"  # the folder of a module that is there for Zephyr alone
+_TRIALS = ("tests/", "samples/", f"{_OF_ZEPHYR}tests/", f"{_OF_ZEPHYR}samples/")  # of a Zephyr module: programs of their own, built only when it has no other
 _MOST = 40
 _SYSTEMS = {"win32": {"windows", "win32", "uwp"}, "darwin": {"macos", "osx", "apple"}, "linux": {"linux"}}
 _CROSS = {"android", "ios", "emscripten", "wasm"}  # built with another compiler than this computer's
@@ -35,8 +36,8 @@ _CROSS = {"android", "ios", "emscripten", "wasm"}  # built with another compiler
 def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[str, ...]:
     """By their paths in the project; `file` is "meson.build" or "CMakeLists.txt". Not another repository's checkout."""
     if _is_a_module_of_zephyr(root, file):
-        below = _projects_below(root, files, file)
-        return tuple(folder for folder in below if not folder.startswith(_TRIALS)) or below or (TOP,)
+        below = _projects_below(root, [path for path in files if path != f"{_OF_ZEPHYR}{file}"], file)  # which Zephyr reads, too
+        return tuple(folder for folder in below if not folder.startswith(_TRIALS)) or below
     part = is_a_part_of_esp_idf(root, file)
     if (root / file).is_file() and not part:
         return (TOP,)
@@ -75,7 +76,7 @@ def _folders_with(files: Collection[str], file: str) -> list[str]:
     """The nearest to the top first, those for another system last. None that a program would read as an option,
     nor what a project keeps for its CI."""
     folders = (path.removesuffix(f"/{file}") for path in files if path.endswith(f"/{file}") and not is_vendored(path))
-    return sorted((folder for folder in folders if folder.count("/") < _DEEPEST and not folder.startswith(("-", "."))), key=lambda folder: (_is_for_another(folder), folder.count("/"), folder))
+    return sorted((folder for folder in folders if folder.removeprefix(_OF_ZEPHYR).count("/") < _DEEPEST and not folder.startswith(("-", "."))), key=lambda folder: (_is_for_another(folder), folder.count("/"), folder))
 
 
 def _is_for_another(folder: str, system: str = sys.platform) -> bool:

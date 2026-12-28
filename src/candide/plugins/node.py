@@ -36,6 +36,7 @@ from candide.plugins.toolchain import ToolchainPlugin, ToolError, commands_of
 
 _OTHERS = ("meson.build", "CMakeLists.txt", "fpga.toml", "Cargo.toml", "go.mod", "go.work")
 _OF_PYTHON = ("pyproject.toml", "setup.py")
+_BUILDING = ("build", "compile")  # the names of the script that does it, the usual one first
 _REPORTER = pathlib.Path(__file__).with_name("node_reporter.mjs")
 _MOCHA_REPORTER = pathlib.Path(__file__).with_name("mocha_reporter.cjs")
 _OF_NODE = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte", ".css", ".html")
@@ -250,13 +251,14 @@ class NodePlugin(ToolchainPlugin):
         return self._run(lambda _folder: [*argv, "run", name], ScriptMessages(self._root, folder), whole=True, env=env, cwd=folder)[0]
 
     def build(self) -> RunResult:
-        """Run the project's `build` script, or that of each of its packages when it has none itself; the errors a compiler prints
+        """Run the project's `build` script (`compile` when no package has one), or that of each of its packages when it has none itself; the errors a compiler prints
         become facts."""
         self._check_trusted()
-        with_build = [package for package in self.packages if package.command_of("build")]
+        name = next((name for name in _BUILDING if any(package.command_of(name) for package in self.packages)), "")
+        with_build = [package for package in self.packages if package.command_of(name)]
         if not with_build:
             raise ToolError(f"nothing to build: {FILE} has no script named build")
-        return _in_turn(self._run_script(package, "build") for package in (with_build[:1] if not with_build[0].folder else with_build))
+        return _in_turn(self._run_script(package, name) for package in (with_build[:1] if not with_build[0].folder else with_build))
 
     def build_target(self, target: str) -> RunResult:
         """Run a script of package.json to its end. An agent uses run.target."""

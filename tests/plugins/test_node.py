@@ -539,6 +539,14 @@ def test_beside_another_build_the_scripts_are_what_run_target_runs(opened, tmp_p
     assert core.commands.run("node.scripts") == []
 
 
+@posix
+def test_a_package_without_a_build_script_is_built_by_the_one_that_compiles(opened, tmp_path):
+    """As the extensions of Visual Studio Code."""
+    core = opened(write(tmp_path, {"package.json": '{"scripts": {"compile": "echo made it", "test": "node --test"}}'}))
+    assert core.commands.run("node.build").exit_code == 0
+    assert "made it" in core.output.last("build")[1]
+
+
 def test_beside_another_build_a_script_needs_a_trusted_folder(opened, tmp_path):
     core = opened(write(tmp_path, {"CMakeLists.txt": "project(a)\n", "web/package.json": SCRIPTS_BESIDE}, trusted=False))
     assert core.commands.run("node.scripts") == ["web: where"]

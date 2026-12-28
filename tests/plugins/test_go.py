@@ -10,8 +10,9 @@ from tests_helpers_toolchain import GO, facts, needs_go, results, until, write
 
 from candide.core.build_system import build_system
 from candide.core.core import open_workspace
+from candide.plugins import go_tests
 from candide.plugins.go import modules_of
-from candide.plugins.go_messages import GoMessages
+from candide.plugins.go_messages import GoMessages, TestRun
 from candide.plugins.go_project import packages_of, used_modules
 from candide.plugins.go_races import WORDS as RACE_WORDS, races_of
 from candide.plugins.run import target_made_of
@@ -457,3 +458,28 @@ def test_the_modules_of_the_folders_below_one_at_a_time(opened, tmp_path):
     until(lambda: core.commands.run("go.tests") == ["web/w_test.go::TestWeb"])
     assert [target.name for target in core.commands.run("go.model").targets] == ["web"] and core.commands.run("go.model").results == ()
     assert core.commands.run("go.test").exit_code == 0
+
+
+TESTIFY = """=== RUN   TestDiff
+    diff_test.go:130: 
+        \tError Trace:\t/p/cmd/diff_test.go:130
+        \t            \t\t\t/p/cmd/other.go:3
+        \tError:      \tNot equal: 
+        \t            \texpected: 1
+        \t            \tactual  : 2
+        \t            \t
+        \t            \tDiff:
+        \t            \t--- Expected
+        \tTest:       \tTestDiff
+        \tMessages:   \tthe two sides
+"""
+
+
+@pytest.mark.parametrize(("said", "message"), [
+    (TESTIFY, "Not equal: expected: 1 actual  : 2: the two sides"),
+    ("    diff_test.go:130: \n        want 1\n        have 2\n", "want 1"),
+    ("    diff_test.go:130: one line\n", "one line"),
+])
+def test_a_reason_on_the_lines_below_the_place(tmp_path, said, message):
+    (tmp_path / "diff_test.go").write_text("")
+    assert go_tests._told(TestRun("fail", 0.0, said.split("\n")), tmp_path, tmp_path) == (("diff_test.go", 129), message)

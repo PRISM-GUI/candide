@@ -4,6 +4,7 @@ benchmarks are read there too, for the project's targets."""
 
 from __future__ import annotations
 
+import itertools
 import pathlib
 import re
 import shlex
@@ -24,6 +25,8 @@ _BENCHMARK = re.compile(r"^func (?P<name>Benchmark(?![a-z])\w*)\(\s*\w+\s+\*test
 _EXAMPLE = re.compile(r"^func (?P<name>Example(?![a-z])\w*)\(\).*?^\}", re.MULTILINE | re.DOTALL)
 _EXPECTED = re.compile(r"^\s*//\s*(?:unordered )?output:", re.MULTILINE | re.IGNORECASE)  # without it go does not run one
 _PLACE = re.compile(r"^\s*(?P<file>[^\s:]+\.go):(?P<line>\d+): (?P<message>.*)$")
+_OF_TESTIFY = re.compile(r"^\s*\t(?P<part>Error Trace|Error|Messages|Test):\s*\t(?P<said>.*)$")  # what it prints below the place, each part on lines of its own
+_MOST_BELOW, _MOST_SAID = 40, 300  # lines, letters
 _FRAME = re.compile(r"^\s+(?P<file>(?:[A-Za-z]:)?[^:]+\.go):(?P<line>\d+)(?: \+0x[0-9a-f]+)?$")  # of a panic
 _SPECIAL = re.compile(r"[\\.+*?()|\[\]{}^$]")
 _WORDS = {"pass": "OK", "fail": "FAIL", "skip": "SKIP", "": "ERROR"}
@@ -129,10 +132,26 @@ def _told(run: TestRun, folder: pathlib.Path, root: pathlib.Path) -> tuple[tuple
     if match and match["message"] == go_races.DETECTED and (races := go_races.races_of(run.lines, lambda file, line: own_place(file, line, folder, root))):
         return races[0][:2]
     if not panic and match:
-        return _in_project(match, folder, root), match["message"]
+        return _in_project(match, folder, root), match["message"].strip() or _said_below(run.lines, match.string)
     frames = (_in_project(match, folder, root) for match in map(_FRAME.match, run.lines) if match)
     first = next((line.strip() for line in run.lines if line.strip()), "")
     return next(filter(None, frames), None), panic or first
+
+
+def _said_below(lines: list[str], place: str) -> str:
+    """Of a message that begins on the next line: testify's reason, less the whole difference it prints after it; else the first words."""
+    at = next((number for number, line in enumerate(lines) if line == place), len(lines))
+    below = list(itertools.takewhile(lambda line: not _PLACE.match(line), lines[at + 1 : at + 1 + _MOST_BELOW]))
+    parts: dict[str, list[str]] = {}
+    part = ""
+    for line in below:
+        if found := _OF_TESTIFY.match(line):
+            part = found["part"]
+        parts.setdefault(part, []).append((found["said"] if found else line).strip())
+    if "Error" not in parts:
+        return next((line.strip() for line in below if line.strip()), "")[:_MOST_SAID]
+    reason = itertools.takewhile(lambda line: line != "Diff:", parts["Error"])
+    return ": ".join(filter(None, (" ".join(filter(None, words)) for words in (reason, parts.get("Messages", [])))))[:_MOST_SAID]
 
 
 def _in_project(match: re.Match, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
