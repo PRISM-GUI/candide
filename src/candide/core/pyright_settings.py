@@ -27,7 +27,7 @@ _LEFT_OFF = frozenset(f"report{name}" for name in (
 _HINTS = frozenset(f"report{name}" for name in (
     "UnusedImport", "UnusedClass", "UnusedFunction", "UnusedVariable", "TypeCommentUsage", "Deprecated", "Unreachable", "UnusedParameter",
 ))
-_ASKS_MORE = re.compile(r"^\s*#\s*pyright:\s*(?:strict|basic|standard|report)", re.MULTILINE)
+_ASKS_MORE = re.compile(r"^[ \t]*#[ \t]*pyright:[ \t]*(?:strict|basic|standard|report)", re.MULTILINE)
 _BESIDE_JSON = re.compile(r'("(?:[^"\\]|\\.)*"?)|//[^\n]*|/\*(?:.*?\*/|.*)', re.DOTALL)
 _LAST_COMMA = re.compile(r",(\s*[}\]])")
 
@@ -36,9 +36,9 @@ class PyrightSettings(NamedTuple):
     rules: frozenset[str]  # those it names
     files: tuple[str, ...]  # what pyright looks at, as patterns; all of them when it does not say
 
-    def leaves_out(self, rule: str, text: str) -> bool:
-        """Of a file with this `text`: a comment there may ask for more."""
-        return rule in _LEFT_OFF - self.rules and not _ASKS_MORE.search(text)
+    def left_out(self, text: str) -> frozenset[str]:
+        """The rules of a file with this `text`: a comment there may ask for more."""
+        return frozenset() if _ASKS_MORE.search(text) else _LEFT_OFF - self.rules
 
     def only_hints(self, rule: str) -> bool:
         return rule in _HINTS - self.rules

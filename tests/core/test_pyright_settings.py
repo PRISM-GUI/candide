@@ -12,10 +12,10 @@ def _of(root, text, name="pyproject.toml"):
 
 def test_the_rules_pyright_leaves_off_are_left_out_but_for_those_the_project_names(tmp_path):
     said = _of(tmp_path, "[tool.pyright]\nreportPrivateUsage = true\nreportUnusedImport = 'error'\n")
-    assert said.leaves_out("reportAny", "") and said.leaves_out("reportUnknownMemberType", "x = 1\n")
-    assert not said.leaves_out("reportPrivateUsage", "") and not said.leaves_out("reportCallIssue", "") and not said.leaves_out("", "")
+    assert {"reportAny", "reportUnknownMemberType"} <= said.left_out("x = 1\n")
+    assert said.left_out("").isdisjoint({"reportPrivateUsage", "reportCallIssue", ""})
     assert said.only_hints("reportUnusedVariable") and not said.only_hints("reportUnusedImport")
-    assert not said.leaves_out("reportUnknownMemberType", '"""Doc."""\n# pyright: strict\n')
+    assert not said.left_out('"""Doc."""\n# pyright: strict\n')
 
 
 @pytest.mark.parametrize(("name", "text"), [
@@ -42,6 +42,12 @@ def test_a_file_of_settings_may_have_comments(tmp_path):
 ])
 def test_the_files_pyright_looks_at(tmp_path, pattern, path, looks):
     assert _of(tmp_path, f"[tool.pyright]\ninclude = ['{pattern}']\n").looks_at(path) is looks
+
+
+@pytest.mark.timeout(10)
+def test_a_file_of_many_blank_lines_is_read_in_no_time(tmp_path):
+    asked = _of(tmp_path, "[tool.pyright]\nreportPrivateUsage = true\n")
+    assert all(asked.left_out(text) for text in ("\n" * 400_000, " " * 400_000, "# " * 200_000))
 
 
 @pytest.mark.timeout(10)

@@ -42,6 +42,9 @@ _BUTTONS = {  # of each panel's line: what it is shown for, and the button
 _TESTS = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? test|cargo test|go test|(npm|pnpm|yarn|bun) run test|node .*--test|ctest(\.exe)?)\b")
 _BUILDS = re.compile(r"(^|[\s/\\])(ninja|meson|cmake|cargo|go|arduino-cli(\.exe)? compile|(npm|pnpm|yarn|bun) run)(\.exe)?\b")
 _MAKE_STOPPED = re.compile(r"(?:[^\s:]+:\d+|g?make(?:\[\d+\])?): \*\*\* (?!missing separator)(.+?)\.?  Stop\.$")
+_LINKER_STOPPED = re.compile(r"(?:^|[/\\])(?:ld(?:[.-]\w+)*|collect2)(?:\.exe)?: error: (?!ld returned)(.+)")
+_IN_A_FILE = re.compile(r"\.\w{1,6}[:(]\d")  # an error at a line, whatever the tool
+_FOLDERS = re.compile(r"(?:[^\s/\\:(]*[/\\])+(?=[^\s/\\])")
 _SETS_UP = re.compile(r"(^|[\s/\\])(meson(\.exe)?['\"]? (setup|configure)|cmake(\.exe)?['\"]? (-S|--preset|--fresh|-[DU]))\b")
 
 
@@ -158,13 +161,13 @@ class FailureSide:
         what = what_failed(channel, start.title)
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
-            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or self._why(panel, start.title, lines) or self._said(what, lines)
+            getattr(self.w, f"fl_{panel}_text").value = _missing_tool(lines) or self._why(panel, channel, start.title, lines) or self._said(what, lines)
             getattr(self.w, f"fl_{panel}").value = failed
         if _PANELS[channel] == "run":
             self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug and not self._starts_it
 
-    def _why(self, panel: str, command: str, lines: list[str]) -> str:
-        if panel == "build":
+    def _why(self, panel: str, channel: str, command: str, lines: list[str]) -> str:
+        if channel == "build":
             return self._lacks(command, lines)
         return self._never_started(lines) if panel == "run" else ""
 
@@ -212,7 +215,7 @@ class FailureSide:
         if library and library.lacking_in:
             return f"{library.name} is not in the Qt of {library.lacking_in}: add it with Qt's Maintenance Tool"
         if library:
-            return f"{library.name} is not found: {self._gets or ('install it' if library.kind == 'program' else 'install its development files')}"
+            return f"{library.name} is not found: {self._gets or ('install it' if library.kind in ('program', 'command') else 'install its development files')}"
         return f"The build failed in {self._old.name} {self._old.version}, a library in subprojects/: a newer one may compile" if self._old else ""
 
     def _build_old_c(self, found: OldC) -> None:
@@ -248,8 +251,10 @@ class FailureSide:
             return f"make says: {of_make[:_LONGEST]}"
         if what == _NOT_SET_UP and (reason := first_reason(lines)):
             return f"{what}: {reason[:_LONGEST]}"
+        if of_linker := next((found[1] for line in map(strip_ansi, lines) if (found := _LINKER_STOPPED.search(line[:_LONGEST * 10]))), ""):
+            return f"The linker says: {_FOLDERS.sub('', of_linker)[:_LONGEST]}"
         key = self.w._keys.get("window.next_problem", "")
-        placed = what == "The build failed" or what == _NOT_SET_UP and says_where(lines)
+        placed = any(map(_IN_A_FILE.search, map(strip_ansi, lines))) if what == "The build failed" else what == _NOT_SET_UP and says_where(lines)
         return f"{what}. {key} goes to the first error" if key and placed else what
 
     @property

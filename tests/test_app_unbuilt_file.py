@@ -103,6 +103,7 @@ def test_a_file_of_another_folder_that_is_built_by_itself(tmp_path):
         (tmp_path / name / "meson.build").write_text(f"project('{name}', 'cpp')\n")
         (tmp_path / name / "main.cpp").write_text("int a;\n")
         (tmp_path / name / "b/meson-info/meson-info.json").write_text(json.dumps({"directories": {"source": str(tmp_path / name)}}))
+        (tmp_path / name / "b/meson-info/intro-targets.json").write_text("[]")
         said = [{"directory": str(tmp_path / name / "b"), "file": str(tmp_path / name / "main.cpp"), "command": "c++ -c ../main.cpp"}]
         (tmp_path / name / "b/compile_commands.json").write_text(json.dumps(said))
     Trust().trust(tmp_path)

@@ -104,7 +104,8 @@ class PythonLanguage(LspLanguage):
 
 
 def _as_pyright(items: list[Diagnostic], asked: PyrightSettings, text: str) -> list[Diagnostic]:
-    kept = (item for item in items if not asked.leaves_out(item.code, text))
+    left_out = asked.left_out(text)
+    kept = (item for item in items if item.code not in left_out)
     return [dataclasses.replace(item, severity="hint") if asked.only_hints(item.code) else item for item in kept]
 
 

@@ -131,6 +131,15 @@ _OF_WINDOWS = re.compile(r"X11/(?:extensions|Xcursor)/")
 _AUTOTOOLS = re.compile(r"(?:aclocal|auto(?:make|conf|reconf|header)|libtoolize)(?:-[\d.]+)?")
 # The programs whose package has their name everywhere.
 _PROGRAMS = frozenset(("doxygen", "bison", "flex", "nasm", "yasm", "gperf", "swig", "patchelf", "valgrind", "graphviz", "gettext", "cmake"))
+# Those that the scripts of a build or of tests start, known when a shell does not find them. Of any other, as one that npm brings, it is not told.
+_OF_A_SCRIPT = {
+    **{name: (name,) * 4 for name in (*_PROGRAMS, "openssl", "git", "jq", "curl", "wget", "unzip", "zip", "perl", "ruby", "make", "m4", "bc", "gawk", "rsync", "ccache")},
+    "dtc": ("dtc", "device-tree-compiler", "dtc", "dtc"),
+    "ninja": ("ninja-build", "ninja-build", "ninja", "ninja"),
+    "pkg-config": ("pkgconf-pkg-config", "pkg-config", "pkgconf", "pkgconf"),
+    "xxd": ("xxd", "xxd", "tinyxxd", None),
+}
+_NO_COMMAND = re.compile(r"\b(?:ba|da)?sh: (?:(?:line )?\d+: )?([\w.+-]{1,60}): (?:command )?not found\b")
 # The programs that link or start what Rust makes for a board or for the web, and the crate that cargo installs each from.
 _OF_CARGO = {
     "flip-link": "flip-link", "probe-rs": "probe-rs-tools", "elf2uf2-rs": "elf2uf2-rs", "espflash": "espflash", "ldproxy": "ldproxy",
@@ -175,7 +184,7 @@ _OF_A_BROWSER = (  # what Chromium is linked with
 
 class Missing(NamedTuple):
     name: str
-    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program", "compiler", "rust target" or "browsers" when it is the one not found
+    kind: str  # what tells the build of it: "pkgconfig" or "cmake"; "library", "static", "header", "program", "command", "compiler", "rust target" or "browsers" when it is the one not found
     parts: tuple[str, ...] = ()  # of it that the build uses, when it says so; of "browsers", the command that gets them, () when they lack libraries
     lacking_in: str = ""  # the folder of the Qt that has not this part of it, when no package can add it there
 
@@ -194,14 +203,17 @@ def missing_library(lines: Iterable[str]) -> Missing | None:
     if (qt := _QT_LACKS.search(said)) is not None:
         return Missing(qt[2], "cmake", lacking_in="" if qt[1].startswith(_OF_A_MANAGER) else qt[1])
     found = next(((kind, match[1]) for kind, words in _SAID if (match := words.search(said))), None)
-    if found is not None and found[0] == "header":  # the project's own may be missing too: only one that is known
+    if found is None:
+        name = next((name for name in _NO_COMMAND.findall(said) if name in _OF_A_SCRIPT), None)
+        return Missing(name, "command") if name else None
+    if found[0] == "header":  # the project's own may be missing too: only one that is known
         known = "xrandr" if _OF_WINDOWS.match(found[1]) else _HEADERS.get(found[1].partition("/")[0])
         return Missing(known, "header") if known else None
-    if found is not None and found[1] in _OF_CARGO:
+    if found[1] in _OF_CARGO:
         return Missing(found[1], "program")
-    if found is not None and found[0] == "compiler":
+    if found[0] == "compiler":
         return Missing(found[1], "compiler")
-    if found is None or not _PLAIN.fullmatch(found[1]):
+    if not _PLAIN.fullmatch(found[1]):
         return None
     parts = next((each[2] for each in _PARTS.finditer(said) if each[1] == found[1]), "")
     return Missing(found[1], found[0], tuple(filter(_PLAIN.fullmatch, parts.split(", "))))
@@ -239,6 +251,9 @@ def command_for(library: Missing, manager: str | None) -> str | None:
         return None
     if library.kind == "compiler":  # one whose folder is said must be there: a package puts it elsewhere
         return _compiler_command(library.name, manager)
+    if library.kind == "command":
+        package = _OF_A_SCRIPT[library.name][_MANAGERS.index(manager)]
+        return INSTALLS[manager].format(package) if package else None
     if library.kind == "program" and _AUTOTOOLS.fullmatch(library.name):
         return INSTALLS[manager].format(_PACKAGES["autotools"][_MANAGERS.index(manager)])
     if library.kind == "program":

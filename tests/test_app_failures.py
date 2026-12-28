@@ -44,6 +44,22 @@ def _run(window, title, channel, tone, line="a.txt:1: error: \x1b[31mbad\x1b[0m"
     output.finish(run, "exited with code 1", tone)
 
 
+@pytest.mark.parametrize(("title", "line", "panel", "said"), [
+    ("ninja -C b", "npm error code 1", "build", "The build failed"),
+    ("ninja -C b", "src/a.ts(3,4): error TS1005: ';' expected.", "build", "The build failed. F4 goes to the first error"),
+    ("ninja -C b", "/opt/a/../bin/ld: error: /opt/arm/lib/libg.a(libc_a-calloc.o) uses VFP register arguments, test/app.elf does not", "build",
+     "The linker says: libg.a(libc_a-calloc.o) uses VFP register arguments, app.elf does not"),
+    ("collect", "collect2: error: ld returned 1 exit status", "build", "The command failed"),
+    ("npm run test", "/bin/sh: line 1: openssl: command not found", "tests", "openssl is not found: sudo dnf install openssl"),
+])
+def test_why_it_failed_is_said_when_the_output_tells(window, monkeypatch, title, line, panel, said):  # noqa: F811
+    monkeypatch.setattr("candide.ui.failures.package_manager", lambda: "dnf")
+    with prism.headless(window, timeout=30) as app:
+        _run(window, title, "build", "error", line)
+        app.wait_until(lambda: getattr(window, f"fl_{panel}").value, 5)
+        assert getattr(window, f"fl_{panel}_text").value == said
+
+
 def test_a_failure_offers_an_agent_until_the_next_run(window):  # noqa: F811
     with prism.headless(window, timeout=30) as app:
         _run(window, "ninja -C b", "build", "error")
