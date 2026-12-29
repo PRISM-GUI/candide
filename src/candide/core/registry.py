@@ -121,6 +121,10 @@ def _same_name(name: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
 
 
+def open_elsewhere(name: str) -> str:
+    return f"{name} is open in another Candide window"
+
+
 def entries() -> list[Entry]:
     """The folders open now; what a process that died left is removed."""
     found = [_alive(file) for file in sorted(_folder().glob("*.json"))]

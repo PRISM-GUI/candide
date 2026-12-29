@@ -10,7 +10,7 @@ import pytest
 from candide.agents.door import DoorError, Gone
 from candide.core.recent import RecentFolders
 from candide.core.first_start import is_first
-from candide.core.registry import Entry
+from candide.core.registry import Entry, the_folder
 from candide.core.settings import user_only
 from candide.core.setup import Check
 
@@ -70,6 +70,30 @@ def test_choosing_a_recent_folder_opens_it(folders):
         window.recent.selected = 1
         app.wait_until(lambda: fakes.quits == 1, 5)
     assert window.chosen == one
+
+
+def test_a_folder_open_in_another_window_is_said_here_and_can_be_tried_again(folders):
+    recent, (one, _two) = folders
+    window, fakes = _window(recent)
+    open_now = [Entry(the_folder(one), 1)]
+    window.entries = lambda: open_now
+    with prism.headless(window, timeout=10) as app:
+        window.recent.selected = 1
+        app.wait_until(lambda: "one is open in another Candide window" in window.message.value, 5)
+        assert window.chosen is None and not fakes.quits
+        open_now.clear()
+        app.wait_until(lambda: window.recent.selected != 1, 5)
+        window.recent.selected = 1
+        app.wait_until(lambda: fakes.quits == 1, 5)
+    assert window.chosen == one
+
+
+def test_a_folder_that_works_in_the_background_opens(folders):
+    recent, (one, _two) = folders
+    window, fakes = _window(recent)
+    window.entries = lambda: [Entry(the_folder(one), 1, "somewhere")]
+    window.open(one)
+    assert window.chosen == one and fakes.quits == 1
 
 
 def test_open_folder_asks_for_a_folder_and_opens_the_one_picked(folders, tmp_path):

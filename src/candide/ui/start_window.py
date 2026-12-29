@@ -11,7 +11,7 @@ import prism
 
 from candide.agents.door import Client
 from candide.core.recent import RecentFolders
-from candide.core.registry import Entry, entries
+from candide.core.registry import Entry, entries, open_elsewhere, the_folder
 from candide.core.settings import SettingsStore, user_only
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
@@ -52,7 +52,8 @@ class StartWindow(prism.Model):
     several = prism.command_link("Several Projects…", "one window to talk to the agents of all of them", icon=panel_icons.AGENTS)
     recent_title = prism.label("Recent folders")
     has_recent = prism.field(False)
-    message = prism.label("")
+    message = prism.label("", wrap=True)
+    has_message = prism.field(False)
     at_work_title = prism.label("At work in the background")
     has_at_work = prism.field(False)
     stop_popup = prism.popup(modal=True, width=360)
@@ -90,6 +91,7 @@ class StartWindow(prism.Model):
         super().__init__()
         self.chosen: pathlib.Path | None = None
         self.wants_manager = False
+        self.entries = entries
         self._folders = recent.folders()
         self.choose_files = choose_files or prism.choose_files
         self._quit = quit or prism.quit
@@ -99,10 +101,11 @@ class StartWindow(prism.Model):
         )
         self.recent.refresh()
         self.has_recent.value = bool(self._folders)
+        self.message.observe(lambda said: setattr(self.has_message, "value", bool(said)))
         self.message.value = "" if self._folders else "No recent folders yet"
         self.open_button.observe(lambda _clicks: self.choose_files(self.picked, kind="folder", title="Open Folder"))
         self.several.observe(lambda _clicks: self._several())
-        self.recent.observe_selection(lambda rows: rows and self.recent_rows.activate(rows[0]))
+        self.recent.observe_selection(lambda rows: rows and self._open_recent(rows[0]))
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self.calls.observe(lambda _value: self._run_posted())
         settings = settings or user_only()
@@ -111,7 +114,7 @@ class StartWindow(prism.Model):
         self.post(lambda: CodeFont().show(settings.current.font))
         parent = self._folders[0].parent if self._folders else pathlib.Path.home()
         self._clone = CloneForm(self, parent, github)
-        self._at_work = AtWorkList(self, entries, client)
+        self._at_work = AtWorkList(self, lambda: self.entries(), client)
 
     def view(self, vb):
         vb.vstack(lambda: self._column(vb))
@@ -126,6 +129,7 @@ class StartWindow(prism.Model):
 
     def _column(self, vb) -> None:
         vb.widget(self.heading)
+        vb.visible_if(self.has_message, lambda: vb.widget(self.message))
         for line in (self.open_button, self.cl_open, self.several):
             vb.widget(line)
         self._first.build(vb)
@@ -137,7 +141,6 @@ class StartWindow(prism.Model):
             self.has_recent,
             lambda: vb.vstack(lambda: (vb.widget(self.recent_title), vb.tree(self.recent, detail=False, filter=True))),
         )
-        vb.widget(self.message)
 
     def shown(self, folder: pathlib.Path) -> str:
         return shown(folder)
@@ -173,6 +176,14 @@ class StartWindow(prism.Model):
         else:
             self.message.value = "Drop a project's folder to open it"
 
+    def _open_recent(self, row: int) -> None:
+        self.recent.selected = None  # to be clicked again
+        self.recent_rows.activate(row)
+
     def open(self, folder: pathlib.Path) -> None:
+        name = the_folder(folder)
+        if any(entry.folder == name and not (entry.background or entry.starting) for entry in self.entries()):  # one in the background shows its window
+            self.message.value = f"{open_elsewhere(folder.name)}: go on there, or close it first"
+            return
         self.chosen = folder
         self._quit()

@@ -19,7 +19,7 @@ from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.first_start import is_first
 from candide.core.recent import RecentFolders
-from candide.core.registry import Claim, Taken, claim
+from candide.core.registry import Claim, Taken, claim, open_elsewhere
 from candide.core.launch import become
 from candide.core.setup import complete_path
 from candide.manager.kept import claim_kept
@@ -99,7 +99,7 @@ def _claim_or_show(workspace: pathlib.Path, initial: pathlib.Path | None) -> tup
             time.sleep(0.2)
             continue
         if entry is None or not entry.background:
-            return None, f"{workspace.name} is open in another Candide window"
+            return None, open_elsewhere(workspace.name)
         try:
             Client(entry).call("show", file=str(initial) if initial is not None else None)
             return None, ""
