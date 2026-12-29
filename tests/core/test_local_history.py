@@ -164,3 +164,18 @@ def test_a_broken_file_is_put_aside_and_a_new_one_begins(tmp_path):
     assert history.add("a.py", b"one", FOUND)
     history.close()
     assert len(list(tmp_path.glob("p.history.*"))) == 1
+
+
+def test_changes_made_together_are_written_once_or_not_at_all(history):
+    written = []
+    history._db.set_trace_callback(lambda said: written.append(said) if said == "COMMIT" else None)
+    with history.together():
+        for number in range(50):
+            history.add(f"{number}.py", b"text", FOUND)
+    assert len(written) == 1 and len(history.there()) == 50
+    with pytest.raises(OSError), history.together():
+        history.add("late.py", b"text", FOUND)
+        raise OSError
+    assert "late.py" not in history.there()
+    history.add("after.py", b"text", FOUND)
+    assert len(written) == 2

@@ -24,6 +24,8 @@ Not released yet.
   knows; and gdb's stop at a crash says what it was.
 - **On Windows, a project with Makefiles that call one another builds.** Its assembly is at the right lines, the files named by tests that run in several
   folders open, and what stopped a command of Meson is shown.
+- **Candide closes at once after it opened a folder of many files that git does not have.** It first put up to 2,000 of them in the local history,
+  each written alone: minutes on a slow disk.
 - **On Windows, a project whose folder has a space in its name opens from the start window.**
 - **On Windows:** cargo's warnings and the results of its tests are read again, where its progress bar hid them. The Assembly tab says `g++`,
   not `g++.EXE`, and follows what is typed. Edits that were saved are no longer offered again when another program had their copy open. The

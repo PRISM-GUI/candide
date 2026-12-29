@@ -3,6 +3,7 @@ project: one small database for each project, which only its user can read."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -11,7 +12,7 @@ import sqlite3
 import threading
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import NamedTuple
 
 from candide.core.files import set_aside
@@ -54,13 +55,27 @@ class LocalHistory:
     """Any thread."""
 
     def __init__(self, file: pathlib.Path, now: Callable[[], float] = time.time):
-        self._now, self._lock = now, threading.Lock()
-        self._db = _opened(file)
+        self._now, self._lock = now, threading.RLock()
+        self._db, self._is_together = _opened(file), False
+
+    @contextlib.contextmanager
+    def together(self) -> Iterator[None]:
+        """What changes inside is written to the disk once, at its end: a slow disk takes a tenth of a second each time."""
+        with self._lock:
+            if self._is_together:
+                yield
+                return
+            self._is_together = True
+            try:
+                with self._db:
+                    yield
+            finally:
+                self._is_together = False
 
     def add(self, path: str, data: bytes, kind: str, by: str = "") -> bool:
         """Whether it is new: a file written again as it was is no version."""
         digest = _digest(data)
-        with self._lock, self._db:
+        with self.together():
             last = self._last(path)
             if _has(last, digest):
                 return False
@@ -74,7 +89,7 @@ class LocalHistory:
 
     def deleted(self, path: str, by: str = "", at: float | None = None) -> bool:
         """False when nothing is known of the file. `at`: one time for files that went together."""
-        with self._lock, self._db:
+        with self.together():
             last = self._last(path)
             if last is None or last.kind == DELETED:
                 return False
@@ -86,7 +101,7 @@ class LocalHistory:
     def moved(self, old: str, new: str) -> None:
         """The file or the folder `old` goes on as `new`."""
         inside = f"{old}/"
-        with self._lock, self._db:
+        with self.together():
             self._db.execute(
                 "UPDATE versions SET path = ? || substr(path, ?) WHERE path = ? OR substr(path, 1, ?) = ?",
                 (new, len(old) + 1, old, len(inside), inside),
@@ -123,7 +138,7 @@ class LocalHistory:
     def prune(self) -> None:
         """What is too old goes, but for the last text of a file that is there; then the oldest, until the rest fits."""
         too_old = self._now() - MOST_DAYS * _DAY
-        with self._lock, self._db:
+        with self.together():
             self._db.execute(f"DELETE FROM versions WHERE time < ? AND (kind = '{DELETED}' OR NOT {_NEWEST})", (too_old,))
             self._drop_texts()
             if self._size() > MOST_BYTES:

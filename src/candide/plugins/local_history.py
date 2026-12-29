@@ -9,6 +9,7 @@ import logging
 import os
 import pathlib
 import sqlite3
+import threading
 import time
 from collections.abc import Callable, Iterable
 
@@ -24,6 +25,7 @@ MOST_BYTES = 1_000_000  # of a file
 _MOST_FIRST = 2_000  # files, and bytes, read as the project opens
 _MOST_FIRST_BYTES = 20_000_000
 # simplify: git is run once for each file it knows and the history does not; `git cat-file --batch` would read them all at once.
+_AT_ONCE = 100  # files read, then written together
 _MOST_AT_ONCE = 500  # files of one change: a checkout's, that git has anyway
 _AGENT_SECONDS = 30.0  # from an agent's word that it writes a file to the change seen
 _RENAME_SECONDS = 10.0
@@ -42,6 +44,7 @@ class HistoryKeeper:
         self._head = ""
         self._left: dict[str, float] = {}  # names that files were renamed from, and when
         self._observers: list[Callable[[], None]] = []
+        self._closing = threading.Event()
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-history")
         self._later(self._first_look)
         self._stop_watching = core.workspace.observe(lambda paths: self._later(self._changed, set(paths)))
@@ -74,6 +77,7 @@ class HistoryKeeper:
     def close(self) -> None:
         self._stop_watching()
         self._writers.close()
+        self._closing.set()
         self._worker.shutdown(wait=True)
         self._history.close()
 
@@ -122,19 +126,30 @@ class HistoryKeeper:
             callback()
 
     def _first_look(self) -> bool:
-        """What git does not have, to know what it was before its first change; and what went while Candide was closed."""
+        """What git does not have, to know what it was before its first change; and what went while Candide was closed.
+        Candide may close meanwhile: the next look goes on with it."""
         self._history.prune()
         self._listed = set(self._workspace.files())
         self._head = self._head_now()
-        for path in self._history.there():
-            if path not in self._listed and not os.path.lexists(self._root / path):
-                self._history.deleted(path)
-        left = _MOST_FIRST_BYTES
-        for path in self._not_in_git()[:_MOST_FIRST]:
-            data = self._read(path)
-            if data is not None and (left := left - len(data)) >= 0:
-                self._history.add(path, data, FOUND)
+        with self._history.together():
+            for path in self._history.there():
+                if path not in self._listed and not os.path.lexists(self._root / path):
+                    self._history.deleted(path)
+        left, paths = _MOST_FIRST_BYTES, self._not_in_git()[:_MOST_FIRST]
+        for at in range(0, len(paths), _AT_ONCE):
+            if self._closing.is_set():
+                break
+            left = self._found(paths[at : at + _AT_ONCE], left)
         return True
+
+    def _found(self, paths: list[str], left: int) -> int:
+        """How many of `left` bytes may still be read."""
+        with self._history.together():
+            for path in paths:
+                data = self._read(path)
+                if data is not None and (left := left - len(data)) >= 0:
+                    self._history.add(path, data, FOUND)
+        return left
 
     def _not_in_git(self) -> list[str]:
         if self._git is None:
@@ -156,7 +171,8 @@ class HistoryKeeper:
         touched = self._not_ignored(sorted((paths & now) | (now - before) | gone)[:_MOST_AT_ONCE])
         by_git = self._as_in_git(touched) if self._head != head else set()
         at = time.time()
-        new = [self._note(path, path in gone, head, GIT if path in by_git else self._writers.of(path), at) for path in touched]
+        with self._history.together():
+            new = [self._note(path, path in gone, head, GIT if path in by_git else self._writers.of(path), at) for path in touched]
         self._history.prune()
         return any(new)
 

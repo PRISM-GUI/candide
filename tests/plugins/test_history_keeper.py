@@ -10,7 +10,7 @@ from candide.agents.events import ToolCall
 from candide.core.core import open_workspace
 from candide.core.local_history import CHANGED, DELETED, FOUND, SAVED
 from candide.core.trust import Trust
-from candide.plugins.local_history import MOST_BYTES
+from candide.plugins.local_history import MOST_BYTES, HistoryKeeper
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -200,3 +200,21 @@ def test_agents_list_and_read_versions_and_cannot_write_them(plain):
     assert plain.commands.run("history.versions")[0]["path"] == "a.py"
     history = [info for info in plain.commands.list() if info.name.startswith("history.")]
     assert {info.name for info in history} == {"history.versions", "history.text"} and not any(info.mutating for info in history)
+
+
+def test_candide_closes_while_it_first_looks_at_many_files(tmp_path, monkeypatch):
+    for number in range(400):
+        (tmp_path / f"f{number:03}.txt").write_text(f"{number}\n")
+    read = HistoryKeeper._read
+    monkeypatch.setattr(HistoryKeeper, "_read", lambda self, path: time.sleep(0.02) or read(self, path))  # a slow disk: 8 seconds in all
+    core = open_workspace(tmp_path)
+    time.sleep(0.5)
+    started = time.monotonic()
+    core.close()
+    assert time.monotonic() - started < 4
+    monkeypatch.setattr(HistoryKeeper, "_read", read)
+    core = open_workspace(tmp_path)
+    try:
+        assert len(core.local_history.read(lambda history: history.there()).result(20)) == 400  # it went on
+    finally:
+        core.close()
