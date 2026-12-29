@@ -17,6 +17,7 @@ Not released yet.
 - **On macOS and Windows, a Makefile that changed is named once,** not as "Makefile, makefile".
 - **The start window says at its top that a project is open in another Candide window,** and stays. It closed and came back, with the reason below
   its lists.
+- **A CMake folder set up as release is built as release with Visual Studio's generator too.** It was built for debugging.
 - **On Windows, a project whose folder has a space in its name opens from the start window.**
 - **On Windows:** cargo's warnings and the results of its tests are read again, where its progress bar hid them. The Assembly tab says `g++`,
   not `g++.EXE`, and follows what is typed. Edits that were saved are no longer offered again when another program had their copy open. The

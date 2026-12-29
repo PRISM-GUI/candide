@@ -279,6 +279,16 @@ def test_one_of_several_configurations_is_chosen_and_kept(opened, project):
     assert _options(core.commands.run)["configuration"].value == "Release"
 
 
+def test_the_build_type_asked_for_is_the_configuration_where_the_generator_makes_several(opened, monkeypatch):
+    """Visual Studio's does, and takes no CMAKE_BUILD_TYPE."""
+    monkeypatch.setattr("candide.plugins.cmake.ninja", lambda: ["-G", "Ninja Multi-Config"])
+    run = opened().commands.run
+    run("cmake.setup", name="build", buildtype="release")
+    assert _options(run)["configuration"].value == "Release"
+    run("cmake.setup", name="other", buildtype="debug")
+    assert _options(run)["configuration"].value == "Debug"
+
+
 def test_build_and_test_presets_use_the_folder_of_their_configure_preset(opened, project):
     presets = {
         "version": 6,

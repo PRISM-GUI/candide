@@ -280,6 +280,8 @@ class CMakePlugin(SetUpPlugin):
         self._say_configured(folder, finished, source)
         if finished.exit_code == 0:
             self.select(name)
+            if kind in self._configuration_choices():  # such a generator takes no CMAKE_BUILD_TYPE
+                self._choose_configuration(kind)
         return result_of(finished, command=said + " ".join(argv))
 
     def reconfigure(self) -> RunResult:
@@ -394,10 +396,15 @@ class CMakePlugin(SetUpPlugin):
         said = {name: [flag for flag in options[name].split() if flag != COVERAGE] for name in FLAGS if name in options}
         return [f"-D{name}={' '.join([*flags, *([COVERAGE] if counted else [])])}" for name, flags in said.items()]
 
+    def _configuration_choices(self) -> tuple[str, ...]:
+        """None where the generator makes one build."""
+        if self._core.workspace.active_build is None:
+            return ()
+        return next((option.choices for option in self.model().options if option.name == CONFIGURATION), ())
+
     def _choose_configuration(self, name: str) -> RunResult:
         folder = self._core.workspace.active_build
-        there = next((option.choices for option in self.model().options if option.name == CONFIGURATION), ()) if folder else ()
-        if name not in there:
+        if name not in self._configuration_choices():
             raise ValueError(f"no configuration named {name!r}")
         self._build.configurations[folder.name] = name
         self._save(configurations=self._build.configurations)
