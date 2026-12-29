@@ -40,7 +40,7 @@ if {hides}:
     hide_consoles()
 asks = "import ctypes, sys; print(ctypes.windll.kernel32.GetConsoleWindow() != 0)"
 if {helper}:
-    asks = f"import subprocess; subprocess.run([{python!r}, '-c', {{asks!r}}])"
+    asks = f"import subprocess; print(subprocess.run([{python!r}, '-c', {{asks!r}}], stdout=subprocess.PIPE, text=True).stdout)"
 done = subprocess.run([sys.executable if {helper} else {python!r}, "-c", asks], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 pathlib.Path({said!r}).write_text(done.stdout.strip())
 """
