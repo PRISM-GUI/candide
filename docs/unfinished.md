@@ -9,10 +9,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## The tests on Windows
 
-- The whole suite ran there for the first time on 2026-12-29: 238 tests failed. Most are answered since, by reading GitHub's log only: a run
-  there has to say so. Not answered: gdb (5 tests of `test_debug_native.py`), clang beside a newer Visual Studio (`test_assembler.py`), a request
-  stopped while its server waits (`test_http_send.py`, `test_suggestions.py`), a science file written again while it is read, the programs in
-  `sh` of `test_node.py`, the environments of `test_meson_build.py`.
+- The whole suite runs there since 2026-12-29, by hand and in two halves: 238 tests failed the first time. What they skip there is not known to work:
+  debugging with lldb-dap, C++ with clang beside a newer Visual Studio, coverage and "Find Errors" with Microsoft's compiler, the file a crash leaves.
+- Meson asked for `python3` does not find the project's environment there, which has only `python.exe`: another Python may be taken.
 - A C++ function made by a compiler for Visual C++ keeps the name it has in the program (`?half@@YAMM@Z`) in the assembly: `c++filt` does not know
   these names, LLVM's `llvm-undname` does.
 
@@ -138,8 +137,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Windows: an environment in use when it is made again cannot be set aside; when the install then fails, nothing is left of it.
 - Making the environment again with `uv sync` takes out what was added by hand, as uv does; the form only shows the command.
   (Installing what changed keeps it, since 2026-12-25.)
-- Without uv, the environment has Candide's own version of Python unless another is asked for and is on the PATH as `python3.12`,
-  a name Windows does not give it.
+- Without uv, the environment has Candide's own version of Python unless another is asked for and is on the PATH as `python3.12`, or on Windows is one
+  that the `py` launcher lists.
 - A script with its own dependencies (`# /// script`): the language server knows its packages once it ran, and only in a
   project without an environment of its own (one server checks a folder with one environment).
 - Of an environment made elsewhere (conda's, a shared one), the packages the project itself asks for are looked for by name and

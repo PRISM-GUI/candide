@@ -77,7 +77,8 @@ def test_the_debug_panel_shows_at_the_first_stop_only(window):
 
 def test_enter_makes_the_python_environment(window, monkeypatch):
     made = []
-    monkeypatch.setattr("candide.ui.python_window.uv_program", lambda: "uv")
+    for module in ("candide.ui.python_window", "candide.plugins.python_envs"):  # a machine may have none
+        monkeypatch.setattr(f"{module}.uv_program", lambda: "uv")
     monkeypatch.setattr(window._python, "_create", lambda: made.append(window._python._asked()["version"]))
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, window._python.show)
@@ -85,10 +86,7 @@ def test_enter_makes_the_python_environment(window, monkeypatch):
         _on_logic_thread(window, app, window.py_version.focus)
         app.type_text("3.13")
         app.press_keys(["Enter"])
-        try:
-            app.wait_until(lambda: made == ["3.13"], 15)
-        except TimeoutError:
-            raise AssertionError((made, window.py_version.value, window.py_ready.value, window.py_commands.value)) from None
+        app.wait_until(lambda: made == ["3.13"], 10)
 
 
 @pytest.fixture
