@@ -54,9 +54,21 @@ _IS_CONFIGURED = re.compile(r"(?:^|/)[\w.-]*(?:config[\w.-]*|\.(?:mak|mk|inc))$"
 _PLAIN = {"LC_ALL": "C"}  # what is read is in English
 
 
+def there_in(root: pathlib.Path, names: Iterable[str]) -> list[str]:
+    """Those of `names` that are files, once each and as the disk names them: Windows and macOS find "Makefile" as "makefile" too."""
+    return list(dict.fromkeys(_as_the_disk_says(root, name) for name in names if (root / name).is_file()))
+
+
+def _as_the_disk_says(root: pathlib.Path, name: str) -> str:
+    folder, _, own = name.rpartition("/")
+    listed = os.listdir(root / folder)
+    real = own if own in listed else next((one for one in listed if one.lower() == own.lower()), own)
+    return f"{folder}/{real}" if folder else real
+
+
 def makefile_of(root: pathlib.Path) -> str:
     """Not the one of gnulib, which only says that `configure` was not run, when it is the only one."""
-    there = [name for name in FILES if (root / name).is_file()]
+    there = there_in(root, FILES)
     return "" if there == [FILES[0]] and (root / _CONFIGURED_BY[0]).is_file() else next(iter(there), "")
 
 
@@ -176,8 +188,8 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
 
     def _makefiles(self) -> dict[str, str]:
         """Those there are, with what tells whether they changed."""
-        there = {name for name in (*self._database.files, *FILES, *_CONFIGURED_BY) if _is_a_makefile(name)}
-        return {name: _digest(self._root / name) for name in there if (self._root / name).is_file()}
+        names = [name for name in (*self._database.files, *FILES, *_CONFIGURED_BY) if _is_a_makefile(name)]
+        return {name: _digest(self._root / name) for name in there_in(self._root, names)}
 
     def reconfigure(self) -> RunResult:
         """Ask make again what it would run, after its Makefile changed. It builds nothing, but runs what the Makefile runs to be read."""

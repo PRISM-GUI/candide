@@ -12,6 +12,7 @@ from tests_helpers_toolchain import facts, results, until, write
 
 from candide.core.build_system import build_system
 from candide.core.core import open_workspace
+from candide.plugins import make
 from candide.plugins.build_model import GOAL
 from candide.plugins.make import is_make_project
 from candide.plugins.toolchain import ToolError
@@ -313,3 +314,10 @@ def test_the_files_that_are_gone_are_no_longer_said_compiled(opened, tmp_path):
 
     (folder,) = core.workspace.build_systems[0].folders()
     assert folder.compile_commands is None
+
+
+def test_a_makefile_is_one_file_where_the_case_of_names_does_not_count(tmp_path, monkeypatch):
+    """As on Windows and macOS, where "makefile" finds "Makefile"."""
+    (tmp_path / "Makefile").write_text("all:\n")
+    monkeypatch.setattr(pathlib.Path, "is_file", lambda path: path.name.lower() in map(str.lower, os.listdir(path.parent)))
+    assert make.there_in(tmp_path, make.FILES) == ["Makefile"] and make.makefile_of(tmp_path) == "Makefile"
