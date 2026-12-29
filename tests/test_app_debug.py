@@ -349,7 +349,7 @@ def test_the_bar_names_the_keys_and_follows_them(project):
     window = _opened(project)
     try:
         window.debugging.value = window.debug_paused.value = window.debug_bar.value = True
-        assert {"Continue (F9)", "Step Over (F8)", "Step Into (F7)", "Step Out (Shift+F8)", "Restart", "Stop (Ctrl+F2)"} <= set(prism._tooltips(window))
+        assert {"Continue (F9)", "Step Over (F8)", "Step Into (F7)", "Step Out (Shift+F8)", "Restart", f"Stop ({prism.shortcut_text('Ctrl+F2')})"} <= set(prism._tooltips(window))
         window._debug.set_keys({**window._keys, "debug.step_over": "F10"})
         assert "Step Over (F10)" in prism._tooltips(window)
     finally:
@@ -425,7 +425,7 @@ def test_a_missing_python_debugger_is_offered_for_install_then_the_file_is_debug
 
 
 def test_a_missing_system_debugger_says_how_to_get_it(tmp_path, monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr(debug_adapters, "resolve", lambda _debugger: None)
     core = open_workspace(tmp_path)
     window = build_window(core)
     try:

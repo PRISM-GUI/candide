@@ -2,6 +2,7 @@
 
 import http.server
 import socket
+import socketserver
 import threading
 import time
 import webbrowser
@@ -30,8 +31,9 @@ def window(tmp_path):
 
 @pytest.fixture
 def served():
-    """A program that answers on a port of its own, as a run of one would: its port."""
-    server = http.server.HTTPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
+    """A program that answers on a port of its own, as a run of one would: its port. No HTTPServer, which asks the
+    network for this computer's name: up to 30 s on a Mac."""
+    server = socketserver.TCPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

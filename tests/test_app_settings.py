@@ -95,7 +95,7 @@ def test_a_wrong_key_in_the_file_does_not_stop_candide(make):
         window._menu_chosen("Settings…")
         app.wait_until(lambda: window.st_popup.open, 5)
         assert "window.save: Banana is not a key" in window.st_note.value
-        assert window.st_keys_source.cell_text(_row(window, "window.save"), 1) == "Ctrl+S"
+        assert window.st_keys_source.cell_text(_row(window, "window.save"), 1) == prism.shortcut_text("Ctrl+S")
 
 
 def test_a_key_typed_in_the_table_is_saved_and_takes_the_key_from_the_other(make):
@@ -105,7 +105,7 @@ def test_a_key_typed_in_the_table_is_saved_and_takes_the_key_from_the_other(make
         app.wait_until(lambda: window.st_popup.open, 5)
         assert _type_key(window, "window.go_to_declaration", "ctrl+b")
         assert _saved()["keys"] == {"window.go_to_declaration": "Ctrl+B"}
-        assert window.st_note.value == "Ctrl+B was the key of “Build”, which has none now"
+        assert window.st_note.value == f"{prism.shortcut_text('Ctrl+B')} was the key of “Build”, which has none now"
         rows = window.st_keys_source
         assert rows.cell_text(_row(window, "meson.build"), 1) == ""
         assert rows.cell_text(_row(window, "window.go_to_declaration"), 2) == "you"
@@ -132,7 +132,7 @@ def test_the_choices_are_saved_and_the_theme_changes_at_once(make):
         app.wait_until(lambda: prism.theme() == "light", 5)
         window.st_keymap.value = "JetBrains"
         app.wait_until(lambda: _saved().get("keymap") == "jetbrains", 5)
-        app.wait_until(lambda: window.st_keys_source.cell_text(_row(window, "meson.build"), 1) == "Ctrl+F9", 5)
+        app.wait_until(lambda: window.st_keys_source.cell_text(_row(window, "meson.build"), 1) == prism.shortcut_text("Ctrl+F9"), 5)
     assert _saved() == {"theme": "light", "keymap": "jetbrains"}
 
 

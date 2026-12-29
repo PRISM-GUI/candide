@@ -96,12 +96,14 @@ def test_a_line_chosen_on_one_side_lights_the_other(window):
         document, first = _show(app, window, 3)
         file = str(window.core.workspace.root / "a.cpp")
         rows = first.listing.rows_of((file, 4))
+        assert rows
         document.set_caret(2, 0)
         document.set_caret(3, 4)
         app.wait_until(lambda: list(first.document.lit_lines) == rows, 5)
         window._post(lambda: setattr(window.current_file, "value", ASSEMBLY_KEY))
-        first.document.set_caret(first.listing.rows_of((file, 6))[-1], 0)
-        app.wait_until(lambda: list(document.lit_lines) == [5], 5)
+        row, line = [(row, place[1]) for row, place in enumerate(first.listing.places) if place and place != (file, 4)][-1]
+        first.document.set_caret(row, 0)
+        app.wait_until(lambda: list(document.lit_lines) == [line - 1], 5)
         assert document.caret == (3, 4)
 
 

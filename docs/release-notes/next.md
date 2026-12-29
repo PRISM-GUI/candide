@@ -41,3 +41,7 @@ Not released yet.
   installed by that yarn, which Candide brings for itself from npm's `@yarnpkg/cli-dist`, one place of its own for each version, instead of
   yarn 1, which refused such a project. Its scripts run with that yarn too, and before it is installed they say it is not installed rather
   than start another yarn. A project that names a `yarnPath` keeps the yarn that hands over to it, as before, also in a folder below.
+- **On Windows, no black console window opens any more.** Candide installed by its installer opened one for an instant each time it started
+  git, a compiler or a language server, above its own window and taking its keys.
+- **On a Mac**, Expand and Shrink Selection are Cmd+Option+Shift+Right and Left: Option+Shift+Left selects by word there. Profiling a program
+  that ends its own processes no longer waits for ever, and Candide.app asks for the Mac's own processor rather than Rosetta.

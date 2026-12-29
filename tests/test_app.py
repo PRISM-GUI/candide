@@ -32,6 +32,7 @@ from candide.core.panels import panel_names
 from candide.core.trust import Trust
 from candide.core.syntax_download import INDEX_URL
 from candide.ui.files import FileTree
+from candide.ui.menus import default_keys
 
 
 def test_the_tree_lists_folders_then_files(tmp_path):
@@ -2380,10 +2381,10 @@ def test_back_and_forward_retrace_the_jumps(tmp_path, monkeypatch):
             app.wait_until(lambda: window._documents["a.py"].caret == (1, 1), 5)
             app.press_keys(["F12"])
             app.wait_until(lambda: window.current_path == "b.py", 5)
-            app.press_keys(["Alt+Left"])
+            app.press_keys([default_keys()["window.back"]])
             app.wait_until(lambda: window.current_path == "a.py", 5)
             app.wait_until(lambda: window._documents["a.py"].caret == (1, 1), 5)
-            app.press_keys(["Alt+Right"])
+            app.press_keys([default_keys()["window.forward"]])
             app.wait_until(lambda: window.current_path == "b.py", 5)
     finally:
         window.close()

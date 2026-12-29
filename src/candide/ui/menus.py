@@ -33,6 +33,7 @@ class Group(NamedTuple):
 SEPARATOR = "-"
 SHOW_MEMORY, STOP_ON_CHANGE, DO_NOT_STOP = "Show Memory", "Stop When It Changes", "Do Not Stop When It Changes"  # of a value of the paused program
 _ACROSS = "Ctrl+Alt+" if sys.platform == "darwin" else "Alt+"  # Option+Left moves by word in a Mac's text
+_GROWS = "Ctrl+Shift+Alt+" if sys.platform == "darwin" else "Shift+Alt+"  # as Option+Shift+Left selects by word there
 GREYED = frozenset({"file", "code", "bookmarks", "runs", "tests", "debugging", "debugged"})
 
 FILE_MENU = (
@@ -102,8 +103,8 @@ EDIT_MENU = (
     Group(
         "Selection",
         (
-            Item("Expand Selection", "edit.expand_selection", "Shift+Alt+Right", needs="file"),
-            Item("Shrink Selection", "edit.shrink_selection", "Shift+Alt+Left", needs="file"),
+            Item("Expand Selection", "edit.expand_selection", f"{_GROWS}Right", needs="file"),
+            Item("Shrink Selection", "edit.shrink_selection", f"{_GROWS}Left", needs="file"),
             Item("Select to Matching Bracket", "edit.select_to_matching_bracket", needs="file"),
             Item("Select Next Match", "edit.select_next_match", "Ctrl+D", needs="file"),
             Item("Select All Matches", "edit.select_all_matches", "Ctrl+Shift+L", needs="file"),

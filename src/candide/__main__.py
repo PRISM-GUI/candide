@@ -20,7 +20,7 @@ from candide.core.core import open_workspace
 from candide.core.first_start import is_first
 from candide.core.recent import RecentFolders
 from candide.core.registry import Claim, Taken, claim, open_elsewhere
-from candide.core.launch import become
+from candide.core.launch import become, hide_consoles
 from candide.core.setup import complete_path
 from candide.manager.kept import claim_kept
 from candide.ui import window_place
@@ -36,6 +36,7 @@ _STOPPING_SECONDS = 15.0  # a project that closes its agents and tools
 
 
 def main(argv=None):
+    hide_consoles()
     complete_path()
     sys.setswitchinterval(_TURN_SECONDS)
     warnings.filterwarnings("ignore", category=SyntaxWarning)  # of the code that is open: Candide reads it often, on several threads

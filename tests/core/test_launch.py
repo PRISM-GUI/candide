@@ -1,4 +1,6 @@
+import ctypes
 import os
+import pathlib
 import subprocess
 import sys
 
@@ -28,3 +30,38 @@ def test_windows_starts_another_process_and_the_others_become_it(monkeypatch, sy
     monkeypatch.setattr(launch.subprocess, "Popen", lambda argv: done.append(("Popen", argv)))
     launch.become("a b")
     assert done == [("Popen" if system == "nt" else "execv", launch.candide_command("a b"))]
+
+
+_STARTS_ONE = """
+import pathlib, subprocess, sys
+sys.path[:0] = {path!r}
+from candide.core.launch import hide_consoles
+if {hides}:
+    hide_consoles()
+asks = "import ctypes, sys; print(ctypes.windll.kernel32.GetConsoleWindow() != 0)"
+if {helper}:
+    asks = f"import subprocess; subprocess.run([{python!r}, '-c', {{asks!r}}])"
+done = subprocess.run([sys.executable if {helper} else {python!r}, "-c", asks], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+pathlib.Path({said!r}).write_text(done.stdout.strip())
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' consoles")
+@pytest.mark.parametrize("helper", [False, True], ids=["itself", "by a helper in Python"])
+@pytest.mark.parametrize("hides", [False, True], ids=["as Windows does", "as Candide does"])
+def test_a_program_started_without_a_console_opens_no_window(tmp_path, hides, helper):
+    """As the installed Candide, which pythonw.exe runs."""
+    base = pathlib.Path(sys.base_prefix)
+    said, script = tmp_path / "said.txt", tmp_path / "starts.py"
+    values = {"path": sys.path, "hides": hides, "helper": helper, "python": str(base / "python.exe"), "said": str(said)}
+    script.write_text(_STARTS_ONE.format(**values))
+    subprocess.run([base / "pythonw.exe", script], timeout=60, check=True, creationflags=subprocess.DETACHED_PROCESS)
+    assert said.read_text() == str(not hides)
+
+
+def test_elsewhere_and_from_a_terminal_programs_start_as_before():
+    if os.name == "nt" and not ctypes.windll.kernel32.GetConsoleWindow():
+        pytest.skip("these tests have no console")
+    before = subprocess.Popen.__init__, sys.executable
+    launch.hide_consoles()
+    assert (subprocess.Popen.__init__, sys.executable) == before

@@ -272,7 +272,7 @@ def _on_stop(number, _frame):
         os.kill(os.getpid(), number)
 
 
-_heard = None  # a pipe where Python writes each signal as it comes: its two ends, and which file it is
+_heard = None  # a pipe where Python writes each signal as it comes: its two ends, and which file each is (on a Mac, not the same)
 _to_stop = False
 _HIGH = 200  # a Mac allows 256 files
 
@@ -295,7 +295,7 @@ def _hear_stop():
     for end in (read, write):
         os.set_blocking(end, False)
     signal.set_wakeup_fd(write, warn_on_full_buffer=False)
-    _heard = read, write, os.fstat(read).st_ino
+    _heard = read, write, _files_at(read, write)
 
 
 def _out_of_the_way(end):
@@ -310,10 +310,14 @@ def _out_of_the_way(end):
     return end
 
 
+def _files_at(*ends):
+    return [os.fstat(end).st_ino for end in ends]
+
+
 def _is_pipe(heard):
     """Whether the program has not closed it: its number may be another file's by now."""
     try:
-        return all(os.fstat(end).st_ino == heard[2] for end in heard[:2])
+        return _files_at(*heard[:2]) == heard[2]
     except OSError:
         return False
 

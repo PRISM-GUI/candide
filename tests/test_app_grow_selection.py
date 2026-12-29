@@ -8,6 +8,7 @@ import pytest
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.location import Position, Range
+from candide.ui.menus import default_keys
 from test_app_agents import _on_logic_thread
 
 pytestmark = pytest.mark.timeout(60)
@@ -73,10 +74,10 @@ def test_the_keys_grow_the_selection_and_go_back_the_same_way(opened):
         _caret(window, app, "a.txt", (0, 9))  # in `two`, after a letter of two bytes
         steps = ["two", "two words", '"two words"', '"two words", 1', '("two words", 1)', 'é = f("two words", 1)']
         for step in steps:
-            app.press_keys(["Shift+Alt+Right"])
+            app.press_keys([default_keys()["edit.expand_selection"]])
             app.wait_until(lambda: _selected(window) == step, 20)
         for step in [*reversed(steps[:-1]), ""]:
-            app.press_keys(["Shift+Alt+Left"])
+            app.press_keys([default_keys()["edit.shrink_selection"]])
             app.wait_until(lambda: _selected(window) == step, 20)
         assert window._documents["a.txt"].caret == (0, 9)
 
