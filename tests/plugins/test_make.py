@@ -143,6 +143,7 @@ def test_a_build_and_its_warnings(opened, tmp_path):
     assert not any("Entering directory" in line for line in printed) and any("CC main.c" in line for line in printed)
     assert core.commands.run("make.build_target", target="app").exit_code == 0
     (tmp_path / "lib" / "ring.c").write_text("int ring(int x) { return y; }\n")
+    os.utime(tmp_path / "lib" / "ring.c", (time.time() + 2,) * 2)  # some makes compare whole seconds
     result = core.commands.run("make.build_target", target="lib/libring.a")
     assert result.errors == 1 and "-C lib libring.a" in result.command
     assert core.commands.run("make.wipe_rebuild").errors == 1 and not (tmp_path / f"app{PROGRAM}").exists()

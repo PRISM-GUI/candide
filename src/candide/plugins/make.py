@@ -214,9 +214,7 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
         if make_goals.is_of_automake(read(self.file)):
             database = database.for_people(read("Makefile.am"))
         plan = self._plan_of(database)
-        self._database = database  # with its programs: a model read before says nothing yet, not half of it
-        self._read_as = {**self._makefiles(), **before}
-        self._add(plan)
+        self._add(plan, database, before)
         return not plan.is_cut
 
     def _plan(self) -> bool:
@@ -244,12 +242,16 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
             _LOGGER.info("make does not say what it would run: code %s", code)
         return planned(lines, str(self._root))
 
-    def _add(self, plan: Planned) -> None:
+    def _add(self, plan: Planned, database: Database | None = None, read: dict[str, str] | None = None) -> None:
+        """`database`, when make was asked anew, with the makefiles as they were then."""
         self._made |= {made.path: made for made in plan.made}
         self._entries |= {(entry["directory"], entry["file"], entry["output"]): entry for entry in plan.entries}
         self._entries = {key: entry for key, entry in self._entries.items() if os.path.isfile(os.path.join(key[0], key[1]))}
         self._arrange()
         self._made = {path: made for path, made in self._made.items() if self._sources[path] or os.path.isfile(path)}
+        if database is not None:  # after its programs: a model read before says nothing yet, not half of it
+            self._database = database
+            self._read_as = {**self._makefiles(), **(read or {})}
         self._kept.mkdir(parents=True, exist_ok=True)
         if self._entries:
             (self._kept / _COMMANDS).write_text(json.dumps(list(self._entries.values()), indent=1), encoding="utf-8")
@@ -300,7 +302,7 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
 
     def _place_of(self, goal: Goal) -> tuple[str, int]:
         """The line of the target, above its first command."""
-        file = goal.file or self.file
+        file = next(iter(there_in(self._root, [goal.file or self.file])), goal.file or self.file)  # make says `makefile` where the disk takes it for `Makefile`
         text = self._core.runner.read_text(self._root / file) or ""
         rule = re.compile(rf"^{re.escape(goal.name)}(?:\s[^:=]*)?\s*::?(?!=)")
         found = next((number for number, line in enumerate(text.splitlines()) if rule.match(line)), max(0, goal.line - 1))

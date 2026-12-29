@@ -470,6 +470,8 @@ def _python_named(version: str) -> str:
     """One of this computer's Pythons. Windows gives none a name with its version: there its launcher, `py`, knows them."""
     if found := programs.find(f"python{version}") or _of_the_launcher(version):
         return found
+    if version == f"{sys.version_info.major}.{sys.version_info.minor}":
+        return sys.executable  # as when none is asked for
     raise ValueError(f"Python {version} is not on this computer; uv gets any: https://docs.astral.sh/uv")
 
 

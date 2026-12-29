@@ -6,6 +6,9 @@ import socket
 import sys
 import threading
 import time
+from concurrent.futures import Future
+from functools import partial
+from types import SimpleNamespace
 
 import psutil
 import pytest
@@ -1564,3 +1567,18 @@ def test_only_the_adapter_itself_may_call_back(tmp_path):
 def test_a_signal_is_said_with_what_it_means(rig, said, shown):
     session = rig().session
     assert session._exception_text({"text": said}, None) == shown
+
+
+@pytest.mark.parametrize("known, said", [
+    ({"$_siginfo.si_signo": "11"}, "SIGSEGV"), ({"(unsigned int)$_siginfo.ExceptionCode": "3221225477"}, "SIGSEGV"),
+    ({"(unsigned int)$_siginfo.ExceptionCode": "0xc0000409"}, "SIGABRT"), ({}, ""),
+])
+def test_the_signal_is_read_on_linux_and_on_windows(known, said):
+    def evaluate(expression, _frame, _how):
+        answer = Future()
+        answer.set_result(SimpleNamespace(value=known.get(expression, "void")))
+        return answer
+
+    session = SimpleNamespace(evaluate=evaluate)
+    session._number = partial(DebugSession._number, session)
+    assert DebugSession._signal_text(session, 1).split(",")[0] == said

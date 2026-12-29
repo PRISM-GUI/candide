@@ -50,6 +50,10 @@ _SIGNALS = {
     "SIGFPE": "a calculation without a result, as a division by zero",
     "SIGILL": "the processor does not know this instruction",
 }
+_OF_WINDOWS = {  # its exceptions, by what gdb and the documentation of Windows call their code
+    0xC0000005: "SIGSEGV", 0xC00000FD: "SIGSEGV", 0x80000002: "SIGBUS", 0xC0000409: "SIGABRT", 0xC000001D: "SIGILL",
+    **dict.fromkeys(range(0xC000008D, 0xC0000096), "SIGFPE"),
+}
 _MOVES = {"continue": "Continue", "next": "Step over", "stepIn": "Step into", "stepOut": "Step out"}
 _SETTLED = 1.5  # seconds after which the breakpoints of a program that starts are known to be in it or not
 _NOWHERE = "no breakpoint is in the program so far: is it built with debug information (the build type debug), and from these files?"
@@ -774,14 +778,20 @@ class DebugSession:
 
     def _signal_text(self, frame: int) -> str:
         """gdb does not say which signal it was, but knows."""
+        if number := self._number("$_siginfo.si_signo", frame):
+            return _with_meaning(signal.Signals(number).name) if number in {*signal.Signals} else ""
+        code = self._number("(unsigned int)$_siginfo.ExceptionCode", frame)
+        return _with_meaning(_OF_WINDOWS[code]) if code in _OF_WINDOWS else ""
+
+    def _number(self, expression: str, frame: int) -> int:
+        """0 when it cannot be read: the program of a board has no signal."""
         try:
-            name = signal.Signals(int(self.evaluate("$_siginfo.si_signo", frame, "hover").result(_TIMEOUT).value)).name
+            return int(self.evaluate(expression, frame, "hover").result(_TIMEOUT).value, 0)
         except AdapterEnded:
             raise
-        except Exception:  # the program of a board has none
-            _LOGGER.debug("the signal could not be read", exc_info=True)
-            return ""
-        return _with_meaning(name)
+        except Exception:
+            _LOGGER.debug("%s could not be read", expression, exc_info=True)
+            return 0
 
     def _threads(self, stopped: int | None, all_stopped: bool) -> tuple[ThreadInfo, ...]:
         """Every thread of the program; the stopped one alone when that is all the adapter says."""

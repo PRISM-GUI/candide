@@ -1,14 +1,11 @@
 import pathlib
-
 import subprocess
-
+import sys
 from types import SimpleNamespace
 
 import pytest
 
-from candide.core import python_env
-
-from candide.core import refused
+from candide.core import python_env, refused
 from candide.core.python_env import PythonProject, creation, installing_itself, is_making, python_named, read_project, sees_the_system, version_of
 from candide.core.python_packages import adding, updating
 
@@ -510,3 +507,8 @@ def test_the_launcher_of_windows_knows_the_pythons(monkeypatch):
     assert python_env._python_named("3.12") == "C:\\Python312\\python.exe" and asked[0][:2] == ["py", "-3.12"]
     with pytest.raises(ValueError, match="3.9 is not on this computer"):
         python_env._python_named("3.9")
+
+
+def test_the_python_that_runs_candide_needs_no_name_on_the_path(monkeypatch):
+    monkeypatch.setattr(python_env.programs, "find", lambda _name, **_how: None)
+    assert python_env._python_named("{0.major}.{0.minor}".format(sys.version_info)) == sys.executable
