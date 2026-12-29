@@ -13,6 +13,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   there has to say so. Not answered: gdb (5 tests of `test_debug_native.py`), clang beside a newer Visual Studio (`test_assembler.py`), a request
   stopped while its server waits (`test_http_send.py`, `test_suggestions.py`), a science file written again while it is read, the programs in
   `sh` of `test_node.py`, the environments of `test_meson_build.py`.
+- A C++ function made by a compiler for Visual C++ keeps the name it has in the program (`?half@@YAMM@Z`) in the assembly: `c++filt` does not know
+  these names, LLVM's `llvm-undname` does.
 
 ## Reviewing a change with an agent
 

@@ -71,7 +71,7 @@ class ClangTidyCheck:
     def _what_was_found(self, finished: Finished, among: set[str] | None, title: str, fixes: list[tidy_fixes.Fix]) -> RunResult:
         """`among`: the files that were read, whose old problems go; None for all of them."""
         root = self._core.workspace.root
-        unread = {line.partition(":")[0] for line in finished.lines if clang_tidy.not_read(line)}
+        unread = clang_tidy.files_not_read(finished.lines)
         said = diagnostics([line for line in finished.lines if not clang_tidy.not_read(line)], root, root)
         found = clang_tidy.once(replace(fact, source=CHECK_SOURCE) for fact in said if not is_library(root, fact.location.path) and not is_vendored(fact.location.path))
         found = _with_fixes(found, fixes, root)

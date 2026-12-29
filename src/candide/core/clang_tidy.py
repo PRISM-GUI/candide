@@ -66,6 +66,10 @@ def not_read(line: str) -> bool:
     return _NOT_READ.search(line) is not None  # not of a flag it does not know, which begins the line: it reads on
 
 
+def files_not_read(lines: Iterable[str]) -> set[str]:
+    return {re.split(r":\d+:", line, maxsplit=1)[0] for line in lines if not_read(line)}
+
+
 def once(facts: Iterable[Fact]) -> list[Fact]:
     """A template says the same of each type it is used with, naming the type."""
     return once_by(facts, lambda fact: (fact.location, _check(fact)))

@@ -56,6 +56,12 @@ def test_what_clang_cannot_read_is_told_apart():
     assert not clang_tidy.not_read("/a.cpp:1:1: error: x [bugprone-x,-warnings-as-errors]")
 
 
+def test_the_files_clang_cannot_read_are_told_apart_on_windows_too():
+    said = ("error: expected expression [clang-diagnostic-error]", "warning: unused [clang-diagnostic-unused-variable]")
+    lines = [f"{path}:{line}:1: {what}" for path in (r"C:\p\a.cpp", r"C:\p\b.cpp", "/p/a.cpp") for line in (1, 2) for what in said]
+    assert clang_tidy.files_not_read(lines) == {r"C:\p\a.cpp", r"C:\p\b.cpp", "/p/a.cpp"}
+
+
 EXPORTED = """\
 ---
 MainSourceFile:  '{folder}/src/a.cpp'
