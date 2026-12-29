@@ -404,7 +404,7 @@ def test_changes_the_system_lost_are_found_by_their_time(tmp_path, told):
     paths = told()
     old = time.time() - 60
     os.utime(tmp_path / "src/old.py", (old, old))
-    time.sleep(0.3)
+    time.sleep(2 if sys.platform == "darwin" else 0.3)  # a Mac tells later what was written
     paths.clear()
     told.workspace._told.put([(str(tmp_path.resolve() / "src"), "rescan")])
     _until(lambda: paths)

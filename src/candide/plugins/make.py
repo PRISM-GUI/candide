@@ -50,7 +50,7 @@ _NOTHING_DONE = re.compile(r"^\S*make\S*: (?:Nothing to be done for|.* is up to 
 _GROUPS_OUTPUT = 4 if os.name != "nt" else sys.maxsize  # the first version with --output-sync. On Windows a make that another one starts refuses it
 _MOST_OF_A_MAKEFILE = 20_000_000  # bytes
 # Files that `configure` writes and a Makefile written by hand reads, as FFmpeg's: make, or that Makefile, says when one is not there.
-_READ_NOT_FOUND = re.compile(r"^\S+:\d+: (\S+): No such file or directory$|: \*\*\* No rule to make target '([^']+)'|\b((?:[\w./-]*/)?config\.(?:mak|mk))\b")
+_READ_NOT_FOUND = re.compile(r"^\S+:\d+: (\S+): No such file or directory$|: \*\*\* No rule to make target [`']([^']+)'|\b((?:[\w./-]*/)?config\.(?:mak|mk))\b")
 _IS_CONFIGURED = re.compile(r"(?:^|/)[\w.-]*(?:config[\w.-]*|\.(?:mak|mk|inc))$")
 _PLAIN = {"LC_ALL": "C"}  # what is read is in English
 

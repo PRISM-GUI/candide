@@ -1123,7 +1123,7 @@ def test_a_program_is_joined_with_the_debugger_of_what_it_is(tmp_path):
     assert language_of_running(core, processes.Running(1, ["/usr/bin/python3"], 0.0)).name == "python"
     assert language_of_running(core, processes.Running(1, ["./sensor"], 0.0)).name == "cpp"
     joined = {(each.name, tuple(each.attach)) for language in core.languages.all() for each in language.debuggers if each.name in ("gdb", "lldb-dap", "rust-gdb")}
-    assert joined == {("gdb", ("pid",)), ("lldb-dap", ("pid",)), ("rust-gdb", ("pid",))}
+    assert joined == {("lldb-dap", ("pid",))} | (set() if sys.platform == "darwin" else {("gdb", ("pid",)), ("rust-gdb", ("pid",))})
 
 
 def test_a_crash_is_read_only_from_a_core_file_of_this_computer(tmp_path, as_agent):

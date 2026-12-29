@@ -21,6 +21,7 @@ _SECONDS = 60.0  # for one program
 _MOST_PROGRAMS = 50  # the largest files
 _SHOWN, _KEPT = 500, 100  # functions of a program: now, and in the history
 _LONGEST_NAME = 300
+_NAMED = re.compile(r"(\d+) (\d+) (\S) (.+)", re.ASCII)
 _FUNCTION = re.compile(r"(\d+) (\d+) [tTwWi] (.+)", re.ASCII)  # address, bytes, name
 _TOP = Range(Position(0, 0), Position(0, 0))
 
@@ -113,7 +114,23 @@ def nm_lines(runner, root: pathlib.Path, file: pathlib.Path, *, demangled: bool 
     except subprocess.TimeoutExpired:
         handle.cancel(0)
         raise RuntimeError(f"nm took more than {_SECONDS:g} s for {file.name}") from None
-    return lines
+    return with_sizes(lines)
+
+
+def with_sizes(lines: list[str]) -> list[str]:
+    """A Mac's programs do not say how large a function is: each goes on to the next name of its kind then, and the last has none."""
+    named = [match for match in map(_NAMED.fullmatch, lines) if match and not match[4].endswith("mh_execute_header")]
+    if any(int(match[2]) for match in named):
+        return lines
+    ends: dict[int, tuple[int, str]] = {}  # by address, the next one, and its kind
+    after = (0, "")
+    for address, kind in sorted({int(match[1]): match[3].lower() for match in named}.items(), reverse=True):
+        ends[address], after = after, (address, kind)
+    sized = []
+    for match in named:
+        end, kind = ends[int(match[1])]
+        sized.append(f"{match[1]} {end - int(match[1]) if kind == match[3].lower() else 0} {match[3]} {match[4]}")
+    return sized
 
 
 def _stamp(file: pathlib.Path) -> list[int]:

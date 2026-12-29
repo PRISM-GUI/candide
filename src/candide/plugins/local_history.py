@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import functools
+import itertools
 import logging
 import os
 import pathlib
@@ -172,7 +173,8 @@ class HistoryKeeper:
         by_git = self._as_in_git(touched) if self._head != head else set()
         at = time.time()
         with self._history.together():
-            new = [self._note(path, path in gone, head, GIT if path in by_git else self._writers.of(path), at) for path in touched]
+            going = itertools.takewhile(lambda _path: not self._closing.is_set(), touched)  # the next look finds the others
+            new = [self._note(path, path in gone, head, GIT if path in by_git else self._writers.of(path), at) for path in going]
         self._history.prune()
         return any(new)
 

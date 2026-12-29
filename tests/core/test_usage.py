@@ -20,6 +20,7 @@ def reading(pid, parent, name="x", cpu=0.0, reaped=0.0, memory=0, started=0.0, d
         (["python", "-u", "-m", "candide.lsp"], "candide.lsp"),
         (["/v/bin/python", "/v/bin/meson", "test"], "meson test"),
         (["python", "tools/plot.py"], "plot"),
+        (["/L/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python", "plot.py"], "plot"),
         (["python", "-c", "print(1)"], "python"),
         (["node", "/n/node_modules/claude-code-acp/dist/index.js"], "claude-code-acp"),
         (["-zsh"], "zsh"),

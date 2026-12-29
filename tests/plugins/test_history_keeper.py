@@ -218,3 +218,16 @@ def test_candide_closes_while_it_first_looks_at_many_files(tmp_path, monkeypatch
         assert len(core.local_history.read(lambda history: history.there()).result(20)) == 400  # it went on
     finally:
         core.close()
+
+
+def test_candide_closes_while_it_looks_at_many_files_that_changed(tmp_path, monkeypatch):
+    core = open_workspace(tmp_path)
+    core.commands.run("history.versions")  # after the first look
+    read = HistoryKeeper._read
+    monkeypatch.setattr(HistoryKeeper, "_read", lambda self, path: time.sleep(0.05) or read(self, path))  # 20 seconds in all
+    for number in range(400):
+        (tmp_path / f"f{number:03}.txt").write_text(f"{number}\n")
+    time.sleep(1.5)
+    started = time.monotonic()
+    core.close()
+    assert time.monotonic() - started < 4

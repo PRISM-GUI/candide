@@ -228,6 +228,11 @@ READS = "include config.mak\nall: ; @echo built $(WHAT)\n"
 SAYS = "-include config.mak\nifeq ($(WHAT),)\nall: ; @echo Please set WHAT in config.mak before running make.; exit 1\nelse\nall: ; @echo built $(WHAT)\nendif\n"
 
 
+def test_make_says_a_file_is_missing_between_quotes_of_two_kinds():
+    for quote in "`'":  # an old one's, as a Mac has
+        assert make._READ_NOT_FOUND.search(f"make: *** No rule to make target {quote}Makefile.inc', needed by `all'.  Stop.")[2] == "Makefile.inc"
+
+
 @needs_make
 @pytest.mark.parametrize("makefile", [READS, SAYS, "all: Makefile.inc\n\t@cat Makefile.inc\n"])
 def test_a_makefile_written_by_hand_that_reads_what_configure_writes(opened, tmp_path, makefile):

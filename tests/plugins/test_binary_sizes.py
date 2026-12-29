@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from candide.core.core import open_workspace
-from candide.plugins.binary_sizes import function_bytes, size_facts
+from candide.plugins.binary_sizes import function_bytes, size_facts, with_sizes
 from candide.plugins.build_model import BuildModel, Target
 
 
@@ -26,6 +26,13 @@ def test_what_nm_lists():
     assert function_bytes(lines) == {
         "main": 100, "std::vector<int, std::allocator<int> >::push_back(int const&)": 30, "A::A()": 20, "helper": 11,
     }
+
+
+def test_the_functions_of_a_mac_program_go_on_to_the_next():
+    lines = ["4294967296 0 T __mh_execute_header", "4294967396 0 T _main", "4294967360 0 t _grows", "4294967420 0 S _table", "nm: x: no symbols"]
+    assert function_bytes(with_sizes(lines)) == {"_grows": 36, "_main": 0}
+    told = ["0010 0005 T a", "0020 0000 T b"]
+    assert with_sizes(told) == told
 
 
 def test_only_the_largest_are_listed_and_all_are_counted():

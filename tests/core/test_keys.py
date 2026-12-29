@@ -1,3 +1,4 @@
+import sys
 import typing
 
 import prism
@@ -66,7 +67,8 @@ def test_a_preset_names_real_actions_and_gives_each_a_key_that_works(name):
     keys = preset(name)
     assert keys.keys() <= {item.id for item in menus.items()}
     assert usable(keys) == (keys, [])
-    assert keys.items().isdisjoint(menus.default_keys().items())
+    if sys.platform != "darwin":  # where some keys of Candide are others
+        assert keys.items().isdisjoint(menus.default_keys().items())
     merged = layered(menus.default_keys(), keys)
     assert len(set(merged.values())) == len(merged)
 

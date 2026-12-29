@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 KEPT_SAMPLES = 1200  # an hour, at one every 3 seconds
 KEPT_ENDED = 20
 WORTH_KEEPING = 10.0  # seconds: git and the like come and go all the time
-_INTERPRETERS = re.compile(r"(python[\d.]*w?|node|bash|sh|zsh|ruby|perl)$")
+_INTERPRETERS = re.compile(r"([Pp]ython[\d.]*w?|node|bash|sh|zsh|ruby|perl)$")
 _NAMELESS = {"index", "cli", "main", "__main__", "server"}  # the folder tells more
 _FOLDERS = {"dist", "bin", "lib", "build", "src", "out"}
 

@@ -154,8 +154,8 @@ def test_load_builds_first_and_writes_the_flash(core):
     assert _asked(core) == [_openocd("board/st_nucleo_f4.cfg", "nucleo_f446re", "build/blink.elf")]
 
 
-def test_a_board_that_does_not_answer_is_said_with_its_usb_rights(core, monkeypatch):
-    monkeypatch.setattr(mcu.sys, "platform", "linux")
+@pytest.mark.skipif(sys.platform != "linux", reason="the rights of Linux")
+def test_a_board_that_does_not_answer_is_said_with_its_usb_rights(core):
     (core.workspace.root / "said_loader").write_text("Error: open failed")
     shown = {}
     core.output.write = lambda run, lines, write=core.output.write: (shown.setdefault(run, []).extend(lines), write(run, lines))

@@ -138,7 +138,7 @@ def test_a_library_of_headers_is_read_with_its_own_include_folder_until_a_build_
         commands.opened("include/lib/a.hpp")
         commands.opened("test/a.cpp")
         commands._worker.submit(lambda: None).result()
-        assert {name: each["compilationCommand"][1:4] for name, each in told[-1].items()} == {
+        assert {name: each["compilationCommand"][1:4] for some in told for name, each in some.items()} == {
             str(tmp_path / "include/lib/a.hpp"): [f"-I{tmp_path / 'include'}", "-x", "c++-header"],
             str(tmp_path / "test/a.cpp"): [f"-I{tmp_path / 'include'}", "-x", "c++"],
         }

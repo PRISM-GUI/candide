@@ -3,6 +3,7 @@
 import pathlib
 import platform
 import shutil
+import sys
 import time
 
 import pytest
@@ -453,7 +454,7 @@ def test_programs_and_tests_are_debugged_once_built(opened, tmp_path, monkeypatc
     for command, arguments in (("debug.target", {"target": "demo"}), ("debug.file", {"path": "src/main.rs"})):
         assert core.commands.run(command, **arguments) is None
         name, launch, cwd = began.pop()
-        assert (name, launch["program"], cwd) == ("rust-gdb", program, folder) and pathlib.Path(program).is_file()
+        assert (name, launch["program"], cwd) == ("lldb-dap" if sys.platform == "darwin" else "rust-gdb", program, folder) and pathlib.Path(program).is_file()
     assert core.commands.run("debug.build_test", name=WRITTEN[1]) is None
     _name, launch, cwd = began.pop()
     assert pathlib.Path(launch["program"]).name.startswith("demo-") and launch["args"][:2] == ["--exact", "tests::adds"] and cwd == folder

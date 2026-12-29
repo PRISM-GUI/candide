@@ -77,8 +77,8 @@ def test_no_lines_without_b_coverage_and_a_word_without_gcov(core, monkeypatch):
     assert "coverage" not in str(core.commands.run("meson.test")) and core.facts.of("src/a.c", "coverage") == []
     core.commands.run("meson.configure", name="b_coverage", value="true")
     found = shutil.which
-    monkeypatch.setattr(gcov_coverage.shutil, "which", lambda name: None if "gcov" in name else found(name))
-    assert "no coverage: gcov is not installed" in str(core.commands.run("meson.test"))
+    monkeypatch.setattr(gcov_coverage.shutil, "which", lambda name: None if "gcov" in name or name == "xcrun" else found(name))
+    assert f"no coverage: {'xcrun' if sys.platform == 'darwin' else 'gcov'} is not installed" in str(core.commands.run("meson.test"))
 
 
 def test_the_gcov_of_each_compiler():

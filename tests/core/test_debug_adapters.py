@@ -27,6 +27,7 @@ def test_python_debugs_with_debugpy_installed_on_demand(languages):
     assert debugpy.launch["console"] == "internalConsole"
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="gdb debugs nothing on an Apple processor: Candide has Apple's debugger there")
 def test_cpp_tries_lldb_dap_then_gdb(languages):
     names = [debugger.name for debugger in languages.get("cpp").debuggers]
     gdb = languages.get("cpp").debuggers[1]
@@ -93,6 +94,7 @@ def test_the_pick_list_says_which_debuggers_are_missing_and_installable(language
     assert debug_adapters.choices(languages.get("python")) == [("debugpy (not installed: install)", "debugpy")]
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="gdb debugs nothing on an Apple processor: Candide has Apple's debugger there")
 def test_the_first_debugger_that_is_there_is_the_one_used(languages, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/gdb{PROGRAM}" if name == "gdb" else None)
 
@@ -103,6 +105,7 @@ def test_the_first_debugger_that_is_there_is_the_one_used(languages, monkeypatch
 
 def test_with_no_debugger_there_is_none_to_use(languages, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr(debug_adapters.apple_tools, "find", lambda name: None)
 
     assert debug_adapters.first_available(languages.get("cpp")) is None
 

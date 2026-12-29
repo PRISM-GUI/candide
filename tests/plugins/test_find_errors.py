@@ -152,8 +152,8 @@ def test_a_race_between_threads(opened):
     if not _sanitizes("threads") or not shutil.which("meson") or not shutil.which("ninja"):
         pytest.skip("needs meson, ninja and ThreadSanitizer")
     core = opened("meson.build", MESON)
-    assert core.commands.run("meson.find_errors", kind="threads").failed_tests == ("freed", "race")
-    [_freed, (path, line, said)] = _said(core, "build.failures")
+    assert core.commands.run("meson.find_errors", kind="threads").failed_tests in (("freed", "race"), ("race",))  # a Mac's does not look at freed memory
+    [*_freed, (path, line, said)] = _said(core, "build.failures")
     assert (path, line in (11, 13), said) == ("src/main.cpp", True, "race: two threads use the same memory at once, and one writes (data race)")
 
 

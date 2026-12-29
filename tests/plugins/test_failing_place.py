@@ -138,3 +138,22 @@ def test_each_spec_of_ginkgo_that_failed_is_told_with_its_reason(root):
     assert what_failed(output) == reason
     found = every_failure(TestResult("TestSuite", "FAIL", 7.5, output), root / "build", root)
     assert found == [(("tests/t.cpp", 6), reason, []), (("tests/t.cpp", 8), "Expected <int>: 1 to equal <int>: 2", [])]
+
+
+_OF_A_MAC = """==71==ERROR: AddressSanitizer: heap-use-after-free on address 0x6020 at pc 0x1 bp 0x2 sp 0x3
+READ of size 4 at 0x6020 thread T0
+    #0 0x1003 in first(int const*) t.cpp:7
+    #1 0x1004 in main main.cpp:3
+"""
+
+
+def test_a_file_named_without_its_folder_is_the_only_one_of_that_name(root):
+    """As a Mac's sanitizers name it."""
+    [(place, said, _notes)] = every_failure(TestResult("t", "FAIL", 0.1, _OF_A_MAC), root / "build", root)
+    assert place == ("tests/t.cpp", 6) and "used after it was freed" in said
+    (root / "node_modules/a").mkdir(parents=True)
+    (root / "node_modules/a/t.cpp").write_text("")
+    assert failing_place(_OF_A_MAC, root / "build", root) == ("tests/t.cpp", 6)
+    (root / "other").mkdir()
+    (root / "other/t.cpp").write_text("")
+    assert failing_place(_OF_A_MAC, root / "build", root) is None  # which of the two is not known

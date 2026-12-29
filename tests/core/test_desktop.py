@@ -25,10 +25,11 @@ def test_an_empty_text_and_a_system_without_a_way():
 
 @pytest.fixture
 def shows(monkeypatch):
-    """What `notify` runs instead of the desktop's own program. Windows shows a notification itself, by a notifier no test
+    """What `notify` runs instead of the desktop's own program. Windows and a Mac show a notification themselves, by a notifier no test
     can look into: here it has none, so that the same program is run on every system."""
 
     monkeypatch.setattr(desktop, "WinNotifier", lambda: None)
+    monkeypatch.setattr(desktop.mac_notifier, "made", lambda _state: None)  # its own app, checked by packaging/macos/check_notifier.py
 
     def use(argv):
         monkeypatch.setattr(desktop, "command", lambda *_texts: argv)

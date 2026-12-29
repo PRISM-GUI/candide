@@ -12,6 +12,7 @@ import pathlib
 import re
 import secrets
 import shutil
+import socketserver
 import sys
 import threading
 import time
@@ -221,6 +222,7 @@ class Serving(http.server.ThreadingHTTPServer):
     """The files of the project, for a browser of this computer and this user only."""
 
     daemon_threads = True
+    server_bind = socketserver.TCPServer.server_bind  # HTTPServer's asks the network for this computer's name: up to 30 s on a Mac
 
     def __init__(self, roots: Sequence[pathlib.Path], served: Served, wait: float = _WAIT) -> None:
         self.roots, self.served, self.wait, self.keys = list(roots), served, wait, Keys()

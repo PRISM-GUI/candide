@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import functools
 import itertools
+import os
 import pathlib
 import re
+from collections.abc import Iterator
 from urllib.request import url2pathname
 
 from candide.core.ansi import strip_ansi
@@ -64,7 +66,7 @@ def broken_memory(output: str, folder: pathlib.Path, root: pathlib.Path) -> list
     lines = [strip_ansi(line) for line in output.splitlines()]
     if _is_miri(output):
         return [(found.place, found.said, found.notes) for found in miri.errors_of(lines, functools.partial(own_place, folder=folder, root=root))]
-    place_of = functools.partial(own_place, folder=folder, root=root)
+    place_of = functools.cache(functools.partial(_own_place_or_named, folder=folder, root=root))
     if "Sanitizer" not in output and "runtime error: " not in output and "==" not in output:
         return []
     return placed(lines, place_of) + races_of(lines, place_of)
@@ -148,6 +150,22 @@ def _of_traceback(lines: list[str]) -> list[str]:
 def _in_project(match: re.Match, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
     file = url2pathname(match["file"]) if match.groupdict().get("url") else match["file"]
     return own_place(file, int(match["line"]), folder, root)
+
+
+def _own_place_or_named(file: str, line: int, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
+    """A Mac's sanitizers give the name of a file without its folder: it is the project's only one of that name then."""
+    if (place := own_place(file, line, folder, root)) or "/" in file or "\\" in file:
+        return place
+    there = [path for path in _named(file, root) if own_place(str(path), line, folder, root)]
+    return own_place(str(there[0]), line, folder, root) if len(there) == 1 else None
+
+
+def _named(name: str, root: pathlib.Path) -> Iterator[pathlib.Path]:
+    for place, folders, files in os.walk(root):
+        relative = pathlib.Path(place).relative_to(root)
+        folders[:] = [each for each in folders if names_a_project_file((relative / each).as_posix()) and not is_library(root, str(relative / each))]
+        if name in files:
+            yield pathlib.Path(place, name)
 
 
 def own_place(file: str, line: int, folder: pathlib.Path, root: pathlib.Path) -> tuple[str, int] | None:
