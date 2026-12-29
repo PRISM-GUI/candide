@@ -184,7 +184,7 @@ def test_without_uv_another_python_of_this_computer_makes_it(tmp_path, monkeypat
     found = _project(tmp_path, PACKAGE)
     assert creation(tmp_path, found, uv=None, version="3.12")[0] == ["/bin/python3.12", "-I", "-m", "venv", ".venv"]
     with pytest.raises(ValueError, match="not on this computer"):
-        creation(tmp_path, found, uv=None, version="3.13")
+        creation(tmp_path, found, uv=None, version="3.8")
 
 
 def test_uv_keeps_the_environment_of_a_project_it_locked(tmp_path):
@@ -206,7 +206,7 @@ def test_requirements_files(tmp_path):
 def test_what_cannot_be_asked(tmp_path, monkeypatch):
     monkeypatch.setattr("candide.core.python_env.programs.find", lambda name: None)
     found = _project(tmp_path, PACKAGE)
-    for asked in ({"with_": ("--index-url",)}, {"with_": ("nope",)}, {"version": "--clear"}, {"version": "3.13", "uv": None}, {"itself": False, "uv": None}):
+    for asked in ({"with_": ("--index-url",)}, {"with_": ("nope",)}, {"version": "--clear"}, {"version": "3.8", "uv": None}, {"itself": False, "uv": None}):
         with pytest.raises(ValueError):
             creation(tmp_path, found, **{"uv": "uv", **asked})
 

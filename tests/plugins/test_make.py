@@ -126,7 +126,7 @@ def test_its_programs_its_targets_and_how_each_file_is_compiled(opened, tmp_path
     assert [(test.name, test.path, test.typed) for test in model.tests] == [("test", "Makefile", "make test")]
     until(lambda: core.workspace.active_build and core.workspace.active_build.compile_commands)
     commands = _commands(core)
-    assert commands["main.c"]["arguments"][:3] == ["gcc", "-Wall", "-Iinclude"] and commands["ring.c"]["directory"] == str(tmp_path / "lib")
+    assert commands["main.c"]["arguments"][:3] == ["gcc", "-Wall", "-Iinclude"] and pathlib.Path(commands["ring.c"]["directory"]) == tmp_path / "lib"
     assert not (tmp_path / "main.o").exists()  # to look builds nothing
 
 
