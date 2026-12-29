@@ -53,7 +53,7 @@ def test_a_program_started_without_a_console_opens_no_window(tmp_path, hides, he
     """As the installed Candide, which pythonw.exe runs."""
     base = pathlib.Path(sys.base_prefix)
     said, script = tmp_path / "said.txt", tmp_path / "starts.py"
-    values = {"path": sys.path, "hides": hides, "helper": helper, "python": str(base / "python.exe"), "said": str(said)}
+    values = {"path": sys.path, "hides": hides, "helper": helper, "python": (base / "python.exe").as_posix(), "said": str(said)}
     script.write_text(_STARTS_ONE.format(**values))
     subprocess.run([base / "pythonw.exe", script], timeout=60, check=True, creationflags=subprocess.DETACHED_PROCESS)
     assert said.read_text() == str(not hides)
