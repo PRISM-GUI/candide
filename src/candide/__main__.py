@@ -3,7 +3,6 @@ window asks for the folder."""
 
 import argparse
 import logging
-import os
 import pathlib
 import sys
 import threading
@@ -21,7 +20,7 @@ from candide.core.core import open_workspace
 from candide.core.first_start import is_first
 from candide.core.recent import RecentFolders
 from candide.core.registry import Claim, Taken, claim
-from candide.core.launch import candide_command
+from candide.core.launch import become
 from candide.core.setup import complete_path
 from candide.manager.kept import claim_kept
 from candide.ui import window_place
@@ -81,7 +80,7 @@ def main(argv=None):
     finally:
         held.release()
     if reopen:
-        _replace_process(target)
+        become(target)
 
 
 def _claim_or_show(workspace: pathlib.Path, initial: pathlib.Path | None) -> tuple[Claim | None, str]:
@@ -152,9 +151,9 @@ def _start(said: str = "") -> None:
         prism.on_file_drop(None)
         start.close()
     if start.chosen is not None:
-        _replace_process(start.chosen)
+        become(start.chosen)
     elif start.wants_manager:
-        _replace_process("--manager")
+        become("--manager")
 
 
 def _manage() -> None:
@@ -192,11 +191,6 @@ def _aside[T](call: Callable[[], T]) -> Future[T]:
 
     threading.Thread(target=run, name="candide-aside", daemon=True).start()
     return done
-
-
-def _replace_process(target: pathlib.Path | str) -> None:
-    command = candide_command(target)
-    os.execv(command[0], command)
 
 
 def _remember(workspace: pathlib.Path) -> None:

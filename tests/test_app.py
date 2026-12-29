@@ -129,8 +129,9 @@ def test_save_writes_the_file(tmp_path):
 
 
 def _run_main(monkeypatch, argv, on_run=None):
-    """Runs `candide argv` with prism.run and os.execv faked: (the models run, the execs made)."""
+    """Runs `candide argv` with prism.run and what follows faked: (the models run, what took its place)."""
     from candide import __main__
+    from candide.core.launch import candide_command
 
     runs, execs = [], []
 
@@ -140,7 +141,7 @@ def _run_main(monkeypatch, argv, on_run=None):
             on_run(model)
 
     monkeypatch.setattr(__main__.prism, "run", fake_run)
-    monkeypatch.setattr(__main__.os, "execv", lambda path, args: execs.append(args))
+    monkeypatch.setattr(__main__, "become", lambda target: execs.append(candide_command(target)))
     __main__.main(argv)
     for model in runs:
         if hasattr(model, "close"):

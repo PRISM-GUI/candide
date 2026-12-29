@@ -282,9 +282,9 @@ def test_the_start_window_becomes_the_manager(monkeypatch):
 
     ran = []
     monkeypatch.setattr(prism, "run", lambda window, **_: setattr(window, "wants_manager", True))
-    monkeypatch.setattr(os, "execv", lambda program, command: ran.append(command))
+    monkeypatch.setattr(__main__, "become", ran.append)
     __main__.main([])
-    assert ran[0][-1] == "--manager"
+    assert ran == ["--manager"]
 
 
 def test_a_folder_whose_project_is_starting_is_opened_once_it_has(folder):
