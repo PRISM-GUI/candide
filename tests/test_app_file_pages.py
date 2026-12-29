@@ -87,11 +87,14 @@ def test_a_plot_that_cannot_be_drawn_says_why(window, monkeypatch):
 
 
 def test_a_database_shows_its_tables_one_at_a_time(window, tmp_path):
+    told = []
+    window.core.workspace.observe(told.append)
     with sqlite3.connect(tmp_path / "a.db") as made:
         made.execute("create table fast (speed integer)")
         made.execute("create table slow (speed integer, note text)")
         made.execute("insert into slow values (3, 'calm')")
     made.close()
+    window.app.wait_until(lambda: any("a.db" in paths for paths in told), 20)  # else it is read again when it is told
     window._post(lambda: window._file_pages.open("a.db"))
     window.app.wait_until(lambda: "page:a.db" in window._file_pages._pages, 20)
     page = window._file_pages._pages["page:a.db"]

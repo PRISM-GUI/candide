@@ -726,7 +726,6 @@ def test_an_option_that_zephyr_went_on_without_stays_a_warning_until_it_is_mende
     core.commands.run("cmake.build")  # nothing is read again
     assert shown() == [("prj.conf", 1, said)]
     options.write_text("CONFIG_GPIO=y\n")
-    os.utime(options, (time.time() + 5,) * 2)
     core.commands.run("cmake.build")
     assert shown() == []
     core.close()

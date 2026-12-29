@@ -99,9 +99,12 @@ class ProjectHost:
             window.close(leave=True)
 
     def _take(self) -> None:
-        """The window's logic thread: it shows what was asked for."""
+        """The window's logic thread: it shows what was asked for. One that is ending leaves it to the next."""
         with self._changed:
-            window, asked, self._asked = self._window, self._asked, []
+            window = self._window
+            if window is None or window.is_ending:
+                return
+            asked, self._asked = self._asked, []
         for file in asked:
-            if file is not None and window is not None:
-                window.open_file(str(file))
+            if file is not None:
+                window._open(str(file))

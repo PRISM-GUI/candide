@@ -27,6 +27,7 @@ _NODE = re.compile(r'node: \{ title: "([^"]*)" label: "(.*)"(?: shape : ellipse)
 _EDGE = re.compile(r'edge: \{ sourcename: "([^"]*)" targetname: "([^"]*)"')
 _SIZE = re.compile(r"(\d+) bytes \(([\w,]+)\)")
 _LINE = re.compile(r"(.*?):(\d+):(?:\d+:)?(.+)\t(\d+)\t([\w,]+)")
+_GUARD = frozenset({"__stack_chk_fail", "__stack_chk_fail_local"})  # the compiler's own, in most functions on Ubuntu: it ends the program
 _UNBOUNDED = "dynamic"  # an array whose length is known when it runs; "dynamic,bounded" is not
 _MOST_CHAINS = 20
 _LONGEST_TYPES = 60
@@ -69,7 +70,8 @@ def read_calls(text: str, number: int, folder: str) -> dict[str, Frame]:
 
     for line in text.splitlines():
         if match := _EDGE.match(line):
-            found.calls.setdefault(key(match[1]), set()).add(key(match[2]))
+            if match[2] not in _GUARD:
+                found.calls.setdefault(key(match[1]), set()).add(key(match[2]))
         elif match := _FILE.match(line):
             own = f"{match[1]}:"
         elif (match := _NODE.match(line)) and (size := _SIZE.search(match[2])):

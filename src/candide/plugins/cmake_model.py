@@ -78,10 +78,10 @@ def read_model(folder: pathlib.Path, root: pathlib.Path, read_text: ReadText, co
 
 
 def python_given(cache: str | None, python: pathlib.Path) -> list[str]:
-    """What has CMake use `python` in a folder where it found another. The finder of old projects looks for python3.15 before python,
-    so it would find the system's newest again: it is told the path."""
-    by_the_old_way = any(name == "PYTHON_EXECUTABLE" for name, _value in _PYTHON.findall(cache or ""))
-    return [*FORGET_PYTHON, *([f"-DPYTHON_EXECUTABLE={python}"] if by_the_old_way else [])]
+    """What has CMake use `python` in a folder where it found another. Each finder that looked for one is told the path: that of old
+    projects takes python3.15 before python, and the others what `Python3_ROOT_DIR` says before the active environment."""
+    finders = dict.fromkeys(name.removeprefix("_") for name, _value in _PYTHON.findall(cache or ""))
+    return [*FORGET_PYTHON, *(f"-D{name}={python}" for name in finders)]
 
 
 def python_of(cache: str | None) -> str:

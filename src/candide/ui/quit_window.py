@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
-import prism
-
 _SHOWN_NAMES = 8
 _GOES_ON = "The project goes on in the background: its agents, builds and tests are not stopped."
 
@@ -31,7 +29,7 @@ class QuitSide:
 
     def __init__(self, window, quit=None):
         self.w = window
-        self._quit = quit or prism.quit
+        self._quit = quit or window.quit
         self._stop_project = None
         self._saved = self._quit
         window.qt_save.observe(lambda _clicks: self.save_and_quit())

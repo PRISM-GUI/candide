@@ -81,6 +81,8 @@ def gdb_works() -> bool:
     """False without rust-gdb, and in a container that forbids ptrace: no debugger can stop a program there."""
     if shutil.which("rust-gdb") is None or shutil.which("gdb") is None:
         return False
+    if os.name == "nt":  # rustup's rust-gdb is a shell script, which Windows cannot start: it needs lldb-dap there
+        return False
     run = subprocess.run(["gdb", "-batch", "-ex", "run", "/bin/true"], capture_output=True, text=True, check=False)
     return "Operation not permitted" not in run.stdout + run.stderr
 

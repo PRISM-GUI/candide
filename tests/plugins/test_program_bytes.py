@@ -32,7 +32,7 @@ def project(tmp_path):
     def make(compiler="gcc"):
         root = tmp_path / "project"
         (root / "src").mkdir(parents=True)
-        (root / "Makefile").write_text(f"app: main.o src/deep.o\n\t{compiler} -o $@ $^\n%.o: %.c\n\t{compiler} -g -O1 -c -o $@ $<\n")
+        (root / "Makefile").write_text(f"app: main.o src/deep.o\n\t{compiler} -o $@ $^\n%.o: %.c\n\t{compiler} -g -O1 -fstack-protector-all -c -o $@ $<\n")
         (root / "main.c").write_text(MAIN)
         (root / "src/deep.c").write_text(DEEP)
         Trust().trust(root)

@@ -435,10 +435,11 @@ def test_the_lines_asked_for_come_once_and_in_their_order():
 def test_a_page_made_to_be_slow_is_shown_as_text(monkeypatch):
     from candide.core import rst_directives
 
-    monkeypatch.setattr(rst_directives, "_MOST_SECONDS", 0.2)
-    begun = time.perf_counter()
-    assert markdown_of((":a" * 2000 + "\n\n") * 200).startswith("```\n:a:a")
-    assert time.perf_counter() - begun < 5
+    with monkeypatch.context() as quick:
+        quick.setattr(rst_directives, "_MOST_SECONDS", 0.2)
+        begun = time.perf_counter()
+        assert markdown_of((":a" * 2000 + "\n\n") * 200).startswith("```\n:a:a")
+        assert time.perf_counter() - begun < 5
     assert markdown_of("*one*\n" * 3000).startswith("\\*one\\*\n")  # one paragraph
 
 

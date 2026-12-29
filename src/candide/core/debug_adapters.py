@@ -43,7 +43,7 @@ def resolve(debugger: Debugger) -> list[str] | None:
         python = _python_with_module(debugger.install or "")
         return None if python is None else [python, *arguments]
     found = _program(program)
-    if found is None or (debugger.needs and shutil.which(debugger.needs) is None):
+    if found is None or not _can_start(found) or (debugger.needs and shutil.which(debugger.needs) is None):
         return None
     return [rustup.real(found) if rustup.is_proxy(found) else found, *arguments]
 
@@ -53,6 +53,11 @@ def _program(name: str) -> str | None:
     if sys.platform != "darwin" or name != _LLDB:
         return shutil.which(name)
     return apple_tools.find(name) or shutil.which(name) or shutil.which(name, path=os.pathsep.join(_HOMEBREWS_LLVM))
+
+
+def _can_start(program: str) -> bool:
+    """Windows starts an .exe, a .bat, a .cmd or a .com: rustup's `rust-gdb` is a shell script there, a file to read."""
+    return os.name != "nt" or pathlib.PurePath(program).suffix.lower() in (".exe", ".bat", ".cmd", ".com")
 
 
 def is_server(command: list[str]) -> bool:

@@ -125,9 +125,8 @@ def test_showing_while_the_window_closes_opens_the_next(tmp_path):
         def story():
             for _ in range(3):
                 first = shown()
-                prism.quit()
-                host.show(root / "a.txt")
-                until(lambda: (now := core.window) is not None and now.current_path == "a.txt")
+                first._post(lambda: (first._quitting._quit_without(), host.show(root / "a.txt"), host._take()))  # taken in its last moment
+                until(lambda: (now := core.window) not in (None, first) and now.current_path == "a.txt")
                 windows.append(core.window)
                 closed()
     """)

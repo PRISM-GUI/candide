@@ -303,6 +303,7 @@ class _Window(prism.Model):
         self._installing: set[str] = set()
         self._reloading: str | None = None
         self._closed = False
+        self.is_ending = False  # it runs a little longer, and shows nothing new
         self._busy = ""  # what the status says of the command that runs
         self._calls: queue.SimpleQueue = queue.SimpleQueue()
         self._logic_thread: int | None = None  # known once a posted call has run on it
@@ -1576,6 +1577,11 @@ class _Window(prism.Model):
         """The project outlives this window: closing it says so, and offers `stop_project()` too."""
         self._quitting.goes_on(stop_project)
 
+    def quit(self) -> None:
+        """Logic thread: the window ends, whatever it would lose."""
+        self.is_ending = True
+        prism.quit()
+
     def may_stop(self) -> bool:
         """Any thread but the logic one: whether the project can stop with nothing lost. False shows the question.
         RuntimeError when the window is too busy to tell; it asks nothing later."""
@@ -1606,7 +1612,7 @@ class _Window(prism.Model):
         if busy or not self.may_reopen:
             return False
         self.reopening = True
-        prism.quit()
+        self.quit()
         return True
 
     def offer_reopen(self, why: str = "This folder is trusted now: what was off starts when it opens again.") -> None:

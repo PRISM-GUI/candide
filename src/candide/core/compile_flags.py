@@ -47,6 +47,7 @@ _PLAIN_WITH_VALUE = frozenset({
 _WORD = re.compile(r"[\w.-]+")  # not a path: clang looks for programs named after its target
 _PLAIN_WITH_WORD = {"-x": re.compile(r"c|c\+\+"), "-arch": _WORD, "-target": _WORD}  # clang gives other languages to a gcc it looks for
 _LEVEL = re.compile(r"-O.*")
+_EXECUTABLES = frozenset({".exe", ".com", ".bat", ".cmd"})  # what a program's file is called with on Windows
 _SAID = re.compile(r"-O.*|-std=.*|-m.*|--target=.*")
 
 
@@ -138,4 +139,10 @@ def said(compiler: str, flags: list[str]) -> str:
     levels = [flag for flag in flags if _LEVEL.fullmatch(flag)]
     level = levels[-1] if levels else "-O0"
     others = dict.fromkeys(flag for flag in flags if _SAID.fullmatch(flag) and flag not in levels)
-    return " ".join([pathlib.PurePath(compiler).name, "not optimised" if level == "-O0" else level, *others])
+    return " ".join([plain_name(compiler), "not optimised" if level == "-O0" else level, *others])
+
+
+def plain_name(program: str) -> str:
+    """A program as one writes it: `g++`, not the `g++.exe` its file is called on Windows."""
+    path = pathlib.PurePath(program)
+    return path.stem if path.suffix.lower() in _EXECUTABLES else path.name

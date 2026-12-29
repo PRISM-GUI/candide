@@ -1,6 +1,7 @@
 """The Set Up window and its offer, with made-up checks."""
 
 import concurrent.futures
+import os
 import threading
 
 import prism
@@ -123,12 +124,14 @@ def test_the_terminal_shows_the_command(window):
 @pytest.mark.skipif(not prism.has_terminal, reason="built without a terminal")
 def test_the_list_looks_again_when_the_command_has_ended(window, found, tmp_path, monkeypatch):
     monkeypatch.setenv("SHELL", "/bin/sh")
-    found[0] = setup.Check("CMake", "Builds this project", needed=True, fix=setup.Typed("sleep 1"))
+    # seconds of work in the shell this computer has: Windows' cmd and PowerShell have no sleep
+    waiting = "sleep 1" if os.name != "nt" else "ping -n 3 127.0.0.1"
+    found[0] = setup.Check("CMake", "Builds this project", needed=True, fix=setup.Typed(waiting))
     with prism.headless(window, timeout=40) as app:
         window._post(window._setup.show)
         app.wait_until(lambda: window.su_popup.open and window.su_note.value == "2 missing", 10)
         window.su_rows.selected = 0
-        app.wait_until(lambda: window._terminals.in_front() is not None and "sleep 1" in window._terminals.in_front().text, 10)
+        app.wait_until(lambda: window._terminals.in_front() is not None and waiting in window._terminals.in_front().text, 10)
         found[0] = setup.Check("CMake", "Builds this project", "/usr/bin/cmake", True)
         assert window._setup.needed
         window._post(lambda: window._terminals.in_front().send(b"\r"))

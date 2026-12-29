@@ -8,6 +8,15 @@ Not released yet.
   agent had said, that it is not logged in for example, or that it is not installed on the other machine.
 - **A project with a Makefile and a `justfile`** was taken for one of just in an installation of 0.0.14, so its programs and tests were not
   known. It is Make's again.
+- **A file asked for while the window closes is shown.** `candide a.txt` for a project whose window was just closing could open it in that
+  window, which then went: nothing was left to see. The next window opens with it.
+- **"Use the project's environment" works in a shell that has `Python3_ROOT_DIR`,** as those of GitHub's machines: CMake prefers that Python,
+  so nothing changed.
+- **The depth of the stack is said without "at least" on Ubuntu** when all that is called is known: the guard that its compiler adds to most
+  functions counted as a call of something unknown.
+- **On Windows:** cargo's warnings and the results of its tests are read again, where its progress bar hid them. The Assembly tab says `g++`,
+  not `g++.EXE`, and follows what is typed. Edits that were saved are no longer offered again when another program had their copy open. The
+  short programs that a profiled one starts are noted. A debugger that Windows cannot start, as rustup's `rust-gdb`, is no longer offered.
 - **A project that asks for yarn 2 or later has its packages installed.** A `package.json` that says `"packageManager": "yarn@4.6.0"` is
   installed by that yarn, which Candide brings for itself from npm's `@yarnpkg/cli-dist`, one place of its own for each version, instead of
   yarn 1, which refused such a project. Its scripts run with that yarn too, and before it is installed they say it is not installed rather

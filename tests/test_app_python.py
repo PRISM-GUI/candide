@@ -9,6 +9,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.core import open_workspace
+from candide.core.python_env import uv_program
 from candide.core.refused import is_refused
 from candide.core.trust import Trust
 from candide.plugins.python_envs import Lacks, TooOld
@@ -63,6 +64,7 @@ def test_the_package_one_works_on_is_proposed_among_several(tmp_path):
         window.close()
 
 
+@pytest.mark.skipif(uv_program() is None, reason="pip installs no group of dependencies alone")
 def test_the_form_shows_the_commands_and_makes_the_environment(window, tmp_path, monkeypatch):
     # what follows the environment would go on the web
     monkeypatch.setattr("candide.plugins.python_envs.creation", lambda *a, **k: _only_the_folder(*a, **k))

@@ -499,7 +499,8 @@ def test_make_is_told_how_many(opened, project, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="an environment's folders are named otherwise")
-def test_the_project_s_environment_takes_the_place_of_the_python_found_first(opened, project):
+def test_the_project_s_environment_takes_the_place_of_the_python_found_first(opened, project, monkeypatch):
+    monkeypatch.setenv("Python3_ROOT_DIR", sys.base_prefix)  # CMake prefers it to the active environment
     Trust().trust(project)
     file = project / "CMakeLists.txt"
     run = opened().commands.run
@@ -513,6 +514,8 @@ def test_the_project_s_environment_takes_the_place_of_the_python_found_first(ope
     run("cmake.reconfigure")
     assert run("cmake.python") == first  # CMake keeps it
     assert run("cmake.use_environment").exit_code == 0
+    assert pathlib.Path(run("cmake.python")).parent == project / ".venv/bin"
+    run("cmake.wipe_rebuild")
     assert pathlib.Path(run("cmake.python")).parent == project / ".venv/bin"
 
 

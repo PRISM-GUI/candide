@@ -5,7 +5,7 @@ import os
 
 import prism
 import pytest
-from conftest import menu_items
+from conftest import menu_items, write_program
 from tests_helpers_toolchain import GO, NODE, needs_go, write
 
 from candide.app import build_window
@@ -132,9 +132,17 @@ def test_the_packages_are_offered_in_one_line(opened):
 
 def test_the_install_scripts_held_back_are_allowed_in_one_line(opened, tmp_path_factory, monkeypatch):
     tools = tmp_path_factory.mktemp("tools")
-    refuses = "case $1 in install) mkdir -p node_modules; echo 'Error: ERR_PNPM_IGNORED_BUILDS'; echo '  Ignored build scripts: a@1, b@1, c@1, d@1, e@1, f@1'; exit 1;; esac"
-    (tools / "pnpm").write_text(f'#!/bin/sh\n{refuses}\necho "$@" > allowed.txt\n')
-    (tools / "pnpm").chmod(0o755)
+    refuses = (
+        "import os, sys\n"  # Python, as no shell script runs as a program of its own on Windows
+        "if sys.argv[1:2] == ['install']:\n"
+        "    os.makedirs('node_modules', exist_ok=True)\n"
+        "    print('Error: ERR_PNPM_IGNORED_BUILDS')\n"
+        "    print('  Ignored build scripts: a@1, b@1, c@1, d@1, e@1, f@1')\n"
+        "    sys.exit(1)\n"
+        "with open('allowed.txt', 'w', encoding='utf-8') as file:\n"
+        "    file.write(' '.join(sys.argv[1:]) + chr(10))\n"
+    )
+    write_program(tools, "pnpm", refuses)
     monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
     window = opened({**NODE, "package.json": json.dumps({"scripts": {"a": "b"}, "dependencies": {"a": "1"}}), "pnpm-lock.yaml": ""})
     with prism.headless(window, timeout=60) as app:

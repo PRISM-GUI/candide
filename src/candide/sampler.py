@@ -29,6 +29,7 @@ _MOST_STACKS = 50000
 _MOST_NAMES = 20000
 _MOST_LETTERS = 24000000
 _WRITE_EVERY = 1.0
+_WRITE_SOON = 0.1  # of a Python the program started: Windows ends one at once, so what was last written is all that is kept
 _CUT = "..."
 _OVER = ".over"  # after the name of OUT: a program that was joined is noted to the end
 _ANSWERS = 5.0  # seconds a program has to let us in
@@ -42,10 +43,12 @@ _ASKS = {"start_here", "end_here"}  # what Candide runs before and after a cell 
 
 
 class Sampler:
-    def __init__(self, out, inside=None, ignored=(), cell_of=None):
+    def __init__(self, out, inside=None, ignored=(), cell_of=None, writing=_WRITE_EVERY):
         """`inside`: {thread: names}, one of which only what runs with these global names counts, and what that calls.
-        `cell_of(file)`: what to call the file of a notebook's cell, None for another file."""
+        `cell_of(file)`: what to call the file of a notebook's cell, None for another file. `writing`: the seconds between
+        two writings of OUT."""
         self._inside, self._ignored, self._cell_of = inside or {}, set(ignored), cell_of
+        self._writing = writing
         self._over = False
         self._out = os.path.abspath(out)
         self._start = os.getcwd()  # the program may go elsewhere, and its files are named from here
@@ -69,7 +72,7 @@ class Sampler:
 
     def _look(self):
         self._ignored.add(threading.get_ident())
-        cost, next_write = 0.0, self._last + _WRITE_EVERY
+        cost, next_write = 0.0, self._last + self._writing
         while True:
             sleep(max(_EVERY, _LEAST_REST * cost))
             if self._over:
@@ -83,7 +86,7 @@ class Sampler:
             if looked > next_write:  # for a program that is killed
                 self.write()
                 done = perf_counter()
-                next_write = done + max(_WRITE_EVERY, 20 * (done - looked))
+                next_write = done + max(self._writing, 20 * (done - looked))
 
     def _note(self):
         now = perf_counter()
@@ -249,9 +252,9 @@ def _clean(name):
 _mine = None  # what notes this process
 
 
-def _note_this_one(out, inside=None, cell_of=None):
+def _note_this_one(out, inside=None, cell_of=None, writing=_WRITE_EVERY):
     global _mine
-    _mine = Sampler(out, inside=inside, cell_of=cell_of)
+    _mine = Sampler(out, inside=inside, cell_of=cell_of, writing=writing)
     _mine.start()
 
 
@@ -326,10 +329,10 @@ def _stop_again():
         _to_stop = signal.SIGTERM in os.read(_heard[0], 4096)
 
 
-def _note_until_the_end(out):
+def _note_until_the_end(out, writing=_WRITE_EVERY):
     atexit.register(_finish)  # first in, last out: after the program's threads and its own atexit
     signal.signal(signal.SIGTERM, _on_stop)
-    _note_this_one(out)
+    _note_this_one(out, writing=writing)
     _follow_the_copies()
 
 
@@ -390,7 +393,7 @@ def follow_this_one():
     if _FOLDER in os.environ:
         with contextlib.suppress(OSError, RuntimeError, ValueError):  # the last: an interpreter within another
             _hear_stop()
-            _note_until_the_end(_new_out())
+            _note_until_the_end(_new_out(), _WRITE_SOON)  # neither atexit nor a signal comes on Windows, where a Pool ends it at once
 
 
 def _follow_the_others():

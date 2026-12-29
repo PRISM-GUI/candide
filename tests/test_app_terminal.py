@@ -1,5 +1,6 @@
 """The Terminal panel in the window, on real shells."""
 
+import re
 import sys
 
 import prism
@@ -140,7 +141,7 @@ def test_a_paste_of_several_lines_asks_and_a_clipboard_write_is_said(window):
         app.wait_until(lambda: window.tm_confirm.open, 5)
         assert "echo a" in window.tm_confirm_text.value and "\nb" not in _shell(window).text
         window._post(lambda: window._terminals.answered(True))
-        app.wait_until(lambda: "\nb" in _shell(window).text, 10)
+        app.wait_until(lambda: re.search(r"^(\$ )?b$", _shell(window).text, re.MULTILINE), 10)  # dash: after its prompt
         _type(window, "printf '\\033]52;c;aGk=\\007'")
         app.wait_until(lambda: "clipboard" in window.status.value, 10)
 

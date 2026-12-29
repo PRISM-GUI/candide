@@ -16,6 +16,7 @@ FORMAT = "--message-format=json-diagnostic-rendered-ansi"
 PROGRESS = {"CARGO_TERM_PROGRESS_WHEN": "always", "CARGO_TERM_PROGRESS_WIDTH": "80"}  # it says how many there are nowhere else
 _BARS = re.compile(r"(?:.*\r)?(?:\x1b\[\d+m)* *Building(?:\x1b\[0m)? \[=*>? *\] (?P<done>\d+)/(?P<all>\d+)[^\r]*\r(?:\x1b\[K)?")  # drawn over each other, before the line
 _STARTS = re.compile(r"(?:\x1b\[\d+m)* *Compiling\b")
+_TOLD = re.compile(r'^\{"reason":|\{"reason":"(?:compiler-message|compiler-artifact|build-script-executed|build-finished)"')  # by cargo
 _MANIFEST = "Cargo.toml"
 _SEVERITIES = {"error": "error", "error: internal compiler error": "error", "warning": "warning"}
 _SUMMARY = re.compile(r"^(aborting due to|\d+ warnings? emitted|could not compile|build failed)")
@@ -165,6 +166,6 @@ def _units(line: str, letters: int) -> int:
 
 
 def _json(line: str) -> dict | None:
-    if not line.startswith('{"reason":'):
-        return None
-    return json.loads(line)
+    """What cargo tells; behind a bar that _BARS does not know, as Windows draws them."""
+    told = _TOLD.search(line)
+    return json.loads(line[told.start() :]) if told else None

@@ -15,10 +15,24 @@ def find(name: str, folders: Iterable[str] | None = None, *, outside: Collection
     projects = [pathlib.Path(project).resolve() for project in outside]
     if os.path.isabs(name):
         found = shutil.which(name)
-        return found if found and not _is_in(found, projects) else None
+        return _as_on_disk(found) if found and not _is_in(found, projects) else None
     places = os.environ.get("PATH", os.defpath).split(os.pathsep) if folders is None else folders
     found = (shutil.which(os.path.join(place, name)) for place in places if os.path.isabs(place) and not _is_in(place, projects))
-    return next((program for program in found if program and not _is_in(program, projects)), None)
+    program = next((one for one in found if one and not _is_in(one, projects)), None)
+    return _as_on_disk(program) if program else None
+
+
+def _as_on_disk(program: str) -> str:
+    """Its name as the file has it: shutil.which builds it with the case of PATHEXT on Windows, `g++.EXE` for `g++.exe`,
+    which no file there is called, and which a check of the name does not read as that compiler."""
+    if os.name != "nt":
+        return program
+    folder, name = os.path.split(program)
+    try:
+        listed = os.listdir(folder)
+    except OSError:  # a folder that is not there any more
+        return program
+    return os.path.join(folder, next((one for one in listed if one.lower() == name.lower()), name))
 
 
 def _is_in(path: str, projects: list[pathlib.Path]) -> bool:

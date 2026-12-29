@@ -564,10 +564,11 @@ def test_a_new_pull_request_is_filled_from_the_commits_of_its_branch(tmp_path, m
 
 
 def test_a_new_pull_request_without_gh_says_how_to_get_it(tmp_path, monkeypatch):
-    window = build_window(open_workspace(_on_github(tmp_path, monkeypatch)))
+    root = _on_github(tmp_path, monkeypatch)
     tools = tmp_path / "bin"  # the only folder on the PATH: this machine may have a gh of its own
     for program in tools.glob("gh*"):
-        program.unlink()
+        program.unlink()  # before a window: it starts gh, and Windows cannot remove a program that runs
+    window = build_window(open_workspace(root))
     git = shutil.which("git")
     if os.name == "nt":  # git.exe needs the files beside it; gh has a folder of its own
         monkeypatch.setenv("PATH", os.path.dirname(git))

@@ -215,6 +215,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   macOS or Windows.
 - Rust: breakpoints, steps and panics were tried with rust-gdb on Linux only, not with lldb-dap from Candide. rustc puts `unwrap` before the first address of its line:
   a breakpoint on such a line is passed over when it fails there (the stop at the panic shows the line).
+- Rust on Windows is not debugged at all: rustup's `rust-gdb` is a shell script there, which Windows cannot start, so Candide says
+  no debugger is installed. lldb-dap, which Windows can, is what to use there, as Go already does with delve.
 - Cargo: no time per test (stable cargo does not say it), no compile time per file in Trends. A benchmark is run, its times are
   not read; a file of tests with a harness of its own is one row, whatever it holds.
 - Cargo: the tests are found by reading the sources: one that a macro makes shows after the first run, and one under a `#[cfg]` that is off

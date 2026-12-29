@@ -1,6 +1,7 @@
 import asyncio
 import concurrent.futures
 import json
+import logging
 import os
 import pathlib
 import shutil
@@ -1229,12 +1230,12 @@ def test_what_a_stopped_server_leaves_unanswered_is_no_error(session, caplog):
         raise RuntimeError("a fault")
 
     server._request_async(failing, lambda result: result, []).result(10)
-    assert [record.getMessage() for record in caplog.records] == ["language server request failed"]
+    assert [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING] == ["language server request failed"]
     caplog.clear()
     future = server._request_async(cut_off, lambda result: result, [])
     server.stop()
     assert future.result(1) == []
-    assert not caplog.records
+    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
 
 @pytest.mark.timeout(30)

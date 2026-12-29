@@ -98,9 +98,9 @@ class KeptEdits:
                 self._keep(path, last)
 
     def _forget(self, path: str) -> None:
+        self._texts.forget(path)  # first: until the text is gone from the disk, it is forgotten again, every look
         for known in (self._seen, self._bases, self._not_before):
             known.pop(path, None)
-        self._texts.forget(path)
 
     def _keep(self, path: str, last: bool) -> None:
         began = time.monotonic()

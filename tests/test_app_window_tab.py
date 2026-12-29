@@ -138,6 +138,7 @@ def test_a_click_on_a_widget_goes_to_its_code(window):
     window._workspace_changed(["app.py"])
     _show(window)
     window.app.wait_until(lambda: len(window._window_tab._widgets) == 3, 20)
+    window.app.wait_until(lambda: "lab.py" in window.core.workspace.files(), 20)
     window._post(lambda: window._window_tab._clicked(1))
     window.app.wait_until(lambda: window.current_path == "lab.py" and window._documents["lab.py"].caret[0] == 5, 20)
     window._post(lambda: window._window_tab._clicked(2))
@@ -184,6 +185,7 @@ def test_a_click_on_a_row_of_the_tree_goes_to_its_code(window):
     ])
     assert _tree(window) == [("Lab", 0), ("rate", 1), ("name", 2)]
     name = window.wn_source.child_at(window.wn_source.child_at(window.wn_source.root_at(0), 0), 0)
+    window.app.wait_until(lambda: "lab.py" in window.core.workspace.files(), 20)
     window._post(lambda: window._window_tab._row_clicked(name))
     window.app.wait_until(lambda: window.current_path == "lab.py" and window._documents["lab.py"].caret[0] == 4, 20)
 

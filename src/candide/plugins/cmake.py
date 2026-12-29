@@ -296,8 +296,16 @@ class CMakePlugin(SetUpPlugin):
 
     def _environment_s_python(self, folder: pathlib.Path) -> list[str]:
         """For a folder that found another one, before there was an environment say."""
-        python, used = environment_python(self._root) if Trust().trusts(self._root) else None, python_of(self._cache(folder))
-        return python_given(self._cache(folder), python) if python and used and pathlib.Path(used).parent != python.parent else []
+        return [] if self._uses_environment(folder) else self._told_python(folder)
+
+    def _uses_environment(self, folder: pathlib.Path) -> bool:
+        python = environment_python(self._root)
+        return python is not None and pathlib.Path(python_of(self._cache(folder))).parent == python.parent
+
+    def _told_python(self, folder: pathlib.Path) -> list[str]:
+        """Nothing for a project that looks for no Python, or has no environment to use."""
+        python = environment_python(self._root) if Trust().trusts(self._root) else None
+        return python_given(self._cache(folder), python) if python and python_of(self._cache(folder)) else []
 
     def use_environment(self) -> RunResult:
         """Run CMake again on the active folder, to use the project's Python environment instead of the Python it found first."""
@@ -306,7 +314,7 @@ class CMakePlugin(SetUpPlugin):
     def wipe_rebuild(self) -> RunResult:
         """Set the active folder up again from nothing (`cmake --fresh`, which forgets the options
         set in it), then build everything again."""
-        wiped = self._configured(lambda folder: [program("cmake"), "--fresh", *kept(self.model()), str(folder)])
+        wiped = self._configured(lambda folder: [program("cmake"), "--fresh", *kept(self.model()), *(self._told_python(folder) if self._uses_environment(folder) else []), str(folder)])
         if wiped.exit_code != 0 or wiped.cancelled:
             return wiped
         return self._on_active(lambda folder: [*self._build_argv(folder, []), "--clean-first"], True)

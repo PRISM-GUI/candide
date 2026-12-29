@@ -77,6 +77,7 @@ def test_the_debug_panel_shows_at_the_first_stop_only(window):
 
 def test_enter_makes_the_python_environment(window, monkeypatch):
     made = []
+    monkeypatch.setattr("candide.ui.python_window.uv_program", lambda: "uv")
     monkeypatch.setattr(window._python, "_create", lambda: made.append(window._python._asked()["version"]))
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, window._python.show)

@@ -100,3 +100,14 @@ def test_cargos_count_is_before_the_line_of_a_crate_that_starts():
     assert messages.compiled
     assert shown == [compiling, "[12/80] " + compiling, "[12/80] " + compiling, "a\rprinted by a test"]
     assert how_far(shown) == "12 of 80"
+
+
+def test_a_message_behind_a_bar_drawn_in_another_way_is_read():
+    messages = Messages(ROOT, ROOT)
+    made = json.dumps({"reason": "compiler-artifact", "fresh": False, "executable": "/p/demo"}, separators=(",", ":"))
+    assert messages.read("\x1b[?25l   Building [=>  ] 1/2\x1b[K" + made) == [] and messages.compiled and messages.programs
+
+
+@pytest.mark.parametrize("line", ['retry: {"reason":"timeout"}', 'x {"reason":"build-finished"', 'said {"reason":"compiler-message","message":3}'])
+def test_what_a_program_prints_alike_is_shown_whole(line):
+    assert Messages(ROOT, ROOT).read(line) == [line]
