@@ -15,9 +15,13 @@ FILE = "/tmp/asmtry/src/shapes.cpp"
 SUM, PICK = "_ZN6shapes3sumEii", "_Z4picki"
 
 
+def _as_written(path):
+    """The compiler's text names files as Linux does."""
+    return posixpath.normpath(path.replace("\\", "/"))
+
+
 def _read(name):
-    # The fixtures name files as Linux writes them: their parts end as it ends them, on every system.
-    return parse((FIXTURES / f"assembly_{name}.s").read_text(), "/tmp/asmtry/src/build", posixpath.normpath)
+    return parse((FIXTURES / f"assembly_{name}.s").read_text(), "/tmp/asmtry/src/build", _as_written)
 
 
 def _one(functions, name):
@@ -54,13 +58,13 @@ def test_the_places_a_switch_jumps_to_are_kept_and_its_table_is_not():
 
 def test_an_instruction_may_come_from_another_file():
     text = 'f:\n\t.file 1 "a.cpp"\n\t.file 2 "/usr/include" "b\\303\\251.h"\n\t.loc 1 3 1\n\tpush\t%rbp\n\t.loc 2 9 1\n\tnop\n\t.loc 1 0 1\n\tret\n'
-    (one,) = parse(text, "/p", posixpath.normpath)
+    (one,) = parse(text, "/p", _as_written)
     assert [row.place for row in one.rows] == [("/p/a.cpp", 3), ("/usr/include/b\u00e9.h", 9), None]
 
 
 def test_data_and_what_is_said_of_the_code_are_no_function():
     text = 'counter:\n\t.long 5\nf:\n1:\tlock; incl (%rdi)\n\tjne 1b\n.Lnone:\n\tret\n\t.section .debug_info\n.Linfo:\n\t.long .Lnone\n'
-    (one,) = parse(text, "/p", posixpath.normpath)
+    (one,) = parse(text, "/p", _as_written)
     assert (one.name, [row.text for row in one.rows]) == ("f", ["1", "lock; incl (%rdi)", "jne 1b", "ret"])
 
 
@@ -120,7 +124,7 @@ def test_of_a_file_full_of_functions_only_those_of_the_source_are_read(monkeypat
     one = '{0}:\n{1}\t.loc 2 3 1\n\tret\n\t.cfi_endproc\n'
     head = "\t.build_version macos, 14, 0\n" if mach_o else '\t.file "a.cpp"\n'
     text = head + one.format("f1", '\t.file 2 "/usr/x.h"\n') + one.format("f2", '\t.file 1 "src/a.cpp"\n\t.loc 1 7 2\n\tnop\n') + "\t.section .rodata\n.LJTI0_0:\n\t.long .LBB0\n" + one.format("f3", "") + one.format("f4", "")
-    found = assembly.parse(assembly.about(text, "a.cpp"), "/p", posixpath.normpath)
+    found = assembly.parse(assembly.about(text, "a.cpp"), "/p", _as_written)
     assert [one.name for one in found] == ["f2", "f3"]  # the one after it may begin with its table
     assert [row.place for row in found[0].rows] == [("/p/src/a.cpp", 7), ("/usr/x.h", 3)] and ".LBB0" in found[0].tables
     assert assembly.about(text, "other.cpp") == text

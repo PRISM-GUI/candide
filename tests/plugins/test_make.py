@@ -67,11 +67,14 @@ def opened():
 
     def open_it(root):
         cores.append(open_workspace(root))
+        cores[-1].output.observe(lambda event: print(*(event.lines or ()), sep="\n"))
         return cores[-1]
 
     yield open_it
     for core in cores:
         core.close()
+        if shutil.which("make"):  # shown when a test fails: what there was to read
+            print(subprocess.run(["make", "-nwkB"], cwd=core.workspace.root, capture_output=True, text=True).stdout)
 
 
 def _looked_at(core):
@@ -274,7 +277,8 @@ def test_a_language_server_may_run_compilers_only(opened, tmp_path, monkeypatch)
     """The names come from the project: a program of the computer that is no compiler is none of them."""
     entries = [{"directory": str(tmp_path), "file": "a.c", "arguments": [name, "-c", "a.c"]} for name in ("python3", "arm-none-eabi-gcc", "gcc")]
     entries = [{**entry, "output": str(number)} for number, entry in enumerate(entries)]
-    monkeypatch.setattr("candide.plugins.make.programs.find", lambda name, **_how: f"/usr/bin/{name}")
+    find = make.programs.find
+    monkeypatch.setattr(make.programs, "find", lambda name, **how: find(name, **how) if name == "make" else f"/usr/bin/{name}")
     core = opened(write(tmp_path, {"Makefile": "all:\n", "a.c": "", "compile_commands.json": json.dumps(entries)}))
     assert until(lambda: core.compile_commands and core.compile_commands.compilers) == ("/usr/bin/arm-none-eabi-gcc",)
 

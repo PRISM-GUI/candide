@@ -45,6 +45,7 @@ def _repo(tmp_path):
     _git(root, "init", "-b", "main")
     _git(root, "config", "user.name", "Test")
     _git(root, "config", "user.email", "test@example.com")
+    _git(root, "config", "core.autocrlf", "false")  # as Git for Windows is set up, a checkout would end lines otherwise
     _written(root / "a.txt", LINES)
     _git(root, "add", "-A")
     _git(root, "commit", "-m", "first")
