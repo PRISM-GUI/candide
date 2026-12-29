@@ -59,7 +59,7 @@ def test_ctrl_c_ends_a_program_and_not_its_shell(window):
     with prism.headless(window, timeout=90) as app:
         _started(app, window)
         _type(window, "ping -n 100 127.0.0.1")
-        app.wait_until(lambda: _shell(window).busy, 20)
+        app.wait_until(lambda: _shell(window).busy and _shell(window).text.count("127.0.0.1") > 2, 20)  # it answers: before, it hears no Ctrl+C
         window._post(lambda: _shell(window).send(b"\x03"))
         app.wait_until(lambda: not _shell(window).busy, 20)
         assert _shell(window).running and window.tm_tabs.to_list() == ["cmd"]

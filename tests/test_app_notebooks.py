@@ -351,7 +351,10 @@ def test_a_picture_drawn_again_is_there_before_the_one_it_replaces_goes(tmp_path
         assert seen == [(doc.images()[0], before)]
 
 
-def _kernelspec(place, name, language, title, program="/bin/kernel"):
+ELSEWHERE = pathlib.Path("/bin/kernel").absolute()  # with its drive on Windows: without one, it may be in the project
+
+
+def _kernelspec(place, name, language, title, program=ELSEWHERE):
     folder = place / "kernels" / name
     folder.mkdir(parents=True)
     told = {"argv": [str(program), "{connection_file}"], "display_name": title, "language": language}
@@ -389,7 +392,7 @@ def test_a_notebook_in_another_language_runs_in_its_kernel(tmp_path, kernels):
         shown.until(lambda: "R, not started" in shown.tab.state.value)
         assert _kernel_menu(shown) == {"The Project's Python": False, "Python (ml)": False, "R": True}
         shown.act("Run Cell")
-        shown.until(lambda: "/bin/kernel" in shown.page and "R, idle" in shown.tab.state.value)
+        shown.until(lambda: repr(str(ELSEWHERE)) in shown.page and "R, idle" in shown.tab.state.value)
         assert not shown.window.unsaved_files() or shown.tab.book.kernel_name == "ir"
 
 
