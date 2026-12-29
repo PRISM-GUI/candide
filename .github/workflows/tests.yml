@@ -6,6 +6,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      machine:
+        description: Where
+        type: choice
+        options: [all, ubuntu, macos, windows]
+      tests:
+        description: The files or folders to run, all when empty
+        type: string
 
 concurrency:
   group: tests-${{ github.ref }}
@@ -16,13 +24,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine:
-          - { os: ubuntu-24.04, python: '3.12' }
-          - { os: ubuntu-24.04, python: '3.14' }
-          - { os: macos-latest, python: '3.13' }
-          - { os: windows-latest, python: '3.13' }
+        machine: >-
+          ${{ fromJSON('{
+            "all": [{"os": "ubuntu-24.04", "python": "3.12"}, {"os": "ubuntu-24.04", "python": "3.14"},
+                    {"os": "macos-latest", "python": "3.13"}, {"os": "windows-latest", "python": "3.13"}],
+            "ubuntu": [{"os": "ubuntu-24.04", "python": "3.12"}],
+            "macos": [{"os": "macos-latest", "python": "3.13"}],
+            "windows": [{"os": "windows-latest", "python": "3.13"}]
+          }')[inputs.machine || 'all'] }}
         # The whole suite no longer fits in the time of one job there.
-        part: [window, rest]
+        part: ${{ fromJSON(inputs.tests && '["chosen"]' || '["window","rest"]') }}
     runs-on: ${{ matrix.machine.os }}
     timeout-minutes: 60
     env:
@@ -47,8 +58,11 @@ jobs:
       # Its own limit, shorter than the job's: the log of a job that GitHub stops is lost.
       - timeout-minutes: 45
         shell: bash
+        env:
+          CHOSEN: ${{ inputs.tests }}
         run: |
           case ${{ matrix.part }} in
+            chosen) what=$CHOSEN ;;
             window) what=$(ls tests/test_*.py) ;;
             rest) what=$(ls -d tests/*/ | grep -v __pycache__) ;;
           esac
