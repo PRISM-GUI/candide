@@ -235,7 +235,7 @@ def of_events(lines: Iterable[str], root: pathlib.Path, folder: pathlib.Path) ->
         path = shown(pathlib.PurePath(event["file"]), root)
         if event["failure"] == "subtestsFailed" or (event["group"] and event["ok"]):
             continue
-        if name in (event["file"], shown(pathlib.PurePath(event["file"]), folder)):
+        if pathlib.PurePath(name) in (pathlib.PurePath(event["file"]), pathlib.PurePath(shown(pathlib.PurePath(event["file"]), folder))):  # with `\\` on Windows
             if not event["ok"]:
                 found.append(Ran(path, (), "ERROR", said=_said(event["said"])))
             continue

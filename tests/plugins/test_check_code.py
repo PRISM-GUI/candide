@@ -3,12 +3,16 @@
 import shutil
 
 import pytest
+from tests_helpers_toolchain import reads_cpp
 
 from candide.core import clang_tidy
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 
-pytestmark = pytest.mark.skipif(not all(map(shutil.which, ("meson", "ninja", "c++", "clang-tidy"))), reason="needs meson, ninja and clang-tidy")
+pytestmark = [
+    pytest.mark.skipif(not all(map(shutil.which, ("meson", "ninja", "c++", "clang-tidy"))), reason="needs meson, ninja and clang-tidy"),
+    pytest.mark.skipif(shutil.which("clang++") is not None and not reads_cpp("clang++"), reason="clang cannot read this machine's C++ library"),
+]
 MESON = "project('p', 'cpp')\nexecutable('one', 'src/one.cpp', 'src/two.cpp', cpp_args: cpp_args)\n"
 WRONG_LOOP = "    for (std::string word : words) all += word.size();\n"
 HELPER = "#pragma once\n#include <string>\n#include <vector>\ninline int half(int a, int b) { return (a < b) && (a < b) ? a : b; }\n"

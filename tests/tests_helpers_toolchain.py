@@ -1,7 +1,11 @@
 """Small Go and Node projects, and a wait for their tool to be asked about them."""
 
+import functools
 import os
+import pathlib
 import shutil
+import subprocess
+import tempfile
 import time
 
 import pytest
@@ -69,6 +73,16 @@ test('parent', async (t) => {
 test.skip('later', () => {});
 ''',
 }
+
+
+@functools.cache
+def reads_cpp(compiler):
+    """Whether it can compile a file that includes this machine's C++ library: that of a newer Visual Studio refuses an older clang."""
+    if shutil.which(compiler) is None:
+        return False
+    with tempfile.TemporaryDirectory(prefix="candide-standard-") as place:
+        (pathlib.Path(place) / "probe.cpp").write_text("#include <vector>\nint main() { return 0; }\n")
+        return subprocess.run([compiler, "-c", "probe.cpp"], cwd=place, capture_output=True).returncode == 0
 
 
 def write(root, files, trusted=True):

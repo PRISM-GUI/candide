@@ -18,6 +18,9 @@ from candide.core.exception_filters import ExceptionFilters
 from candide.core.languages import Languages
 from candide.core.thread_waits import circle
 from candide.dap.session import DebugSession
+from conftest import PROGRAM
+
+MAIN = f"main{PROGRAM}"
 
 PROGRAM = """#include <stdio.h>
 int main(void) {
@@ -69,7 +72,7 @@ def _wait(condition, seconds=60.0):
 def _built(folder: pathlib.Path) -> pathlib.Path:
     source = folder / "main.c"
     source.write_text(PROGRAM, encoding="utf-8")
-    executable = folder / "main"
+    executable = folder / MAIN
     subprocess.run(["cc", "-g", "-O0", str(source), "-o", str(executable)], check=True)
     return executable
 
@@ -141,7 +144,7 @@ int main(int argc, char** argv) {
 @pytest.mark.skipif(not _AVAILABLE["lldb-dap"], reason="needs lldb-dap")
 def test_lldb_has_the_program_in_a_terminal(tmp_path):
     (tmp_path / "main.c").write_text(ASKING)
-    subprocess.run(["cc", "-g", "-O0", str(tmp_path / "main.c"), "-o", str(tmp_path / "main")], check=True)
+    subprocess.run(["cc", "-g", "-O0", str(tmp_path / "main.c"), "-o", str(tmp_path / MAIN)], check=True)
     ours, theirs = os.openpty()
     started, states = [], []
 
@@ -150,7 +153,7 @@ def test_lldb_has_the_program_in_a_terminal(tmp_path):
 
     breakpoints = Breakpoints()
     breakpoints.toggle("main.c", 8)
-    session = _session(tmp_path, "lldb-dap", lambda it: {**debug_adapters.fill(it.launch, {"exe": str(tmp_path / "main"), "build": str(tmp_path)}), **it.in_terminal}, breakpoints, states, in_terminal=run)
+    session = _session(tmp_path, "lldb-dap", lambda it: {**debug_adapters.fill(it.launch, {"exe": str(tmp_path / MAIN), "build": str(tmp_path)}), **it.in_terminal}, breakpoints, states, in_terminal=run)
     session.start()
     try:
         _wait(lambda: states and states[-1].status in ("paused", "ended"))
@@ -173,8 +176,8 @@ def test_a_program_that_runs_is_joined_and_left(tmp_path, name):
     if not _AVAILABLE[name]:
         pytest.skip(f"{name} (with DAP) or cc is not installed, or ptrace is not permitted")
     (tmp_path / "main.c").write_text(ASKING)
-    subprocess.run(["cc", "-g", "-O0", str(tmp_path / "main.c"), "-o", str(tmp_path / "main")], check=True)
-    program = subprocess.Popen([tmp_path / "main", "on"], stdout=subprocess.DEVNULL)
+    subprocess.run(["cc", "-g", "-O0", str(tmp_path / "main.c"), "-o", str(tmp_path / MAIN)], check=True)
+    program = subprocess.Popen([tmp_path / MAIN, "on"], stdout=subprocess.DEVNULL)
     breakpoints, states = Breakpoints(), []
     breakpoints.toggle("main.c", 6)
     session = _session(tmp_path, name, lambda it: {"request": "attach", **{key: program.pid for key in it.attach}}, breakpoints, states)
@@ -215,10 +218,10 @@ def test_a_failure_is_said_with_the_line_of_the_project(tmp_path, name, argument
     if not _AVAILABLE[name] or shutil.which("c++") is None:
         pytest.skip(f"{name} (with DAP) or c++ is not installed, or ptrace is not permitted")
     (tmp_path / "main.cpp").write_text(FAILING)
-    subprocess.run(["c++", "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / "main")], check=True)
+    subprocess.run(["c++", "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / MAIN)], check=True)
     states, filters = [], ExceptionFilters()
     session = _session(
-        tmp_path, name, lambda it: {**debug_adapters.fill(it.launch, {"exe": str(tmp_path / "main"), "build": str(tmp_path)}), "args": arguments},
+        tmp_path, name, lambda it: {**debug_adapters.fill(it.launch, {"exe": str(tmp_path / MAIN), "build": str(tmp_path)}), "args": arguments},
         Breakpoints(), states, exception_filters=filters,
     )
     session.start()
@@ -261,7 +264,7 @@ def test_gdb_changes_nothing_for_a_value_that_is_only_read(tmp_path, monkeypatch
         with pytest.raises(ValueError):
             session.write_value("answer = 7", frame, tmp_path / "out.csv")
         monkeypatch.setattr("candide.dap.session.only_reads", lambda _expression: True)  # were it to miss one, gdb refuses
-        for changes in ("answer = 7", "(int)getpid()"):
+        for changes in ("answer = 7", *([] if os.name == "nt" else ["(int)getpid()"])):  # a C program there has no such function
             with pytest.raises(ValueError, match="not permitted|not allowed|disabled|may-"):
                 session.write_value(changes, frame, tmp_path / "out.csv")
         assert session.evaluate("answer", frame, "watch").result(30).value == "42"
@@ -274,9 +277,9 @@ def test_values_of_cpp_are_written_as_tables(tmp_path, name):
     if not _AVAILABLE[name] or shutil.which("c++") is None:
         pytest.skip(f"{name} (with DAP) or c++ is not installed, or ptrace is not permitted")
     (tmp_path / "main.cpp").write_text(NUMBERS)
-    subprocess.run(["c++", "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / "main")], check=True)
+    subprocess.run(["c++", "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / MAIN)], check=True)
     debugger = next(each for each in Languages.load_builtin().get("cpp").debuggers if each.name == name)
-    launch = debug_adapters.fill(debugger.launch, {"exe": str(tmp_path / "main"), "build": str(tmp_path)})
+    launch = debug_adapters.fill(debugger.launch, {"exe": str(tmp_path / MAIN), "build": str(tmp_path)})
     breakpoints = Breakpoints()
     breakpoints.toggle("main.cpp", 10)
     states = []
@@ -322,10 +325,10 @@ def test_a_part_of_an_array_of_fortran_is_its_own_values(tmp_path):
     if not _AVAILABLE["gdb"] or shutil.which("gfortran") is None:
         pytest.skip("gdb (with DAP) or gfortran is not installed, or ptrace is not permitted")
     (tmp_path / "main.f90").write_text(SECTIONS)
-    subprocess.run(["gfortran", "-g", "-O0", str(tmp_path / "main.f90"), "-o", str(tmp_path / "main")], check=True)
+    subprocess.run(["gfortran", "-g", "-O0", str(tmp_path / "main.f90"), "-o", str(tmp_path / MAIN)], check=True)
     breakpoints, states = Breakpoints(), []
     breakpoints.toggle("main.f90", 7)
-    session = _session(tmp_path, "gdb", lambda it: debug_adapters.fill(it.launch, {"exe": str(tmp_path / "main"), "build": str(tmp_path)}), breakpoints, states)
+    session = _session(tmp_path, "gdb", lambda it: debug_adapters.fill(it.launch, {"exe": str(tmp_path / MAIN), "build": str(tmp_path)}), breakpoints, states)
     session.start()
     out, seen = tmp_path / "out.csv", []
     try:
@@ -360,8 +363,8 @@ int main(int argc, char **argv) {
 
 def _changing(folder):
     (folder / "main.c").write_text(CHANGING, encoding="utf-8")
-    subprocess.run(["cc", "-g", "-O0", "main.c", "-o", "main"], cwd=folder, check=True)
-    return folder / "main"
+    subprocess.run(["cc", "-g", "-O0", "main.c", "-o", MAIN], cwd=folder, check=True)
+    return folder / MAIN
 
 
 @pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
@@ -392,6 +395,7 @@ def test_a_program_stops_as_a_value_changes_and_its_bytes_are_read(tmp_path, nam
 
 
 @pytest.mark.parametrize("name", ["gdb", "lldb-dap"])
+@pytest.mark.skipif(os.name == "nt", reason="gdb writes no core file on Windows")
 def test_what_is_left_of_a_crash_is_shown_and_does_not_run(tmp_path, name):
     if not _AVAILABLE[name] or not _AVAILABLE["gdb"]:
         pytest.skip(f"{name}, or gdb which writes the file, is not there")
@@ -510,9 +514,9 @@ def test_what_the_threads_wait_for_is_said(tmp_path, library, name, level):
     if not _AVAILABLE[name] or shutil.which("c++") is None:
         pytest.skip(f"{name} or c++ is not there, or ptrace is not permitted")
     (tmp_path / "main.cpp").write_text(DEADLOCK)
-    executable = tmp_path / "main"
+    executable = tmp_path / MAIN
     compiler = ["c++"] if library == "libstdc++" else ["clang++", "-stdlib=libc++"]
-    if shutil.which(compiler[0]) is None or subprocess.run([*compiler, "-std=c++17", "-g", level, "-pthread", "main.cpp", "-o", "main"], cwd=tmp_path).returncode:
+    if shutil.which(compiler[0]) is None or subprocess.run([*compiler, "-std=c++17", "-g", level, "-pthread", "main.cpp", "-o", MAIN], cwd=tmp_path).returncode:
         pytest.skip(f"needs {library}")
     states = []
     launch = {"exe": str(executable), "build": str(tmp_path)}

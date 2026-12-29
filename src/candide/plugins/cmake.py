@@ -25,6 +25,7 @@ from candide.plugins.cmake_model import (
     input_files,
     parts_installed,
     python_given,
+    generator_of,
     python_of,
     last_reply,
     CONFIGURATION,
@@ -316,7 +317,7 @@ class CMakePlugin(SetUpPlugin):
     def wipe_rebuild(self) -> RunResult:
         """Set the active folder up again from nothing (`cmake --fresh`, which forgets the options
         set in it), then build everything again."""
-        wiped = self._configured(lambda folder: [program("cmake"), "--fresh", *kept(self.model()), *(self._told_python(folder) if self._uses_environment(folder) else []), str(folder)])
+        wiped = self._configured(lambda folder: [program("cmake"), "--fresh", *generator_of(self._cache(folder)), *kept(self.model()), *(self._told_python(folder) if self._uses_environment(folder) else []), str(folder)])
         if wiped.exit_code != 0 or wiped.cancelled:
             return wiped
         return self._on_active(lambda folder: [*self._build_argv(folder, []), "--clean-first"], True)

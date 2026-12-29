@@ -374,7 +374,7 @@ def test_a_missing_package_manager_is_installed_with_the_packages(opened, tmp_pa
     entry = tmp_path / "tools" / "node-managers" / "node_modules" / ".bin" / ("pnpm.cmd" if os.name == "nt" else "pnpm")
     said = "\n".join(core.output.last("build")[1])
     node = re.search(r"pnpm got install, node: (.*?), ", said)[1]
-    assert pathlib.Path(node).is_absolute() and str(entry) in said
+    assert pathlib.Path(node).is_absolute() and str(entry).lower() in said.lower()
     assert core.commands.run("node.build").command == "pnpm run build" and len(asked) == 1
 
 

@@ -212,7 +212,7 @@ class Assembler:
         whole, lines = self._root / job.source, []
         with tempfile.TemporaryDirectory(prefix="candide-times-") as place:
             copy, out = pathlib.Path(place) / whole.name, pathlib.Path(place) / "compiled.o"
-            copy.write_text(f"#line 1 {_quoted(whole.as_posix())}\n{self.text_of(job.source).removeprefix(chr(0xFEFF))}", encoding="utf-8")
+            copy.write_text(f"#line 1 {_quoted(whole.as_posix())}\n{self.text_of(job.source).removeprefix(chr(0xFEFF))}", encoding="utf-8", newline="")
             ours = ["-w", "-fdiagnostics-color=never", "-ftime-trace", "-c", "-o", str(out), str(copy)]
             argv = [job.compiler, "-iquote", str(whole.parent), *job.flags, *ours]
             try:
@@ -342,7 +342,7 @@ class Assembler:
             out.parent.mkdir()
             named = whole.as_posix()  # with `/` on Windows too, as the editor names a file
             first = f"#line 1 {_quoted(named)}\n" if says_whose else ""
-            copy.write_text(first + text.removeprefix(chr(0xFEFF)), encoding="utf-8")
+            copy.write_text(first + text.removeprefix(chr(0xFEFF)), encoding="utf-8", newline="")
             argv = [job.compiler, "-iquote", str(whole.parent), *job.flags, "-w", "-fdiagnostics-color=never", *ours, "-o", str(out), str(copy)]
             told = self._run(argv, job.folder, place, stop, most, (str(copy), named))
             if out.stat().st_size > _MOST_BYTES:

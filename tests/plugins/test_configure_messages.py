@@ -239,8 +239,9 @@ b.cpp` failed with status 1.
 SEE = "A full log can be found at /p/b/meson-logs/meson-log.txt"
 
 
-def test_what_a_command_of_meson_printed_before_it_failed_is_shown():
-    shown = with_the_log(SEE, lambda: LOG)
+@pytest.mark.parametrize("ending", ["\n", "\r\n", "\r\r\n"])  # on Windows, and there what a program printed
+def test_what_a_command_of_meson_printed_before_it_failed_is_shown(ending):
+    shown = with_the_log(SEE, lambda: LOG.replace("\n", ending))
     assert [strip_ansi(line) for line in shown] == [
         "What the command printed:", "Traceback (most recent call last):", "    from typeguard import typechecked", "ModuleNotFoundError: No module named 'typeguard'", "", SEE,
     ]

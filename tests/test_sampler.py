@@ -190,7 +190,8 @@ if __name__ == "__main__":
 def test_the_processes_of_a_pool_are_noted(tmp_path, how):
     _done, profile = _others(tmp_path, BUSY + POOL.format(how=how))
     work = _row(profile, "work")
-    assert 0.9 < work.total < 1.8 and (work.function.path, work.function.line) == (str(tmp_path / "a.py"), 9)
+    least = 0 if os.name == "nt" else 0.9  # a Pool ends its processes there at once: what they did last is not written
+    assert least < work.total < 1.8 and (work.function.path, work.function.line) == (str(tmp_path / "a.py"), 9)
     assert {stack[0] for stack, _ in profile.stacks} == {"2 processes it started"}
 
 

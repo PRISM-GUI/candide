@@ -16,7 +16,7 @@ from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.plugins import cmake
 from candide.plugins.build_model import BuildModel, Target, Test
-from candide.plugins.cmake_model import python_of, read_model
+from candide.plugins.cmake_model import generator_of, python_of, read_model
 from candide.plugins.cmake_test_programs import targets_of_tests
 from conftest import PROGRAM
 from tests_helpers_cmake import make_project
@@ -223,6 +223,7 @@ def _options(run):
     return {option.name: option for option in run("cmake.model").options}
 
 
+@pytest.mark.skipif(os.name == "nt" and shutil.which("ninja") is None, reason="CMake takes Visual Studio there, whatever compiler it is told")
 @pytest.mark.skipif(not all(map(shutil.which, ("g++", "gcov"))), reason="needs g++ and gcov")
 def test_the_lines_the_tests_run_are_counted(opened, project):
     core = opened()
@@ -285,8 +286,17 @@ def test_the_build_type_asked_for_is_the_configuration_where_the_generator_makes
     run = opened().commands.run
     run("cmake.setup", name="build", buildtype="release")
     assert _options(run)["configuration"].value == "Release"
+    assert run("cmake.configure", name="MODE", value="slow").exit_code == 0 and run("cmake.wipe_rebuild").exit_code == 0
+    assert _options(run)["configuration"].value == "Release"
     run("cmake.setup", name="other", buildtype="debug")
     assert _options(run)["configuration"].value == "Debug"
+
+
+def test_what_made_the_files_of_a_folder_is_read_in_the_cache():
+    said = "CMAKE_GENERATOR:INTERNAL={0}\nCMAKE_GENERATOR_INSTANCE:INTERNAL=C:/VS\nCMAKE_GENERATOR_PLATFORM:INTERNAL={1}\nCMAKE_GENERATOR_TOOLSET:INTERNAL=\n"
+    assert generator_of(said.format("Visual Studio 18 2026", "x64")) == ["-G", "Visual Studio 18 2026", "-A", "x64"]
+    assert generator_of("CMAKE_MAKE_PROGRAM:FILEPATH=/opt/ninja\n" + said.format("Ninja", "")) == ["-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=/opt/ninja"]
+    assert generator_of(None) == []
 
 
 def test_build_and_test_presets_use_the_folder_of_their_configure_preset(opened, project):

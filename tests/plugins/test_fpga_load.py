@@ -3,6 +3,7 @@
 import os
 import sys
 import time
+import types
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -144,7 +145,7 @@ def test_the_flash_is_not_written_when_the_chip_is_not_known(project, core, said
 
 
 def test_a_board_that_does_not_answer_shows_what_its_usb_needs(project, core, monkeypatch):
-    monkeypatch.setattr(fpga.sys, "platform", "linux")
+    monkeypatch.setattr(fpga, "sys", types.SimpleNamespace(platform="linux"))  # not the real one: programs are looked for as this system names them
     (project / "said_openFPGALoader").write_text("unable to open ftdi device: -3 (device not found)")
     shown = []
     core.output.observe(lambda event: shown.append(str(event)))

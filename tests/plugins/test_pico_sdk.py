@@ -28,7 +28,8 @@ def test_the_latest_of_the_visual_studio_code_extension_is_found(tmp_path):
 
 
 def test_a_program_of_the_computer_that_reads_the_sdk_is_told_where_it_is(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("HOME", "USERPROFILE"):  # Windows' one
+        monkeypatch.setenv(name, str(tmp_path))
     monkeypatch.delenv("PICO_SDK_PATH", raising=False)
     cmake = 'if (NOT PICO_SDK_PATH)\n  message(FATAL_ERROR "PICO_SDK_PATH is not defined")'
     assert pico_sdk.environment_for(cmake) == {} and pico_sdk.lacks("PICO_SDK_PATH is not defined")

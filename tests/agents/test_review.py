@@ -679,7 +679,7 @@ def test_line_endings_git_converts_are_nobodys_change(tmp_path, folder, user_end
     writes, either one in those an editor or an agent writes. Each file keeps its own."""
     top = _repo(tmp_path)
     (top / "sub").mkdir()
-    (top / "sub" / "a.txt").write_text(LINES)
+    _written(top / "sub" / "a.txt", LINES)
     _git(top, "add", "-A")
     _git(top, "commit", "-m", "sub")
     _git(top, "config", "core.autocrlf", "true")

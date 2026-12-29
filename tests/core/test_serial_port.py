@@ -1,12 +1,13 @@
 """The serial ports the system says it has, and a monitor on one: a pseudo-terminal is the board."""
 
-import fcntl
 import os
 import struct
 import sys
 import time
 
 import pytest
+
+fcntl = pytest.importorskip("fcntl")  # Windows has none, nor a pseudo-terminal of this kind
 
 from candide.core import serial_port
 from candide.core.serial_port import Lines, Port, SerialMonitor, is_plugged, port_of, ports, the_port

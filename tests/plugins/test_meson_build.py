@@ -1,6 +1,7 @@
 """The Meson plugin running Meson for real, on a tiny C project (skipped without meson or cc)."""
 
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -446,13 +447,16 @@ def test_what_failed_is_a_problem_where_it_failed_also_when_only_a_file_was_told
 def test_the_projects_python_environment_is_the_one_meson_finds(project):
     venv.create(project / ".venv", symlinks=True)
     with (project / "meson.build").open("a", encoding="utf-8") as file:
-        file.write("\nmessage('found ' + import('python').find_installation('python3').full_path())\n")
+        file.write("\nmessage('found ' + import('python').find_installation('" + PYTHON + "').full_path())\n")
     core = _core(project)
     assert f"found {project}" not in "\n".join(_lines_of(core, "meson.setup", name="one")), "nothing of a folder that is not trusted"
     Trust().trust(project)
     core.commands.run("meson.select", name="one")
     assert f"found {project / '.venv'}" in "\n".join(_lines_of(core, "meson.reconfigure"))
     assert f"found {project / '.venv'}" in "\n".join(_lines_of(core, "meson.setup", name="two"))
+
+
+PYTHON = "python" if os.name == "nt" else "python3"  # an environment has no python3.exe
 
 
 def _lines_of(core, command, **arguments):
@@ -579,13 +583,13 @@ def test_the_python_of_a_folder_is_the_environment_s_once_reconfigured(project):
     run = core.commands.run
     run("meson.setup", name="build")
     assert run("meson.python") == ""
-    file.write_text(plain + "\npy = import('python').find_installation('python3')\n")
+    file.write_text(plain + "\npy = import('python').find_installation('" + PYTHON + "')\n")
     run("meson.reconfigure")
     first = run("meson.python")
     assert first and str(project) not in first
     venv.create(project / ".venv", with_pip=False, symlinks=True)
     run("meson.reconfigure")
-    assert pathlib.Path(run("meson.python")).parent == project / ".venv/bin"
+    assert pathlib.Path(run("meson.python")).parent == project / ".venv" / ("Scripts" if os.name == "nt" else "bin")
     file.write_text(plain + "\npy = import('python').find_installation(pure: false)\n")
     run("meson.reconfigure")
     assert run("meson.python") == ""  # the one of Meson, whatever the environment

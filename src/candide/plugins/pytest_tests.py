@@ -483,7 +483,7 @@ def _showing_paths(root: pathlib.Path, places: Collection[str]) -> Callable[[str
         if not running or not path or not _there(root, running, path, there):
             return [line]
         at = _text_start(line)  # after the colour codes: the look is kept
-        return [f"{line[:at]}{running}/{line[at:]}"]
+        return [f"{line[:at]}{running}/{line[at:].replace(path, path.replace(os.sep, '/'), 1)}"]
 
     return read
 

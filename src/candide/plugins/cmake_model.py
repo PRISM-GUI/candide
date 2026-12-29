@@ -84,6 +84,13 @@ def python_given(cache: str | None, python: pathlib.Path) -> list[str]:
     return [*FORGET_PYTHON, *(f"-D{name}={python}" for name in finders)]
 
 
+def generator_of(cache: str | None) -> list[str]:
+    """What tells CMake to make the folder's files as it made them the first time."""
+    said = dict(re.findall(r"^CMAKE_(GENERATOR|GENERATOR_PLATFORM|GENERATOR_TOOLSET|MAKE_PROGRAM):\w+=(.+)$", cache or "", re.MULTILINE))
+    asked = [part for flag, name in (("-G", "GENERATOR"), ("-A", "GENERATOR_PLATFORM"), ("-T", "GENERATOR_TOOLSET")) if name in said for part in (flag, said[name])]
+    return [*asked, *([f"-DCMAKE_MAKE_PROGRAM={said['MAKE_PROGRAM']}"] if "MAKE_PROGRAM" in said else [])]
+
+
 def python_of(cache: str | None) -> str:
     """The Python that the project's CMake files found, or were given; "" when they look for none."""
     found = {name: value for name, value in _PYTHON.findall(cache or "") if value and not value.endswith("-NOTFOUND")}

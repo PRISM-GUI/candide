@@ -371,7 +371,7 @@ def _from_amaranth(top_class, platform, folder, name):
 
 def _with_our_places(rtlil):
     """The lines of the project's code named from its folder; those of a library stay as they are."""
-    return re.sub(r'(\\src ")([^":|]+)', lambda found: found[1] + (_shown(found[2]) if _is_ours(found[2]) else found[2]), rtlil)
+    return re.sub(r'(\\src ")((?:[A-Za-z]:[\\/])?[^":|]+)', lambda found: found[1] + (_shown(found[2]) if _is_ours(found[2]) else found[2]), rtlil)
 
 
 def _from_migen(top_class, platform, folder, name, diagram):

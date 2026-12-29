@@ -2,15 +2,15 @@
 
 import json
 import os
-import pathlib
+import re
 import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 
 import pytest
+from tests_helpers_toolchain import reads_cpp
 
 from candide.core.commands import Commands
 from candide.core.code_model import CodeModel, Symbol
@@ -57,18 +57,6 @@ target_compile_options(shapes PRIVATE -O2 -save-temps -fstack-usage)
 COMPILERS = [name for name in ("g++", "clang++") if shutil.which(name)]
 needs_compiler = pytest.mark.skipif(not COMPILERS, reason="no compiler")
 _FIND_LLVM_MCA = assembly._llvm_mca
-_BUILDS_THE_STANDARD: dict[str, bool] = {}
-
-
-def _builds_the_standard_library(compiler: str) -> bool:
-    """Whether this compiler can compile a file that includes the C++ library of this machine, as the project's source does."""
-    if compiler not in _BUILDS_THE_STANDARD:
-        with tempfile.TemporaryDirectory(prefix="candide-standard-") as place:
-            source = pathlib.Path(place) / "probe.cpp"
-            source.write_text("#include <vector>\nint main() { return 0; }\n")
-            done = subprocess.run([compiler, "-c", str(source), "-o", str(pathlib.Path(place) / "probe.o")], capture_output=True)
-            _BUILDS_THE_STANDARD[compiler] = done.returncode == 0
-    return _BUILDS_THE_STANDARD[compiler]
 
 
 @pytest.fixture(autouse=True)
@@ -112,7 +100,7 @@ def _files(folder):
 @pytest.mark.parametrize("compiler", COMPILERS)
 def test_a_function_and_where_its_instructions_come_from(tmp_path, compiler):
     _core_, assembler = _project(tmp_path, compiler)
-    if not _builds_the_standard_library(compiler):
+    if not reads_cpp(compiler):
         pytest.skip(f"{compiler} cannot compile a file that includes this machine's C++ library")
     before = _files(tmp_path)
     answer = assembler.compile(_asked(9))
@@ -184,7 +172,7 @@ def test_another_level_other_flags_another_compiler(tmp_path):
     last = assembler.compile(_asked(9, level="-O2", more=("-O0",)))
     assert "not optimised" in last.said and "area" in last.listing.text  # what is typed has the last word
     if len(COMPILERS) == 2:
-        if not _builds_the_standard_library("clang++"):
+        if not reads_cpp("clang++"):
             pytest.skip("clang++ cannot compile a file that includes this machine's C++ library")
         assert assembler.compile(_asked(9, compiler="clang++")).said.startswith("clang++")
         assert set(COMPILERS) <= set(installed_compilers("a.cpp"))
@@ -302,7 +290,7 @@ def _runs(argv, folder, on_line):
 @pytest.mark.skipif("clang++" not in COMPILERS, reason="needs clang")
 @pytest.mark.parametrize("compiler", COMPILERS)
 def test_what_clang_does_while_it_compiles(tmp_path, compiler):
-    if not _builds_the_standard_library("clang++"):
+    if not reads_cpp("clang++"):
         pytest.skip("clang cannot compile a file that includes this machine's C++ library")
     _core_, assembler = _project(tmp_path, compiler, "-O2 -DX=1 -save-temps -fno-gnu-unique" if compiler == "g++" else "-O2 -DX=1")
     before = _files(tmp_path)
@@ -353,7 +341,7 @@ def test_the_macros_replaced_and_what_the_optimizer_did(tmp_path, compiler):
     assert macros.listing.text.split("\n")[1:3] == ["    for (int i = 0; i < n; ++i)", "        a[i] = half(b[i]) * ((3) * (3));"]
     assert [place[1] for place in macros.listing.places] == [3, 5, 6, 7]
     done = ask("optimizer", 3, 7).listing.text
-    assert "5: for (int i = 0; i < n; ++i)\n" in done and "vectorized" in done and "\u2713 half() is inlined" in done
+    assert "5: for (int i = 0; i < n; ++i)\n" in done and "vectorized" in done and re.search(r"\u2713 \S*half\S* is inlined", done)  # clang names it for Visual C++ on Windows: docs/unfinished.md
     assert done.count("\u2713") >= 2 and "find" not in done
     refused = ask("optimizer", 8, 12).listing.text
     assert "\u2717" in refused and "vectoriz" in refused.partition("\u2717")[2]
@@ -387,7 +375,7 @@ def test_how_many_cycles_a_loop_takes(tmp_path, monkeypatch, compiler):
     answer = assembler.compile(_asked(1, 6, text=SUMS))
     rows = answer.listing.text.split("\n")
     turns = [rows[row] for row, note in answer.listing.notes if "waits for the turn before" in note]
-    assert turns and all(row.endswith(":") for row in turns)
+    assert turns and all(row.endswith(":") for row in turns), (answer.note, answer.listing.text, answer.listing.notes)
     assert any("add" in rows[row] and note.endswith(" cycles") for row, note in answer.listing.notes)
     assert answer.note.startswith("Cycles: llvm-mca's estimate for ")
     (tmp_path / "src" / "shapes.cpp").write_text(SUMS)

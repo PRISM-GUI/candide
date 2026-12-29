@@ -58,7 +58,7 @@ def test_the_form_keeps_how_a_file_runs_and_runs_it(window):
     window.ro_arguments.value = "{file}"
     window.ro_run.value += 1
     whole = window.core.workspace.root / "a.py"  # a path as this computer writes it, which the program is given
-    window.app.wait_until(lambda: f"got ['{whole}'] fast" in _said(window), 30)
+    window.app.wait_until(lambda: f"got [{str(whole)!r}] fast" in _said(window), 30)
     _choose(window, "a.py", "Run Options\u2026")
     window.app.wait_until(lambda: window.ro_popup.open and window.ro_has_before.value, 20)
     window.ro_before.value = '--name "ada l"   MODE=fast'

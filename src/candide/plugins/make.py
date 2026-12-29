@@ -10,6 +10,7 @@ import logging
 import os
 import pathlib
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -46,7 +47,7 @@ _TALKS = frozenset({"run", "start", "serve", "demo", "monitor", "qemu", "repl", 
 _CLEAN = "clean"
 _HOST = re.compile(r"(?:gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(?:-[\d.]+)?")
 _NOTHING_DONE = re.compile(r"^\S*make\S*: (?:Nothing to be done for|.* is up to date\.)")
-_GROUPS_OUTPUT = 4  # the first version with --output-sync
+_GROUPS_OUTPUT = 4 if os.name != "nt" else sys.maxsize  # the first version with --output-sync. On Windows a make that another one starts refuses it
 _MOST_OF_A_MAKEFILE = 20_000_000  # bytes
 # Files that `configure` writes and a Makefile written by hand reads, as FFmpeg's: make, or that Makefile, says when one is not there.
 _READ_NOT_FOUND = re.compile(r"^\S+:\d+: (\S+): No such file or directory$|: \*\*\* No rule to make target '([^']+)'|\b((?:[\w./-]*/)?config\.(?:mak|mk))\b")

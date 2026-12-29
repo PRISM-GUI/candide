@@ -1,6 +1,7 @@
 """Projects with nothing to build at their top, and several folders that Meson or CMake set up: the real programs."""
 
 import json
+import os
 import shutil
 import time
 
@@ -67,6 +68,7 @@ def test_each_folder_with_a_cmake_project_is_set_up_and_built(opened, cmake_proj
     assert run("cmake.outdated") == ["pc/CMakeLists.txt"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Visual C++ has not these checks")
 def test_the_tests_built_with_the_checks_are_of_the_same_folder(opened, cmake_project):
     core = opened()
     core.commands.run("cmake.setup", name="pc/build-debug", source="pc")

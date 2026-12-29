@@ -195,10 +195,10 @@ def test_an_older_commit_does_not_find_a_module_only_today_has(opened, tmp_path)
     program = write_program(
         tmp_path,
         "python",
-        "import os, sys\n"
+        "import os, subprocess, sys\n"
         f"path = os.pathsep.join([{str(where)!r}, os.environ.get('PYTHONPATH', '')])\n"
         "os.environ['PYTHONPATH'] = path\n"
-        "os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n",
+        "sys.exit(subprocess.call([sys.executable, *sys.argv[1:]]))\n",  # not execv: on Windows that ends at once
     )
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(breaking_pytest, "project_python", lambda _root: program)

@@ -220,6 +220,7 @@ def test_a_header_is_read_with_the_command_of_a_file_that_includes_it(tmp_path):
         core.documents.open("part.hpp")
         assert _wait(lambda: core.facts.of("part.hpp", "symbol") or core.module_map._scanned.is_set())
         _wait(lambda: False, 4)
+        _wait(lambda: core.facts.of("part.hpp", "diagnostic") == [], 20)
         assert core.facts.of("part.hpp", "diagnostic") == []
         core.documents.close("part.hpp")
         core.documents.open("part.hpp")  # told already

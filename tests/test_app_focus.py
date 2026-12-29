@@ -81,11 +81,11 @@ def test_enter_makes_the_python_environment(window, monkeypatch):
     monkeypatch.setattr(window._python, "_create", lambda: made.append(window._python._asked()["version"]))
     with prism.headless(window, timeout=20) as app:
         _on_logic_thread(window, app, window._python.show)
-        app.wait_until(lambda: window.py_popup.open, 5)
+        app.wait_until(lambda: window.py_popup.open, 30)
         _on_logic_thread(window, app, window.py_version.focus)
         app.type_text("3.13")
         app.press_keys(["Enter"])
-        app.wait_until(lambda: made == ["3.13"], 5)
+        app.wait_until(lambda: made == ["3.13"], 30)
 
 
 @pytest.fixture

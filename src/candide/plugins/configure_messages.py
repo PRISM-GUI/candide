@@ -89,7 +89,7 @@ def with_the_error(line: str, info: Callable[[], object]) -> list[str]:
 
 
 def _printed(log: str) -> list[str]:
-    before, stopped, _ = log.rpartition("ERROR: Command `")
+    before, stopped, _ = re.sub(r"\r+\n", "\n", log).rpartition("ERROR: Command `")
     _rest, there, errors = before.rpartition("\n--- stderr ---\n")
     if not stopped or not there or "\nRunning command: " in errors:
         return []
