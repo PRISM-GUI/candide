@@ -164,16 +164,19 @@ def test_the_output_of_something_else_is_its_last_line():
     assert summary([], "") == ""
 
 
-def test_a_windows_drive_or_a_url_is_no_path():
+def test_a_url_is_no_path_and_a_file_may_have_its_windows_drive():
     output = _run(
         "codespell................................................................Failed",
         "- hook id: codespell",
         "",
         "https://x:80: not a file",
+        "x://yy:80: not a file",
         "C:3: not a file either",
-        "README.md:3: teh ==> the",
+        r"C:\src\a.py:3: teh ==> the",
+        "words above",
+        " --> x://yy:3:5",
     )
-    assert problems_of(hooks_of(output)) == [Problem("README.md", 2, 0, "teh ==> the", "codespell")]
+    assert problems_of(hooks_of(output)) == [Problem(r"C:\src\a.py", 2, 0, "teh ==> the", "codespell")]
 
 
 def test_at_most_five_hundred_problems_one_for_each_place():

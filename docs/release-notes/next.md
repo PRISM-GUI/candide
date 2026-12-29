@@ -24,7 +24,8 @@ Not released yet.
   short programs that a profiled one starts are noted. A debugger that Windows cannot start, as rustup's `rust-gdb`, is no longer offered.
   A formatter, or a version control whose file command prints, no longer puts Windows' line endings into the editor or into a version's diff.
   A compiler's error names the file as the editor does (`src/a.cpp`), and a header outside the project, `/usr/include/x.h`, stays whole
-  instead of becoming `C:/usr/include/x.h`. Deleting a build folder waits a moment for a program that writes in it, and conda's `environment.yml` is
+  instead of becoming `C:/usr/include/x.h`. What a hook of pre-commit finds is at its place when it names the file as Windows does,
+  `C:\src\a.cpp:3: 5: words`. Deleting a build folder waits a moment for a program that writes in it, and conda's `environment.yml` is
   read whatever its line endings. A language's file may name a program by its whole path.
   Stop ends a request of an `.http` file at once, and text suggested as you type no longer waits for the question before.
   opencode is no longer taken for logged in after it was logged out, and a chart of years before 1970 is drawn.

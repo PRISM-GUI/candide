@@ -341,7 +341,7 @@ def test_a_file_a_script_and_a_test_of_javascript(tmp_path, log):
 
 
 def test_javascript_is_refused_where_others_could_reach_its_debugger(tmp_path, monkeypatch):
-    monkeypatch.delattr("socket.AF_UNIX")
+    monkeypatch.delattr("socket.AF_UNIX", raising=False)  # some Windows builds have none to delete
     core = open_workspace(write(tmp_path, JS_FILES))
     _opened.append(core)
     _wait(lambda: core.commands.run("node.model").tests)

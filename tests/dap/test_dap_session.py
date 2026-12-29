@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import queue
 import socket
@@ -1489,6 +1490,20 @@ def test_an_adapter_has_its_program_started_in_a_terminal(tmp_path):
     assert debug(None) == (False, False)  # nobody asked for a terminal: nothing is run for the adapter
 
 
+def _a_socket_can_be_a_programs_stream() -> bool:
+    """Whether a socket can be number 0 and 1 of a program, which the adapter below makes of it."""
+    there, elsewhere = socket.socketpair()
+    try:
+        os.dup2(there.fileno(), elsewhere.fileno())
+    except OSError:
+        return False
+    finally:
+        there.close()
+        elsewhere.close()
+    return True
+
+
+@pytest.mark.skipif(not _a_socket_can_be_a_programs_stream(), reason="a socket is no number of a file here")
 def test_an_adapter_that_calls_back_over_the_network(tmp_path):
     called = threading.Event()
     calls = tmp_path / "calls.py"

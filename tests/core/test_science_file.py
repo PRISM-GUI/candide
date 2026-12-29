@@ -430,6 +430,7 @@ places = [n for n, byte in enumerate(whole[:9000]) if byte not in (0, 32)]
 places = places[::max(1, len(places) // 400)]
 broken = [bytes(whole[:n]) for n in places] + [bytes(whole[:n]) + bytes([other]) + bytes(whole[n + 1:]) for n in places for other in (0, 255, 57)]
 for data in broken:
+    reader = None  # Windows writes no file that a reader still holds
     path.write_bytes(data)
     start = time.monotonic()
     try:

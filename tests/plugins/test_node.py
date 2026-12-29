@@ -3,11 +3,14 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
+import sys
 import threading
 import time
 
 import pytest
+from conftest import write_program
 from tests_helpers_toolchain import NODE, facts, fake_framework, results, until, write
 
 from candide.core import npm
@@ -354,8 +357,12 @@ def test_a_missing_package_manager_is_installed_with_the_packages(opened, tmp_pa
 
     def install(packages, _run=None, *, scripts=False, place=None):
         asked.append((packages, scripts))
-        write(place, {"node_modules/.bin/pnpm": '#!/bin/sh\necho "pnpm got $@, node: $(command -v node), $(command -v pnpm)"\n'}, trusted=False)
-        (place / "node_modules/.bin/pnpm").chmod(0o755)
+        finds = "import shutil, sys; print('pnpm got ' + ' '.join(sys.argv[1:]) + ', node: ' + str(shutil.which('node')) + ', ' + str(shutil.which('pnpm')))"
+        entry = place / "node_modules" / ".bin" / ("pnpm.cmd" if os.name == "nt" else "pnpm")
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        # npm writes a batch file for a program on Windows, a script elsewhere
+        entry.write_text(f'@echo off\n"{sys.executable}" -c "{finds}" %*\n' if os.name == "nt" else f"#!{sys.executable}\n{finds}\n")
+        entry.chmod(0o755)
 
     monkeypatch.setattr("candide.core.npm.install", install)
     core = opened(write(tmp_path / "p", {**NODE, "pnpm-lock.yaml": ""}))
@@ -364,8 +371,10 @@ def test_a_missing_package_manager_is_installed_with_the_packages(opened, tmp_pa
     assert check.missing and check.needed and check.fix.name == "node.install_manager"
     done = core.commands.run("node.install")
     assert done.exit_code == 0 and done.command == "pnpm install" and asked == [(["pnpm"], True)]
+    entry = tmp_path / "tools" / "node-managers" / "node_modules" / ".bin" / ("pnpm.cmd" if os.name == "nt" else "pnpm")
     said = "\n".join(core.output.last("build")[1])
-    assert "pnpm got install, node: /" in said and "/node-managers/node_modules/.bin/pnpm" in said
+    node = re.search(r"pnpm got install, node: (.*?), ", said)[1]
+    assert pathlib.Path(node).is_absolute() and str(entry) in said
     assert core.commands.run("node.build").command == "pnpm run build" and len(asked) == 1
 
 
@@ -482,10 +491,20 @@ def test_a_yarn_path_is_read_in_the_folder_the_packages_are_installed_from(opene
 
 def test_the_install_scripts_that_pnpm_holds_back_are_run_once_allowed(opened, tmp_path, monkeypatch):
     core = opened(write(tmp_path / "p", {**NODE, "package.json": json.dumps({**json.loads(NODE["package.json"]), "dependencies": {"sharp": "1"}}), "pnpm-lock.yaml": ""}))
-    says = 'case $1 in install) mkdir -p node_modules; printf "Error: ERR_PNPM_IGNORED_BUILDS\\n\\n  Ignored build scripts: sharp@1.0.0, @a/b@2\\n"; exit 1;; esac; echo "pnpm got $@"'
-    write(tmp_path, {"bin/pnpm": f"#!/bin/sh\n{says}\n"}, trusted=False)
-    (tmp_path / "bin/pnpm").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    says = (
+        "import os, sys\n"
+        "if sys.argv[1:2] == ['install']:\n"
+        "    os.makedirs('node_modules', exist_ok=True)\n"
+        "    print('Error: ERR_PNPM_IGNORED_BUILDS')\n"
+        "    print()\n"
+        "    print('  Ignored build scripts: sharp@1.0.0, @a/b@2')\n"
+        "    sys.exit(1)\n"
+        "print('pnpm got ' + ' '.join(sys.argv[1:]))\n"
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_program(bin_dir, "pnpm", says)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     _looked_at(core)
     assert core.commands.run("node.held_back") == []
     assert next(info for info in core.commands.list() if info.name == "node.allow_scripts").always_asks is True  # even an agent that asks for nothing else
@@ -500,11 +519,11 @@ def test_the_install_scripts_that_pnpm_holds_back_are_run_once_allowed(opened, t
 
 
 def test_the_scripts_are_run_by_the_manager_of_the_lock_file(opened, tmp_path, monkeypatch):
-    shown = tmp_path / "bin/pnpm"
     core = opened(write(tmp_path / "p", {**NODE, "pnpm-lock.yaml": ""}))
-    write(tmp_path, {"bin/pnpm": '#!/bin/sh\necho "pnpm got $@"\n'}, trusted=False)
-    shown.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{shown.parent}{os.pathsep}{os.environ['PATH']}")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_program(bin_dir, "pnpm", "import sys\nprint('pnpm got ' + ' '.join(sys.argv[1:]))\n")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     _looked_at(core)
     assert core.commands.run("node.build").command == "pnpm run build"
     assert "pnpm got run build" in "\n".join(core.output.last("build")[1])

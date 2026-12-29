@@ -56,6 +56,8 @@ def test_an_offset_in_a_real_program_leads_to_its_line(tmp_path, flags):
     program = "a.exe" if os.name == "nt" else "a"  # a program's file is named otherwise on Windows
     (tmp_path / "a.cpp").write_text("volatile int n;\n\nint main() {\n    n = 3;\n    return n;\n}\n")
     subprocess.run(["g++", "-g", *flags, "a.cpp", "-o", program], cwd=tmp_path, check=True)
+    if (tmp_path / program).read_bytes()[:4] != b"\x7fELF":
+        pytest.skip("this compiler makes no ELF program, whose offsets say no address")
     named = subprocess.run(["nm", program], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
     main = next(int(line.split()[0], 16) for line in named.splitlines() if line.endswith(" T main"))
     address_of = hot_lines.loaded_at(tmp_path / program)

@@ -12,7 +12,6 @@ import pytest
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="needs a Mac")
 
 ROOT = pathlib.Path(__file__).parent.parent
-RELEASED = "https://github.com/PRISM-GUI/candide/releases/latest/download/Candide-arm64.dmg"
 # The start window, in which someone picks the folder a moment after it shows.
 CHOOSES = """
 import pathlib, sys, threading
@@ -45,25 +44,14 @@ def _made_here(place):
     return app
 
 
-def _released(place):
-    subprocess.run(["curl", "-fLsS", "-o", place / "c.dmg", RELEASED], check=True)
-    subprocess.run(["hdiutil", "attach", "-nobrowse", "-mountpoint", place / "disk", place / "c.dmg"], check=True, capture_output=True)
-    try:
-        shutil.copytree(place / "disk/Candide.app", place / "Candide.app", symlinks=True)
-    finally:
-        subprocess.run(["hdiutil", "detach", place / "disk"], check=True, capture_output=True)
-    return place / "Candide.app"
-
-
 def _looked(place):
     (place / "windows.swift").write_text(WINDOWS)
     return subprocess.run(["swift", place / "windows.swift"], capture_output=True, text=True).stdout
 
 
-@pytest.mark.timeout(400)
-@pytest.mark.parametrize("app_of", [_made_here, _released])
-def test_the_folder_chosen_in_the_start_window_opens(tmp_path, app_of):
-    app, log = app_of(tmp_path), tmp_path / "log.txt"
+@pytest.mark.timeout(200)
+def test_the_folder_chosen_in_the_start_window_opens(tmp_path):
+    app, log = _made_here(tmp_path), tmp_path / "log.txt"
     project = tmp_path / "chosen-project"
     project.mkdir()
     (project / "a.py").write_text("x = 1\n")

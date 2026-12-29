@@ -58,8 +58,11 @@ def repo(tmp_path):
 
 
 def _edit(path, name, old, new):
+    """A line of a file of a worktree, as git checked it out: Windows keeps `\\r\\n` in it."""
     file = path / name
-    file.write_bytes(file.read_bytes().replace(old.encode(), new.encode()))
+    data = file.read_bytes()
+    ending = "\r\n" if b"\r\n" in data else "\n"
+    file.write_bytes(data.replace(old.replace("\n", ending).encode(), new.replace("\n", ending).encode()))
 
 
 def _seen(repo, wt, path):

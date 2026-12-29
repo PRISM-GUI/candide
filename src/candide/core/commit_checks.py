@@ -19,15 +19,16 @@ _BULLET = "- "
 _ENTRY_ERROR = "[ERROR]"
 _MOST_NAMES = 3
 _LEAST_DOTS = 3
-# `path:line:col: words` and `path:line: words`: a path has no colon, so a Windows drive or a URL is no path.
-_LOCATED = re.compile(r"^(?P<path>[^:\s][^:]*[^:\s]):(?P<line>\d+):(?:(?P<column>\d+):)? (?P<message>\S.*)$")
+# `path:line:col: words` and `path:line: words`: a path has no colon but that of a Windows drive, so a URL is no path.
+_DRIVE = r"(?:[A-Za-z]:(?:\\|/(?!/)))?"  # a path begins with its drive on Windows, `C:\src\a.py` or `C:/src/a.py`
+_LOCATED = re.compile(rf"^(?P<path>{_DRIVE}[^:\s][^:]*[^:\s]):(?P<line>\d+):(?:(?P<column>\d+):)? (?P<message>\S.*)$")
 # Where it is, the words about it just above: check-yaml's, then that of ruff, rustc and clippy.
 _IN_PLACES = (
     re.compile(r'^\s*in "(?P<path>[^"]+)", line (?P<line>\d+), column (?P<column>\d+)$'),
-    re.compile(r"^ *--> (?P<path>[^:]+):(?P<line>\d+):(?P<column>\d+)$"),
+    re.compile(rf"^ *--> (?P<path>{_DRIVE}[^:]+):(?P<line>\d+):(?P<column>\d+)$"),
 )
 # check-json's: the place after the words.
-_IN_JSON = re.compile(r"^(?P<path>[^:]+): (?P<message>Failed to json decode \(.*: line (?P<line>\d+) column (?P<column>\d+) \(char \d+\)\))$")
+_IN_JSON = re.compile(rf"^(?P<path>{_DRIVE}[^:]+): (?P<message>Failed to json decode \(.*: line (?P<line>\d+) column (?P<column>\d+) \(char \d+\)\))$")
 
 
 class Problem(NamedTuple):

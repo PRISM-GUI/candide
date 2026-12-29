@@ -7,7 +7,7 @@ import pytest
 
 from candide.core import apple_tools, debug_adapters, tools
 from candide.core.languages import Debugger, Languages
-from conftest import write_program
+from conftest import PROGRAM, write_program
 
 
 @pytest.fixture
@@ -52,9 +52,9 @@ def test_a_launch_needing_what_the_context_lacks_is_refused():
 
 def test_a_program_adapter_is_found_on_the_path(monkeypatch):
     gdb = Debugger("gdb", ["gdb", "--quiet", "--interpreter=dap"], {})
-    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}{PROGRAM}")
 
-    assert debug_adapters.resolve(gdb) == ["/usr/bin/gdb", "--quiet", "--interpreter=dap"]
+    assert debug_adapters.resolve(gdb) == [f"/usr/bin/gdb{PROGRAM}", "--quiet", "--interpreter=dap"]
 
 
 def test_a_missing_program_adapter_resolves_to_nothing(monkeypatch):
@@ -94,7 +94,7 @@ def test_the_pick_list_says_which_debuggers_are_missing_and_installable(language
 
 
 def test_the_first_debugger_that_is_there_is_the_one_used(languages, monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/gdb" if name == "gdb" else None)
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/gdb{PROGRAM}" if name == "gdb" else None)
 
     chosen = debug_adapters.first_available(languages.get("cpp"))
 
