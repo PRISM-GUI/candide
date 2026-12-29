@@ -7,7 +7,6 @@ import base64
 import http.client
 import json
 import re
-import socket
 import ssl
 import threading
 import time
@@ -15,6 +14,7 @@ import urllib.parse
 import zlib
 from dataclasses import dataclass
 
+from candide.core.hang_up import hang_up
 from candide.core.http_file import HttpError
 
 MOST_ANSWER = 20_000_000  # bytes of an answer that are read, and as many once it is unfolded
@@ -96,7 +96,7 @@ class Sending:
         with self._lock:
             self._stopped = True
             connection = self._connection
-        _shut(connection)
+        hang_up(connection and connection.sock)
 
     def _once(self, parts, sent: Sent) -> tuple[int, str, tuple[tuple[str, str], ...], bytes, bool, str | None]:
         connection = None
@@ -298,14 +298,6 @@ def _undone(data: bytes, encoding: str) -> tuple[bytes, bool]:
             continue
         return out[:MOST_ANSWER], len(out) > MOST_ANSWER or bool(machine.unconsumed_tail)
     raise HttpError(f"its answer says it is {encoding}, and is not: {failed}")
-
-
-def _shut(connection: http.client.HTTPConnection | None) -> None:
-    if connection is not None and connection.sock is not None:
-        try:
-            connection.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass  # it ended by itself
 
 
 def _kind_of(headers: tuple[tuple[str, str], ...]) -> str:

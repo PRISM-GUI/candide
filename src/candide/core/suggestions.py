@@ -16,6 +16,8 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 
+from candide.core.hang_up import hang_up
+
 _BEFORE, _AFTER = 8000, 2000  # letters sent, around the caret
 _MOST_TOKENS = 128
 _MOST_LINES = 12
@@ -169,11 +171,7 @@ class Suggester:
 
     def _end_question(self) -> None:
         connection, self._connection = self._connection, None
-        if connection is not None and connection.sock is not None:
-            try:
-                connection.sock.shutdown(2)
-            except OSError:
-                pass  # it ended by itself
+        hang_up(connection and connection.sock)
 
     def _answer(self, asked: int, server: Server, place: Place) -> str:
         try:

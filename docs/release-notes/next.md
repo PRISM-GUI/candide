@@ -22,6 +22,7 @@ Not released yet.
   A compiler's error names the file as the editor does (`src/a.cpp`), and a header outside the project, `/usr/include/x.h`, stays whole
   instead of becoming `C:/usr/include/x.h`. Deleting a build folder waits a moment for a program that writes in it, and conda's `environment.yml` is
   read whatever its line endings. A language's file may name a program by its whole path.
+  Stop ends a request of an `.http` file at once, and text suggested as you type no longer waits for the question before.
   opencode is no longer taken for logged in after it was logged out, and a chart of years before 1970 is drawn.
 - **A project that asks for yarn 2 or later has its packages installed.** A `package.json` that says `"packageManager": "yarn@4.6.0"` is
   installed by that yarn, which Candide brings for itself from npm's `@yarnpkg/cli-dist`, one place of its own for each version, instead of

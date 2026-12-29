@@ -162,7 +162,7 @@ def test_what_goes_wrong_is_said(server, suggester):
     with pytest.raises(NoAnswer, match="NO_KEY is not set"):
         suggester.ask(Server(server.url, "other", "NO_KEY"), PLACE).result(5)
     with pytest.raises(NoAnswer, match="does not answer"):
-        suggester.ask(Server("http://127.0.0.1:1/v1", "other"), PLACE).result(5)
+        suggester.ask(Server("http://127.0.0.1:1/v1", "other"), PLACE).result(20)  # Windows tries for seconds
     with pytest.raises(NoAnswer, match="begins with http"):
         suggester.ask(Server("file:///etc/passwd", "other"), PLACE).result(5)
 
