@@ -104,7 +104,7 @@ def test_the_first_debugger_that_is_there_is_the_one_used(languages, monkeypatch
 
 
 def test_with_no_debugger_there_is_none_to_use(languages, monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr("shutil.which", lambda name, path=None: None)
     monkeypatch.setattr(debug_adapters.apple_tools, "find", lambda name: None)
 
     assert debug_adapters.first_available(languages.get("cpp")) is None

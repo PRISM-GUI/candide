@@ -146,11 +146,15 @@ class HistoryKeeper:
     def _found(self, paths: list[str], left: int) -> int:
         """How many of `left` bytes may still be read."""
         with self._history.together():
-            for path in paths:
+            for path in self._until_closed(paths):
                 data = self._read(path)
                 if data is not None and (left := left - len(data)) >= 0:
                     self._history.add(path, data, FOUND)
         return left
+
+    def _until_closed(self, paths: Iterable[str]) -> Iterable[str]:
+        """The next look finds the others."""
+        return itertools.takewhile(lambda _path: not self._closing.is_set(), paths)
 
     def _not_in_git(self) -> list[str]:
         if self._git is None:
@@ -173,8 +177,7 @@ class HistoryKeeper:
         by_git = self._as_in_git(touched) if self._head != head else set()
         at = time.time()
         with self._history.together():
-            going = itertools.takewhile(lambda _path: not self._closing.is_set(), touched)  # the next look finds the others
-            new = [self._note(path, path in gone, head, GIT if path in by_git else self._writers.of(path), at) for path in going]
+            new = [self._note(path, path in gone, head, GIT if path in by_git else self._writers.of(path), at) for path in self._until_closed(touched)]
         self._history.prune()
         return any(new)
 

@@ -254,7 +254,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - What the first build of an automake project prints is longer than usual: the flags of each file are read from it.
 - "Check the Code" with clang-tidy was tried on Linux only, and never on firmware: clang may not find the C library of another processor. Its fixes are offered in Problems, one
   or all of a kind, as it proposes them; the other ways a note proposes are left out, and clippy's fixes are not offered this way.
-- "Find Memory Errors" was tried on Linux only, with GCC. On a Mac the compiler's checks are the same but were never run; on Windows only AddressSanitizer exists, and it was
+- "Find Memory Errors": a Mac's report does not name a function the compiler put inside its caller, so the error is shown at the line of the caller.
+- "Find Memory Errors" was tried on Linux with GCC and on a Mac by its tests only; on Windows only AddressSanitizer exists, and it was
   never tried either. In Rust, Miri was tried on Linux only, with a nightly toolchain: the whole set of tests runs (no test alone), the crates that run their tests with a
   harness of their own are left out, and it is slow, as every round of the tests goes through cargo and runs in an interpreter.
 - An object that ccache gives from another folder (`hash_dir = false`) names that folder in its debug information: the errors found in it are not on the project's line.
@@ -418,6 +419,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Zoom: only an SDL window has it, not a framebuffer target (`FrameOptions::ui_scale`, fixed at the start); never seen on a Mac or with WebGPU.
   A text that wraps gives way in its own row only, not through a column inside a row.
 - WebGPU: gradients never checked in a browser.
+- The file watcher on a Mac and Windows says nothing of a folder or file made and removed within a moment. Who listed the folder in between, as Candide
+  may, keeps it until the next change.
 - Fields made while a window runs (`Model.new_field` in Python) stay until the window closes, also once nothing shows them: each notebook cell or
   CI run opened leaves a few. Let one go when nothing holds its handle and no widget shows it.
 - A file that is one line of 2 MB: with View > In the Editor > Wrap Long Lines each letter typed takes about 0.4 s, as the whole line is laid

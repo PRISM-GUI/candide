@@ -49,6 +49,7 @@ def test_a_folder_made_and_removed_while_watching_is_told(tmp_path: pathlib.Path
             (tmp_path / "new").mkdir(exist_ok=True)
             time.sleep(0.1)
         assert workspace.folders() == ["new"]
+        time.sleep(0.5)  # what comes and goes within a moment is not told on a Mac
         (tmp_path / "new").rmdir()
         while workspace.folders() and time.monotonic() < deadline + 4:
             time.sleep(0.05)
@@ -352,7 +353,7 @@ def told(tmp_path):
         workspace.watch()
         workspace.files()
         _until(lambda: (tmp_path / after).write_text(str(time.time())) and any(after in each for each in paths))
-        time.sleep(0.3)
+        time.sleep(1.5 if sys.platform == "darwin" else 0.3)  # a slow Mac tells it twice
         paths.clear()
         return paths
 

@@ -58,7 +58,7 @@ foreach(what good freed shifted race)
   add_test(NAME ${what} COMMAND prog ${what})
 endforeach()
 """
-FREED = ("src/list.cpp", 2, "memory used after it was freed (heap-use-after-free, read of 4 bytes)")
+FREED = ("src/list.cpp", 6 if sys.platform == "darwin" else 2, "memory used after it was freed (heap-use-after-free, read of 4 bytes)")
 SHIFTED = ("src/list.cpp", 8, "shift exponent 40 is too large for 32-bit type 'int'")
 
 
@@ -140,8 +140,9 @@ def test_the_tests_run_watched_in_a_folder_of_their_own(opened, project, system,
     assert given.get("cpp_std", "c++20") == "c++20" and given.get("FAST", "True") == "True" and "-DMINE=1" in given.get("CMAKE_CXX_FLAGS", "-DMINE=1")
     assert _said(core, "build.failures") == [(path, line, f"{test}: {said}") for test, (path, line, said) in (("freed", FREED), ("shifted", SHIFTED))]
     freed = next(fact for fact in core.facts.all("diagnostic") if fact.message.startswith("freed"))
-    assert freed.data["notes"] == [
-        "src/list.cpp:6:1: called from here", "src/main.cpp:8:1: called from here", "src/list.cpp:5:1: freed here, in freed()", "src/list.cpp:4:1: allocated here, in freed()",
+    inlined = [] if sys.platform == "darwin" else ["src/list.cpp:6:1: called from here"]  # its reports do not name what is inlined
+    assert freed.data["notes"][: len(inlined)] == inlined and freed.data["notes"][-3:] == [
+        "src/main.cpp:8:1: called from here", "src/list.cpp:5:1: freed here, in freed()", "src/list.cpp:4:1: allocated here, in freed()",
     ]
     (project / "src/list.cpp").write_text(LIBRARY.replace("    delete[] values;\n    return first(values);", "    int one = first(values);\n    delete[] values;\n    return one;").replace("1 << by", "by"))
     result = run(f"{system}.find_errors")

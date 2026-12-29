@@ -151,7 +151,7 @@ def test_a_link_the_project_brought_is_not_followed(core, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     (core.persist_dir / "profiles").symlink_to(outside)
-    _write(core, "a.py", BUSY + "busy(0.05)\n")
+    _write(core, "a.py", BUSY + "busy(0.5)\n")
     assert "Profiled" in core.commands.run("run.profile_file", path="a.py")
     assert list(outside.iterdir()) == []
 
