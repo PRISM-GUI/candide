@@ -84,6 +84,9 @@ def _executable(name: str) -> str:
     # the tools environment first: a server Candide installed wins over one of the same name
     if tools.has(name):
         return str(tools.executable(name))
+    if name != pathlib.PurePath(name).name:  # a path is one program, not a name to look for
+        whole = programs.find(name) or name
+        return rustup.real(whole) if rustup.is_proxy(whole) else whole
     beside_python = pathlib.Path(sys.executable).with_name(name)
     found = programs.find(name) or (None if beside_python.exists() else programs.find(name, [str(fpga_tools.suite_dir() / "bin")])) or str(beside_python)
     return rustup.real(found) if rustup.is_proxy(found) else found

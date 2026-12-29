@@ -258,7 +258,8 @@ def test_the_file_of_secrets_is_no_body(tmp_path, name):
         os.link(file.with_name("http-client.private.env.json"), file)
     elif sys.platform != "win32":
         file.write_text("{}")
-    with pytest.raises(HttpError, match="holds secrets"):
+    is_a_name = sys.platform != "win32" or name.lower().endswith(".json")  # Windows opens the file of secrets by the others too
+    with pytest.raises(HttpError, match="holds secrets" if is_a_name else "is not a file of the project"):
         core.commands.run("http.send", path="api.http", line=1)
 
 

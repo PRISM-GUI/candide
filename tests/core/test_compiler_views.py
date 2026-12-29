@@ -1,5 +1,7 @@
 """The macros replaced and the optimizers' remarks, from what GCC 16 and clang 22 wrote."""
 
+import posixpath
+
 import pytest
 
 from candide.core.compiler_views import _short, expanded, remarks, told
@@ -25,7 +27,8 @@ a.cpp:24:5: remark: loop not vectorized [-Rpass-missed=loop-vectorize]
 
 
 def _said(lines):
-    return [(one.place[1], one.is_done, one.said) for one in remarks(lines, "/p") if one.place[0] == FILE]
+    # The compiler's texts name files as Linux writes them: their parts end as it ends them, on every system.
+    return [(one.place[1], one.is_done, one.said) for one in remarks(lines, "/p", posixpath.normpath) if one.place[0] == FILE]
 
 
 def test_what_gcc_did_and_could_not_do():
@@ -46,22 +49,22 @@ def test_what_clang_did_and_could_not_do():
 def test_the_remarks_are_below_their_line_what_was_refused_first():
     source = ["", "    for (;;)", "        x();", "}"]
     lines = ["a.cpp:2:1: optimized: loop unrolled", "a.cpp:2:1: missed: couldn't vectorize loop", "a.cpp:3:1: missed: not vectorized: why", "a.cpp:3:1: missed: not vectorized: resx 5", "a.cpp:3:1: optimized:  Inlining int x()/1 into int y()/2.", "a.cpp:4:1: optimized: past them"]
-    listing = told(remarks(lines, "/p"), source, FILE, (1, 3))
+    listing = told(remarks(lines, "/p", posixpath.normpath), source, FILE, (1, 3))
     assert listing.text.split("\n") == ["2: for (;;)", "    \u2717 not vectorized: why", "    \u2713 loop unrolled", "", "3: x();", "    \u2713 x() is inlined"]
     assert [place[1] for place in listing.places] == [2, 2, 2, 3, 3, 3]
     refused = ["a.cpp:2:1: missed: couldn't vectorize loop", "a.cpp:3:9: missed: not vectorized: why.", "a.cpp:3:1: missed: couldn't vectorize loop"]
-    assert told(remarks(refused, "/p"), source, FILE, (1, 3)).text.split("\n") == ["2: for (;;)", "    \u2717 not vectorized: why", "", "3: x();", "    \u2717 couldn't vectorize loop"]
+    assert told(remarks(refused, "/p", posixpath.normpath), source, FILE, (1, 3)).text.split("\n") == ["2: for (;;)", "    \u2717 not vectorized: why", "", "3: x();", "    \u2717 couldn't vectorize loop"]
     assert told([], source, FILE, (1, 3)).text == ""
 
 
 def test_a_name_that_the_compiler_escaped_is_the_file_it_names():
     text = '# 1 "/p/caf\\303\\251.c"\nint x;\n# 9 "/p/caf\\303\\251.c"\nint y;\n'
-    assert expanded(text, "/p/caf\u00e9.c", (1, 1), "/p").text == "int x;"
+    assert expanded(text, "/p/caf\u00e9.c", (1, 1), "/p", posixpath.normpath).text == "int x;"
 
 
 def test_only_the_lines_asked_for_with_their_macros_replaced():
     text = '# 0 "a.cpp"\n# 1 "/usr/x.h" 1\nint x;\n# 2 "a.cpp" 2\n\nfloat f(float x) {\n    return ((x) * (x));\n}\n# 9 "a.cpp"\nint after;\n# 5 "a.cpp"\n    int again;\n'
-    listing = expanded(text, FILE, (3, 5), "/p")
+    listing = expanded(text, FILE, (3, 5), "/p", posixpath.normpath)
     assert listing.text == "float f(float x) {\n    return ((x) * (x));\n}\n    int again;"
     assert listing.places == ((FILE, 3), (FILE, 4), (FILE, 5), (FILE, 5))
 

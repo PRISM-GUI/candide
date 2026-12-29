@@ -154,8 +154,7 @@ def test_a_tab_closed_while_it_waits_shows_nothing_and_raises_nothing(tmp_path):
         shown.until(lambda: shown.look.waiting.value)
         shown.window._post(lambda: shown.window.open_files.replace_all([]))
 
-        shown.until(lambda: "api.http" not in shown.side._looks and "api.http" not in shown.side._running)
-        assert shown.window._path is None
+        shown.until(lambda: "api.http" not in shown.side._looks and "api.http" not in shown.side._running and shown.window._path is None)
         shown.window._post(lambda: None)
 
 

@@ -1,3 +1,4 @@
+import os
 import pathlib
 import subprocess
 import sys
@@ -136,7 +137,7 @@ def test_a_downloaded_adapter_is_run_by_the_node_candide_brings(languages, monke
     debug_adapters.install(js_debug)
     assert fetched[0].url.startswith("https://github.com/microsoft/vscode-js-debug/releases/") and len(fetched[0].sha256) == 64
     node, entry, where, host = debug_adapters.resolve(js_debug)
-    assert pathlib.Path(node).is_absolute() and entry.endswith("js-debug/src/dapDebugServer.js") and (where, host) == ("{server}", "127.0.0.1")
+    assert pathlib.Path(node).is_absolute() and entry.endswith(os.path.join("js-debug", "src", "dapDebugServer.js")) and (where, host) == ("{server}", "127.0.0.1")
 
 
 def test_a_download_that_fails_says_why(languages, monkeypatch):
@@ -156,7 +157,8 @@ def a_mac(monkeypatch, tmp_path):
 
     def xcrun(argv, **_given):
         asked.append(argv)
-        found = tmp_path / argv[-1]
+        # A program of this system is named otherwise than `xcrun` is asked for: `lldb-dap.exe` on Windows.
+        found = max(tmp_path.glob(f"{argv[-1]}*"), default=tmp_path / argv[-1])
         return subprocess.CompletedProcess(argv, 0 if found.exists() else 72, f"{found}\n" if found.exists() else "", "")
 
     monkeypatch.setattr(apple_tools.subprocess, "run", xcrun)
@@ -169,14 +171,15 @@ def a_mac(monkeypatch, tmp_path):
 def test_a_mac_debugs_with_apples_lldb_and_never_with_gdb(a_mac, monkeypatch):
     folder, asked = a_mac
     monkeypatch.setattr(debug_adapters.shutil, "which", lambda name, path=None: f"/opt/homebrew/bin/{name}")
-    write_program(folder, "lldb-dap", "")
+    made = write_program(folder, "lldb-dap", "")
     for name in ("cpp", "rust", "fortran"):
         language = Languages.load_builtin().get(name)
         assert [each.helper for each in language.debuggers] == ["lldb"]
-        assert debug_adapters.resolve(debug_adapters.first_available(language)) == [str(folder / "lldb-dap")]
+        assert debug_adapters.resolve(debug_adapters.first_available(language)) == [str(made)]
     assert len(asked) == 1
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a Mac's program is named without .exe, and Windows starts none of those")
 def test_a_mac_without_apples_tools_is_not_asked_to_install_them(a_mac, monkeypatch):
     folder, asked = a_mac
     monkeypatch.setattr(apple_tools, "_DEVELOPER", (str(folder / "none"),))

@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import threading
 
 import pytest
@@ -24,7 +25,10 @@ def test_an_empty_text_and_a_system_without_a_way():
 
 @pytest.fixture
 def shows(monkeypatch):
-    """What `notify` runs instead of the desktop's own program."""
+    """What `notify` runs instead of the desktop's own program. Windows shows a notification itself, by a notifier no test
+    can look into: here it has none, so that the same program is run on every system."""
+
+    monkeypatch.setattr(desktop, "WinNotifier", lambda: None)
 
     def use(argv):
         monkeypatch.setattr(desktop, "command", lambda *_texts: argv)
@@ -32,13 +36,18 @@ def shows(monkeypatch):
     return use
 
 
+def _prints(text):
+    """A program of every system that writes `text`."""
+    return [sys.executable, "-c", f"print({text!r})"]
+
+
 def test_a_click_is_told_and_a_dismissal_is_not(shows):
     clicked = threading.Event()
-    shows(["echo", "default"])
+    shows(_prints("default"))
     assert Desktop().notify("a", "b", clicked.set)
     assert clicked.wait(5)
     clicked.clear()
-    shows(["echo"])
+    shows(_prints(""))
     Desktop().notify("a", "b", clicked.set)
     assert not clicked.wait(0.5)
 
@@ -54,7 +63,7 @@ def test_close_ends_the_wait_for_a_click(shows, monkeypatch):
         return made[-1]
 
     monkeypatch.setattr(desktop.subprocess, "Popen", spy)
-    shows(["sleep", "60"])
+    shows([sys.executable, "-c", "import time; time.sleep(60)"])
     here = Desktop()
     here.notify("a", "b", lambda: pytest.fail("not clicked"))
     assert started.wait(5)

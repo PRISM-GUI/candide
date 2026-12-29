@@ -6,7 +6,7 @@ from candide.core.compile_flags import entry_words, expanded, is_msvc, is_plain,
 
 
 def test_the_compiler_is_found_behind_what_launches_it():
-    command = entry_words({"command": 'ccache CCACHE_SLOPPINESS=x /usr/bin/g++ -DNAME="a b" -c x.cpp'})
+    command = entry_words({"command": 'ccache CCACHE_SLOPPINESS=x /usr/bin/g++ "-DNAME=a b" -c x.cpp'})
     assert split_command(command) == ("/usr/bin/g++", ["-DNAME=a b", "-c", "x.cpp"])
     assert split_command(entry_words({"arguments": ["clang", "-c"]})) == ("clang", ["-c"])
     assert split_command([]) == ("", [])

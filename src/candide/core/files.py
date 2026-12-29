@@ -55,6 +55,24 @@ def with_endings(old: str, text: str) -> str:
     return "".join(line + (ending or endings[0]) for line, ending in zip(lines, kept[:-1])) + lines[-1]
 
 
+def as_document(text: str) -> str:
+    """`text` as a document holds it, its lines ended by "\\n": a program writes "\\r\\n" on Windows."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def written_whole(path: str) -> bool:
+    """Whether a path is written from its root: `/usr/include/x.h`, which `PurePath.is_absolute` says no to on Windows,
+    where only a drive makes one absolute."""
+    return bool(pathlib.PurePath(path).root)
+
+
+def resolve(file: str, folder: pathlib.Path) -> pathlib.PurePath:
+    """The file that a program running in `folder` named, as an absolute normalised path."""
+    # normpath, not resolve: no disk access, so a remote runner's paths work the same. A whole path is not joined: on
+    # Windows `/usr/include/x.h` would take the folder's drive.
+    return pathlib.PurePath(os.path.normpath(file if written_whole(file) else folder / file))
+
+
 def write_bytes_atomic(path: pathlib.Path, data: bytes, permissions: int) -> None:
     """The same for bytes, kept exactly, with `permissions` (mkstemp's file is 0600)."""
     _write_then_rename(path, lambda descriptor: _fill(descriptor, "wb", data, permissions))
@@ -156,7 +174,7 @@ def project_text(root: pathlib.Path, texts: dict[str, str], path: str) -> str | 
         text = read_regular(root / path, _MOST_BYTES, allow_symlink=False).decode("utf-8")
     except (OSError, UnicodeDecodeError):
         return None
-    return text.replace("\r\n", "\n").replace("\r", "\n")
+    return as_document(text)
 
 
 def read_own_text(root: pathlib.Path, path: str, max_bytes: int) -> str | None:

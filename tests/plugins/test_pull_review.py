@@ -26,7 +26,7 @@ def pulled(gh_env):  # noqa: F811
     _git(root, "checkout", "-b", "theirs")
     (root / "f.txt").write_text("".join(f"{n}\n" for n in range(1, 21) if n != 15).replace("3\n", "three\n", 1))
     (root / "old.txt").unlink()
-    (root / "new.txt").write_text("hello\r\n")
+    (root / "new.txt").write_text("hello\r\n", newline="\n")
     (root / "logo.png").write_bytes(b"\x89PNG\0\1")
     _git(root, "add", "-A")
     _git(root, "commit", "-m", "theirs")

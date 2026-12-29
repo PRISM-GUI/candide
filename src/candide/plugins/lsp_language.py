@@ -35,6 +35,7 @@ from candide.core.core import Core
 from candide.core.documents import Document
 from candide.core.download import DownloadError
 from candide.core.facts import Fact
+from candide.core.files import as_document
 from candide.core.languages import Formatter, Language, Server
 from candide.core.location import Location, Position, Range, byte_to_utf16
 from candide.core.script_cells import without_shown_values
@@ -554,7 +555,7 @@ class LspLanguage:
             stderr = process.stderr.decode("utf-8", errors="replace").strip()
             message = stderr.splitlines()[0].replace(str(copy), relative) if stderr else f"{formatter.name} failed"
             raise RuntimeError(message)
-        return format_edits(path, text, process.stdout.decode("utf-8"))
+        return format_edits(path, text, as_document(process.stdout.decode("utf-8")))
 
     def _relative(self, path: str) -> str:
         candidate = pathlib.Path(path)

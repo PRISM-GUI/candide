@@ -1,7 +1,6 @@
 """Changes set aside and taken back, on real repositories."""
 
 import functools
-import shutil
 
 import pytest
 
@@ -9,7 +8,7 @@ from candide.plugins.git import Git
 from candide.plugins.git_answers import IN_THE_WAY
 from candide.plugins.git_log import GitLog
 from candide.plugins.git_stash import GitStash, parse_asides
-from git_help import commit, git, made, write
+from git_help import commit, git, made, remove_folder, write
 
 
 @pytest.fixture
@@ -60,7 +59,7 @@ def test_each_is_known_by_its_hash_not_by_its_place(repo):
 def test_a_list_that_git_cannot_do_says_why(repo):
     write(repo, a_txt="two\n")
     GitStash(Git(repo)).set_aside("x", new_files=True)
-    shutil.rmtree(repo / ".git")
+    remove_folder(repo / ".git")
     with pytest.raises(RuntimeError, match="not a git repository"):
         GitStash(Git(repo)).list()
 
@@ -88,11 +87,11 @@ def test_what_meets_another_change_is_a_conflict_and_stays_aside(repo):
 
 def test_the_texts_of_what_was_set_aside(repo):
     (repo / "sub").mkdir()
-    (repo / "sub" / "c.txt").write_text("c\n")
+    (repo / "sub" / "c.txt").write_text("c\n", newline="\n")
     commit(repo, "sub")
     write(repo, a_txt="two\n", new_txt="new\n")
-    (repo / "sub" / "c.txt").write_text("changed\n")
-    (repo / "sub" / "[n].txt").write_text("n\n")
+    (repo / "sub" / "c.txt").write_text("changed\n", newline="\n")
+    (repo / "sub" / "[n].txt").write_text("n\n", newline="\n")
     (repo / "b.txt").unlink()
     GitStash(Git(repo)).set_aside("x", new_files=True)
     (aside,) = GitStash(Git(repo)).list()

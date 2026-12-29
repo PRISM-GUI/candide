@@ -1,3 +1,4 @@
+import os
 import pathlib
 
 from candide.core.python_choice import activated
@@ -15,7 +16,7 @@ def test_the_projects_environment_is_active(tmp_path):
     python = tmp_path / ".venv" / "bin" / "python"
     python.touch()
     environment = activated(python, {"PATH": "/usr/bin"})
-    assert environment == {"VIRTUAL_ENV": str(tmp_path / ".venv"), "PATH": f"{python.parent}:/usr/bin"}
+    assert environment == {"VIRTUAL_ENV": str(tmp_path / ".venv"), "PATH": f"{python.parent}{os.pathsep}/usr/bin"}
 
 
 def test_a_python_outside_any_environment_changes_nothing():

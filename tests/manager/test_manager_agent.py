@@ -169,7 +169,9 @@ def test_another_agent_is_another_conversation(make):
 def test_its_folder_is_the_users_only(make):
     make()
     home = user_state() / "manager" / "home"
-    assert home.stat().st_mode & 0o077 == 0 and manager_project("fake").folder == home.resolve()
+    assert manager_project("fake").folder == home.resolve()
+    if sys.platform != "win32":  # Windows has no permission bits: a folder there is as private as the one it is in
+        assert home.stat().st_mode & 0o077 == 0
 
 
 def _values(rig):

@@ -1,6 +1,7 @@
 """Part of a diff as a patch, given to the real git: what the index or the file then holds."""
 
 import collections
+import os
 import random
 import subprocess
 
@@ -116,7 +117,16 @@ def test_a_file_git_writes_with_crlf_is_discarded_as_it_was(repo):
     assert (repo / "a.txt").read_bytes() == b"one\r\nTWO\r\n"
 
 
-@pytest.mark.parametrize("name", ["new.txt", "sub/with space.txt", "-n.txt", "caf\u00e9 \u6f22.txt", 'a"b\\c.txt'])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "new.txt",
+        "sub/with space.txt",
+        "-n.txt",
+        "caf\u00e9 \u6f22.txt",
+        pytest.param('a"b\\c.txt', marks=pytest.mark.skipif(os.name == "nt", reason='no file on Windows is named a"b\\c.txt')),
+    ],
+)
 def test_a_new_file_is_staged_and_unstaged_by_parts(repo, name):
     (repo / name).parent.mkdir(exist_ok=True)
     (repo / name).write_bytes(b"one\ntwo\n")
@@ -131,6 +141,7 @@ def test_a_new_file_is_staged_and_unstaged_by_parts(repo, name):
     assert (repo / name).read_bytes() == b"one\ntwo\n"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="git records no program bit on Windows: every file is 100644")
 def test_a_new_program_stays_one(repo):
     (repo / "run.sh").write_bytes(b"one\ntwo\n")
     (repo / "run.sh").chmod(0o755)

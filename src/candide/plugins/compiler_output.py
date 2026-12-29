@@ -1,13 +1,13 @@
 """GCC, clang and MSVC output as facts (`file:line:col: error: message`, `file(line,col): error C2065: message`), notes kept with their error."""
 
 import collections
-import os
 import pathlib
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from candide.core.facts import Fact
+from candide.core.files import resolve, written_whole
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import is_vendored
 from candide.plugins.command_errors import command_facts
@@ -167,7 +167,7 @@ def _where_it_comes_from(fact: Fact, led_to: list[Note]) -> Fact:
 
 
 def _is_own(path: str) -> bool:
-    return not pathlib.PurePath(path).is_absolute() and not is_vendored(path)
+    return not written_whole(path) and not is_vendored(path)
 
 
 def _bulleted(lines: list[str], number: int, build_folder: pathlib.Path, root: pathlib.Path) -> Note | None:
@@ -204,13 +204,6 @@ def _of_the_assembler(lines: list[str]) -> list[str]:
         given = _GIVEN.match(line)
         said.append(f"{source}:1: {given['said']}, in the assembly made of this file" if given and source else line)
     return said
-
-
-def resolve(file: str, build_folder: pathlib.Path) -> pathlib.PurePath:
-    """The file as an absolute normalised path, a relative name being taken from the build folder."""
-    # Ninja prints paths relative to the build folder. normpath, not resolve: no disk access,
-    # so a remote runner's paths work the same.
-    return pathlib.PurePath(os.path.normpath(build_folder / file))
 
 
 def shown(path: pathlib.PurePath, root: pathlib.Path) -> str:

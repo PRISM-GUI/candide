@@ -1,5 +1,6 @@
 """What fills a program, read from its sections and its names."""
 
+import os
 import pathlib
 import struct
 
@@ -74,7 +75,11 @@ def test_a_size_that_passes_its_section_is_cut_and_the_smallest_ones_are_togethe
 
 def test_lines_that_addr2line_says():
     said = ["/a b/x.c:12", "/x.c:5 (discriminator 3)", "??:0", "??:?", "/y.c:0", "/y.c:?", "C:/z.c:4", "/p/build/../a.c:3"]
-    assert program_map.said_places(said) == ["/a b/x.c:12", "/x.c:5", "", "", "", "", "C:/z.c:4", "/p/a.c:3"]
+    # A path a program printed, made as this system writes one: only the `..` go.
+    assert program_map.said_places(said) == [
+        f"{os.path.normpath('/a b/x.c')}:12", f"{os.path.normpath('/x.c')}:5", "", "", "", "",
+        f"{os.path.normpath('C:/z.c')}:4", f"{os.path.normpath('/p/a.c')}:3",
+    ]
 
 
 def test_many_bytes_are_said_in_kb():

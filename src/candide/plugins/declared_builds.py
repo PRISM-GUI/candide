@@ -13,6 +13,7 @@ import pydantic
 from candide.core.build_system import BuildKind
 from candide.core.extensions import read_all
 from candide.core.facts import Fact
+from candide.core.files import written_whole
 from candide.core.location import Location, Position, Range
 from candide.plugins.build_model import TestResult
 from candide.plugins.compiler_output import resolve, shown
@@ -86,7 +87,7 @@ class Tests(_Strict):
     @pydantic.field_validator("junit")
     @classmethod
     def _in_the_project(cls, patterns: list[str]) -> list[str]:
-        wrong = [said for said in patterns if pathlib.PurePath(said).is_absolute() or ".." in pathlib.PurePath(said).parts]
+        wrong = [said for said in patterns if written_whole(said) or ".." in pathlib.PurePath(said).parts]
         if wrong:
             raise ValueError(f"junit is a path in the project, and {wrong[0]!r} is not one")
         return patterns

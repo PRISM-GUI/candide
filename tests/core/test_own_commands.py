@@ -78,9 +78,12 @@ def test_powershell_and_nu_have_their_own_ways(tmp_path):
 
 
 def test_backquotes_are_refused_their_quotes_are_too_odd_to_follow(tmp_path):
+    shell = shutil.which("sh")  # one a backquote runs a program in: Windows' own shell reads it as an escape
+    if shell is None:
+        pytest.skip("no sh here")
     with pytest.raises(OwnCommandError, match="instead of"):
-        OwnCommand("echo `cat {file}`").argv("", tmp_path)
-    assert OwnCommand("cat {file}; echo `date`").argv("", tmp_path)[-1].endswith("`date`")
+        OwnCommand("echo `cat {file}`").argv(shell, tmp_path)
+    assert OwnCommand("cat {file}; echo `date`").argv(shell, tmp_path)[-1].endswith("`date`")
 
 
 def test_without_a_shown_file_it_says_so(tmp_path):

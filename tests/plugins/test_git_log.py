@@ -68,13 +68,19 @@ def test_a_commits_details_are_its_message_and_files_a_merges_what_it_brought(re
     assert "+x = 1" in log.file_diff(first.sha, details.files[0])
 
 
-def test_a_file_named_like_an_option_or_a_pattern_is_only_a_file(repo):
+def test_a_file_named_like_an_option_is_only_a_file(repo):
     (repo / "--all").write_text("1\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "odd name")
+    assert [commit.subject for commit in GitLog(Git(repo)).page(0, 10, Scope("--all"))] == ["odd name"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="no file on Windows is named [b]*.py")
+def test_a_file_named_like_a_pattern_is_only_a_file(repo):
     (repo / "[b]*.py").write_text("2\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-m", "odd names")
     log = GitLog(Git(repo))
-    assert [commit.subject for commit in log.page(0, 10, Scope("--all"))] == ["odd names"]
     assert [commit.subject for commit in log.page(0, 10, Scope("[b]*.py", (1, 1), "2\n"))] == ["odd names"]
     sha = log.page(0, 1)[0].sha
     assert "b.py" not in log.file_diff(sha, ChangedPath("A", "[b]*.py")).replace("[b]*.py", "")

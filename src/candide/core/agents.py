@@ -73,7 +73,7 @@ def _ends_well(argv: list[str], run: tools.Run) -> bool | None:
 def _has_credentials(spec: AgentSpec) -> bool:
     places = [place for each in spec.credentials if "$" not in (place := os.path.expanduser(os.path.expandvars(each)))]
     try:
-        return bool(places) and os.stat(places[0]).st_size > len("{}\n")
+        return bool(places) and os.stat(places[0]).st_size > len("{}\r\n")
     except OSError:
         return False
 

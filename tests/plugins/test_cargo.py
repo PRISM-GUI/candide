@@ -16,6 +16,7 @@ from candide.plugins.cargo import CargoPlugin
 from candide.plugins.cargo_crates import keep_crate
 from candide.plugins.toolchain import ToolError
 from candide.plugins.debug import DebugPlugin
+from conftest import PROGRAM
 from tests_helpers_cargo import FILES, LIB, MANIFEST, looked_at, make_project, needs_cargo, needs_miri
 
 WRITTEN = ["src/lib.rs::geo::tests::in_geo", "src/lib.rs::tests::adds", "src/lib.rs::tests::fails", "src/lib.rs::tests::later", "tests/whole.rs::adds"]
@@ -448,7 +449,7 @@ def test_programs_and_tests_are_debugged_once_built(opened, tmp_path, monkeypatc
     monkeypatch.setattr(DebugPlugin, "_begin", lambda self, adapter, launch, cwd, title, tab="": began.append((adapter.name, launch, str(cwd))))
     core = opened(make_project(tmp_path))
     looked_at(core)
-    program, folder = str(tmp_path / "target/debug/demo"), str(tmp_path)
+    program, folder = str(tmp_path / f"target/debug/demo{PROGRAM}"), str(tmp_path)
     for command, arguments in (("debug.target", {"target": "demo"}), ("debug.file", {"path": "src/main.rs"})):
         assert core.commands.run(command, **arguments) is None
         name, launch, cwd = began.pop()

@@ -108,6 +108,7 @@ def test_a_function_and_where_its_instructions_come_from(tmp_path, compiler):
 
 @needs_compiler
 @pytest.mark.skipif(shutil.which("cmake") is None, reason="needs cmake")
+@pytest.mark.skipif(os.name == "nt", reason="CMake's generator on Windows is Visual Studio: it writes no compile commands, and these flags are GCC's")
 def test_a_cmake_project_whose_flags_write_files_gets_none(tmp_path):
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "shapes.cpp").write_text(SOURCE)

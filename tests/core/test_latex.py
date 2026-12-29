@@ -1,4 +1,5 @@
 import gzip
+import pathlib
 
 import pytest
 
@@ -54,11 +55,15 @@ def test_errors_are_read_from_both_programs():
 
 
 def test_where_the_pdf_was_written():
-    assert pdf_of(["Output written on out/a.pdf (3 pages, 100 bytes)."], "a.tex") == "out/a.pdf"
+    def printed(text):
+        """A path the program printed, made as this system writes one: its parts end as it ends them."""
+        return str(pathlib.PurePath(text))
+
+    assert pdf_of(["Output written on out/a.pdf (3 pages, 100 bytes)."], "a.tex") == printed("out/a.pdf")
     assert pdf_of(["note: Writing `a.log` (3 KiB)", "note: Writing `a.pdf` (3 KiB)"], "b.tex") == "a.pdf"
     assert pdf_of([], "a.tex") == "a.pdf"
-    assert pdf_of(["Output written on build/a.xdv (2 pages, 100 bytes)."], "a.tex") == "build/a.pdf"
-    assert pdf_of(["Latexmk: All targets (build/a.pdf) are up-to-date"], "a.tex") == "build/a.pdf"
+    assert pdf_of(["Output written on build/a.xdv (2 pages, 100 bytes)."], "a.tex") == printed("build/a.pdf")
+    assert pdf_of(["Latexmk: All targets (build/a.pdf) are up-to-date"], "a.tex") == printed("build/a.pdf")
 
 
 # One page: a title of line 1, then a paragraph of lines 3 and 4 in two lines of print; all is in TeX's units, 65536 a point.

@@ -1,6 +1,7 @@
 """Zephyr: where it is, which projects are built with it, what its commands need, and the boards it has."""
 
 import os
+import pathlib
 
 import pytest
 
@@ -194,5 +195,5 @@ def test_a_workspace_names_nothing_outside_itself(tmp_path):
 
 def test_wests_program_is_the_one_of_the_python_environment(tmp_path):
     program = write_program(tmp_path, "west", "")
-    assert zephyr.west(str(tmp_path)) == str(program)
+    assert pathlib.Path(zephyr.west(str(tmp_path))) == program  # Windows looks for west.EXE
     assert zephyr.west(str(tmp_path / "nowhere")) == "west"

@@ -506,7 +506,8 @@ def placed_in(files: Iterable[str], compiler: str, read: Callable[[str], str | N
     """The build file of the project that says the folder in which the compiler is not: a toolchain file that waits for this computer's."""
     folders = [str(folder) for folder in pathlib.PurePath(compiler).parents if len(folder.parts) > 2 and folder.parts[1] != "usr"]  # /usr/bin says nothing
     asked = [(path, read(path) or "") for path in itertools.islice(filter(_SAYS_TOOLS.search, files), _MOST_FILES)]
-    return next((path for folder in folders for path, text in asked if folder in text), "")
+    # A build file writes a path the way its system writes one: on Windows both `\` and `/` name the same folder.
+    return next((path for folder in folders for path, text in asked if folder in text or folder.replace("\\", "/") in text), "")
 
 
 def _qt_packages(library: Missing, manager: str) -> list[str]:

@@ -8,6 +8,7 @@ import subprocess
 import time
 
 import pytest
+from conftest import PROGRAM
 from tests_helpers_toolchain import facts, results, until, write
 
 from candide.core.build_system import build_system
@@ -132,7 +133,7 @@ def test_a_build_and_its_warnings(opened, tmp_path):
     _looked_at(core)
     result = core.commands.run("make.build")
     assert (result.exit_code, result.warnings, result.errors) == (0, 1, 0) and result.command.startswith("make -j")
-    assert (tmp_path / "app").is_file()
+    assert (tmp_path / f"app{PROGRAM}").is_file()
     [problem] = until(lambda: facts(core, "diagnostic"))
     assert (problem["path"], problem["start_line"]) == ("lib/ring.c", 3)
     printed = core.output.last("build")[1]
@@ -141,7 +142,7 @@ def test_a_build_and_its_warnings(opened, tmp_path):
     (tmp_path / "lib" / "ring.c").write_text("int ring(int x) { return y; }\n")
     result = core.commands.run("make.build_target", target="lib/libring.a")
     assert result.errors == 1 and "-C lib libring.a" in result.command
-    assert core.commands.run("make.wipe_rebuild").errors == 1 and not (tmp_path / "app").exists()
+    assert core.commands.run("make.wipe_rebuild").errors == 1 and not (tmp_path / f"app{PROGRAM}").exists()
 
 
 @needs_make
@@ -197,14 +198,14 @@ def test_a_project_with_a_configure_runs_it_first(opened, tmp_path, more):
     core = opened(write(tmp_path, files))
     assert build_system(core) == "make"
     result = core.commands.run("make.build")
-    assert result.exit_code == 0 and (tmp_path / "app").is_file()
+    assert result.exit_code == 0 and (tmp_path / f"app{PROGRAM}").is_file()
     assert until(lambda: any(target.name == "app" for target in core.commands.run("make.model").targets))
 
 
 @needs_make
 def test_the_configure_of_nginx_is_in_a_folder_and_runs_from_the_one_above(opened, tmp_path):
     core = opened(write(tmp_path, {"auto/configure": "echo 'app: a.c ; gcc -o app a.c' > Makefile\n", "a.c": "int main(void) { return 0; }\n"}))
-    assert build_system(core) == "make" and core.commands.run("make.build").exit_code == 0 and (tmp_path / "app").is_file()
+    assert build_system(core) == "make" and core.commands.run("make.build").exit_code == 0 and (tmp_path / f"app{PROGRAM}").is_file()
 
 
 READS = "include config.mak\nall: ; @echo built $(WHAT)\n"

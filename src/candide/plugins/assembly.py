@@ -212,7 +212,7 @@ class Assembler:
         whole, lines = self._root / job.source, []
         with tempfile.TemporaryDirectory(prefix="candide-times-") as place:
             copy, out = pathlib.Path(place) / whole.name, pathlib.Path(place) / "compiled.o"
-            copy.write_text(f"#line 1 {_quoted(str(whole))}\n{self.text_of(job.source).removeprefix(chr(0xFEFF))}", encoding="utf-8")
+            copy.write_text(f"#line 1 {_quoted(whole.as_posix())}\n{self.text_of(job.source).removeprefix(chr(0xFEFF))}", encoding="utf-8")
             ours = ["-w", "-fdiagnostics-color=never", "-ftime-trace", "-c", "-o", str(out), str(copy)]
             argv = [job.compiler, "-iquote", str(whole.parent), *job.flags, *ours]
             try:
@@ -340,10 +340,11 @@ class Assembler:
         with tempfile.TemporaryDirectory(prefix="candide-assembly-") as place:
             copy, out = pathlib.Path(place) / whole.name, pathlib.Path(place) / "out" / "made"
             out.parent.mkdir()
-            first = f"#line 1 {_quoted(str(whole))}\n" if says_whose else ""
+            named = whole.as_posix()  # with `/` on Windows too, as the editor names a file
+            first = f"#line 1 {_quoted(named)}\n" if says_whose else ""
             copy.write_text(first + text.removeprefix(chr(0xFEFF)), encoding="utf-8")
             argv = [job.compiler, "-iquote", str(whole.parent), *job.flags, "-w", "-fdiagnostics-color=never", *ours, "-o", str(out), str(copy)]
-            told = self._run(argv, job.folder, place, stop, most, (str(copy), str(whole)))
+            told = self._run(argv, job.folder, place, stop, most, (str(copy), named))
             if out.stat().st_size > _MOST_BYTES:
                 raise NoAssembly(f"what the compiler makes is too long to read ({out.stat().st_size / 1e6:.0f} MB)")
             return out.read_text(encoding="utf-8", errors="replace"), told
@@ -374,7 +375,7 @@ class Assembler:
     def _errors(self, lines: list[str]) -> str:
         """The errors alone, a line each, files named as in the project."""
         errors = [line for line in lines if _ERROR.search(line)] or lines[:3]
-        return "\n".join(errors).replace(f"{self._root}{os.sep}", "")
+        return "\n".join(errors).replace(f"{self._root.as_posix()}/", "")
 
     def _readable_names(self, functions: Iterable[Function]) -> dict[str, str]:
         names = mangled(functions)

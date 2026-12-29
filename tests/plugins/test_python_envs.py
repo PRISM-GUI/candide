@@ -6,6 +6,8 @@ import time
 
 import pytest
 
+from conftest import write_program
+
 from candide.core.core import open_workspace
 from candide.core.python_env import version_of
 from candide.core.trust import Trust
@@ -259,12 +261,18 @@ def test_the_python_that_uv_may_not_get_unasked_is_told_and_got_when_asked(envs)
 
 def test_an_old_package_is_built_with_an_older_setuptools(envs, monkeypatch):
     """uv is tried for real by hand: here a program says what it does."""
-    pip = envs.folder.parent / "uv"
-    pip.write_text(
-        '#!/bin/sh\nif [ -n "$UV_BUILD_CONSTRAINT" ]; then cat "$UV_BUILD_CONSTRAINT"; exit 0; fi\n'
-        "echo 'error: The build backend returned an error'; echo \"       ModuleNotFoundError: No module named 'pkg_resources'\"; exit 1\n"
+    pip = write_program(
+        envs.folder.parent,
+        "uv",
+        "import os, pathlib, sys\n"
+        "asked = os.environ.get('UV_BUILD_CONSTRAINT')\n"
+        "if asked:\n"
+        "    sys.stdout.buffer.write(pathlib.Path(asked).read_bytes())\n"
+        "    sys.exit(0)\n"
+        "print('error: The build backend returned an error')\n"
+        "print(\"       ModuleNotFoundError: No module named 'pkg_resources'\")\n"
+        "sys.exit(1)\n",
     )
-    pip.chmod(0o755)
     monkeypatch.setattr(python_envs, "creation", lambda *_a, **_k: [[sys.executable, "-c", MAKE, "--clear"], [str(pip), "pip", "install", "--python", "p", "x"]])
     assert envs.create().startswith("Python 3.")
     said = "\n".join(envs._core.output.last("build")[1])
@@ -275,13 +283,23 @@ def test_what_an_old_package_uses_to_be_built_is_put_in_first(envs, monkeypatch)
     """As pycocotools: numpy, then Cython."""
     (envs.folder / "requirements.txt").write_text("numpy<3\nold\n")
     asked = envs.folder.parent / "asked"
-    pip = envs.folder.parent / "uv"
-    pip.write_text(
-        f'#!/bin/sh\necho "$UV_NO_BUILD_ISOLATION|$*" >> "{asked}"\ncase "$*" in *wheel*) exit 0;; esac\necho "error: The build backend returned an error"\n'
-        f"""grep -q "wheel numpy" "{asked}" || {{ echo "ModuleNotFoundError: No module named 'numpy'"; exit 1; }}\n"""
-        f"""grep -q "wheel cython" "{asked}" || {{ echo "ModuleNotFoundError: No module named 'Cython'"; exit 1; }}\n"""
+    pip = write_program(
+        envs.folder.parent,
+        "uv",
+        "import os, pathlib, sys\n"
+        f"asked = pathlib.Path({str(asked)!r})\n"
+        "words = sys.argv[1:]\n"
+        "with asked.open('a', encoding='utf-8', newline='\\n') as log:\n"
+        "    log.write(os.environ.get('UV_NO_BUILD_ISOLATION', '') + '|' + ' '.join(words) + chr(10))\n"
+        "if 'wheel' in words:\n"
+        "    sys.exit(0)\n"
+        "print('error: The build backend returned an error')\n"
+        "said = asked.read_text(encoding='utf-8')\n"
+        "for name in ('numpy', 'Cython'):\n"
+        "    if 'wheel ' + name.lower() not in said:\n"
+        "        print(\"ModuleNotFoundError: No module named '\" + name + \"'\")\n"
+        "        sys.exit(1)\n",
     )
-    pip.chmod(0o755)
     monkeypatch.setattr(python_envs, "creation", lambda *_a, **_k: [[sys.executable, "-c", MAKE, "--clear"], [str(pip), "pip", "install", "--python", "p", "x"]])
     assert envs.create().startswith("Python 3.")
     install = "pip install --python p"

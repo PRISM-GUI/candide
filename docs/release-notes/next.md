@@ -18,6 +18,11 @@ Not released yet.
 - **On Windows:** cargo's warnings and the results of its tests are read again, where its progress bar hid them. The Assembly tab says `g++`,
   not `g++.EXE`, and follows what is typed. Edits that were saved are no longer offered again when another program had their copy open. The
   short programs that a profiled one starts are noted. A debugger that Windows cannot start, as rustup's `rust-gdb`, is no longer offered.
+  A formatter, or a version control whose file command prints, no longer puts Windows' line endings into the editor or into a version's diff.
+  A compiler's error names the file as the editor does (`src/a.cpp`), and a header outside the project, `/usr/include/x.h`, stays whole
+  instead of becoming `C:/usr/include/x.h`. Deleting a build folder waits a moment for a program that writes in it, and conda's `environment.yml` is
+  read whatever its line endings. A language's file may name a program by its whole path.
+  opencode is no longer taken for logged in after it was logged out, and a chart of years before 1970 is drawn.
 - **A project that asks for yarn 2 or later has its packages installed.** A `package.json` that says `"packageManager": "yarn@4.6.0"` is
   installed by that yarn, which Candide brings for itself from npm's `@yarnpkg/cli-dist`, one place of its own for each version, instead of
   yarn 1, which refused such a project. Its scripts run with that yarn too, and before it is installed they say it is not installed rather

@@ -1,6 +1,7 @@
 """Coverage of a real C project built with b_coverage."""
 
 import json
+import pathlib
 import shutil
 import sys
 
@@ -91,7 +92,9 @@ def test_the_gcov_of_each_compiler():
     assert gcov_of(*meson_compiler(told("gcc", "cc")), there) == ["gcov"]
     assert gcov_of(*meson_compiler(told("clang", "clang")), there)[-2:] == ["llvm-cov", "gcov"]
     assert gcov_of(*meson_compiler(None)) == ["gcov"]
-    assert gcov_of("AppleClang", "/usr/bin/c++", there)[-1] == "gcov" and gcov_of("GNU", "/opt/bin/g++-14", there) == ["/opt/bin/gcov-14"]
+    # beside the compiler, a path written as this system writes one: `/opt/bin/` only where `/` is the separator
+    beside = str(pathlib.PurePath("/opt/bin/g++-14").with_name("gcov-14"))
+    assert gcov_of("AppleClang", "/usr/bin/c++", there)[-1] == "gcov" and gcov_of("GNU", "/opt/bin/g++-14", there) == [beside]
 
 
 GCOV = b"""\

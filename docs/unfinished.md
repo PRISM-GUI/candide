@@ -7,6 +7,13 @@ shows it is fixed. What a review or a feature leaves behind is added here the sa
 Shortcuts in the code carry a `simplify:` comment that names what they cost (`grep -rn "simplify:"`, about 50 here and 150
 in PRISM). Those a user can notice are listed below; the others are about speed at sizes not met yet.
 
+## The tests on Windows
+
+- The whole suite ran there for the first time on 2026-12-29: 238 tests failed. Most are answered since, by reading GitHub's log only: a run
+  there has to say so. Not answered: gdb (5 tests of `test_debug_native.py`), clang beside a newer Visual Studio (`test_assembler.py`), a request
+  stopped while its server waits (`test_http_send.py`, `test_suggestions.py`), a science file written again while it is read, the programs in
+  `sh` of `test_node.py`, the environments of `test_meson_build.py`.
+
 ## Reviewing a change with an agent
 
 - Never run with a real agent.

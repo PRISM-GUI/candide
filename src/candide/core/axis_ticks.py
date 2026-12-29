@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import calendar
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from candide.core.chart_svg import number, round_step
 
@@ -13,6 +13,12 @@ Ticks = list[tuple[float, str]]
 _MINUTE, _HOUR, _DAY = 60, 3600, 86400
 _MONTH = 30.4 * _DAY
 _STEPS = (1, 2, 5, 10, 15, 30, *(_MINUTE * n for n in (1, 2, 5, 10, 15, 30)), *(_HOUR * n for n in (1, 2, 3, 6, 12)), *(_DAY * n for n in (1, 2, 7, 14)))
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _when(seconds: float) -> datetime:
+    """Not by `fromtimestamp`, which refuses what is before 1970 on Windows."""
+    return _EPOCH + timedelta(seconds=seconds)
 
 
 def linear_ticks(low: float, high: float, most: int) -> Ticks:
@@ -45,14 +51,14 @@ def date_ticks(low: float, high: float, most: int) -> Ticks:
 def _months(low: float, high: float, least: float) -> list[float]:
     """The first days of months, or of years."""
     months = next((months for months in (1, 3, 6) if months * _MONTH >= least), None) or 12 * max(1, round(round_step(least / (12 * _MONTH))))
-    first, last = (datetime.fromtimestamp(end, UTC) for end in (low, high))
+    first, last = (_when(end) for end in (low, high))
     at = (first.year * 12 + first.month - 1) // months * months
     places = [calendar.timegm((month // 12, month % 12 + 1, 1, 0, 0, 0)) for month in range(at, last.year * 12 + last.month, months) if month >= 12]
     return [float(place) for place in places if low <= place <= high]
 
 
 def _date_text(place: float, step: float, *, first: bool) -> str:
-    when = datetime.fromtimestamp(place, UTC)
+    when = _when(place)
     day = f"{when.day} {calendar.month_abbr[when.month]}"
     if step >= _MONTH:
         return f"{when.year}" if when.month == 1 and not first else f"{calendar.month_abbr[when.month]} {when.year}"

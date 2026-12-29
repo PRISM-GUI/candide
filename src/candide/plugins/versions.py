@@ -19,7 +19,7 @@ from candide.core.declared_versions import (
     version_control_of,
 )
 from candide.core import programs
-from candide.core.files import is_own_file, read_regular
+from candide.core.files import as_document, is_own_file, read_regular
 from candide.core.notebook import MOST_BYTES
 from candide.core.trust import Trust
 from candide.core.workspace import names_a_project_file
@@ -61,11 +61,11 @@ class Versions:
         return changes_in(self.declared.changes, out.decode("utf-8", "replace"))
 
     def text(self, path: str) -> str | None:
-        """The file as it was committed; None when it is not there."""
+        """The file as it was committed, its lines ended as in a document; None when it is not there."""
         if not names_a_project_file(path):
             return None
         code, out, _err = self._run(filled(self.declared.commands.text, path=path))
-        return out.decode("utf-8", "replace") if code == 0 else None
+        return as_document(out.decode("utf-8", "replace")) if code == 0 else None
 
     def diff(self, path: str) -> str:
         """What changed in the file since the last commit, made from what was committed and what the disk has: no command
@@ -75,11 +75,11 @@ class Versions:
         return "".join(difflib.unified_diff(before, after, f"a/{path}", f"b/{path}"))
 
     def disk_text(self, path: str) -> str:
-        """The file as it is on the disk; "" when it is not there or is no text."""
+        """The file as it is on the disk, its lines ended as in a document; "" when it is not there or is no text."""
         if not names_a_project_file(path) or not is_own_file(self.root.resolve(), path):
             return ""
         try:
-            return read_regular(self.root / path, MOST_BYTES, allow_symlink=False).decode()
+            return as_document(read_regular(self.root / path, MOST_BYTES, allow_symlink=False).decode())
         except (OSError, ValueError):
             return ""
 

@@ -15,9 +15,15 @@ def git(folder, *args):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(folder), *args], check=True, capture_output=True)
 
 
+def _written(path, text):
+    """A file of a template or of a project, with the line endings git keeps in it: Windows writes `\\r\\n` by itself, which Git
+    for Windows then reads as a change of every line."""
+    path.write_text(text, newline="\n")
+
+
 def release(template, tag, **files):
     for name, text in files.items():
-        (template / name.replace("__", ".")).write_text(text)
+        _written(template / name.replace("__", "."), text)
     git(template, "add", ".")
     git(template, "commit", "-m", tag)
     git(template, "tag", tag)
@@ -38,7 +44,7 @@ def made(tmp_path):
 def test_the_newest_release_is_merged_with_the_users_changes(made):
     template, folder = made
     assert made_from(folder) == Made(str(template), "v1.0")
-    (folder / "b.txt").write_text("b\nmine\n")
+    (folder / "b.txt").write_text("b\nmine\n", newline="\n")
     git(folder, "commit", "-am", "mine")
     release(template, "v2.0", a__txt="one\nTWO\nthree\n", c__txt="new\n")
     done = update(folder, lambda source: True)
@@ -49,7 +55,7 @@ def test_the_newest_release_is_merged_with_the_users_changes(made):
 
 def test_a_line_changed_by_both_is_a_conflict(made):
     template, folder = made
-    (folder / "a.txt").write_text("one\nmine\nthree\n")
+    _written(folder / "a.txt", "one\nmine\nthree\n")
     git(folder, "commit", "-am", "mine")
     release(template, "v2.0", a__txt="one\ntheirs\nthree\n")
     done = update(folder, lambda source: True)
@@ -134,8 +140,8 @@ def app(tmp_path, monkeypatch):
     (template / "subprojects").mkdir(parents=True)
     git(template, "init", "-b", "main")
     (template / "{{ _copier_conf.answers_file }}.jinja").write_text("{{ _copier_answers | to_nice_yaml }}")
-    (template / "subprojects" / "prism.wrap.jinja").write_text("[wrap-git]\nrevision = {{ prism_ref }}\n")
-    (template / "pyproject.toml.jinja").write_text(f"[project]\ndependencies = [{FLOOR}]\n")
+    _written(template / "subprojects" / "prism.wrap.jinja", "[wrap-git]\nrevision = {{ prism_ref }}\n")
+    _written(template / "pyproject.toml.jinja", f"[project]\ndependencies = [{FLOOR}]\n")
     release(template, "v0.1.9", copier__yml=PRISM_QUESTIONS, a__txt="one\n")
     shutil.copytree(template, wheel, ignore=shutil.ignore_patterns(".git"))
     generate(Template("T", str(wheel), {"kind": "python_app"}, True, True), folder, {"name": "mine"}, version="0.1.9")
@@ -159,7 +165,7 @@ def test_an_update_raises_the_version_of_prism_an_app_asks_for(app):
 
 def test_an_app_that_does_not_pin_a_release_is_left_so(app):
     template, folder = app
-    (folder / "pyproject.toml").write_text('[project]\ndependencies = ["prism-gui"]\n')
+    _written(folder / "pyproject.toml", '[project]\ndependencies = ["prism-gui"]\n')
     (folder / "subprojects" / "prism.wrap").unlink()
     git(folder, "commit", "-am", "mine")
     release(template, "v0.2.0", a__txt="two\n")

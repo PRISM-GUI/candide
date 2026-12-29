@@ -8,7 +8,7 @@ import tempfile
 import threading
 
 from candide.core.build_sources import TOP, named_in, source_of, sources_of
-from candide.core.files import project_text
+from candide.core.files import project_text, when_not_read
 from candide.core.memory_checks import folder_of, sanitizer
 from candide.plugins.build_model import BuildModel, option_text
 from candide.plugins.build_plugin import BuildPlugin
@@ -175,7 +175,7 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
         there = self._inside(name)
         # Aside first: ctest, a language server or a build that stops may still write in it, by its name.
         with tempfile.TemporaryDirectory(prefix=f"{there.name}.deleted-", dir=there.parent, ignore_cleanup_errors=True) as aside, self._questioned:
-            there.rename(pathlib.Path(aside) / there.name)
+            when_not_read(lambda: there.rename(pathlib.Path(aside) / there.name))  # simplify: on Windows a file in it that stays open refuses it
         if self._activate(None if active is None or active.name == name else active.name) is None:
             self._core.post(lambda: self._core.workspace.set_active_build(None))
         return name

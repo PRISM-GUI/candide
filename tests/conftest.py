@@ -75,6 +75,9 @@ def as_agent():
     return run
 
 
+PROGRAM = ".exe" if os.name == "nt" else ""  # what a compiler puts after a program's name
+
+
 def write_program(folder, name, code):
     """A program named `name` in `folder` running `code` (Python), started by its name on every
     system; returns its path. Windows runs no script by itself: it gets a small .exe launcher."""

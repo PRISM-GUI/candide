@@ -178,4 +178,5 @@ def _sorted(words: list[str]) -> tuple[list[str], list[str], str]:
 
 
 def _whole(folder: str, path: str) -> str:
-    return os.path.normpath(os.path.join(folder, path))
+    """With "/" on Windows too, as make writes them; a path there may start with its drive."""
+    return os.path.normpath(os.path.join(folder, path)).replace(os.sep, "/")

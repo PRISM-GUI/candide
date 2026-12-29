@@ -635,7 +635,10 @@ def test_the_diff_of_a_notebook_is_its_cells(clones):
     assert "+{not a notebook" in git.diff("n.ipynb")
 
 
-@pytest.mark.parametrize("name", ["*", "[f].txt"])
+@pytest.mark.parametrize(
+    "name",
+    [pytest.param("*", marks=pytest.mark.skipif(os.name == "nt", reason="no file on Windows is named *")), "[f].txt"],
+)
 def test_a_file_named_like_a_pattern_is_only_itself(tmp_path, name):
     root = tmp_path / "work"
     _repo(root, ("f.txt", "one\n"), (name, "odd\n"))
@@ -653,6 +656,7 @@ def test_a_file_named_like_a_pattern_is_only_itself(tmp_path, name):
     assert ((root / name).read_text(), (root / "f.txt").read_text()) == ("odd\n", "again\n")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no file on Windows is named *")
 def test_a_new_file_named_like_a_pattern_is_deleted_alone(tmp_path):
     root = tmp_path / "work"
     _repo(root, ("f.txt", "one\n"))

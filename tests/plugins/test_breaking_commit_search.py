@@ -9,6 +9,7 @@ import time
 import pytest
 
 import git_help
+from conftest import write_program
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.plugins import breaking_commit, breaking_pytest
@@ -191,9 +192,14 @@ def test_an_older_commit_does_not_find_a_module_only_today_has(opened, tmp_path)
     where.mkdir()
     (where / "sitecustomize.py").write_text(f"import sys\nsys.path.append({str(root / 'lib')!r})\n", encoding="utf-8")
     core = opened(root)
-    program = tmp_path / "python"
-    program.write_text(f"#!/bin/sh\nPYTHONPATH={where}:$PYTHONPATH exec {sys.executable} \"$@\"\n", encoding="utf-8")
-    program.chmod(0o755)
+    program = write_program(
+        tmp_path,
+        "python",
+        "import os, sys\n"
+        f"path = os.pathsep.join([{str(where)!r}, os.environ.get('PYTHONPATH', '')])\n"
+        "os.environ['PYTHONPATH'] = path\n"
+        "os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n",
+    )
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(breaking_pytest, "project_python", lambda _root: program)
         core.commands.run("tests.find_breaking_commit", name=NAME)

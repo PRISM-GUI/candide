@@ -36,7 +36,7 @@ def test_what_is_not_committed_staged_or_not_and_new_files(root):
     _git(root, "add", "f.txt")
     (root / "f.txt").write_text((root / "f.txt").read_text().replace("15\n", ""))
     (root / "old.txt").unlink()
-    (root / "new é.txt").write_text("hello\r\nthere")
+    (root / "new é.txt").write_text("hello\r\nthere", newline="\n")
     (root / "logo.png").write_bytes(b"\x89PNG\0\1")
     (root / "empty").touch()
     (root / ".gitignore").write_text("ignored\n")

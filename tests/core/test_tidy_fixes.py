@@ -105,7 +105,7 @@ def _read(tmp_path, text: str | bytes, *diagnostics: list[tuple[int, int, str]])
 
 def test_the_export_clang_tidy_writes_is_read_word_for_word(tmp_path):
     header = tmp_path / "a.h"
-    header.write_text(HEADER, encoding="utf-8")
+    header.write_text(HEADER, encoding="utf-8", newline="\n")  # the export counts the bytes of a file whose lines end with "\n"
     [fix] = tidy_fixes.read(EXPORT.replace("/tmp/p", str(tmp_path)), _on_disk(header))
     assert (fix.check, fix.path, fix.line, fix.column) == ("performance-unnecessary-value-param", str(header), 2, 31)
     assert _hunks(fix) == [("a.h", "void Champion::set(std::string s) {", "void Champion::set(const std::string& s) {")]
@@ -260,7 +260,7 @@ def test_a_fix_that_was_kept_as_json_is_read_back(tmp_path):
 def test_five_thousand_fixes_in_one_file_are_quick(tmp_path):
     source = tmp_path / "a.h"
     lines = [f"int a{number};\n" for number in range(5000)]
-    source.write_text("".join(lines), encoding="utf-8")
+    source.write_text("".join(lines), encoding="utf-8", newline="\n")  # the offsets count the bytes of "\n" lines
     offsets, at = [], 0
     for line in lines:
         offsets.append(at + 4)

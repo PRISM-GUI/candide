@@ -76,7 +76,7 @@ def disk_text(root: pathlib.Path, path: str) -> str | None:
     try:
         found = os.lstat(file)
         if stat.S_ISLNK(found.st_mode):
-            return os.readlink(file)
+            return os.readlink(file).removeprefix("\\\\?\\")  # which Windows puts before a whole path
         if not stat.S_ISREG(found.st_mode) or found.st_size > _MAX_BYTES:
             return None
         return _decoded(file.read_bytes())

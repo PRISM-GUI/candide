@@ -3,14 +3,13 @@
 
 from __future__ import annotations
 
-import os
 import pathlib
 import re
 from collections.abc import Iterable
 
 from candide.core.compile_flags import is_compiler
 from candide.core.facts import Fact
-from candide.core.files import is_own_file, read_regular
+from candide.core.files import is_own_file, read_regular, resolve
 from candide.core.location import Location, Position, Range
 from candide.plugins.link_facts import BUILD_FILES, files_of
 
@@ -51,7 +50,7 @@ def _fact(message: str, files: list[str], build_folder: pathlib.Path, root: path
 
 
 def _shown(file: str, build_folder: pathlib.Path, root: pathlib.Path) -> str:
-    whole = pathlib.PurePath(os.path.normpath(build_folder / file))
+    whole = resolve(file, build_folder)
     return whole.relative_to(root).as_posix() if whole.is_relative_to(root) else whole.as_posix()
 
 

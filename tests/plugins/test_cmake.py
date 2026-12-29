@@ -18,6 +18,7 @@ from candide.plugins import cmake
 from candide.plugins.build_model import BuildModel, Target, Test
 from candide.plugins.cmake_model import python_of, read_model
 from candide.plugins.cmake_test_programs import targets_of_tests
+from conftest import PROGRAM
 from tests_helpers_cmake import make_project
 
 pytestmark = pytest.mark.skipif(shutil.which("cmake") is None, reason="needs cmake")
@@ -125,7 +126,7 @@ def test_an_option_stays_through_configure_and_wipe(opened):
     assert run("cmake.configure", name="MODE", value="slow").exit_code == 0
     assert run("cmake.wipe_rebuild").exit_code == 0
     options = {option.name: option.value for option in run("cmake.model").options}
-    assert options["MODE"] == "slow" and options["CMAKE_BUILD_TYPE"] == "Release"
+    assert options["MODE"] == "slow" and (options.get("CMAKE_BUILD_TYPE") or options["configuration"]) == "Release"
 
 
 def test_a_compile_error_is_a_problem_at_its_line(opened, project):
@@ -266,12 +267,12 @@ def test_one_of_several_configurations_is_chosen_and_kept(opened, project):
     run("cmake.setup_preset", name="all")
     option = _options(run)["configuration"]
     assert option.value == "Debug" and "Release" in option.choices
-    assert run("cmake.build").exit_code == 0 and (project / "build" / "Debug" / "app").exists()
+    assert run("cmake.build").exit_code == 0 and (project / "build" / "Debug" / f"app{PROGRAM}").exists()
     assert "slow" not in run("cmake.tests")
     run("cmake.configure", name="configuration", value="Release")
     assert _options(run)["configuration"].value == "Release" and "slow" in run("cmake.tests")
     assert all("Release" in name for target in run("cmake.model").targets for name in target.filenames)
-    assert run("cmake.test_one", name="slow").exit_code == 0 and (project / "build" / "Release" / "app").exists()
+    assert run("cmake.test_one", name="slow").exit_code == 0 and (project / "build" / "Release" / f"app{PROGRAM}").exists()
     with pytest.raises(ValueError, match="no configuration"):
         run("cmake.configure", name="configuration", value="Fast")
     core = _reopened(opened, core)
@@ -282,11 +283,11 @@ def test_build_and_test_presets_use_the_folder_of_their_configure_preset(opened,
     presets = {
         "version": 6,
         "include": ["more/presets.json"],
-        "configurePresets": [{"name": "dev", "binaryDir": "${sourceDir}/out/dev"}],
+        "configurePresets": [{"name": "dev", "generator": "Ninja", "binaryDir": "${sourceDir}/out/dev"}],
     }
     more = {
         "version": 6,
-        "configurePresets": [{"name": "other", "binaryDir": "${sourceDir}/out/other"}],
+        "configurePresets": [{"name": "other", "generator": "Ninja", "binaryDir": "${sourceDir}/out/other"}],
         "buildPresets": [
             {"name": "base", "hidden": True, "configurePreset": "other"},
             {"name": "lib", "inherits": ["base"], "targets": ["util"]},
@@ -303,7 +304,7 @@ def test_build_and_test_presets_use_the_folder_of_their_configure_preset(opened,
     run("cmake.setup_preset", name="dev")
     built = run("cmake.build_preset", name="lib")
     assert built.exit_code == 0 and core.workspace.active_build.name == "out/other"
-    assert not (project / "out" / "other" / "app").exists()
+    assert not (project / "out" / "other" / f"app{PROGRAM}").exists()
     tested = run("cmake.test_preset", name="quick")
     assert tested.exit_code == 0 and [result.name for result in run("cmake.model").results] == ["good"]
     with pytest.raises(ValueError, match="no build preset"):
@@ -316,7 +317,7 @@ def _with_a_workflow(project, tests):
     steps = [("configure", "dev"), ("build", "app"), ("test", tests), ("package", "archive")]
     (project / "CMakePresets.json").write_text(json.dumps({
         "version": 6,
-        "configurePresets": [{"name": "dev", "binaryDir": "${sourceDir}/out"}],
+        "configurePresets": [{"name": "dev", "generator": "Ninja", "binaryDir": "${sourceDir}/out"}],
         "buildPresets": [{"name": "app", "configurePreset": "dev"}],
         "testPresets": [{"name": "all", "configurePreset": "dev"},
                         {"name": "good", "configurePreset": "dev", "filter": {"include": {"name": "good"}}}],
@@ -574,7 +575,7 @@ def test_a_build_says_the_module_its_script_lacked(opened, project):
     run = opened().commands.run
     (project / "make.py").write_text("import surely_not_there\n")
     file = project / "CMakeLists.txt"
-    file.write_text(file.read_text() + f'add_custom_target(data ALL COMMAND "{sys.executable}" ${{CMAKE_SOURCE_DIR}}/make.py)\n')
+    file.write_text(file.read_text() + f'add_custom_target(data ALL COMMAND "{pathlib.Path(sys.executable).as_posix()}" ${{CMAKE_SOURCE_DIR}}/make.py)\n')
     run("cmake.setup", name="build")
     result = run("cmake.build")
     assert result.not_found == ("surely_not_there",) and "not installed: surely_not_there" in str(result)

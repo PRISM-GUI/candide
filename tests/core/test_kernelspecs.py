@@ -22,6 +22,7 @@ def project(tmp_path):
     return tmp_path / "project"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the folders of Linux and the Macs are no paths on Windows, which takes no /usr as absolute")
 def test_jupyters_folders_the_users_first(tmp_path):
     environment = {"HOME": "/home/me", "JUPYTER_PATH": f"/extra{os.pathsep}here", "JUPYTER_DATA_DIR": ""}
     python = pathlib.Path("/env/bin/python")

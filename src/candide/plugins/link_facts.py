@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterable, Iterator
 
 from candide.core.facts import Fact
-from candide.core.files import is_own_file, read_regular
+from candide.core.files import is_own_file, read_regular, resolve, written_whole
 from candide.core.location import Location, Position, Range
 from candide.core.workspace import is_vendored
 from candide.plugins.linker_output import LinkError, Place, last_name, link_errors
@@ -61,10 +61,10 @@ class _Project:
 
     def _file(self, place: Place) -> str | None:
         if place.line or "/" in place.file or "\\" in place.file:
-            said = pathlib.Path(os.path.normpath(self._build / place.file))
+            said = pathlib.Path(resolve(place.file, self._build))
             if (inside := self._inside(said)) is not None:
                 return inside
-            if place.line and (pathlib.PurePath(place.file).is_absolute()):
+            if place.line and written_whole(place.file):
                 return said.as_posix()
         made = _TARGET_FOLDER.sub("/", "/" + _OBJECT_END.sub("", place.object.partition("(")[0].replace("\\", "/"))).strip("/")
         name = pathlib.PurePosixPath(place.file.replace("\\", "/")).name

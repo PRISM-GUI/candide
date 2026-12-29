@@ -34,13 +34,18 @@ def _git(root, *args):
     )
 
 
+def _written(path, text):
+    """A file of a repository, with the line endings git keeps in it: Windows writes `\\r\\n` by itself, where a commit holds `\\n`."""
+    path.write_text(text, newline="\n")
+
+
 def _repo(tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
     _git(root, "init", "-b", "main")
     _git(root, "config", "user.name", "Test")
     _git(root, "config", "user.email", "test@example.com")
-    (root / "a.txt").write_text(LINES)
+    _written(root / "a.txt", LINES)
     _git(root, "add", "-A")
     _git(root, "commit", "-m", "first")
     return root
@@ -129,7 +134,7 @@ def test_keep_in_any_order_lands_each_insertion_right(repo):
 
 
 def test_inserted_blank_line_is_not_mistaken_for_kept(repo):
-    (repo / "a.txt").write_text("a\n\nb\nc\n")
+    _written(repo / "a.txt", "a\n\nb\nc\n")
     _git(repo, "commit", "-am", "blank")
     wt = create(repo, "claude")
     _edit(wt.path, "a.txt", "c\n", "c\n\n")
@@ -143,7 +148,7 @@ def test_inserted_blank_line_is_not_mistaken_for_kept(repo):
 
 
 def test_keep_refuses_a_conflict(repo, agent):
-    (repo / "a.txt").write_text(LINES.replace("line 2\n", "mine\n"))
+    _written(repo / "a.txt", LINES.replace("line 2\n", "mine\n"))
     [file] = changes(repo, agent)
 
     assert file.conflicts == frozenset({0})
@@ -202,7 +207,7 @@ def test_no_newline_at_end_round_trips(repo):
 
 
 def test_keep_all_skips_conflicts(repo, agent):
-    (repo / "a.txt").write_text(LINES.replace("line 2\n", "mine\n"))
+    _written(repo / "a.txt", LINES.replace("line 2\n", "mine\n"))
 
     kept, conflicts = _summary(keep_all(repo, agent, changes(repo, agent)))
 
@@ -254,7 +259,7 @@ def test_binary_file_is_one_hunkless_change(repo):
 def test_root_inside_a_subfolder_uses_its_own_paths(repo):
     sub = repo / "sub"
     sub.mkdir()
-    (sub / "s.txt").write_text("x\ny\n")
+    _written(sub / "s.txt", "x\ny\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "sub")
     wt = create(sub, "claude")
@@ -321,7 +326,7 @@ def test_keep_refuses_a_line_the_user_edited_even_when_it_repeats(repo):
 def test_insertion_lands_after_its_line_when_the_user_added_lines_above(repo):
     wt = create(repo, "claude")
     _edit(wt.path, "a.txt", "line 5\n", "line 5\nagent\n")
-    (repo / "a.txt").write_text("top 1\ntop 2\ntop 3\n" + LINES)
+    _written(repo / "a.txt", "top 1\ntop 2\ntop 3\n" + LINES)
     [file] = changes(repo, wt)
 
     assert keep(repo, wt, file.hunks[0]) == (True, "")
@@ -345,7 +350,7 @@ def test_keeping_one_blank_line_deletion_keeps_the_other_blank_lines(repo):
 
 
 def test_deleting_lines_the_user_edited_is_a_conflict(repo, agent):
-    (repo / "a.txt").write_text(LINES.replace("line 9\n", "mine\n"))
+    _written(repo / "a.txt", LINES.replace("line 9\n", "mine\n"))
 
     [file] = changes(repo, agent)
 

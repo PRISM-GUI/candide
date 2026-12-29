@@ -1,3 +1,4 @@
+import os
 import shutil
 import struct
 import subprocess
@@ -23,7 +24,10 @@ def test_the_same_line_of_two_processes_counts_once_and_what_is_no_line_is_passe
 
 def test_what_addr2line_answers_is_a_chain_for_each_address():
     said = ["0x00000000004005aa", "/usr/include/c++/16/cmath:476 (discriminator 3)", "/p/build/../src/hot.cpp:7", "0x401", "??:0", "0x402", "/p/a.cpp:?"]
-    assert hot_lines.places(said) == {0x4005AA: [("/usr/include/c++/16/cmath", 476), ("/p/src/hot.cpp", 7)], 0x401: [], 0x402: []}
+    # A path a program printed, made as this system writes one: only the `..` go.
+    assert hot_lines.places(said) == {
+        0x4005AA: [(os.path.normpath("/usr/include/c++/16/cmath"), 476), (os.path.normpath("/p/src/hot.cpp"), 7)], 0x401: [], 0x402: [],
+    }
 
 
 def test_a_file_that_is_no_program_has_no_addresses(tmp_path):
@@ -49,13 +53,14 @@ def test_an_offset_in_a_32_bit_program_leads_to_its_address(tmp_path):
 @pytest.mark.skipif(not (shutil.which("g++") and shutil.which("nm") and shutil.which("addr2line")), reason="needs GCC and binutils")
 @pytest.mark.parametrize("flags", [["-no-pie"], ["-pie", "-fPIE"]], ids=["fixed", "movable"])
 def test_an_offset_in_a_real_program_leads_to_its_line(tmp_path, flags):
+    program = "a.exe" if os.name == "nt" else "a"  # a program's file is named otherwise on Windows
     (tmp_path / "a.cpp").write_text("volatile int n;\n\nint main() {\n    n = 3;\n    return n;\n}\n")
-    subprocess.run(["g++", "-g", *flags, "a.cpp", "-o", "a"], cwd=tmp_path, check=True)
-    named = subprocess.run(["nm", "a"], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+    subprocess.run(["g++", "-g", *flags, "a.cpp", "-o", program], cwd=tmp_path, check=True)
+    named = subprocess.run(["nm", program], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
     main = next(int(line.split()[0], 16) for line in named.splitlines() if line.endswith(" T main"))
-    address_of = hot_lines.loaded_at(tmp_path / "a")
-    offset = next(offset for offset in range((tmp_path / "a").stat().st_size) if address_of(offset) == main)
-    said = subprocess.run(["addr2line", "-a", "-i", "-e", "a", hex(address_of(offset))], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+    address_of = hot_lines.loaded_at(tmp_path / program)
+    offset = next(offset for offset in range((tmp_path / program).stat().st_size) if address_of(offset) == main)
+    said = subprocess.run(["addr2line", "-a", "-i", "-e", program, hex(address_of(offset))], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
     ((path, line),) = hot_lines.places(said.splitlines())[main]
     assert path.endswith("a.cpp") and line == 3
 

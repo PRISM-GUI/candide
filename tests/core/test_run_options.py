@@ -4,7 +4,8 @@ from candide.core import run_options
 from candide.core.run_options import KeptRunOptions, OptionsError, RunOptions, of_target, words
 
 
-def test_arguments_are_separated_as_a_shell_does_and_nothing_more():
+def test_arguments_are_separated_as_a_shell_does_and_nothing_more(monkeypatch):
+    monkeypatch.setattr(run_options.os, "name", "posix")  # what a shell does; Windows' own splitting has its own test
     assert words("""--n 3 "two words" 'it"s' a\\ b""") == ["--n", "3", "two words", 'it"s', "a b"]
     assert words("*.txt $HOME ~ #1 a|b") == ["*.txt", "$HOME", "~", "#1", "a|b"]
     assert words("  ") == [] and words('""') == [""]
@@ -71,8 +72,9 @@ def test_the_shown_file_and_the_project_have_a_name(tmp_path):
     (root / "data").mkdir(parents=True)
     options = RunOptions("--in {file} --json {} x{project}/y", "FILE={file} ROOT={project}", "{project}/data")
     wanted = options.wanted(root, root, "src/a.py")
-    assert wanted.words == ["--in", f"{root}/src/a.py", "--json", "{}", f"x{root}/y"]
-    assert wanted.environment == {"FILE": f"{root}/src/a.py", "ROOT": str(root)} and wanted.folder == root / "data"
+    shown = str(root / "src/a.py")  # `{file}`, as this system writes a path
+    assert wanted.words == ["--in", shown, "--json", "{}", f"x{root}/y"]
+    assert wanted.environment == {"FILE": shown, "ROOT": str(root)} and wanted.folder == root / "data"
     with pytest.raises(OptionsError, match="{file} stands for the shown one"):
         options.wanted(root, root, None)
     assert RunOptions("a").wanted(root, root, None).words == ["a"]

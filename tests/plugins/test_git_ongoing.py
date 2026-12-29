@@ -1,6 +1,7 @@
 """What git is in the middle of, on real repositories: a merge, a rebase, a commit copied or taken back."""
 
 import json
+import os
 
 import pytest
 
@@ -149,7 +150,10 @@ def test_what_was_set_aside_meets_other_changes():
     assert set_aside("main").sides == ("yours (main)", "what was set aside")
 
 
-@pytest.mark.parametrize("name", ["*", "[ab].txt"])
+@pytest.mark.parametrize(
+    "name",
+    [pytest.param("*", marks=pytest.mark.skipif(os.name == "nt", reason="no file on Windows is named *")), "[ab].txt"],
+)
 @pytest.mark.parametrize("which", [FIRST, SECOND])
 def test_a_file_named_like_a_pattern_is_only_itself(tmp_path, name, which):
     """One side deleted it: taking that side deletes this file and no other."""

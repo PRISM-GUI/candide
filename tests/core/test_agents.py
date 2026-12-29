@@ -42,6 +42,9 @@ def test_npm_agent_resolves_to_node_and_the_installed_bin(tmp_path, monkeypatch)
         package = tools_dir() / "npm" / "node_modules" / "@agentclientprotocol" / "claude-agent-acp"
         package.mkdir(parents=True, exist_ok=True)
         (package / "package.json").write_text('{"bin": {"claude-agent-acp": "dist/index.js"}}')
+        # npm's own entries in .bin are scripts for cmd.exe on Windows: the package's file is what node runs there.
+        (package / "dist").mkdir(exist_ok=True)
+        (package / "dist" / "index.js").write_text("")
         return _result()
 
     install_agent(claude, run=fake_run)
@@ -132,7 +135,7 @@ def test_a_kept_login_is_seen_and_its_absence_is_not_a_no(nobody, monkeypatch):
     kept = nobody / ".local" / "share" / "opencode" / "auth.json"
     kept.parent.mkdir(parents=True)
     assert logged_in(opencode, nobody / "p") is None
-    kept.write_text("{}\n")  # logged out
+    kept.write_text("{}\r\n", newline="")  # logged out, on Windows
     assert logged_in(opencode, nobody / "p") is None
     kept.write_text('{"a": "secret"}')
     assert logged_in(opencode, nobody / "p") is True

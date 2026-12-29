@@ -149,9 +149,10 @@ def test_a_folder_has_the_name_the_disk_gives_it():
     disk = {"/": ["Users", "tmp"], "/Users": ["Ana", "bob"], "/Users/Ana": ["Prog", "Cafe\u0301", "lib", "Lib"]}
 
     def names(folder):
-        if str(folder) not in disk:
+        # The disk's folders are written as POSIX paths; `str` of one separates with `\` on Windows.
+        if folder.as_posix() not in disk:
             raise PermissionError(folder)
-        return disk[str(folder)]
+        return disk[folder.as_posix()]
 
     def named(text):
         return registry.as_on_disk(pathlib.PurePosixPath(text), names).as_posix()

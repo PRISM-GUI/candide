@@ -106,7 +106,7 @@ def _read(folder: pathlib.Path, project: pathlib.Path) -> Kernelspec | None:
 
 def _leads_in(word: str, project: pathlib.Path) -> bool:
     """Whether it is a path in the project: one that is not absolute goes from the notebook's folder."""
-    if not os.path.isabs(word):
+    if not (os.path.isabs(word) or pathlib.PurePath(word).root):  # `/usr/bin/R` goes from no notebook's folder, even on Windows
         return word.startswith(".") or (("/" in word or os.sep in word) and "{" not in word)
     return pathlib.Path(word).resolve().is_relative_to(project) or pathlib.Path(os.path.normpath(word)).is_relative_to(project)
 

@@ -17,7 +17,7 @@ def test_a_project_that_says_what_to_look_for_is_heard():
 
 
 def test_the_commands_write_no_file_and_have_no_launcher():
-    entry = {"directory": "/b", "file": "../a b.cpp", "command": "ccache g++ -I../inc -std=c++20 -MD -MF a.d -o a.o -c '../a b.cpp'"}
+    entry = {"directory": "/b", "file": "../a b.cpp", "command": "ccache g++ -I../inc -std=c++20 -MD -MF a.d -o a.o -c \"../a b.cpp\""}
     [told] = clang_tidy.commands_of({"a b.cpp": entry, "other.cpp": {}}, ["a b.cpp"])
     assert (told["directory"], told["file"], told["arguments"][0]) == ("/b", "../a b.cpp", "g++")
     assert "../a b.cpp" in told["arguments"] and not {"-MD", "-MF", "a.d", "-o", "a.o", "ccache"} & set(told["arguments"])
@@ -36,7 +36,7 @@ def test_several_files_at_once_each_named_from_where_it_is_compiled(tmp_path, ca
     clang_tidy.run_all(str(tmp_path), 2, [sys.executable, str(fake)])
     lines = capsys.readouterr().out.splitlines()
     assert how_far(lines) == "2 of 2"
-    about = f"{(tmp_path.parent / 'src/a.h').as_posix()}:3:4: warning: wrong [bugprone-x]"
+    about = f"{os.path.normpath(str(tmp_path.parent / 'src/a.h'))}:3:4: warning: wrong [bugprone-x]"
     assert about in lines and "  int x;" in lines and "/abs/b.h:1:1: note: here" in lines and f"{tmp_path / 'broken.cpp'}: cannot start" in lines
     assert not [line for line in lines if "generated" in line or "Suppressed" in line]
 
@@ -92,7 +92,7 @@ def _tidy_in_its_place(tmp_path, exported: str | None = None) -> list[str]:
 
 def test_what_it_would_change_is_kept_beside_the_files_it_read(tmp_path, capsys):
     clang_tidy.run_all(str(tmp_path), 1, _tidy_in_its_place(tmp_path))
-    assert "src/a.cpp:1:5: warning: wrong [bugprone-x]" in capsys.readouterr().out
+    assert f"{tmp_path / 'src' / 'a.cpp'}:1:5: warning: wrong [bugprone-x]" in capsys.readouterr().out
     source = str(tmp_path / "src" / "a.cpp")
     [data] = json.loads((tmp_path / clang_tidy.FIXES).read_text(encoding="utf-8"))
     assert tidy_fixes.fix_of(data) == tidy_fixes.Fix("bugprone-x", source, 0, 4, (tidy_fixes.Hunk(source, "int a;", ((4, 5, "b"),), 0, 1, None, "", True),))
@@ -101,7 +101,7 @@ def test_what_it_would_change_is_kept_beside_the_files_it_read(tmp_path, capsys)
 
 def test_an_export_that_cannot_be_read_keeps_what_it_said(tmp_path, capsys):
     clang_tidy.run_all(str(tmp_path), 1, _tidy_in_its_place(tmp_path, exported="Diagnostics: ["))
-    assert "src/a.cpp:1:5: warning: wrong [bugprone-x]" in capsys.readouterr().out
+    assert f"{tmp_path / 'src' / 'a.cpp'}:1:5: warning: wrong [bugprone-x]" in capsys.readouterr().out
     assert json.loads((tmp_path / clang_tidy.FIXES).read_text(encoding="utf-8")) == []
 
 

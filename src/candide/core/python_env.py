@@ -19,7 +19,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import canonicalize_name
 
 from candide.core import poetry, programs, python_workspace, tools
-from candide.core.files import read_regular
+from candide.core.files import as_document, read_regular
 from candide.core.python_choice import folder_of, is_conda
 from candide.core.python_setup import extras_in_setup
 
@@ -134,7 +134,7 @@ def can_be_installed(python: str) -> bool:
 
 def _start_of(path: pathlib.Path, most: int) -> str:
     try:
-        return read_regular(path, most, allow_symlink=False).decode("utf-8", errors="replace")
+        return as_document(read_regular(path, most, allow_symlink=False).decode("utf-8", errors="replace"))
     except (OSError, ValueError):
         return ""
 

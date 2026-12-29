@@ -3,6 +3,9 @@
 import contextlib
 import json
 import os
+import pathlib
+import shutil
+import stat
 import subprocess
 
 import prism
@@ -41,6 +44,13 @@ def made(root, **files):
 def configured(root):
     for name, value in (("user.name", "Test"), ("user.email", "test@example.com"), ("core.autocrlf", "false")):
         git(root, "config", name, value)
+
+
+def remove_folder(folder):
+    """A folder gone with what is in it: git's files are read-only on Windows, and rmtree then refuses."""
+    for path in filter(pathlib.Path.is_file, folder.rglob("*")):
+        path.chmod(stat.S_IREAD | stat.S_IWRITE)
+    shutil.rmtree(folder)
 
 
 def write(root, **files):

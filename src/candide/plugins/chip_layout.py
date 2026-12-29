@@ -12,6 +12,8 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from candide.core.files import written_whole
+
 _PLACE = re.compile(r"X(\d{1,6})/?Y(\d{1,6})/(.+)")  # X44/Y9/SLICEC.K0 on an ECP5, X3Y43/LUT0 on the others
 _TILE_NAME = re.compile(r"X(\d{1,6})/?Y(\d{1,6})/")
 _ECP5_SWITCH = re.compile(r"X(\d{1,6})/Y(\d{1,6})/(-?\d{1,4})_(-?\d{1,4})_(.+?)->")  # X106/Y9/0_0_F7->0_-1_V02N0501
@@ -245,7 +247,7 @@ def _sources(said: Iterable[str], root: pathlib.Path) -> Iterator[Source]:
         if (match := _SOURCE.fullmatch(each.strip())) is None:
             continue
         path = pathlib.PurePath(match[1])
-        if path.is_absolute():
+        if written_whole(match[1]):
             if not path.is_relative_to(root):
                 continue
             path = path.relative_to(root)

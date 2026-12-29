@@ -102,7 +102,7 @@ def test_it_listens_where_only_the_user_can_reach_it(started):
 
 
 def test_without_such_a_socket_nothing_is_started(started, monkeypatch):
-    monkeypatch.delattr(socket, "AF_UNIX")
+    monkeypatch.delattr(socket, "AF_UNIX", raising=False)  # a Windows Python may have none to take away
     monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_how: pytest.fail("it was started"))
     rig = started()
     rig.wait_status("ended")

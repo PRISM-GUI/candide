@@ -53,8 +53,9 @@ def test_what_is_no_sample_is_passed_over():
 
 
 def test_the_commands_name_the_program_last():
-    data = perf.pathlib.Path("/x/a.perf")
-    recorded = perf.record_command("/bin/perf", data, perf.pathlib.Path("/x/a.counts"), ["/b/prog"])
+    # PurePosixPath: the arguments are the same on every system, `/x/a.counts` not `\x\a.counts`.
+    data = perf.pathlib.PurePosixPath("/x/a.perf")
+    recorded = perf.record_command("/bin/perf", data, perf.pathlib.PurePosixPath("/x/a.counts"), ["/b/prog"])
     assert recorded[-2:] == ["--", "/b/prog"] and recorded[recorded.index("--") + 1 :][:5] == ["/bin/perf", "stat", "-x,", "-o", "/x/a.counts"]
     assert perf.script_command("/bin/perf", data)[:4] == ["/bin/perf", "script", "-i", str(data)]
 

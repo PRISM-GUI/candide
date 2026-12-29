@@ -50,7 +50,7 @@ def opened():
 
 @pytest.fixture
 def plain(tmp_path, opened):
-    (tmp_path / "a.py").write_text("one\n")
+    (tmp_path / "a.py").write_text("one\n", newline="\n")
     return opened(tmp_path)
 
 
@@ -59,9 +59,9 @@ def repository(tmp_path, opened):
     root = tmp_path / "repo"
     root.mkdir()
     _git(root, "init", "-b", "main")
-    (root / "a.py").write_text("one\n")
-    (root / "b.py").write_text("bee\n")
-    (root / ".gitignore").write_text("*.log\nsecret/\n")
+    (root / "a.py").write_text("one\n", newline="\n")
+    (root / "b.py").write_text("bee\n", newline="\n")
+    (root / ".gitignore").write_text("*.log\nsecret/\n", newline="\n")
     _git(root, "add", ".")
     _git(root, "commit", "-m", "first")
     Trust().trust(root)
@@ -69,12 +69,12 @@ def repository(tmp_path, opened):
 
 
 def test_a_change_on_the_disk_and_what_was_before(plain):
-    (plain.workspace.root / "a.py").write_text("two\n")
+    (plain.workspace.root / "a.py").write_text("two\n", newline="\n")
     _until(lambda: _kept(plain) == [(CHANGED, "", "two\n"), (FOUND, "", "one\n")])
 
 
 def test_a_save_is_the_users(plain):
-    (plain.workspace.root / "a.py").write_text("two\n")
+    (plain.workspace.root / "a.py").write_text("two\n", newline="\n")
     plain.local_history.saved("a.py")
     assert _kept(plain) == [(SAVED, "you", "two\n"), (FOUND, "", "one\n")]
     time.sleep(1.5)  # the watcher tells it too
@@ -88,7 +88,7 @@ def test_a_deleted_file_can_be_read(plain):
 
 def test_git_says_what_a_committed_file_was(repository):
     assert _kept(repository) == []  # git has it: nothing is read as the project opens
-    (repository.workspace.root / "a.py").write_text("two\n")
+    (repository.workspace.root / "a.py").write_text("two\n", newline="\n")
     _until(lambda: _kept(repository) == [(CHANGED, "", "two\n"), (FOUND, "git", "one\n")])
     (repository.workspace.root / "b.py").unlink()
     _until(lambda: _kept(repository, "b.py") == [(DELETED, "", "bee\n"), (FOUND, "git", "bee\n")])
@@ -96,7 +96,7 @@ def test_git_says_what_a_committed_file_was(repository):
 
 def test_edits_a_checkout_throws_away_are_kept(repository):
     root = repository.workspace.root
-    (root / "a.py").write_text("not committed\n")
+    (root / "a.py").write_text("not committed\n", newline="\n")
     _until(lambda: len(_kept(repository)) == 2)
     _git(root, "checkout", "--", "a.py")
     _until(lambda: _kept(repository)[0][2] == "one\n")
@@ -106,7 +106,7 @@ def test_edits_a_checkout_throws_away_are_kept(repository):
 def test_what_a_commit_checked_out_wrote_is_gits(repository):
     root = repository.workspace.root
     _git(root, "checkout", "-b", "other")
-    (root / "a.py").write_text("other\n")
+    (root / "a.py").write_text("other\n", newline="\n")
     _git(root, "commit", "-am", "second")
     _until(lambda: _kept(repository)[:1] and _kept(repository)[0][2] == "other\n")
     time.sleep(2.1)
@@ -145,7 +145,7 @@ def test_no_history_in_a_repository_not_trusted(tmp_path, opened):
 
 
 def test_a_file_that_went_while_candide_was_closed_can_be_taken_back(tmp_path):
-    (tmp_path / "a.py").write_text("one\n")
+    (tmp_path / "a.py").write_text("one\n", newline="\n")
     core = open_workspace(tmp_path)
     _kept(core)
     core.close()
@@ -190,7 +190,7 @@ def test_the_agent_that_wrote_a_file_is_named(tmp_path):
 
 
 def test_agents_list_and_read_versions_and_cannot_write_them(plain):
-    (plain.workspace.root / "a.py").write_text("two\n")
+    (plain.workspace.root / "a.py").write_text("two\n", newline="\n")
     plain.local_history.saved("a.py")
     newest, first = plain.commands.run("history.versions", path="a.py")
     assert set(newest) == {"id", "path", "time", "kind", "by"} and newest["kind"] == SAVED

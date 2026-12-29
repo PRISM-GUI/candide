@@ -15,18 +15,19 @@ def _thread(proc, pid, tid, name, state, wchan, ran, queued):
     """A task folder as Linux makes it: `ran` and `queued` in nanoseconds."""
     folder = proc / str(pid) / "task" / str(tid)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "comm").write_text(f"{name}\n", encoding="utf-8")
-    (folder / "stat").write_text(f"{tid} ({name}) {state} {pid} 1024 0 0 0\n", encoding="utf-8")
-    (folder / "wchan").write_text(wchan, encoding="utf-8")  # the kernel writes no newline there
-    (folder / "schedstat").write_text(f"{int(ran * NANOSECONDS)} {int(queued * NANOSECONDS)} 12 4\n", encoding="utf-8")
+    # The kernel writes "\n" there, whatever the system: `name` is read back as it is.
+    (folder / "comm").write_text(f"{name}\n", encoding="utf-8", newline="\n")
+    (folder / "stat").write_text(f"{tid} ({name}) {state} {pid} 1024 0 0 0\n", encoding="utf-8", newline="\n")
+    (folder / "wchan").write_text(wchan, encoding="utf-8", newline="\n")  # the kernel writes no newline there
+    (folder / "schedstat").write_text(f"{int(ran * NANOSECONDS)} {int(queued * NANOSECONDS)} 12 4\n", encoding="utf-8", newline="\n")
 
 
 def _process(proc, pid, parent, command, name="perf"):
     """A process folder, with the name the kernel gives it and the command line it was started with."""
     folder = proc / str(pid)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "comm").write_text(f"{name}\n", encoding="utf-8")
-    (folder / "stat").write_text(f"{pid} ({name}) S {parent} 1024 0 0 0\n", encoding="utf-8")
+    (folder / "comm").write_text(f"{name}\n", encoding="utf-8", newline="\n")
+    (folder / "stat").write_text(f"{pid} ({name}) S {parent} 1024 0 0 0\n", encoding="utf-8", newline="\n")
     (folder / "cmdline").write_bytes(b"\0".join(os.fsencode(each) for each in command) + b"\0")
 
 
