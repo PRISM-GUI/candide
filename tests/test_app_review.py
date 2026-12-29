@@ -9,6 +9,7 @@ import pytest
 from plugins.test_notebook_review import _text as notebook_text
 from test_app_agents import _click, _on_logic_thread, _start_session, window  # noqa: F401
 
+from candide.core.files import when_not_read
 from candide.ui import menus
 
 pytestmark = pytest.mark.timeout(60)
@@ -261,7 +262,7 @@ def test_a_leftover_worktree_can_be_reviewed(window):
         _on_logic_thread(window, app, lambda: window.ag_left_source.run_action(0, 2))
         app.wait_until(lambda: key in window.open_files.to_list(), 15)
         _on_logic_thread(window, app, lambda: window._review.header_clicked(key, 0, "Keep"))
-        app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)
+        app.wait_until(lambda: when_not_read((root / "a.txt").read_text) == "one\nTWO\n", 15)
 
 
 def _command(window, app, name):
@@ -288,7 +289,7 @@ def test_review_commands_act_on_the_change_at_the_caret(window):
         running, document = _two_changes(window, app)
         _caret(window, app, document, 2)
         _command(window, app, "review.keep")
-        app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)
+        app.wait_until(lambda: when_not_read((root / "a.txt").read_text) == "one\nTWO\n", 15)
         app.wait_until(lambda: _labels(window) == ["a.txt (1)"], 15)
         _caret(window, app, document, 0)
         _command(window, app, "review.drop")
@@ -503,7 +504,7 @@ def test_a_keep_says_when_the_users_buffer_was_modified_meanwhile(window):
         _header(window, app, running, "a.txt", 0, "Keep")
         _on_logic_thread(window, app, lambda: window._modified.add("a.txt"))
         gate.set()
-        app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)
+        app.wait_until(lambda: when_not_read((root / "a.txt").read_text) == "one\nTWO\n", 15)
         app.wait_until(lambda: "unsaved" in window.status.value, 15)
         assert window.status.value == "kept into a.txt on disk; its unsaved edits do not include it"
 
@@ -603,7 +604,7 @@ def test_the_keep_key_keeps_the_change_at_the_caret(window):
         app.wait_until(lambda: document.phantom_lines, 10)
         _caret(window, app, document, 1)
         app.press_keys(["Ctrl+Alt+K"])
-        app.wait_until(lambda: (root / "a.txt").read_text() == "one\nTWO\n", 15)
+        app.wait_until(lambda: when_not_read((root / "a.txt").read_text) == "one\nTWO\n", 15)
 
 
 def test_a_notebook_is_reviewed_by_its_cells(window):

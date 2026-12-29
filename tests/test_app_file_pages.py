@@ -95,6 +95,9 @@ def test_a_database_shows_its_tables_one_at_a_time(window, tmp_path):
         made.execute("insert into slow values (3, 'calm')")
     made.close()
     window.app.wait_until(lambda: any("a.db" in paths for paths in told), 20)  # else it is read again when it is told
+    while told:  # Windows tells of one file several times
+        told.clear()
+        time.sleep(1)
     window._post(lambda: window._file_pages.open("a.db"))
     window.app.wait_until(lambda: "page:a.db" in window._file_pages._pages, 20)
     page = window._file_pages._pages["page:a.db"]

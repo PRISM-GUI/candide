@@ -494,19 +494,18 @@ def test_the_python_a_project_of_poetry_takes_is_proposed(tmp_path):
 
 
 
-def test_the_launcher_of_windows_knows_the_pythons(monkeypatch):
+def test_the_launcher_of_windows_is_asked_for_its_list_only(monkeypatch):
+    """To start a Python that is not there, a newer launcher would install it."""
+    listed = " -V:3.12 *        C:\\Python312\\python.exe\n -V:3.12-32        C:\\Python312-32\\python.exe\n -3.9-64        C:\\My Programs\\python.exe\n -V:Astral/CPython3.11.9 C:\\uv\\python.exe\n"
     asked = []
-
-    def run(argv, **_how):
-        asked.append(argv)
-        return SimpleNamespace(returncode=0 if argv[1] == "-3.12" else 103, stdout="C:\\Python312\\python.exe\r\n" if argv[1] == "-3.12" else "")
-
     monkeypatch.setattr(python_env, "os", SimpleNamespace(name="nt"))
+    run = lambda argv, **_how: asked.append(argv) or SimpleNamespace(stdout=listed)  # noqa: E731
     monkeypatch.setattr(python_env, "subprocess", SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError))
     monkeypatch.setattr(python_env.programs, "find", lambda name, **_how: "py" if name == "py" else None)
-    assert python_env._python_named("3.12") == "C:\\Python312\\python.exe" and asked[0][:2] == ["py", "-3.12"]
-    with pytest.raises(ValueError, match="3.9 is not on this computer"):
-        python_env._python_named("3.9")
+    assert python_env._python_named("3.12") == "C:\\Python312\\python.exe" and python_env._python_named("3.9") == "C:\\My Programs\\python.exe"
+    with pytest.raises(ValueError, match="3.8 is not on this computer"):
+        python_env._python_named("3.8")
+    assert asked == [["py", "-0p"]] * 3
 
 
 def test_the_python_that_runs_candide_needs_no_name_on_the_path(monkeypatch):

@@ -247,3 +247,13 @@ def fake_calls(log):
     """What the fake version control's program was told, each call: its folder and its arguments."""
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
+
+
+def pytest_addoption(parser):
+    parser.addoption("--times", type=int, default=1, help="run each test that many times: for one that fails now and then")
+
+
+def pytest_generate_tests(metafunc):
+    if (times := metafunc.config.getoption("--times")) > 1:
+        metafunc.fixturenames.append("_time")
+        metafunc.parametrize("_time", range(times), ids=lambda number: f"time{number}")

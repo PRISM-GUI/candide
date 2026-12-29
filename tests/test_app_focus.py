@@ -85,7 +85,10 @@ def test_enter_makes_the_python_environment(window, monkeypatch):
         _on_logic_thread(window, app, window.py_version.focus)
         app.type_text("3.13")
         app.press_keys(["Enter"])
-        app.wait_until(lambda: made == ["3.13"], 30)
+        try:
+            app.wait_until(lambda: made == ["3.13"], 15)
+        except TimeoutError:
+            raise AssertionError((made, window.py_version.value, window.py_ready.value, window.py_commands.value)) from None
 
 
 @pytest.fixture

@@ -14,6 +14,7 @@ from candide.core import notebook as nb
 from candide.core.code_model import Coloured, Hint, Signature
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
+from candide.core.files import when_not_read
 from candide.core.code_model import TextEdit
 from candide.core.location import Location, Position, Range
 from candide.core.notebook_code import code_of
@@ -113,7 +114,7 @@ class Shown:
         self.until(lambda: self.tab.session is not None and not self.tab.session.busy and self.tab.gave and not self.tab.drawing)
 
     def saved(self):
-        return json.loads(self.file.read_bytes())
+        return json.loads(when_not_read(self.file.read_bytes))
 
 
 CELLS = [("markdown", "# Title\n\nwords"), ("code", "x = 20\nprint('hello')"), ("code", "x + 1")]

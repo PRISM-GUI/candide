@@ -31,6 +31,7 @@ _LOGGER = logging.getLogger(__name__)
 PIP = ("-I", "-m", "pip")  # isolated: a pip.py in the project's folder is not the one that runs
 _MOST_BYTES = 1_000_000
 _NAME = re.compile(r"[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?")  # of an extra or a group: never an option of the command
+_LISTED = re.compile(r"^\s*-(?:V:)?(?:[\w.]+[/\\])?(\d+\.\d+t?)(?:-\w+)?\s+(?:\*\s+)?(\S.*?)\s*$", re.MULTILINE)  # " -V:3.13 *        C:\\Python313\\python.exe", " -3.9-64 ..."
 _VERSION = re.compile(r"\d+(\.\d+){0,2}t?")
 _ITSELF = re.compile(r"(?:(?:-e|--editable)[ =]\s*)?\.(?:\[[^\]]*\])?\s*(?:#.*)?$")
 _FOR_WORK = ("dev", "development", "local", "test", "tests", "testing")
@@ -476,14 +477,15 @@ def _python_named(version: str) -> str:
 
 
 def _of_the_launcher(version: str) -> str:
+    """Of those it lists: asked to start one that is not there, a newer launcher installs it."""
     launcher = programs.find("py") if os.name == "nt" else None
     if launcher is None:
         return ""
     try:
-        done = subprocess.run([launcher, f"-{version}", "-I", "-c", "import sys; print(sys.executable)"], capture_output=True, text=True, timeout=10)
+        done = subprocess.run([launcher, "-0p"], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return ""
-    return done.stdout.strip() if done.returncode == 0 else ""
+    return dict(reversed(_LISTED.findall(done.stdout))).get(version, "")
 
 
 def _without_an_index_of_its_own(folder: str, project: PythonProject) -> None:
