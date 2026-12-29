@@ -18,6 +18,7 @@ from candide.core.manual_pages import manual_page
 from candide.core.output import OutputEvent
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
+from candide.lsp.file_names import as_a_server_names
 from candide.plugins import clang_tidy_check, esp_idf
 from candide.plugins.assembly import Assembler
 from candide.plugins.binary_sizes import BinarySizes
@@ -89,7 +90,7 @@ class CppLanguage(LspLanguage):
 
     def _tell_commands(self, commands: dict[str, dict]) -> None:
         if commands and self._told is not None:
-            self._told.configure({_COMMANDS: commands})
+            self._told.configure({_COMMANDS: {as_a_server_names(path): command for path, command in commands.items()}})
 
     def _publish_diagnostics(self, path: str, version: int | None, items: list[Diagnostic]) -> None:
         said = [item for item in items if not item.code.startswith(_OF_THE_COMMAND)]

@@ -92,8 +92,9 @@ class LocalRunner:
         return _LocalHandle(process, on_line)
 
     def read_text(self, path: pathlib.Path) -> str | None:
+        """Its lines end with `\\n`, also where a tool wrote `\\r\\n`, as they do on Windows."""
         try:
-            return pathlib.Path(path).read_bytes().decode("utf-8", errors="replace")
+            return pathlib.Path(path).read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
         except OSError:
             return None
 

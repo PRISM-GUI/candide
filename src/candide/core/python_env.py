@@ -10,6 +10,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 import tomllib
 from collections.abc import Iterable
@@ -466,10 +467,21 @@ def _with_pip(root, project, version, extras, groups, files, itself, most, parts
 
 
 def _python_named(version: str) -> str:
-    """One of this computer's Pythons. simplify: found on the PATH as python3.13, a name Windows does not give it."""
-    if found := programs.find(f"python{version}"):
+    """One of this computer's Pythons. Windows gives none a name with its version: there its launcher, `py`, knows them."""
+    if found := programs.find(f"python{version}") or _of_the_launcher(version):
         return found
     raise ValueError(f"Python {version} is not on this computer; uv gets any: https://docs.astral.sh/uv")
+
+
+def _of_the_launcher(version: str) -> str:
+    launcher = programs.find("py") if os.name == "nt" else None
+    if launcher is None:
+        return ""
+    try:
+        done = subprocess.run([launcher, f"-{version}", "-I", "-c", "import sys; print(sys.executable)"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
 
 
 def _without_an_index_of_its_own(folder: str, project: PythonProject) -> None:

@@ -314,7 +314,8 @@ class Assembler:
         return [flag for flag in flags if os.path.basename(flag) != name or os.path.realpath(folder / flag) != whole]
 
     def _compiled(self, job: Job, asked: Asked, stop: Stop) -> list[Function]:
-        text, _said = self._written(["-g1", "-S"], job, asked, stop)
+        lines = ["-gdwarf", "-g1"] if _is_clang(job.compiler) else ["-g1"]  # clang for Windows tells them in Visual Studio's way, else
+        text, _said = self._written([*lines, "-S"], job, asked, stop)
         return parse(about(text, os.path.basename(asked.path)), str(job.folder), os.path.realpath)
 
     def _viewed(self, job: Job, asked: Asked, stop: Stop) -> Listing:

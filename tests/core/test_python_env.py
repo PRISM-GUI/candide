@@ -1,6 +1,12 @@
 import pathlib
 
+import subprocess
+
+from types import SimpleNamespace
+
 import pytest
+
+from candide.core import python_env
 
 from candide.core import refused
 from candide.core.python_env import PythonProject, creation, installing_itself, is_making, python_named, read_project, sees_the_system, version_of
@@ -489,3 +495,18 @@ def test_the_python_a_project_of_poetry_takes_is_proposed(tmp_path):
     (tmp_path / ".python-version").write_text("3.11\n")  # uv reads it itself
     assert python_named(tmp_path) == ""
 
+
+
+def test_the_launcher_of_windows_knows_the_pythons(monkeypatch):
+    asked = []
+
+    def run(argv, **_how):
+        asked.append(argv)
+        return SimpleNamespace(returncode=0 if argv[1] == "-3.12" else 103, stdout="C:\\Python312\\python.exe\r\n" if argv[1] == "-3.12" else "")
+
+    monkeypatch.setattr(python_env, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(python_env, "subprocess", SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError))
+    monkeypatch.setattr(python_env.programs, "find", lambda name, **_how: "py" if name == "py" else None)
+    assert python_env._python_named("3.12") == "C:\\Python312\\python.exe" and asked[0][:2] == ["py", "-3.12"]
+    with pytest.raises(ValueError, match="3.9 is not on this computer"):
+        python_env._python_named("3.9")

@@ -160,6 +160,18 @@ def test_one_that_was_built_elsewhere_still_says_how(opened, tmp_path):
 
 
 @needs_make
+def test_one_built_elsewhere_that_is_only_linked_again_still_says_how(opened, tmp_path):
+    """As every program on Windows, where the file made is not named as the target is."""
+    write(tmp_path, DEMO)
+    subprocess.run(["make"], cwd=tmp_path, check=True, capture_output=True)
+    (tmp_path / "app").unlink(missing_ok=True)
+    core = opened(tmp_path)
+    assert {"app", "lib/libring.a"} <= {target.name for target in _looked_at(core).targets if target.type != GOAL}
+    until(lambda: core.workspace.active_build and core.workspace.active_build.compile_commands)
+    assert set(_commands(core)) == {"main.c", "ring.c"}
+
+
+@needs_make
 def test_the_tests_that_the_output_names(opened, tmp_path):
     core = opened(write(tmp_path, DEMO))
     _looked_at(core)

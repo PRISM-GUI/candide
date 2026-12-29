@@ -209,21 +209,29 @@ class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):
         code, lines = self._answered([self._make(), "--version"], _PLAIN)
         self._version = int(match[1]) if (match := re.match(r"GNU Make (\d+)", lines[0] if lines else "")) else 0
         code, lines = self._answered([self._make(), "-pRrq", ":"], _PLAIN)
-        self._database = make_goals.database_of(lines)
+        database = make_goals.database_of(lines)
         read = lambda name: self._core.runner.read_text(self._root / name) or ""  # noqa: E731
         if make_goals.is_of_automake(read(self.file)):
-            self._database = self._database.for_people(read("Makefile.am"))
+            database = database.for_people(read("Makefile.am"))
+        plan = self._plan_of(database)
+        self._database = database  # with its programs: a model read before says nothing yet, not half of it
         self._read_as = {**self._makefiles(), **before}
-        return self._plan()
-
-    def _plan(self) -> bool:
-        """What a build would run now, added to what was known: nothing of what is up to date. When nothing else runs.
-        Whether that is all: it may need a file that only a real run makes."""
-        plan = self._planned([])
-        if not (plan.made or self._made) and not self._has_configure:
-            plan = self._planned(["-B", *(word for file in self._database.files for word in ("-o", file))])  # it was built elsewhere
         self._add(plan)
         return not plan.is_cut
+
+    def _plan(self) -> bool:
+        """What a build would run now, added to what was known. Whether that is all: it may need a file that only a real run makes."""
+        plan = self._plan_of(self._database)
+        self._add(plan)
+        return not plan.is_cut
+
+    def _plan_of(self, database: Database) -> Planned:
+        """Nothing of what is up to date, unless nothing is known. When nothing else runs."""
+        plan = self._planned([])
+        if not (plan.entries or self._entries) and not self._has_configure:  # built elsewhere: at most linked again, as `app` always is where it is app.exe
+            whole = self._planned(["-B", *(word for file in database.files for word in ("-o", file))])
+            return whole if whole.made or whole.entries else plan
+        return plan
 
     @property
     def _has_configure(self) -> bool:

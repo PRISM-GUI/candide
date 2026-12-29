@@ -19,6 +19,8 @@ Not released yet.
   its lists.
 - **A CMake folder set up as release is built as release with Visual Studio's generator too.** It was built for debugging.
 - **A CMake folder built again from nothing keeps its generator** (Ninja, Visual Studio…). It took CMake's usual one.
+- **On Windows**: the programs of a Makefile built outside Candide are listed; clang's assembly is shown; the lines the tests run are counted with
+  GCC; a C++ header is read with the command of a file that includes it; and an environment can be made, without uv, with any Python the `py` launcher knows.
 - **On Windows, a project with Makefiles that call one another builds.** Its assembly is at the right lines, the files named by tests that run in several
   folders open, and what stopped a command of Meson is shown.
 - **On Windows, a project whose folder has a space in its name opens from the start window.**

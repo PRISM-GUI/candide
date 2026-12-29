@@ -57,6 +57,8 @@ def test_read_text_of_a_missing_file_is_none(tmp_path):
 def test_read_text_reads_a_file(tmp_path):
     (tmp_path / "a.json").write_text("[1]", encoding="utf-8")
     assert LocalRunner().read_text(tmp_path / "a.json") == "[1]"
+    (tmp_path / "b.txt").write_bytes(b"A=1\r\nB=2\r\n")
+    assert LocalRunner().read_text(tmp_path / "b.txt") == "A=1\nB=2\n"
 
 
 @pytest.mark.timeout(20)

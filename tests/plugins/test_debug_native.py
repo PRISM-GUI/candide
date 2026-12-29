@@ -21,6 +21,7 @@ from candide.dap.session import DebugSession
 from conftest import PROGRAM
 
 MAIN = f"main{PROGRAM}"
+WITH_ITS_LIBRARIES = ["-static"] if os.name == "nt" else []  # else those of another compiler may be found first
 
 PROGRAM = """#include <stdio.h>
 int main(void) {
@@ -218,7 +219,7 @@ def test_a_failure_is_said_with_the_line_of_the_project(tmp_path, name, argument
     if not _AVAILABLE[name] or shutil.which("c++") is None:
         pytest.skip(f"{name} (with DAP) or c++ is not installed, or ptrace is not permitted")
     (tmp_path / "main.cpp").write_text(FAILING)
-    subprocess.run(["c++", "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / MAIN)], check=True)
+    subprocess.run(["c++", *WITH_ITS_LIBRARIES, "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / MAIN)], check=True)
     states, filters = [], ExceptionFilters()
     session = _session(
         tmp_path, name, lambda it: {**debug_adapters.fill(it.launch, {"exe": str(tmp_path / MAIN), "build": str(tmp_path)}), "args": arguments},
@@ -277,7 +278,7 @@ def test_values_of_cpp_are_written_as_tables(tmp_path, name):
     if not _AVAILABLE[name] or shutil.which("c++") is None:
         pytest.skip(f"{name} (with DAP) or c++ is not installed, or ptrace is not permitted")
     (tmp_path / "main.cpp").write_text(NUMBERS)
-    subprocess.run(["c++", "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / MAIN)], check=True)
+    subprocess.run(["c++", *WITH_ITS_LIBRARIES, "-g", "-O0", str(tmp_path / "main.cpp"), "-o", str(tmp_path / MAIN)], check=True)
     debugger = next(each for each in Languages.load_builtin().get("cpp").debuggers if each.name == name)
     launch = debug_adapters.fill(debugger.launch, {"exe": str(tmp_path / MAIN), "build": str(tmp_path)})
     breakpoints = Breakpoints()
@@ -325,7 +326,7 @@ def test_a_part_of_an_array_of_fortran_is_its_own_values(tmp_path):
     if not _AVAILABLE["gdb"] or shutil.which("gfortran") is None:
         pytest.skip("gdb (with DAP) or gfortran is not installed, or ptrace is not permitted")
     (tmp_path / "main.f90").write_text(SECTIONS)
-    subprocess.run(["gfortran", "-g", "-O0", str(tmp_path / "main.f90"), "-o", str(tmp_path / MAIN)], check=True)
+    subprocess.run(["gfortran", *WITH_ITS_LIBRARIES, "-g", "-O0", str(tmp_path / "main.f90"), "-o", str(tmp_path / MAIN)], check=True)
     breakpoints, states = Breakpoints(), []
     breakpoints.toggle("main.f90", 7)
     session = _session(tmp_path, "gdb", lambda it: debug_adapters.fill(it.launch, {"exe": str(tmp_path / MAIN), "build": str(tmp_path)}), breakpoints, states)

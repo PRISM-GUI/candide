@@ -40,7 +40,8 @@ def lines_run(output: bytes) -> Runs:
 
 
 def _read(gcov: list[str], project: str, folder: str, objects: list[str]) -> tuple[Runs, str]:
-    argv = [*gcov, "-t", "-r", "-s", os.path.dirname(project), *objects]
+    around = pathlib.Path(project).parent.as_posix()  # on Windows it compares the text, and the files' names have `/`
+    argv = [*gcov, "-t", "-r", "-s", around, *objects]
     done = subprocess.run(argv, cwd=folder, capture_output=True)
     return lines_run(done.stdout), done.stderr.decode(errors="replace").strip()
 
