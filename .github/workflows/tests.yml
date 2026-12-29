@@ -16,13 +16,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        machine:
           - { os: ubuntu-24.04, python: '3.12' }
           - { os: ubuntu-24.04, python: '3.14' }
           - { os: macos-latest, python: '3.13' }
           - { os: windows-latest, python: '3.13' }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+        # The whole suite no longer fits in the time of one job there.
+        part: [window, rest]
+    runs-on: ${{ matrix.machine.os }}
+    timeout-minutes: 60
     env:
       SDL_VIDEODRIVER: offscreen
       PYTHONUTF8: '1'
@@ -30,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
+          python-version: ${{ matrix.machine.python }}
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: The app that sends notifications (no dependency, so before the install)
@@ -42,4 +44,12 @@ jobs:
           git config --global user.name "Candide tests"
           git config --global user.email "tests@example.invalid"
           git config --global init.defaultBranch main
-      - run: python -m pytest -n auto --timeout 180 --log-level=INFO -q -rfE
+      # Its own limit, shorter than the job's: the log of a job that GitHub stops is lost.
+      - timeout-minutes: 45
+        shell: bash
+        run: |
+          case ${{ matrix.part }} in
+            window) what=$(ls tests/test_*.py) ;;
+            rest) what=$(ls -d tests/*/ | grep -v __pycache__) ;;
+          esac
+          python -m pytest $what -n auto --timeout 180 --log-level=INFO -v -rfE --durations=40
