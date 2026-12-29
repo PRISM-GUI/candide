@@ -1,6 +1,5 @@
 """A build system that a small file describes, run with a program of the test's own."""
 
-import importlib.metadata
 import os
 import sys
 
@@ -8,6 +7,7 @@ import pytest
 
 from candide.core import build_system as kinds, machine
 from candide.core.build_system import build_system
+from candide.core.plugins import _found
 from candide.core.setup import Page, Typed
 from candide.core.trust import user_settings
 from candide.plugins import declared_build
@@ -273,8 +273,9 @@ def test_a_project_of_cargo_with_a_justfile_stays_cargos(tmp_path):
 
 
 def test_the_build_systems_written_in_python_are_asked_before_the_files():
-    """They are asked in the order of the entry points: a project with a file of its own beside one of theirs is theirs."""
-    order = [entry.name for entry in importlib.metadata.entry_points(group="candide.plugins")]
+    """They are asked before a project's own file, whatever order the install wrote the entry points in: a project with
+    a file of its own beside one of theirs is theirs."""
+    order = [name for name, _load in _found()]
     assert order.index("declared_build") > max(order.index(name) for name in ("make", "arduino", "platformio", "micropython"))
 
 

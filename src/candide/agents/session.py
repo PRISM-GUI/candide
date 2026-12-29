@@ -266,6 +266,7 @@ class AgentSession:
                 *command[1:],
                 env=dict(os.environ),
                 cwd=str(self._cwd),
+                transport_kwargs={"stderr": asyncio.subprocess.PIPE},  # acp 1.2 leaves it to the window's own
                 observers=[self._on_message],
             ) as (conn, process):
                 self._conn = conn

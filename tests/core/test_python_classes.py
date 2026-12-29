@@ -96,7 +96,8 @@ def test_a_file_that_cannot_be_read_is_said_when_nothing_else_is_found():
     [
         "from pkg.base import Base\n" + "X = X.Y\nY = X.X\n" * 200 + "class A(X, Base): pass\n",
         "from pkg.base import Base\n" + "".join(f"a{at} = a{at + 1}\n" for at in range(5000)) + "class A(a0, Base): pass\n",
-        "from pkg.base import Base\nclass A(Base): pass\n#" + "a" * 300_000 + "\n" + "b." * 100_000 + "c",
+        # Both long lines in comments: whether Python itself reads a chain of 100 000 attributes depends on its version.
+        "from pkg.base import Base\nclass A(Base): pass\n#" + "a" * 300_000 + "\n#" + "b." * 100_000 + "c\nd = " + "b." * 500 + "c",
     ],
 )
 def test_a_file_made_to_be_slow_is_not(text):

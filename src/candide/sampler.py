@@ -422,6 +422,8 @@ def _run(path, spec=None):
         path = os.path.abspath(path)  # as Python itself does since then
     main = types.ModuleType("__main__")
     main.__dict__.update(__file__=path, __builtins__=__builtins__, __spec__=spec, __package__=spec and spec.parent)
+    if sys.version_info < (3, 14):
+        main.__annotations__ = {}  # there from the start, as in a program Python starts
     sys.modules["__main__"] = main
     with io.open(path, "rb") as file:
         code = compile(file.read(), path, "exec", dont_inherit=True)

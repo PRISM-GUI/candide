@@ -37,9 +37,13 @@ def load_plugins(
     return loaded, failures
 
 
+_LAST = "declared_build"  # it leaves to the other build systems the projects they know
+
+
 def _found() -> Iterator[tuple[str, Callable]]:
     """The name of each, and what gives its `activate`."""
-    for entry_point in importlib.metadata.entry_points(group="candide.plugins"):
+    found = importlib.metadata.entry_points(group="candide.plugins")  # in the order of pyproject.toml, or of the alphabet: the installer's choice
+    for entry_point in sorted(found, key=lambda each: each.name == _LAST):
         yield entry_point.name, entry_point.load
     for path in sorted(own_folder(FOLDER).glob("*.py")):
         yield f"{FOLDER}/{path.name}", lambda path=path: _activate_of(path)

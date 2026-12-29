@@ -459,6 +459,7 @@ def test_programs_and_tests_are_debugged_once_built(opened, tmp_path, monkeypatc
     assert "debugged through a target" in core.commands.run("debug.file", path="src/geo.rs")
 
 
+@needs_cargo
 def test_a_program_for_a_board_is_started_by_cargo(opened, tmp_path):
     """Which knows the program that the project names for it, as probe-rs."""
     root = make_project(tmp_path)

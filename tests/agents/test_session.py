@@ -130,7 +130,8 @@ def test_noisy_stderr_does_not_hang_the_turn(rig):
 def test_stderr_lines_are_capped(rig):
     rig.session.prompt("noisy")
     rig.wait_for(TurnEnded)
-    assert rig.session._stderr
+    # The line is remembered once its last byte is read: four megabytes take a while to come through the pipe.
+    wait_for(lambda: list(rig.session._stderr))
     assert all(len(line) <= 500 for line in rig.session._stderr)
 
 
