@@ -28,8 +28,9 @@ class ChatPictures:
         self._loaded: set[str] = set()  # the web addresses the user picked, and that came
         self._offered: dict[str, str] = {}  # the address of each menu item
         self._loaders = concurrent.futures.ThreadPoolExecutor(2, thread_name_prefix="candide-chat-pictures")
-        menu.on_open(self.menu_items)
-        menu.on_choice(self._picked)
+        if menu is not None:  # else the window gives it the clicks on its menu
+            menu.on_open(self.menu_items)
+            menu.on_choice(self.picked)
 
     def stop(self) -> None:
         self._loaders.shutdown(wait=False, cancel_futures=True)
@@ -70,7 +71,7 @@ class ChatPictures:
     def _named(self) -> list[str]:
         return self._document.images()[-_MOST:]
 
-    def _picked(self, item: str) -> None:
+    def picked(self, item: str) -> None:
         if (address := self._offered.get(item)) is not None:
             self._say(f"Loading {page_pictures.asked_as(address)}")
             self._loaders.submit(self._show_web, address)

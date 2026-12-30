@@ -1010,5 +1010,5 @@ def test_a_picture_an_agent_names_is_shown_from_the_project_and_offered_from_the
         items = []
         _on_logic_thread(window, app, lambda: items.extend(window._agents._pictures.menu_items()))
         assert items == ["Load the picture from example.org: https://example.org/a.png"]
-        _on_logic_thread(window, app, lambda: window._agents._pictures._picked(items[0]))
+        _on_logic_thread(window, app, lambda: window._agents._pictures.picked(items[0]))
         app.wait_until(lambda: window.status.value == "no picture for https://example.org/a.png: none", 10)

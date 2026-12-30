@@ -161,13 +161,19 @@ def rig(tmp_path, monkeypatch):
             self.quits += 1
 
         def rows(self):
+            """The whole chat's, then the projects under the manager."""
             rows = self.window.rows_source
-            nodes = [rows.root_at(index) for index in range(rows.root_count()) if index != 1]  # without the manager
+            manager = rows.root_at(1)
+            nodes = [rows.root_at(0), *(rows.child_at(manager, index) for index in range(rows.child_count(manager)))]
             return [(rows.label(node), rows.note(node)) for node in nodes]
 
         def select(self, index):
             """0 for all, then the projects."""
-            self.window.rows.selected = self.window.rows_source.root_at(index + 1 if index else 0)
+            keys = ["all", *(each.folder for each in self.window.followed())]
+            self.window.rows.selected = self.window.rows_source.node_of(keys[index])
+
+        def select_manager(self):
+            self.window.rows.selected = self.window.rows_source.node_of(self.window.manager.folder)
 
         def write(self, text):
             self.window.prompt.value = text
@@ -196,7 +202,7 @@ def rig(tmp_path, monkeypatch):
 
 
 def _shown(rig):
-    return rig.window.shown_text.text
+    return rig.window.chat_text()
 
 
 def test_the_list_says_how_each_is(rig):
@@ -206,6 +212,113 @@ def test_the_list_says_how_each_is(rig):
     assert app.rows()[1] == ("prism", "working  auto-approves")
     app.links["candide"].seen(how="asks you", questions=(_question(),))
     assert app.rows()[0] == ("All projects", "1 question") and app.rows()[2] == ("candide", "asks you")
+
+
+def test_each_chat_opens_in_a_tab_of_its_own_and_once(rig):
+    app = rig("prism", "candide")
+    window = app.window
+    folders = {each.project.name: each.folder for each in window.followed()}
+    assert window.chats.to_list() == ["all"]
+    app.select(1)
+    app.select(2)
+    assert window.chats.to_list() == ["all", folders["prism"], folders["candide"]]
+    assert window.chat_shown.value == folders["candide"]
+    app.select(1)
+    assert window.chats.to_list() == ["all", folders["prism"], folders["candide"]]  # shown, not opened again
+    assert window.chat_shown.value == folders["prism"]
+
+
+def test_the_prompt_goes_to_the_agent_of_the_chat_shown(rig):
+    app = rig("prism", "candide")
+    window = app.window
+    app.select(1)
+    app.select(2)
+    window.chat_shown.value = window.named("prism").folder  # the user clicks its tab
+    assert window.to_whom.value == "To prism's agent"
+    assert window.rows_source.key_of(window.rows.selected) == window.named("prism").folder  # the list follows
+    app.write("go on")
+    assert app.sent("prism") == ["go on"] and app.sent("candide") == []
+    window.chat_shown.value = "all"
+    assert window.to_whom.value == "To the manager"
+
+
+def test_chats_open_side_by_side_each_drawn(rig):
+    app = rig("prism", "candide")
+    app.join("prism")
+    app.join("candide")
+    app.links["prism"].says(Prompted("a"), MessageChunk("prism's words"))
+    app.links["candide"].says(Prompted("b"), MessageChunk("candide's words"))
+    app.select(1)
+    app.select(2)
+    window = app.window
+    assert "prism's words" in window.chat_text(window.named("prism").folder)
+    app.links["prism"].says(MessageChunk(" and more"))
+    assert "and more" in window.chat_text(window.named("prism").folder)  # though another is shown
+    assert "prism" not in window.chat_text(window.named("candide").folder)
+
+
+def test_a_closed_chat_goes_and_a_removed_project_closes_its_own(rig):
+    app = rig("prism", "candide")
+    window = app.window
+    app.select(1)
+    app.select(2)
+    window.chats.erase(1)  # the user closes prism's tab
+    assert window.named("prism").folder not in window._pages
+    app.select(2)
+    window.menu_choice("Remove from the list")
+    assert window.chats.to_list() == ["all"]
+
+
+def test_the_manager_is_at_the_root_and_looks_its_own(rig):
+    app = rig("prism")
+    window, rows = app.window, app.window.rows_source
+    manager = rows.root_at(1)
+    assert rows.root_count() == 2 and rows.label(manager) == "Manager" and rows.icon(manager) == prism.icons.organization
+    assert [rows.label(rows.child_at(manager, index)) for index in range(rows.child_count(manager))] == ["prism"]
+    app.select_manager()
+    assert window._title(window.manager.folder) == "◆ Manager"
+    app.manager().seen(how="working", busy=True)
+    assert rows.icon(manager) == prism.icons.organization and rows.tone(manager) == "info"
+    assert window._title(window.manager.folder) == "◆ Manager ⋯"
+
+
+def test_a_tab_says_how_its_agent_is(rig):
+    app = rig("prism")
+    app.select(1)
+    folder = app.window.named("prism").folder
+    assert app.window._title(folder) == "prism"
+    app.links["prism"].seen(how="asks you", questions=(_question(),))
+    assert app.window._titles[folder] == "prism"  # what the dock has, till it asks again
+    assert app.window.chats.to_list()[1] == folder and app.window._title(folder) == "prism ● asks"
+
+
+def test_the_workers_of_a_project_are_under_it_with_their_own_chat(rig):
+    app = rig("prism")
+    app.join("prism", how="working")
+    app.links["prism"].says(Prompted("write the tests\nof the parser"), MessageChunk("on it"), session=2)
+    window, rows = app.window, app.window.rows_source
+    project = rows.child_at(rows.root_at(1), 0)
+    (worker,) = [rows.child_at(project, index) for index in range(rows.child_count(project))]
+    assert (rows.label(worker), rows.note(worker), rows.tone(worker)) == ("Worker 2", "write the tests of the parser", "info")
+    window.rows.selected = worker
+    assert "on it" in _shown(app) and window._title(window.chat_shown.value) == "prism · worker 2 ⋯"
+    app.links["prism"].says(TurnEnded("end_turn"), session=2)
+    assert rows.tone(worker) == "added"
+    app.write("and the docs")
+    assert app.sent("prism") == ["and the docs"]  # to the project's agent: a worker is given work by it
+    app.join("prism", how="working")  # followed again, it tells of no worker
+    assert "no longer tells of this agent" in _shown(app)
+
+
+def test_the_chats_are_tabs_of_the_dock(rig):
+    app = rig("prism")
+    app.running = True
+    with prism.headless(app.window, timeout=10) as running:
+        app.select(1)
+        folder = app.window.named("prism").folder
+        running.wait_until(lambda: folder in app.window.layout.shown, 5)
+        app.window.chat_shown.value = "all"
+        running.wait_until(lambda: "all" in app.window.layout.shown and folder not in app.window.layout.shown, 5)
 
 
 def test_a_message_goes_to_the_one_named(rig):
@@ -336,7 +449,7 @@ def test_slow_drawings_leave_time_for_the_rest(rig, monkeypatch):
     app.select(1)
     monkeypatch.setattr("candide.ui.manager_window._pause", lambda took: max(0.05, took))
     drawn = []
-    monkeypatch.setattr(app.window, "_text", lambda: drawn.append(time.sleep(0.1)) or "")
+    monkeypatch.setattr(app.window, "_text", lambda _key=None: drawn.append(time.sleep(0.1)) or "")
     begin = time.monotonic()
     for _ in range(40):
         app.links["prism"].says(MessageChunk("x"))
@@ -945,7 +1058,7 @@ def test_what_the_manager_asks_shows_too(rig):
 def test_the_menu_of_the_manager(rig):
     app = rig("prism")
     window, manager = app.window, app.links["manager"]
-    window.rows.selected = window.rows_source.root_at(1)
+    app.select_manager()
     assert window.menu_items() == [ITS_AGENT]
     app.manager()
     manager.seen(how="working", busy=True)
@@ -1115,7 +1228,7 @@ def test_a_manager_the_user_stopped_waits_for_the_user(rig):
     app.join("prism")
     manager.seen(how="working", busy=True)
     app.write("@prism a")
-    app.window.rows.selected = app.window.rows_source.root_at(1)
+    app.select_manager()
     app.window.menu_choice("Stop its turn")
     _work(app, "prism", "a", "Done")
     manager.seen(how="idle", busy=False)

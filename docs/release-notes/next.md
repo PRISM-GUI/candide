@@ -2,6 +2,14 @@
 
 Not released yet.
 
+## With several projects
+
+- **Each chat in a tab of its own**, in `candide --manager`: the manager's, each project's, each of their workers', side by
+  side when dragged so. A click on the list opens a chat, or shows the one open; what you write goes to the agent of the
+  chat shown.
+- **The list is a tree**: the manager, marked ◆, with its projects under it, and their workers under them. Each row and
+  each tab says how its agent is.
+
 ## In the Agents panel
 
 - **A tab per agent session**, instead of a list to open: the sessions side by side, a click away, with a dot on the one that asks or has

@@ -18,6 +18,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 
 import prism
+from prism import icons
 
 from candide.agents.events import Option, OptionsChanged, Prompted, SessionEnded, TurnEnded
 from candide.agents.history import History, Past
@@ -39,7 +40,7 @@ from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.git_view import DIFF_LANGUAGE
 from candide.ui.manager_desk import ManagerDesk
-from candide.ui.manager_rows import ProjectRows
+from candide.ui.manager_rows import ALL, ProjectRows, Row
 from candide.ui.manager_talk import Talk
 from candide.ui.quick_open import distinct, moved, rank
 from candide.ui.code_font import CodeFont
@@ -63,8 +64,14 @@ _NOTHING_YET = (
     "To write to one project's agent yourself, begin with *@* and its name, or click it in the list."
 )
 _READING = "Reading your projects…"
+_GONE = "*Its project no longer tells of this agent: it ended, or the project was stopped.*"
 _NO_PROJECT = f"Add your projects with **+**.\n\n{_NOTHING_YET}"
 _MARKUP = str.maketrans({character: "\\" + character for character in string.punctuation})
+_ALL_KEY = "all"  # the whole chat's tab; the others' are folders, which no word can be
+_START = "start"  # stands in for the chats while none is open
+_MARKS = {"asks you": " ● asks", "working": " ⋯", "starting": " ⋯", "not answering": " · not answering"}  # after a tab's title
+_MANAGER_GLYPH = "◆"
+_MOST_ASKED = 60  # characters of a worker's task, after its name in the list
 OPEN, CHANGES, STOP_TURN, AUTO = "Open in Candide", "Changes", "Stop its turn", "Auto-approve"
 ITS_AGENT = "Its agent, its conversation…"
 STOP, REMOVE = "Stop the project", "Remove from the list"
@@ -196,6 +203,27 @@ def names_line(names: list[str], chosen: int) -> tuple[str, list[tuple]]:
     return text, spans
 
 
+@dataclass
+class _Page:
+    """An open chat: its own document, and the pictures named in it."""
+
+    document: object
+    pictures: ChatPictures
+    text: str = ""
+
+
+def _worker_how(view) -> str:
+    if view.pending:
+        return "asks you"
+    if view.activity.working:
+        return "working"
+    return "ended" if view.activity.ended else "idle"
+
+
+def _worker_key(project: _Followed, session: int) -> str:
+    return f"{project.folder} · {session}"
+
+
 def _pause(took: float) -> float:
     """Seconds before the next drawing: other work gets as long as a slow one took."""
     return max(_DRAW_SECONDS, took)
@@ -214,10 +242,13 @@ def manager_window(read: Callable[[], Kept], **how) -> ManagerWindow:
 class ManagerWindow(prism.Model):
     """Made by `manager_window`, which adds `rows` and `rows_source`."""
 
-    layout = prism.dock_layout(prism.dock_split(prism.dock_group("projects"), prism.dock_group("chat"), sizes=[0.24, 0.76]))
+    layout = prism.dock_layout(prism.dock_split(prism.dock_group("projects"), prism.dock_group(_START), sizes=[0.24, 0.76]))
     plus = prism.button("+", primary=False, tooltip="Add a project")
     menu = prism.context_menu([])
-    shown_text = prism.document("")
+    chats = prism.list_field([])  # the keys of the open chats: each a tab of the dock
+    chat_shown = prism.field("")  # the one used last, to which the prompt goes
+    no_chat = prism.label("Click the manager or a project in the list to open its chat.", wrap=True)
+    to_whom = prism.label("")
     chat_menu = prism.context_menu([])
     ask_has = prism.field(False)
     ask_text = prism.label("", wrap=True)
@@ -232,8 +263,8 @@ class ManagerWindow(prism.Model):
     ask_show_2 = prism.field(False)
     ask_show_3 = prism.field(False)
     prompt = prism.text_area(
-        "", rows=1, max_rows=10, mono=False, placeholder="To the manager, or @project",
-        tooltip="Enter sends, Shift+Enter starts a new line. With a project selected, it goes to that project's agent.",
+        "", rows=1, max_rows=10, mono=False, placeholder="To the agent of the chat shown, or @project",
+        tooltip="Enter sends, Shift+Enter starts a new line. It goes to the agent of the chat shown, the manager in All projects.",
     )
     matches = prism.document("")
     matches_show = prism.field(False)
@@ -306,18 +337,23 @@ class ManagerWindow(prism.Model):
         self.diff_text.set_language(DIFF_LANGUAGE)
         self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
         self._savers: list[LastWord] = []
+        self._pages: dict[str, _Page] = {}  # by key, as `chats` has them
+        self._titles: dict[str, str] = {}  # of the tabs, as the dock was given them
+        self._shown_rows: list[Row] = []
+        self._expanded: set[str] = set()  # rows opened once: the user may close them again
+        self._light = False
         self.desk = ManagerDesk(self)
         self.agent_choice.options = [spec.title for spec in self._agents]
         self.add_agent.options = [spec.title for spec in self._agents]
         self._wire()
-        self.shown_text.set_text(_READING, markdown=prism.has_markdown)
+        self._open_chat(_ALL_KEY)
         self._read_aside(lambda: user_only().current, self._look_read)
         threading.Thread(target=self._read_kept, args=(read, manager), name="candide-manager-reads", daemon=True).start()
 
     def _look_read(self, settings: Settings) -> None:
         apply_look(settings)
-        self._pictures.set_light(is_light(settings))
-        prism.on_theme_change(lambda name: self._pictures.set_light(name == "light"))  # that of the system, when it is followed
+        self._set_light(is_light(settings))
+        prism.on_theme_change(lambda name: self.post(lambda: self._set_light(name == "light")))  # that of the system, when it is followed
         CodeFont().show(settings.font)
 
     def _read_kept(self, read: Callable[[], Kept], make: Callable[..., Manager]) -> None:
@@ -346,7 +382,8 @@ class ManagerWindow(prism.Model):
         self.manager = _Followed(link, Talk(said_by_user))
         self._find_lost(self.manager)  # it does not run: what waited for it is not sent
         self._list_changed()
-        self._show_options()
+        self.rows.expand(self.rows_source.node_of(self.manager.folder))
+        self._chat_switched()
 
     def _has_read(self) -> bool:
         """Else the status bar says why nothing happens."""
@@ -356,11 +393,13 @@ class ManagerWindow(prism.Model):
 
     def _wire(self) -> None:
         self.calls.observe(lambda _value: self._run_posted())
-        self.rows.observe_selection(lambda _rows: (self._draw(), self._show_options()))
+        self.rows.observe_selection(lambda _rows: self._row_chosen())
+        self.chats.observe_remove(lambda *_told: self._chats_closed())
+        self.chat_shown.observe(lambda _key: self._chat_switched())
         self.menu.on_open(self.menu_items)
         self.menu.on_choice(self.menu_choice)
-        self.shown_text.set_link_click(self.link_clicked)
-        self._pictures = ChatPictures(self.shown_text, self.chat_menu, self.post, lambda text: setattr(self.status, "value", text))
+        self.chat_menu.on_open(lambda: self._shown_page().pictures.menu_items() if self._shown_page() else [])
+        self.chat_menu.on_choice(lambda item: self._shown_page() and self._shown_page().pictures.picked(item))
         self.prompt.on_submit(lambda _text: self.submit())
         self.prompt.observe(self._typed)
         self.prompt.on_key(self._key)
@@ -389,7 +428,11 @@ class ManagerWindow(prism.Model):
 
     def view(self, vb) -> None:
         vb.vstack(lambda: (
-            vb.dock(self.layout, [("projects", "Projects", self._build_list), ("chat", "Chat", self._build_chat)]),
+            vb.dock(
+                self.layout, [("projects", "Projects", self._build_list)], documents=self.chats, document=self._build_page,
+                title=self._title, tooltip=self._tooltip, start=(_START, "Chats", self._build_start), current=self.chat_shown,
+            ),
+            self._build_prompt(vb),
             vb.status_bar(lambda: vb.widget(self.status)),
         ))
         vb.popup(self.add_popup, self._build_add)
@@ -404,13 +447,21 @@ class ManagerWindow(prism.Model):
             vb.context_menu(self.menu),
         ))
 
-    def _build_chat(self, vb) -> None:
+    def _build_page(self, vb, key: str) -> None:
+        page = self._pages.get(key) or self._page(key)
+        vb.vstack(lambda: (vb.text_view(page.document, follow_tail=True), vb.context_menu(self.chat_menu)))
+
+    def _build_start(self, vb) -> None:
+        vb.vstack(lambda: (vb.widget(self.no_chat), vb.spacer()))
+
+    def _build_prompt(self, vb) -> None:
+        """Under the chats: one prompt for all of them, to the agent of the one shown."""
         vb.vstack(lambda: (
-            vb.vstack(lambda: (vb.text_view(self.shown_text, follow_tail=True), vb.context_menu(self.chat_menu))),
             vb.visible_if(self.ask_has, lambda: self._build_question(vb)),
             vb.visible_if(self.matches_show, lambda: vb.text_view(self.matches, rows=2)),
             vb.widget(self.prompt),
             vb.hstack(lambda: (
+                vb.widget(self.to_whom),
                 vb.visible_if(self.model_show, lambda: vb.widget(self.model)),
                 vb.visible_if(self.effort_show, lambda: vb.widget(self.effort)),
                 vb.visible_if(self.no_model_show, lambda: vb.widget(self.no_model)),
@@ -492,16 +543,144 @@ class ManagerWindow(prism.Model):
             if folder not in self._followed:
                 self._followed[folder] = _Followed(self._link(project, self._told_from_thread))
             self._followed[folder].link.project = project  # its name, its agent
+        for index, key in reversed(list(enumerate(self.chats.to_list()))):
+            if key != _ALL_KEY and self._chat_of(key)[0] is None:
+                self.chats.erase(index)
         self._show_rows()
         self._draw()
 
     def _show_rows(self) -> None:
-        self.rows_source.show([(each.project, each.link.picture) for each in self._everyone()])
+        """When one changed: an agent tells its words one by one."""
+        rows = self._rows()
+        if rows == self._shown_rows:
+            return
+        self._shown_rows = rows
+        self.rows_source.show(rows)
         self.rows.refresh()
+        for row in rows:
+            if row.parent not in (None, self._expanded_key(), *self._expanded):
+                self._expanded.add(row.parent)  # its first worker shows
+                self.rows.expand(self.rows_source.node_of(row.parent))
+        self._retitle()
+
+    def _expanded_key(self) -> str | None:
+        """The manager's row, opened when the window begins."""
+        return self.manager.folder if self.manager is not None else None
+
+    def _rows(self) -> list[Row]:
+        waiting = sum(len(each.questions()) for each in self._everyone())
+        rows = [Row(_ALL_KEY, ALL, "", f"{waiting} question{'s' if waiting > 1 else ''}" if waiting else "")]
+        if self.manager is None:
+            return rows
+        manager = self.manager
+        rows.append(Row(manager.folder, "Manager", manager.link.picture.how, self._note(manager), icon=icons.organization))
+        for each in self._followed.values():
+            rows.append(Row(each.folder, each.project.name, each.link.picture.how, self._note(each), manager.folder))
+            for id, view, asked in each.talk.others(each.link.picture.session):
+                task = _one_line(asked)[:_MOST_ASKED]
+                rows.append(Row(_worker_key(each, id), f"Worker {id}", _worker_how(view), task, each.folder, icons.hubot))
+        return rows
+
+    @staticmethod
+    def _note(project: _Followed) -> str:
+        return project.link.picture.how + ("  auto-approves" if project.link.picture.auto else "")
 
     def _selected(self) -> _Followed | None:
-        project = self.rows_source.at(self.rows.selected)
-        return next((each for each in self._everyone() if project is not None and each.project.folder == project.folder), None)
+        """The project of the row selected; None for the whole chat."""
+        return self._chat_of(self.rows_source.key_of(self.rows.selected) or _ALL_KEY)[0]
+
+    def _current(self) -> _Followed | None:
+        """The project of the chat shown, to whose agent the prompt goes; None for the whole chat."""
+        return self._chat_of(self.chat_shown.value or _ALL_KEY)[0]
+
+    def _chat_of(self, key: str) -> tuple[_Followed | None, int | None]:
+        """The project of a chat, and the session of its worker when it is one's."""
+        for each in self._everyone():
+            if key == each.folder:
+                return each, None
+            for id, _view, _asked in each.talk.others(each.link.picture.session):
+                if key == _worker_key(each, id):
+                    return each, id
+        return None, None
+
+    # The chats, each in a tab
+
+    def _row_chosen(self) -> None:
+        key = self.rows_source.key_of(self.rows.selected)
+        if key is not None:
+            self._open_chat(key)
+
+    def _open_chat(self, key: str) -> None:
+        """Or shows it, when it is open."""
+        if key not in self.chats.to_list():
+            self._page(key)
+            self.chats.push(key)
+        self.chat_shown.value = key
+        self._draw()
+
+    def _page(self, key: str) -> _Page:
+        document = self.new_document("")
+        document.set_link_click(functools.partial(self.link_clicked, key=key))
+        pictures = ChatPictures(document, None, self.post, lambda text: setattr(self.status, "value", text), self._light)
+        self._pages[key] = page = _Page(document, pictures)
+        return page
+
+    def _shown_page(self) -> _Page | None:
+        return self._pages.get(self.chat_shown.value)
+
+    def chat_text(self, key: str | None = None) -> str:
+        """As the chat shown has it, or that of `key`."""
+        page = self._pages.get(key or self.chat_shown.value)
+        return page.document.text if page is not None else ""
+
+    def _chats_closed(self) -> None:
+        """The user closed some: what they hold goes."""
+        open = set(self.chats.to_list())
+        for key in [key for key in self._pages if key not in open]:
+            self._pages.pop(key).pictures.stop()
+            self._titles.pop(key, None)
+
+    def _chat_switched(self) -> None:
+        self._show_options()
+        to = self._current() or self.manager
+        self.to_whom.value = "" if to is None else "To the manager" if to is self.manager else f"To {to.project.name}'s agent"
+        node = self.rows_source.node_of(self.chat_shown.value) if self.rows_source.row(self.chat_shown.value) else None
+        if node is not None and self.rows.selected != node:
+            self.rows.selected = node
+
+    def _title(self, key: str) -> str:
+        self._titles[key] = title = self._title_of(key)
+        return title
+
+    def _title_of(self, key: str) -> str:
+        if key == _ALL_KEY:
+            return ALL
+        project, session = self._chat_of(key)
+        if project is None:
+            return "Gone"
+        if session is not None:
+            return f"{project.project.name} · worker {session}" + _MARKS.get(_worker_how(project.talk.session(session)), "")
+        name = f"{_MANAGER_GLYPH} Manager" if project is self.manager else project.project.name
+        return name + _MARKS.get(project.link.picture.how, "")
+
+    def _tooltip(self, key: str) -> str:
+        project, session = self._chat_of(key)
+        if key == _ALL_KEY or project is None:
+            return "What you and the manager said, with your projects' answers"
+        if project is self.manager:
+            return "The manager: an agent that gives your projects' agents their work, and follows it"
+        return str(project.project.folder) + (f": the agent of session {session}" if session is not None else "")
+
+    def _retitle(self) -> None:
+        """The dock asks for the titles again when its list changes."""
+        for index, key in enumerate(self.chats.to_list()):
+            if key in self._titles and self._titles[key] != self._title_of(key):
+                self.chats.set(index, key)
+
+    def _set_light(self, light: bool) -> None:
+        self._light = light
+        for page in self._pages.values():
+            page.pictures.set_light(light)
 
     def _everyone(self) -> list[_Followed]:
         """Who can be written to."""
@@ -570,7 +749,8 @@ class ManagerWindow(prism.Model):
     def _happened(self, project: _Followed, session: int, event: object, past: bool) -> None:
         project.talk.add(session, event, past)
         if isinstance(event, TurnEnded):
-            self._pictures.files_changed()
+            for page in self._pages.values():
+                page.pictures.files_changed()
         if project is not self.manager:
             ours = not past and isinstance(event, Prompted) and self._pending_as(project, cut(event.text)) is not None
             self.desk.happened(project, session, event, ours, past)
@@ -580,7 +760,8 @@ class ManagerWindow(prism.Model):
             self._show_options()
         if not past:
             self._tell_news(project)
-        if project is self._selected():
+            self._show_rows()
+        if any(self._chat_of(key)[0] is project for key in self._pages):
             self._draw_soon()
 
     def _pictured(self, project: _Followed) -> None:
@@ -758,34 +939,51 @@ class ManagerWindow(prism.Model):
         if self._draw_later is not None:
             self._draw_later.cancel()
         begin = time.monotonic()
-        self.shown_text.set_text(self._text(), markdown=prism.has_markdown)
-        project = self._selected()
-        self._pictures.drawn(project.project.folder if project is not None else None)
+        for key, page in list(self._pages.items()):
+            self._draw_page(key, page)
         end = time.monotonic()
         self._draw_later, self._draw_after = None, end + _pause(end - begin)
 
-    def _text(self) -> str:
+    def _draw_page(self, key: str, page: _Page) -> None:
+        text = self._text(key)
+        if text == page.text:
+            return
+        if page.text and key not in self.layout.shown:
+            self.layout.add_news(key)  # a dot on its tab, till it is seen
+        page.text = text
+        page.document.set_text(text, markdown=prism.has_markdown)
+        project = self._chat_of(key)[0]
+        page.pictures.drawn(project.project.folder if project is not None else None)
+
+    def _text(self, key: str | None = None) -> str:
+        """That of the chat shown, or of `key`."""
+        key = key or self.chat_shown.value or _ALL_KEY
         if self.manager is None:
             return _READING
-        project = self._selected()
+        project, session = self._chat_of(key)
         about = {each.folder: self._about(each) for each in self._everyone()}
-        if project is not None and project.talk.view is not None:
+        if project is None and key != _ALL_KEY:
+            return _GONE
+        if project is None:
+            return chat_markdown(self._chat.entries(), about) or (_NOTHING_YET if self._followed else _NO_PROJECT)
+        if session is not None:
+            return project.talk.session(session).transcript.markdown()
+        if project.talk.view is not None:
             pending = chat_markdown(self._pending(project), about)
             return project.talk.view.transcript.markdown() + (f"\n\n{pending}" if pending else "")
-        entries = self._chat.entries() if project is None else self._chat.of(project.folder)
-        return chat_markdown(entries, about) or (_NOTHING_YET if self._followed else _NO_PROJECT)
+        return chat_markdown(self._chat.of(project.folder), about) or "*Nothing said here yet: write below.*"
 
     @staticmethod
     def _about(project: _Followed) -> _About:
         waiting = project.link.picture.waiting
         return _About(project.project.name, project.changed, project.sending.keys(), waiting[-1] if waiting else None)
 
-    def link_clicked(self, target: str) -> None:
-        """Only these do something: an agent can write a link too."""
+    def link_clicked(self, target: str, key: str | None = None) -> None:
+        """In the chat of `key`, else the one shown. Only these do something: an agent can write a link too."""
         if not self._has_read() or self._message_link(target):
             return
-        project = self._selected()
-        view = project.talk.view if project is not None else None
+        project, session = self._chat_of(key or self.chat_shown.value or _ALL_KEY)
+        view = None if project is None else project.talk.session(session) if session is not None else project.talk.view
         named = next((each for each in self._followed.values() if target == f"{_CHANGES_LINK}{each.project.name}"), None)
         thought, call = target.removeprefix(THINKING_LINK), target.removeprefix(_DIFF_LINK)
         if named is not None:
@@ -864,7 +1062,7 @@ class ManagerWindow(prism.Model):
         except ValueError as error:
             self.status.value = str(error)
             return
-        to = next((each for each in self._everyone() if each.project.name == name), None) or self._selected() or self.manager
+        to = next((each for each in self._everyone() if each.project.name == name), None) or self._current() or self.manager
         if not message.strip():
             self.status.value = f"Write something after @{name}"
         elif to is self.manager and not self._has_agent():
@@ -925,7 +1123,7 @@ class ManagerWindow(prism.Model):
 
     def _show_options(self) -> None:
         """Under the prompt, while what is written there goes to the manager."""
-        options = self._options() if self.manager is not None and self._selected() in (None, self.manager) else ()
+        options = self._options() if self.manager is not None and self._current() in (None, self.manager) else ()
         self._showing = True
         try:
             for name, category in _OPTIONS.items():
@@ -942,7 +1140,7 @@ class ManagerWindow(prism.Model):
         self.no_model_show.value = bool(self.no_model.value)
 
     def _why_no_model(self) -> str:
-        if self.manager is None or self._selected() not in (None, self.manager) or self.manager.link.picture.how != "not started":
+        if self.manager is None or self._current() not in (None, self.manager) or self.manager.link.picture.how != "not started":
             return ""
         title = next((spec.title for spec in self._agents if spec.name == self._choice.agent), None)
         if title is None:
@@ -1140,7 +1338,8 @@ class ManagerWindow(prism.Model):
         if self._draw_later is not None:
             self._draw_later.cancel()
         self.desk.close()
-        self._pictures.stop()
+        for page in self._pages.values():
+            page.pictures.stop()
         for link in [each.link for each in self._everyone()] or self._made:
             link.close()
         until = time.monotonic() + _LAST_WRITE_SECONDS
