@@ -19,6 +19,7 @@ from plumbum import local
 
 from candide.core.copier_form import Question, load_questions, questions_file
 from candide.core.templates import Template
+from candide.core.trust import Trust
 
 _PRISM_SOURCE = "gh:PRISM-GUI/PRISM"
 _GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
@@ -121,6 +122,8 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
              copy=_copy, run=subprocess.run, version: str | None = None) -> Generated:
     if why := taken(dest):
         raise NewProjectError(why)
+    if not (template.shipped or unsafe):
+        _ask_about(dest)
     from copier.errors import UnsafeTemplateError
 
     existed = dest.exists()
@@ -142,6 +145,14 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
         _clean(dest, existed)
         raise NewProjectError(f"Could not generate from {template.source}: {error}") from error
     return Generated(dest, " ".join(filter(None, [note, _first_commit(dest, template.title, run)])))
+
+
+def _ask_about(dest: Path) -> None:
+    """Even inside a trusted folder: what the template puts there comes from elsewhere."""
+    try:
+        Trust().ask_about(dest)
+    except (ValueError, OSError) as error:
+        raise NewProjectError(str(error)) from error
 
 
 def _record_source(dest: Path, template: Template, version: str | None) -> str:

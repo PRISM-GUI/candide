@@ -5,6 +5,7 @@ from pathlib import Path
 import copier.errors
 import pytest
 
+from candide.core.trust import Trust
 from candide.core.new_project import Generated, NeedsTrust, NewProjectError, destination, folder_name, generate, rewrite_answers
 from candide.core.templates import Template
 
@@ -501,3 +502,29 @@ def test_a_source_is_never_an_option_of_git(tmp_path, source):
 ])  # fmt: skip
 def test_a_template_proposes_one_folder_and_leads_nowhere_else(name, folder, tmp_path):
     assert folder_name(name) == folder and (tmp_path / folder_name(name)).resolve().parent == tmp_path.resolve()
+
+
+def test_a_project_of_an_untrusted_template_is_asked_about_even_in_a_trusted_folder(tmp_path):
+    source = tmp_path / "elsewhere"
+    source.mkdir()
+    (source / "copier.yml").write_text("name:\n  type: str\n  default: demo\n")
+    (source / "a.txt").write_text("a")
+    (tmp_path / "code").mkdir()
+    Trust().trust(tmp_path / "code")
+    template = Template("Elsewhere", str(source), {}, False, False)
+    assert not Trust().trusts(generate(template, tmp_path / "code/asked", {}).folder)
+    assert Trust().trusts(generate(template, tmp_path / "code/known", {}, unsafe=True).folder)
+
+
+def test_without_a_way_to_ask_about_it_no_project_is_made(tmp_path, monkeypatch):
+    source = tmp_path / "elsewhere"
+    source.mkdir()
+    (source / "copier.yml").write_text("name:\n  type: str\n")
+
+    def refused(_trust, _folder):
+        raise ValueError("ask.json cannot be read")
+
+    monkeypatch.setattr(Trust, "ask_about", refused)
+    with pytest.raises(NewProjectError, match="ask.json"):
+        generate(Template("Elsewhere", str(source), {}, False, False), tmp_path / "made", {})
+    assert not (tmp_path / "made").exists()
