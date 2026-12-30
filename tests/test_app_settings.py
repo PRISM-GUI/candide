@@ -113,7 +113,7 @@ def test_a_key_typed_in_the_table_is_saved_and_takes_the_key_from_the_other(make
         assert _saved()["keys"] == {"window.find_references": "Ctrl+B"}
         assert _type_key(window, "window.find_references", "default")
         assert _saved()["keys"] == {} and window.st_note.value == ""
-        assert rows.cell_text(_row(window, "meson.build"), 1) == "Ctrl+B"
+        assert rows.cell_text(_row(window, "meson.build"), 1) == prism.shortcut_text("Ctrl+B")
         assert not _type_key(window, "window.save", "S")
         assert "typing" in window.st_note.value
         assert not _type_key(window, "window.save", "Ctrl+C")
