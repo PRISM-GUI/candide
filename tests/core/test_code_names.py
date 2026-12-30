@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from candide.core.code_names import place_of
@@ -95,12 +97,14 @@ def test_the_first_file_that_has_it_is_meant():
     assert place_of("Lab.z", ["a.py", "b.py"], files.get).path == "a.py"
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(60)  # a pattern that never ends; how long it may take is the CPU time below
 @pytest.mark.parametrize("filling", ["struct Lab ", "{", "a ", " ", "&", "x&", "\n", "class ", "rate "])
 def test_a_long_or_odd_file_takes_no_time(filling):
+    began = time.process_time()  # not the clock: a loaded computer made it 2.5 times as long
     head = "struct Lab : Base {\n"
     for text in (filling * 200_000, head + filling * 200_000, filling * 200_000 + "\n" + head):
         for name in ("Lab::rate", "Lab.rate"):
             for path in ("a.hpp", "a.py"):
                 place_of(name, [path], {path: text}.get)
     assert place_of("Lab::rate", ["a.hpp"], {"a.hpp": filling * 200_000 + "\n" + head}.get) is not None
+    assert time.process_time() - began < 10
