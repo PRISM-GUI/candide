@@ -10,6 +10,7 @@ import sys
 import time
 
 import pytest
+from tests_helpers_gdb import gdb_runs_programs
 
 from candide.core import debug_adapters
 from candide.core.breakpoints import Breakpoints
@@ -42,21 +43,13 @@ def _gdb_has_dap() -> bool:
     return bool(versions) and int(versions[-1]) >= 14  # "GNU gdb (GDB for Arm 2.0) 14.1": the last
 
 
-def _can_trace() -> bool:
-    """False in a container that forbids ptrace (no debugger can stop a program there)."""
-    run = subprocess.run(
-        ["gdb", "-batch", "-ex", "run", "/bin/true"], capture_output=True, text=True, check=False
-    )
-    return "ptrace: Operation not permitted" not in run.stdout + run.stderr
-
-
 def _starts(program: str) -> bool:
     """Installed, and with every library it needs (LLVM's own Windows build wants another Python)."""
     return shutil.which(program) is not None and subprocess.run([program, "--help"], capture_output=True).returncode == 0
 
 
 _AVAILABLE = {
-    "gdb": _gdb_has_dap() and shutil.which("cc") is not None and _can_trace(),
+    "gdb": _gdb_has_dap() and shutil.which("cc") is not None and gdb_runs_programs(),
     "lldb-dap": _starts("lldb-dap") and shutil.which("cc") is not None,
 }
 

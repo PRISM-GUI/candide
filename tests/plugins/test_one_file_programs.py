@@ -2,6 +2,7 @@
 
 import pathlib
 import shutil
+import sys
 
 import pytest
 
@@ -27,6 +28,9 @@ program main
   print *, "twice", twice(21)
 end program
 """
+# a Mac's gdb starts no program: Candide debugs native code with lldb-dap there (languages._is_gdb_on_a_mac)
+NATIVE_DEBUGGER = "lldb-dap" if sys.platform == "darwin" else "gdb"
+
 BAD = "program main\n  implicit none\n  x = 1\nend program\n"
 
 
@@ -112,7 +116,7 @@ def test_a_fortran_file_is_debugged(opened, tmp_path, began):
     (tmp_path / "a.f90").write_text(GOOD)
     assert opened(tmp_path).commands.run("debug.file", path="a.f90") is None
     [(debugger, program)] = began
-    assert debugger == "gdb" and program.is_file()
+    assert debugger == NATIVE_DEBUGGER and program.is_file()
 
 
 @needs_cargo
@@ -142,4 +146,4 @@ def test_a_meson_project_in_fortran(opened, tmp_path, began):
     assert "run a target" in core.commands.run("run.file", path="a.f90")
     (tmp_path / "a.f90").write_text(GOOD)
     assert core.commands.run("run.target", target="app") == "exited with code 0"
-    assert core.commands.run("debug.target", target="app") is None and began[0][0] == "gdb"
+    assert core.commands.run("debug.target", target="app") is None and began[0][0] == NATIVE_DEBUGGER

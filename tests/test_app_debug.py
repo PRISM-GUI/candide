@@ -434,7 +434,7 @@ def test_a_missing_system_debugger_says_how_to_get_it(tmp_path, monkeypatch):
             app.wait_until(lambda: window._quick.choices is not None, 5)
             assert [label for label, _action in window._quick.choices] == [
                 "lldb-dap (not installed)",
-                "gdb (not installed)",
+                *(["gdb (not installed)"] if sys.platform != "darwin" else []),  # never offered on a Mac
             ]
 
             window._quick.choices[0][1]()

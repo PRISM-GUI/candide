@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 import pytest
+from tests_helpers_gdb import gdb_runs_programs
 
 from candide.core.breakpoints import Breakpoints
 from candide.core.debugger import DebugState
@@ -23,6 +24,8 @@ def stopped_in(folder, source, line, debugger="gdb", optimized="-O0", name="a.cp
     for needed in (argv[0], compiler[0]):
         if not shutil.which(needed):
             pytest.skip(f"needs {needed}")
+    if debugger == "gdb" and not gdb_runs_programs():
+        pytest.skip("gdb cannot run a program here")
     (folder / name).write_text(source)
     done = subprocess.run([*compiler, "-g", optimized, name, "-o", "a"], cwd=folder, capture_output=True, text=True)
     if done.returncode and compiler is LIBCXX:
