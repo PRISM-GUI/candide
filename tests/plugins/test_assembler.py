@@ -401,3 +401,13 @@ def test_an_llvm_mca_that_fails_leaves_the_assembly(tmp_path, monkeypatch):
 def test_the_processor_compiled_for(monkeypatch, machine, flags, said):
     monkeypatch.setattr(assembly.platform, "machine", lambda: "here")
     assert assembly._processor(machine, flags) == said
+
+
+@pytest.mark.parametrize("machine, is_thumb", [
+    ("arm-none-eabi", True), ("armv7em-none-eabi", True), ("thumbv7em-none-eabi", True),
+    ("arm64-apple-darwin25.0.0", False), ("arm64e-apple-darwin", False), ("aarch64-linux-gnu", False),
+    ("x86_64-linux-gnu", False),
+])
+def test_only_a_32_bit_arm_is_read_as_thumb(machine, is_thumb):
+    """A Mac's arm64 is 64-bit: `.syntax unified` and `.thumb` are unknown to it, and llvm-mca read nothing."""
+    assert assembly._is_arm32(machine) is is_thumb

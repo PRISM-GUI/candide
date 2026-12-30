@@ -168,7 +168,7 @@ class Assembler:
             machine = _first_line([compiler, *_targets(flags), "-dumpmachine"])
             whose = _processor(machine, flags)
             argv = [program, "-json", f"-iterations={loop_cycles.TURNS}", "-resource-pressure=false", *whose]
-            text = loop_cycles.written(found, is_arm=machine.startswith("arm"))
+            text = loop_cycles.written(found, is_arm=_is_arm32(machine))
             done = subprocess.run(argv, input=text, capture_output=True, text=True, timeout=_CYCLES_SECONDS)
             if done.returncode != 0:
                 raise ValueError(_why_no_cycles(done.stderr))
@@ -414,6 +414,13 @@ def _first_line(argv: list[str]) -> str:
 def _targets(flags: list[str]) -> list[str]:
     """Those of clang that name the machine compiled for."""
     return [flag for at, flag in enumerate(flags) if flag.startswith("--target=") or "-target" in (flag, flags[at - 1] if at else "")]
+
+
+def _is_arm32(machine: str) -> bool:
+    """A 32-bit Arm (arm-none-eabi, armv7em-...), not a 64-bit one (arm64-apple-darwin, aarch64-linux-gnu): only that one is
+    read as Thumb."""
+    kind = machine.partition("-")[0]
+    return kind.startswith(("arm", "thumb")) and not kind.startswith("arm64")
 
 
 def _processor(machine: str, flags: list[str]) -> list[str]:
