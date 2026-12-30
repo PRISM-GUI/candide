@@ -19,6 +19,7 @@ class Offer(NamedTuple):
     kept: bool = True  # the refusal: False for what may be offered again the next time it makes sense
     refuse: Callable[[], None] = lambda: None  # what else the refusal does
     first: bool = False  # it answers what the user just did: shown before those that wait
+    last: bool = False  # a mere convenience: shown after those that wait, also those that come after it
 
 
 class Offers:
@@ -44,6 +45,7 @@ class Offers:
             self._refused[offer.key] = offer
         else:
             self._waiting = {offer.key: offer, **self._waiting} | {offer.key: offer} if offer.first else {**self._waiting, offer.key: offer}
+            self._waiting = dict(sorted(self._waiting.items(), key=lambda item: item[1].last))  # stable: the others keep their order
             self._show()
 
     def withdraw(self, key: str) -> None:

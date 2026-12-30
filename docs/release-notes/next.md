@@ -2,6 +2,13 @@
 
 Not released yet.
 
+## Build files
+
+- **Each build system of a project has its language server**, not only the one Candide builds with: in a folder you trust,
+  neocmakelsp starts with a project that has both `meson.build` and `CMakeLists.txt`, tombi with one that has `Cargo.toml`. A server
+  that is not installed is offered once per project, above the files, after other offers; Meson has none.
+  ([#2](https://github.com/PRISM-GUI/candide/issues/2))
+
 ## Bugs
 
 - **An agent that stops says why again.** In a fresh installation of 0.0.14, the window told "Agent exited (code 1)" and nothing of what the

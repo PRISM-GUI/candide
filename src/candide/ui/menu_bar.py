@@ -68,6 +68,7 @@ class MenuBar:
         self.w._cube.files_changed()
         self.w._crates.files_changed()
         self.w._folder_offer.files_changed()
+        self.w._server_offer.files_changed()
         self._has_latex = "tex" in suffixes and core.papers is not None
         self.refresh()
 

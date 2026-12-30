@@ -157,6 +157,7 @@ from candide.ui.run_window import RunSide
 from candide.ui.script_results import ScriptResults
 from candide.ui.search import Hit
 from candide.ui.search_window import SearchSide
+from candide.ui.server_offer import ServerOffer
 from candide.ui.served_offer import ServedOffer
 from candide.ui.server_looks import ServerLooks
 from candide.ui.settings_window import SettingsSide, apply_look, is_light, keys_of
@@ -398,6 +399,7 @@ class _Window(prism.Model):
         self._cube = CubeOffer(self)
         self._crates = CrateOffer(self)
         self._folder_offer = FolderOffer(self)
+        self._server_offer = ServerOffer(self)
         self._image_offer = ImageOffer(self)
         self._setup = SetupSide(self)
         self.gh_setup.observe(lambda _clicks: self._setup.show())

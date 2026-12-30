@@ -61,6 +61,27 @@ WITH_TARGETS = _Those("targets")  # they have something to run
 WITH_TESTS = _Those("tests")
 CHECKED = _Those("check")  # with a linter: `<name>.check`
 WIPED = _Those("wipe")  # what was built can be deleted, and built again
+# The files at a project's root that say how it is built, by the language they are written in. Each build system of the
+# project, not only the one Candide builds with, has its files' language server, which starts with the project. Only
+# those of a build system of the table above: a pyproject.toml is a Python project's, whose environment is offered first.
+BUILD_FILES = {
+    "CMakeLists.txt": "cmake",
+    "meson.build": "meson",
+    "Cargo.toml": "toml",
+    "package.json": "json",
+}
+
+
+def build_file_languages(files: Collection[str]) -> dict[str, str]:
+    """By language, the first build file of the project's root written in it: `files` are the project's, as its
+    workspace lists them."""
+    found: dict[str, str] = {}
+    for name, language in BUILD_FILES.items():
+        if name in files:
+            found.setdefault(language, name)
+    return found
+
+
 NO_BUILD = "Candide knows no way to build this project: none of its build systems has a file here"
 NOTHING_TO_BUILD = "There is nothing to build in this project"  # the same, for the status bar
 NO_BUILD_FOLDER = "No build folder: set one up first"
