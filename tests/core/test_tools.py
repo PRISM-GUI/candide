@@ -54,7 +54,7 @@ def test_install_builds_the_venv_once_and_pip_installs_the_requirement():
 
     python = str(tools.executable("python"))
     assert pip.calls == [
-        [sys.executable, "-I", "-m", "venv", "--clear", str(tools.tools_dir())],
+        [tools._lasting_python(), "-I", "-m", "venv", "--clear", str(tools.tools_dir())],
         [python, "-I", "-m", "pip", "install", "ty"],
         [python, "-I", "-c", "import pip"],
         [python, "-I", "-m", "pip", "install", "ty"],
@@ -148,7 +148,7 @@ def test_a_half_made_venv_is_rebuilt_on_the_next_install():
 
     tools.install("ty", run=pip)
 
-    assert pip.calls[0] == [sys.executable, "-I", "-m", "venv", "--clear", str(tools.tools_dir())]
+    assert pip.calls[0] == [tools._lasting_python(), "-I", "-m", "venv", "--clear", str(tools.tools_dir())]
     assert pip.calls[1][1:5] == ["-I", "-m", "pip", "install"]
 
 
