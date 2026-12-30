@@ -544,8 +544,8 @@ class ManagerWindow(prism.Model):
                 self._followed[folder] = _Followed(self._link(project, self._told_from_thread))
             self._followed[folder].link.project = project  # its name, its agent
         for index, key in reversed(list(enumerate(self.chats.to_list()))):
-            if key != _ALL_KEY and self._chat_of(key)[0] is None:
-                self.chats.erase(index)
+            if not any(key == each.folder or key.startswith(f"{each.folder} · ") for each in self._everyone()) and key != _ALL_KEY:
+                self.chats.erase(index)  # its project left the list; a worker that is gone keeps its tab, which says so
         self._show_rows()
         self._draw()
 

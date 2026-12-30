@@ -308,6 +308,9 @@ def test_the_workers_of_a_project_are_under_it_with_their_own_chat(rig):
     assert app.sent("prism") == ["and the docs"]  # to the project's agent: a worker is given work by it
     app.join("prism", how="working")  # followed again, it tells of no worker
     assert "no longer tells of this agent" in _shown(app)
+    # the list changes: the tab stays, and says why it is empty
+    app.window._list_changed()
+    assert "no longer tells of this agent" in _shown(app)
 
 
 def test_the_chats_are_tabs_of_the_dock(rig):
