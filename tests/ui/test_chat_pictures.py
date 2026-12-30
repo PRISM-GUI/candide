@@ -46,7 +46,7 @@ def chat(monkeypatch):
             self.pictures.drawn(root)
 
         def wait(self, done):
-            end = time.monotonic() + 5
+            end = time.monotonic() + 30  # a ceiling, not a pause: a formula is drawn on a worker, slow on a busy computer
             while not done():
                 assert time.monotonic() < end, "timed out"
                 time.sleep(0.01)
