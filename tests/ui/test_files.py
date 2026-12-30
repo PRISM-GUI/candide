@@ -36,6 +36,7 @@ def test_a_file_without_a_git_letter_gets_no_diff_or_stage():
         "Copy relative path",
         "Compare with\u2026",
         "History of this file",
+        "Attach to Agent Prompt",
     ]
 
 
@@ -51,6 +52,7 @@ def test_a_changed_file_gets_diff_and_stage():
         "Copy relative path",
         "Compare with\u2026",
         "History of this file",
+        "Attach to Agent Prompt",
         "-",
         "Open diff",
         "Stage",

@@ -47,7 +47,7 @@ from candide.plugins.github import GitHub
 from candide.ui import panel_icons
 from candide.ui.agent_activity import Activity, status_line, tab_mark, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
-from candide.ui.agent_images import PastedImages
+from candide.ui.agent_attachments import Attachments, images_of, paths_of
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import THINKING_LINK, Transcript, approval_line
 from candide.ui.chat_pictures import ChatPictures
@@ -285,6 +285,7 @@ class AgentsSide:
         self._keyed = False  # the tabs' items are the sessions' ids, their titles apart (`_place_tabs`)
         self._titled: dict[int, str] = {}  # each tab's title, as last shown
         self._ticking: threading.Timer | None = None  # until the shown agent's time is said again
+        self._stopped = False  # a tick posted before the end starts no other
         self._showing = False
         self._ask = tuple(
             (getattr(window, f"ag_ask_{i}"), getattr(window, f"ag_ask_show_{i}"))
@@ -338,7 +339,11 @@ class AgentsSide:
         w.ag_place.observe(lambda _label: self._show_new_rows())
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
-        self._images = PastedImages(w, self._completion.insert, self._image_refusal)
+        self._attachments = Attachments(w, self._image_refusal)
+        # simplify: PRISM 0.1.19 tells only the window of a drop; a later one tells the prompt too. Before it, only
+        # pictures dropped on the window go with the prompt.
+        if (hook := getattr(w.ag_prompt, "on_files_dropped", None)) is not None:
+            hook(self._attachments.dropped_on_prompt)
         w.ag_prompt.on_submit(self._prompt_entered)
         for name, (menu, _show) in self._menus.items():
             menu.on_choice(lambda label, name=name: self._option_chosen(name, label))
@@ -413,6 +418,7 @@ class AgentsSide:
                 vb.visible_if(
                     w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
                 ),
+                vb.visible_if(w.ag_attached_show, lambda: vb.text_view(w.ag_attached, rows=1)),
                 vb.hstack(
                     lambda: (
                         vb.widget(w.ag_prompt),
@@ -693,7 +699,7 @@ class AgentsSide:
         w = self.w
         w.ag_activity.value = status_line(view.activity, bool(view.pending), time.monotonic()) if view else ""
         w.ag_activity_show.value = bool(w.ag_activity.value)
-        if view is not None and view.activity.began is not None and self._ticking is None:
+        if view is not None and view.activity.began is not None and self._ticking is None and not self._stopped:
             self._ticking = threading.Timer(1.0, lambda: self.w._post(self._ticked))  # the seconds it works go on
             self._ticking.daemon = True
             self._ticking.start()
@@ -1028,7 +1034,7 @@ class AgentsSide:
     def _prompt_entered(self, text: str) -> None:
         if self._completion.accept():
             return
-        if self._current_view() is None and text.strip():
+        if self._current_view() is None and (text.strip() or self._attachments.attached):
             self._ask_who(text)
         else:
             self.submit(text)
@@ -1044,13 +1050,17 @@ class AgentsSide:
     def submit(self, text: str) -> None:
         view = self._current_view()
         text = text.strip()
-        if view is None or not text:
+        if view is None or not (text or self._attachments.attached):
             return
-        message = Waiting(text, self._files_for(text), self._images.named(text), self._images.take())
+        if self._attachments.reading:
+            self.w.status.value = "A picture is still being read: send it again in a moment"
+            return
+        attached = self._attachments.take()
+        message = Waiting(text, self._with(self._files_for(text), paths_of(attached)), images_of(attached), attached)
         if self.sessions.submit(view.id, message):
             self.w.ag_prompt.value = ""
         else:
-            self._images.restore(message.pasted)
+            self._attachments.restore(message.attached)
         self._rendered_if_current(view.id)
 
     def _take_back(self) -> None:
@@ -1063,7 +1073,7 @@ class AgentsSide:
             return
         message = self.sessions.take_back(view.id)
         if message is not None:
-            self._images.restore(message.pasted)
+            self._attachments.restore(message.attached)
             self.w.ag_prompt.value = message.text
         self._rendered_if_current(view.id)
 
@@ -1072,8 +1082,19 @@ class AgentsSide:
         """Whether a conversation shows, for a picture to go to."""
         return self._current_view() is not None
 
-    def add_picture(self, mime: str, data: bytes) -> None:
-        self._images.add(mime, data)
+    def _with(self, files: list[tuple[pathlib.Path, str]], attached: list[tuple[pathlib.Path, str]]) -> list[tuple[pathlib.Path, str]]:
+        """The files of the prompt, and those attached that it does not name already."""
+        root = pathlib.Path(self.w.core.workspace.root)
+        named = {path if path.is_absolute() else root / path for path, _selection in files}
+        return files + [(path, selection) for path, selection in attached if path not in named]
+
+    def dropped_on_prompt(self, paths: list[str]) -> bool:
+        """Whether the prompt took this drop already."""
+        return self._attachments.took_drop(paths)
+
+    def attach(self, paths: list[pathlib.Path]) -> None:
+        """Files for the next prompt: a picture goes as one, another file as its path."""
+        self._attachments.add_files(paths)
 
     def _image_refusal(self) -> str:
         view = self._current_view()
@@ -1301,6 +1322,7 @@ class AgentsSide:
         self.start()
 
     def stop(self) -> None:
+        self._stopped = True
         if self.sessions is not None:
             self.sessions.disconnect()
             self._pictures.stop()

@@ -201,6 +201,8 @@ class FakeAgent:
             await self._chunk(session_id, f"picture: {picture.mime_type} {picture.data}\n")
         await self._chunk(session_id, f"mcp: {self._mcp_url()}\n")
         await self._chunk(session_id, f"system: {_system_prompt_text(self.system_prompt)}\n")
+        for link in [block for block in prompt if getattr(block, "type", "") == "resource_link"]:
+            await self._chunk(session_id, f"file: {link.name}\n")
         if "status" in keyword:
             await self._status_turn(session_id)
         if keyword.startswith("read "):

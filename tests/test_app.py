@@ -3124,6 +3124,7 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
                 "Copy relative path",
                 "Compare with\u2026",
                 "History of this file",
+                "Attach to Agent Prompt",
             ]
             window.tree_source.set_letters({"a.py": "M"})
             assert window._files.menu_items() == [
@@ -3137,6 +3138,7 @@ def test_the_file_tree_menu_offers_its_items_by_the_selected_row(tmp_path):
                 "Copy relative path",
                 "Compare with\u2026",
                 "History of this file",
+                "Attach to Agent Prompt",
                 "-",
                 "Open diff",
                 "Stage",

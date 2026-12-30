@@ -30,13 +30,22 @@ _CHUNKS = (MessageChunk, ThoughtChunk)
 
 
 @dataclass(frozen=True)
+class Attached:
+    """What goes with a prompt, as its window shows it."""
+
+    name: str
+    image: PromptImage | None = None  # sent as a picture
+    path: pathlib.Path | None = None  # else sent as this path
+
+
+@dataclass(frozen=True)
 class Waiting:
     """A message written while the agent worked: it goes when the turn ends."""
 
     text: str
     files: list[tuple[pathlib.Path, str]] = field(default_factory=list)
     images: list[PromptImage] = field(default_factory=list)
-    pasted: list[PromptImage] = field(default_factory=list)  # every picture of the prompt, for its tags to hold when it is taken back
+    attached: list[Attached] = field(default_factory=list)  # what went with the prompt, as its window had it: given back with it
 
 
 class Conversation:

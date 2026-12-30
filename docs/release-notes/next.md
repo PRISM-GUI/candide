@@ -4,6 +4,10 @@ Not released yet.
 
 ## In the Agents panel
 
+- **Files and pictures go with a message**, shown above the prompt with a cross: paste a screenshot, drop a file on the
+  prompt, or choose Attach to Agent Prompt in the file tree's right-click menu. Pictures go as pictures, other files as
+  their paths. A pasted picture no longer puts "[Image #1]" in the text.
+
 - **A tab per agent session**, instead of a list to open: the sessions side by side, a click away, with a dot on the one that asks or has
   an answer you have not read. A tab is dragged elsewhere, and closed with its session. ([#3](https://github.com/PRISM-GUI/candide/issues/3))
 - **What an agent does is in sight**: its tab says whether it works, asks, failed or ended, and the line under the chat what it runs

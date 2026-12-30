@@ -4,6 +4,9 @@ from candide.ui.file_icons import FOLDER, icon_for
 from candide.ui.git_view import letter_tone
 
 
+ATTACH = "Attach to Agent Prompt"
+
+
 def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
     """The right-click items of a tree node; a file git shows changed also gets diff and stage."""
     items = [
@@ -19,7 +22,7 @@ def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
     if not is_file:
         items += ["Find in this folder\u2026", "Show in module map"]
     else:
-        items += ["Compare with\u2026", "History of this file"]
+        items += ["Compare with\u2026", "History of this file", ATTACH]
     if is_file and letter is not None:
         items += ["-", "Open diff", "Stage"]
     return items
