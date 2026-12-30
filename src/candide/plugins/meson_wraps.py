@@ -4,9 +4,14 @@ values out, no subprocess."""
 import configparser
 import pathlib
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+_NO_MESON_BUILD = "ERROR: Subproject exists but has no meson.build file"
+_NOT_COPIED = (
+    "{name}: the files of its patch_directory are not in subprojects/{directory}, its meson.build among them. "
+    "Select {name} in the Wraps tab of the Meson panel, then Copy Patch Files"
+)
 _KINDS = ("wrap-file", "wrap-git", "wrap-hg", "wrap-svn", "wrap-redirect")
 
 _PATCH_OF_WRAPDB = re.compile(r"https://wrapdb\.mesonbuild\.com/(?:v1/projects/[^/]+/([^/]+)/(\d+)/get_zip|v2/[^/]+_([^/_]+-\d+)/get_patch)$")
@@ -108,6 +113,15 @@ def stale_copies(root: pathlib.Path, wrap: Wrap) -> list[str]:
         if not copy.is_file() or copy.read_bytes() != file.read_bytes():
             stale.append(relative)
     return sorted(stale)
+
+
+def with_the_patch_files(line: str, root: Callable[[], pathlib.Path]) -> list[str]:
+    """After Meson's error that a subproject has no meson.build, which wrap's patch files were not copied into its folder,
+    and what copies them. `root`: the folder of `subprojects/`, read only then."""
+    if _NO_MESON_BUILD not in line:
+        return [line]
+    folder = root()
+    return [line, *(_NOT_COPIED.format(name=wrap.name, directory=wrap.directory) for wrap in read_wraps(folder) if "meson.build" in stale_copies(folder, wrap))]
 
 
 def _wrap(path: pathlib.Path, subprojects: pathlib.Path) -> Wrap:

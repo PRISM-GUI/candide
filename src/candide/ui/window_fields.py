@@ -283,6 +283,7 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         wraps_update_all = prism.button("Update all")
         wraps_restore = prism.button("Restore")
         wraps_redownload = prism.button("Redownload")
+        wraps_copy = prism.button("Copy Patch Files", tooltip="meson subprojects packagefiles --apply: the files of subprojects/packagefiles/ go into the subproject's folder again")
         wraps_query = prism.text_field("", placeholder="WrapDB name")
         wraps_add = prism.button("Add\u2026")
         wraps_confirm = prism.popup(modal=True, width=480)

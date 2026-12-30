@@ -8,6 +8,7 @@ from candide.plugins.meson_wraps import (
     read_wraps,
     restore_keys,
     stale_copies,
+    with_the_patch_files,
 )
 
 
@@ -274,3 +275,26 @@ def test_a_build_that_fails_in_one_library_of_wrapdb_only(tmp_path):
     assert named(r"C:\p\subprojects\catch2-1\a.hpp(4): error C2039: no") == "catch2"
     assert named(inside, outside) is None and named() is None and named("../subprojects/catch2-1/a.hpp:4:1: warning: error-prone") is None
     assert named("../subprojects/own-1/a.hpp:4:1: error: no") is None
+
+
+_NO_MESON_BUILD = "meson.build:72:19: ERROR: Subproject exists but has no meson.build file."
+
+
+def test_a_subproject_without_its_meson_build_names_the_wrap_whose_patch_files_were_not_copied(tmp_path):
+    _stale_tree(tmp_path, **{"meson.build": "project('foo')\n"})
+
+    said = with_the_patch_files(_NO_MESON_BUILD, lambda: tmp_path)
+
+    assert said[0] == _NO_MESON_BUILD
+    assert len(said) == 2
+    assert said[1].startswith("foo: ") and "Copy Patch Files" in said[1]
+
+
+def test_no_hint_when_the_patch_files_are_there_or_for_another_line(tmp_path):
+    _stale_tree(tmp_path, **{"meson.build": "project('foo')\n"})
+    looked = []
+
+    assert with_the_patch_files("ERROR: other", lambda: looked.append(1) or tmp_path) == ["ERROR: other"]
+    assert looked == []  # the disk is read for that error only
+    _write(tmp_path, "subprojects/foo/meson.build", "project('foo')\n")
+    assert with_the_patch_files(_NO_MESON_BUILD, lambda: tmp_path) == [_NO_MESON_BUILD]

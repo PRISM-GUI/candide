@@ -93,6 +93,15 @@ def test_add_searches_wrapdb_and_installs_the_chosen_one(project):
         app.wait_until(lambda: ["wrap", "install", "fmt"] in _calls(fake), 5)
 
 
+def test_copy_patch_files_copies_those_of_the_selected_wrap(project):
+    window, _root, fake = project
+    with prism.headless(window, timeout=10) as app:
+        app.wait_until(lambda: bool(_labels(window)), 5)
+        window.wraps_rows.selected = 0
+        window.wraps_copy.value += 1
+        app.wait_until(lambda: ["subprojects", "packagefiles", "--apply", "--", "zlib"] in _calls(fake), 5)
+
+
 def test_a_wrap_of_a_subproject_source_has_its_patch_files_checked_there(tmp_path, monkeypatch):
     write_fake_meson(tmp_path, monkeypatch)
     root, source = tmp_path / "proj", tmp_path / "proj" / "sub"

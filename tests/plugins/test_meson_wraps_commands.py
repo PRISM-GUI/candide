@@ -287,3 +287,45 @@ def test_the_keys_dropped_in_one_folder_are_not_offered_for_another(tmp_path, mo
     assert core.commands.run("meson.wrap_lost") == {}
     assert core.commands.run("meson.wrap_restore", name="zlib") is False
     assert "diff_files" not in (root / "b" / "subprojects" / "zlib.wrap").read_text()
+
+
+def test_copy_patch_files_applies_the_packagefiles_of_that_wrap_only(project):
+    (project.root / "subprojects" / "foo.wrap").write_text(
+        "[wrap-git]\ndirectory = foo\nurl = https://x/foo\nrevision = main\npatch_directory = foo\n"
+    )
+    _activate(project)
+
+    ok, _ = project.core.commands.run("meson.wrap_copy_patch_files", name="foo")
+
+    assert ok is True
+    assert _calls(project.fake) == [["subprojects", "packagefiles", "--apply", "--", "foo"]]
+    assert next(info for info in project.core.commands.list() if info.name == "meson.wrap_copy_patch_files").mutating
+
+
+@pytest.mark.parametrize("name", ["*", "-h", "bar"], ids=["pattern", "option", "not a wrap"])
+def test_copy_patch_files_runs_nothing_for_a_name_that_is_no_wrap(project, name):
+    (project.root / "subprojects" / "foo.wrap").write_text("[wrap-git]\ndirectory = foo\nurl = https://x/foo\nrevision = main\n")
+    _activate(project)
+
+    ok, said = project.core.commands.run("meson.wrap_copy_patch_files", name=name)
+
+    assert ok is False and "no such wrap" in said
+    assert _calls(project.fake) == []
+
+
+def test_a_set_up_that_lacks_a_subprojects_meson_build_says_which_patch_files_to_copy(project):
+    (project.root / "subprojects" / "foo.wrap").write_text(
+        "[wrap-git]\ndirectory = foo\nurl = https://x/foo\nrevision = main\npatch_directory = foo\n"
+    )
+    (project.root / "subprojects" / "packagefiles" / "foo").mkdir(parents=True)
+    (project.root / "subprojects" / "packagefiles" / "foo" / "meson.build").write_text("project('foo')\n")
+    (project.root / "subprojects" / "foo").mkdir()
+    error = "meson.build:3:0: ERROR: Subproject exists but has no meson.build file."
+    project.fake.outputs.write_text(json.dumps({"setup": {"out": error, "code": 1}}))
+    shown = []
+    project.core.output.observe(lambda event: shown.extend(event.lines))
+    _activate(project)
+
+    project.core.commands.run("meson.setup", name="build")
+
+    assert any(line.startswith("foo: ") and "Copy Patch Files" in line for line in shown[shown.index(error):])

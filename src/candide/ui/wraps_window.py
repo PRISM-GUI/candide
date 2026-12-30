@@ -1,6 +1,6 @@
 """The Meson panel's Wraps tab: the project's wraps, their status, update (with the keys it
-dropped shown, to restore), redownload (asked first: it deletes the subproject's folder) and
-adding one from WrapDB. Reads run on the window's command worker, changes on its build worker
+dropped shown, to restore), redownload (asked first: it deletes the subproject's folder), copying
+its patch files into it again and adding one from WrapDB. Reads run on the window's command worker, changes on its build worker
 (one Meson job at a time); results are posted back to the logic thread."""
 
 from __future__ import annotations
@@ -50,6 +50,7 @@ class WrapsSide:
             (window.wraps_update_all, lambda: self._update(None)),
             (window.wraps_restore, self._restore),
             (window.wraps_redownload, self._ask_redownload),
+            (window.wraps_copy, self._copy_patch_files),
             (window.wraps_add, self._search),
             (window.wraps_yes, self._redownload),
         ):
@@ -63,6 +64,7 @@ class WrapsSide:
                 # Three short rows: they fit a side panel, where one long row was cut.
                 vb.hstack(w.wraps_status, w.wraps_update, w.wraps_update_all),
                 vb.hstack(w.wraps_restore, w.wraps_redownload),
+                vb.hstack(w.wraps_copy),
                 vb.hstack(w.wraps_query, w.wraps_add),
                 vb.tree(w.wraps_rows, detail=False, filter=True),
                 vb.when_empty(w.wraps_none),
@@ -204,6 +206,13 @@ class WrapsSide:
         lines = output.strip().splitlines()
         self.w.status.value = lines[-1] if lines else ("Done" if ok else "meson failed")
         self.refresh()
+
+    def _copy_patch_files(self) -> None:
+        name = self._selected_name("wrap")
+        if name is None:
+            self.w.status.value = "Select a wrap first"
+            return
+        self._change(self._command("meson.wrap_copy_patch_files", name=name), then=self._acted)
 
     def _search(self) -> None:
         query = self.w.wraps_query.value.strip()

@@ -275,6 +275,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A test of Meson or CMake is tried with a build folder of Ninja, made with the options chosen for today's build folder: a folder
   that a multi-config generator makes, or a preset of CMake, is not tried as it is. The archives Meson downloaded are used again when the project has
   a `subprojects/packagecache`; what CMake fetches is downloaded again in the copy.
+- Meson's wraps with a `patch_directory` (#1): a wrap file that changed does not copy its patch files again by itself, nor offer to; whether the
+  folder was downloaded with the wrap as it is now (Meson's `.meson-subproject-wrap-hash.txt`) is not said.
 
 ## Project templates
 

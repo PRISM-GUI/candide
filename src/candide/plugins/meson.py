@@ -26,11 +26,14 @@ from candide.plugins.meson_wraps import (
     parse_wrap_status,
     read_wraps,
     restore_keys,
+    with_the_patch_files,
 )
 from candide.plugins.stale_build import changed_since
 from candide.plugins.target_links import uses_in_ninja
 from candide.plugins.test_reports import with_reports
 
+# Meson reads the name as a pattern of names: one wrap only, never `*`.
+_WRAP_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")
 WRAPS_CHANNEL = "wraps"  # in no panel: a wrap command must not clear the output of a running build
 # The machine file template's [binaries]: Meson's name for each tool, the program looked up.
 _TOOLS = (("c", "cc"), ("cpp", "c++"), ("ar", "ar"), ("strip", "strip"), ("pkg-config", "pkg-config"))
@@ -117,6 +120,7 @@ class MesonPlugin(SetUpPlugin):
             "wrap_search": (self.wrap_search, False),
             "wrap_install": (self.wrap_install, True),
             "wrap_redownload": (self.wrap_redownload, True),
+            "wrap_copy_patch_files": (self.wrap_copy_patch_files, True),
         })
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
@@ -158,10 +162,14 @@ class MesonPlugin(SetUpPlugin):
         argv = self._set_up_again("--reconfigure", folder.path)
         return self._jobs.run(folder.name, argv, self._core.workspace.root, cancellable=False).exit_code == 0
 
-    def _reader(self, folder: pathlib.Path) -> Callable[[str], list[str]]:
+    def _reader(self, folder: pathlib.Path, source: str | None = None) -> Callable[[str], list[str]]:
+        """`source`: what `folder` is made from, when it does not say it yet."""
         log = lambda: self._core.runner.read_text(folder / "meson-logs" / "meson-log.txt") or ""
         info = lambda: json_of(self._core.runner.read_text, folder / "meson-info" / "meson-info.json")
-        return lambda line: [shown for each in with_the_log(line, log) for shown in with_the_error(each, info)]
+        wraps = lambda: self._core.workspace.root / (source or self._build.made_from(folder) or TOP)
+        return lambda line: [
+            hinted for each in with_the_log(line, log) for shown in with_the_error(each, info) for hinted in with_the_patch_files(shown, wraps)
+        ]
 
     def _set_up_again(self, how: str, folder: pathlib.Path) -> list[str]:
         """Meson looks for the project where it runs, not where the folder says it is."""
@@ -194,7 +202,7 @@ class MesonPlugin(SetUpPlugin):
         argv += [f"--native-file={path}" for path in native_files or []]
         argv += [f"--cross-file={path}" for path in cross_files or []]
         argv += [f"-D{option}" for option in options or []]
-        finished = self._jobs.run(name, argv, self._core.workspace.root, cancellable=False, read=self._reader(self._core.workspace.root / name))
+        finished = self._jobs.run(name, argv, self._core.workspace.root, cancellable=False, read=self._reader(self._core.workspace.root / name, source))
         self._say_configured(self._core.workspace.root / name, finished, source)
         if finished.exit_code == 0:
             self.select(name)
@@ -354,6 +362,13 @@ class MesonPlugin(SetUpPlugin):
             return False, "\n".join(purge.lines)
         download = self._wrap_run([*meson_program(), "subprojects", "download", name])
         return download.exit_code == 0, "\n".join(purge.lines) + "\n" + "\n".join(download.lines)
+
+    def wrap_copy_patch_files(self, name: str) -> tuple[bool, str]:
+        """Copy a subproject's files of `subprojects/packagefiles/<patch_directory>` into its downloaded folder again,
+        over those there: `meson subprojects packagefiles --apply`. Nothing else of the folder changes."""
+        if not _WRAP_NAME.fullmatch(name) or name not in {wrap.name for wrap in self.wraps()}:
+            return False, f"{name}: no such wrap in this project"
+        return self._wrap_result(["subprojects", "packagefiles", "--apply", "--", name])
 
     def _wrap_command(self, parts: list[str]) -> Finished:
         return self._wrap_run([*meson_program(), *parts])
