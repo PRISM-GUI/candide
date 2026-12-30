@@ -404,7 +404,7 @@ def test_as_many_files_at_once_as_the_settings_say(project):
     assert "-j 1" in titles[2] and "--no-rebuild" in titles[3]
     core.settings.set("build_jobs", 0)
     core.commands.run("meson.test")
-    assert "-j" not in titles[4] and "--no-rebuild" not in titles[4]
+    assert "-j" not in titles[4].split() and "--no-rebuild" not in titles[4]  # a word: the path may have one (pytest-of-jdoe)
 
 
 _TELLS_A_FILE = r"""#include <stdio.h>
