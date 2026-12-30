@@ -1,6 +1,6 @@
 import concurrent.futures
 import subprocess
-import time
+import threading
 
 import pytest
 
@@ -502,12 +502,15 @@ def test_changed_symbols_over_budget_returns_what_it_has_as_partial(tmp_path, mo
         (tmp_path / name).write_text("def f():\n    return 1\n")
     symbols = [Symbol("f", "function", Location("a.py", span(0, character=4)), extent=span(0, 1))]
 
+    spent = threading.Event()
+
     class Slow(FakeProvider):
         def document_symbols_async(self, path):
-            time.sleep(0.15)
+            spent.set()  # the first file's answer uses up the budget
             return super().document_symbols_async(path)
 
-    monkeypatch.setattr(symbol_graph, "WAIT_SECONDS", 0.1)
+    # the budget runs out by what happens, not by the clock: a busy computer took it before the first file
+    monkeypatch.setattr(symbol_graph, "_timer", lambda seconds: lambda: 0.0 if spent.is_set() else seconds)
     core = make(tmp_path, Slow(symbols=symbols), Git(tmp_path))
     result = core.commands.run("graph.changed_symbols")
     assert (result["status"], result["partial"], result["total"]) == ("ok", True, 1)
