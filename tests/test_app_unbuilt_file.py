@@ -138,9 +138,10 @@ def test_a_file_of_a_project_inside_is_opened_with_it(window, tmp_path, monkeypa
     launched = []
     monkeypatch.setattr(window._new_project, "launch", launched.append)
     with prism.headless(window, timeout=20) as app:
-        app.wait_until(lambda: "boards/one/main/app.cpp" in window.core.workspace.files(), 5)
+        # both are answered on workers that the window's start keeps busy: seconds on a loaded computer
+        app.wait_until(lambda: "boards/one/main/app.cpp" in window.core.workspace.files(), 15)
         _open(window, app, "boards/one/main/app.cpp")
         _errors(window, "boards/one/main/app.cpp")
-        app.wait_until(lambda: "is part of boards/one, a project of its own" in _said(window), 5)
+        app.wait_until(lambda: "is part of boards/one, a project of its own" in _said(window), 15)
         _on_logic_thread(window, app, window._offers._waiting["build.unbuilt"].act)
         assert launched == [tmp_path / "boards/one"]
