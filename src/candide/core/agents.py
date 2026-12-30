@@ -1,5 +1,7 @@
+import functools
 import os
 import pathlib
+import re
 import subprocess
 from collections.abc import Collection
 from dataclasses import dataclass, fields
@@ -9,6 +11,7 @@ from candide.core import npm, programs, tools
 from candide.core.extensions import read_all
 
 _STATUS_SECONDS = 10
+_VERSION = re.compile(r"\d+(?:\.\d+)+")
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,10 @@ class AgentSpec:
     # Where a login is kept: only that the file is there is looked at. The first whose $VARIABLE is set counts.
     credentials: tuple[str, ...] = ()
     login_variables: tuple[str, ...] = ()  # one that is set logs in as well
+    # The program an adapter runs, which says the models to choose from: (its variable, the user's own program). The user's is
+    # given when it is newer than the adapter's, which lags behind: a new model comes with the user's update.
+    cli: tuple[str, ...] = ()
+    cli_version: tuple[str, ...] = ()  # (npm package, key of its package.json): the version of the adapter's own
 
 
 class AgentMissing(str):
@@ -119,3 +126,38 @@ def _resolve_npm_bin(spec: AgentSpec) -> list[str] | AgentMissing:
 def install_agent(spec: AgentSpec, run: tools.Run = subprocess.run) -> None:
     if spec.npm:
         npm.install([spec.npm], run, scripts=True)
+
+
+def cli_environment(spec: AgentSpec, outside: Collection[pathlib.Path] = (), run: tools.Run = subprocess.run) -> dict[str, str]:
+    """The variable that gives the adapter the user's own program, by `spec.cli`, when it is newer than the adapter's. {} when the user set it
+    already, has none, or an older one: the adapter's own then runs. Never a program of `outside`, the project's folders."""
+    if len(spec.cli) != 2 or len(spec.cli_version) != 2 or os.environ.get(spec.cli[0]):
+        return {}
+    variable, name = spec.cli
+    ours = _version_in(npm.value_of(*spec.cli_version, within=npm.package_name(spec.npm) if spec.npm else ""))
+    program = find_program(name, outside=outside) if ours else None
+    theirs = _program_version(program, run) if program else ()
+    return {variable: program} if program and theirs > ours else {}
+
+
+def _program_version(program: str, run: tools.Run) -> tuple[int, ...]:
+    try:
+        changed = os.stat(program).st_mtime_ns
+    except OSError:
+        return ()
+    return _version_said(program, changed, run)
+
+
+@functools.lru_cache(maxsize=8)
+def _version_said(program: str, _changed: int, run: tools.Run) -> tuple[int, ...]:
+    """`_changed`: when the program was written, so that an update is asked again."""
+    try:
+        done = run([program, "--version"], cwd=pathlib.Path.home(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=_STATUS_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return ()
+    return _version_in(done.stdout or "") if done.returncode == 0 else ()
+
+
+def _version_in(text: str) -> tuple[int, ...]:
+    found = _VERSION.search(text[:200])
+    return tuple(map(int, found[0].split("."))) if found else ()

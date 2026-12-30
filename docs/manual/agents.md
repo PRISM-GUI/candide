@@ -76,6 +76,11 @@ Sessions need a trusted folder.
 Candide installs the Claude Code ACP adapter on first use. You must be logged in
 to Claude Code: run `claude` once in a terminal and log in.
 
+The adapter brings a Claude Code of its own, which says the models to choose from. When your own `claude` is newer,
+the adapter runs yours: a model that came with an update of Claude Code is then in the Model menu. To name another
+one, set `CLAUDE_CODE_EXECUTABLE` before you start Candide. When Candide asks for a newer adapter, it installs it the
+next time a session starts, and keeps the one there if that fails.
+
 ## opencode
 
 Install opencode, then run `opencode auth login`.
