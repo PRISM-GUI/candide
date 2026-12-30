@@ -704,6 +704,9 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         ag_left = prism.tree_field(agent_leftovers)
         ag_has_left = prism.field(False)
         ag_busy = prism.field(False)
+        ag_working = prism.progress(0.0, busy=True)
+        ag_activity = prism.label("")  # what the shown agent does, or how its turn ended
+        ag_activity_show = prism.field(False)
         ag_next = prism.label("")  # the message that goes when the turn ends
         ag_next_show = prism.field(False)
         ag_next_back = prism.button(icons.discard, primary=False, tooltip="Take it back to the prompt, to change it or not send it")

@@ -9,6 +9,7 @@ import concurrent.futures
 import functools
 import logging
 import pathlib
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -44,6 +45,7 @@ from candide.core.herdr import Terminal
 from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
+from candide.ui.agent_activity import Activity, status_line, tab_mark
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_images import PastedImages
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
@@ -196,6 +198,7 @@ class SessionView:
     commands: tuple[Command, ...] = ()
     usage: Usage | None = None
     unread: bool = False  # it ended a turn while another one was shown
+    activity: Activity = field(default_factory=Activity)
     doing: str = ""  # a worker's task, in a few words
     project: str = ""  # the name of the other project it works in; "" for this one
     machine: str = ""  # the other computer it works on
@@ -217,6 +220,7 @@ class SessionView:
 
     def _chat(self, event: object) -> None:
         self.transcript.add(event)
+        self.activity.apply(event)
         if isinstance(event, Prompted):
             self.busy = True
         elif isinstance(event, ToolCall):
@@ -278,6 +282,7 @@ class AgentsSide:
         self._sent_early = False  # Enter in the prompt before there was a session: it gets the text
         self._current: int | None = None
         self._tabbed: set[int] = set()  # the sessions with a tab, as last shown
+        self._ticking: threading.Timer | None = None  # until the shown agent's time is said again
         self._showing = False
         self._ask = tuple(
             (getattr(window, f"ag_ask_{i}"), getattr(window, f"ag_ask_show_{i}"))
@@ -398,6 +403,10 @@ class AgentsSide:
                 vb.visible_if(w.ag_none, lambda: vb.widget(w.ag_header)),
                 # The chat is the tab's page: a page of its own would take half the panel, empty.
                 vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page),
+                vb.visible_if(
+                    w.ag_activity_show,
+                    lambda: vb.vstack(lambda: (vb.visible_if(w.ag_busy, lambda: vb.widget(w.ag_working)), vb.widget(w.ag_activity))),
+                ),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
                 vb.visible_if(
                     w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
@@ -509,6 +518,7 @@ class AgentsSide:
         view = self._told(session_id, event)
         if view is None:
             return
+        view.activity.timed(event, time.monotonic())
         if isinstance(event, (TurnEnded, SessionEnded)):
             self.w._review.turn_ended(session_id)
             self._pictures.files_changed()
@@ -543,21 +553,18 @@ class AgentsSide:
             self._select(session_id)
 
     def _rendered_if_current(self, session_id: int) -> None:
+        self._show_choices()  # its tab says what it does
         if session_id == self._current:
             self._render()
-        else:
-            self._show_choices()
 
     def _current_view(self) -> SessionView | None:
         return self._views.get(self._current) if self._current is not None else None
 
     def _tab_titles(self) -> dict[str, int]:
-        """The tabs' titles, in their order; a session that is not shown gets a dot when it asks, or has an answer not read yet."""
+        """The tabs' titles, in their order, each with what its session does; one that is not shown gets a dot for an answer not read yet."""
 
         def title(view: SessionView) -> str:
-            if view.id == self._current or not (view.pending or view.unread):
-                return view.label
-            return f"{view.label} \u25cf asks" if view.pending else f"{view.label} \u25cf"
+            return view.label + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
 
         return {title(view): view.id for view in self._views.values()}
 
@@ -623,12 +630,26 @@ class AgentsSide:
         self._show_pending(view.pending[0] if view and view.pending else None)
         busy = view is not None and view.busy
         w.ag_busy.value = busy
+        self._show_activity(view)
         w.ag_next.value = waiting_text(self.sessions.waiting(view.id)) if view else ""
         w.ag_next_show.value = bool(w.ag_next.value)
         self._show_auto(view)
         self._show_options(view.options if view else ())
         w.ag_usage.value = self._status(view) if view else ""
         w.ag_usage_show.value = bool(w.ag_usage.value)
+
+    def _show_activity(self, view: SessionView | None) -> None:
+        w = self.w
+        w.ag_activity.value = status_line(view.activity, bool(view.pending), time.monotonic()) if view else ""
+        w.ag_activity_show.value = bool(w.ag_activity.value)
+        if view is not None and view.activity.began is not None and self._ticking is None:
+            self._ticking = threading.Timer(1.0, lambda: self.w._post(self._ticked))  # the seconds it works go on
+            self._ticking.daemon = True
+            self._ticking.start()
+
+    def _ticked(self) -> None:
+        self._ticking = None
+        self._show_activity(self._current_view())
 
     def set_light(self, light: bool) -> None:
         if self.sessions is not None:  # without agents, nothing is shown
@@ -1232,6 +1253,8 @@ class AgentsSide:
         if self.sessions is not None:
             self.sessions.disconnect()
             self._pictures.stop()
+        if self._ticking is not None:
+            self._ticking.cancel()
         self._opener.shutdown(wait=False, cancel_futures=True)
 
     def _submit(self, call, *args, then, failed=None, worker=None, **more) -> None:

@@ -15,7 +15,7 @@ import types
 import prism
 import pytest
 
-from candide.agents.events import PromptImage, ThoughtChunk, TurnEnded
+from candide.agents.events import Prompted, PromptImage, ThoughtChunk, ToolCall, TurnEnded
 from candide.app import build_window
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
@@ -355,6 +355,30 @@ def test_a_tab_dragged_takes_its_session_along(window):
         _on_logic_thread(window, app, lambda: window._agents._event(first.id, TurnEnded("end_turn")))  # its title changes: the order stays
         app.wait_until(lambda: window._agents._ids_in_tabs() == [second.id, first.id] and "\u25cf" in window.ag_tabs.to_list()[1], 5)
         assert not first.ended and not second.ended
+
+
+def test_the_tab_and_the_line_under_the_chat_say_what_the_agent_does(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app)
+        tell = lambda event: _on_logic_thread(window, app, lambda: window._agents._event(running.id, event))
+        tell(Prompted("build it"))
+        app.wait_until(lambda: window.ag_busy.value and window.ag_activity.value.startswith("Working\u2026 ("), 5)
+        assert _shown_tab(window).endswith(" \u22ef") and window.ag_activity_show.value
+        tell(ToolCall("t1", "meson compile", "execute", "in_progress", (), ()))
+        app.wait_until(lambda: window.ag_activity.value.startswith("Running meson compile\u2026"), 5)
+        tell(TurnEnded("end_turn"))
+        app.wait_until(lambda: window.ag_activity.value.startswith("Done in ") and not window.ag_busy.value, 5)
+        assert not _shown_tab(window).endswith(" \u22ef")
+
+
+def test_a_question_of_the_agent_is_said_under_the_chat(window):
+    with prism.headless(window, timeout=30) as app:
+        _start_session(window, app)
+        _send(window, app, "edit")
+        app.wait_until(lambda: window.ag_activity.value == "Waiting for your answer", 10)
+        assert _shown_tab(window).endswith(" \u25cf asks")
+        _click(window, app, window.ag_ask_0)
+        app.wait_until(lambda: window.ag_activity.value.startswith("Done in "), 10)
 
 
 def test_cancelling_a_turn_clears_the_permission_box(window):

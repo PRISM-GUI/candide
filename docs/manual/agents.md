@@ -3,8 +3,10 @@
 The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each session is a separate agent
 process.
 
-Each session has a tab. A tab whose agent asks you something says "● asks"; one with an answer you have not read
-has a dot. Drag a tab to put it elsewhere. Closing a tab closes its session, after a question when its agent is
+Each session has a tab, which says what its agent does: "⋯" while it works, "● asks" when it waits for your answer,
+"· failed" or "· ended", and a dot on another tab for an answer you have not read. The line under the chat says what
+the shown agent does and since when ("Running meson compile… (32 s)", "Thinking…"), then how its turn ended ("Done in
+1 min 4 s"). When you are in another program, the desktop tells you that an agent asks or is done. Drag a tab to put it elsewhere. Closing a tab closes its session, after a question when its agent is
 still working; a worktree it leaves stays in the list.
 
 Candide gives each session its own tools over MCP: build, test, finding and renaming names, the symbol
