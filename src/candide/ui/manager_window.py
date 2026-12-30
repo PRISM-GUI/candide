@@ -34,7 +34,7 @@ from candide.manager.project_commands import ProjectCommands
 from candide.manager.project_list import MANAGER, Project, addressed
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
-from candide.ui.agent_transcript import THINKING_LINK, ChatTones, chat_tones
+from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, ChatTones, chat_tones
 from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.git_view import DIFF_LANGUAGE
@@ -796,6 +796,9 @@ class ManagerWindow(prism.Model):
             self._show_diff(view.diffs[call][0].path, diff_text(view.diffs[call]))
         elif view is not None and target.startswith(THINKING_LINK) and thought.isdecimal():
             view.transcript.toggle_thought(int(thought))
+            self._draw()
+        elif view is not None and target.startswith(OUTPUT_LINK) and target.removeprefix(OUTPUT_LINK) in view.diffs:
+            view.transcript.toggle_output(target.removeprefix(OUTPUT_LINK))
             self._draw()
 
     def _show_changes(self, project: _Followed) -> None:

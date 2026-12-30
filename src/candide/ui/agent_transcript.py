@@ -1,5 +1,5 @@
 import string
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from candide.agents.events import (
     Answered,
@@ -26,6 +26,10 @@ class Card:
     key: str
     line: str
     actions: tuple[str, ...]
+    command: str = ""  # a shell command the agent runs: a block of its own
+    description: str = ""
+    status: str = ""
+    output: str = ""
 
 
 _MARKUP = str.maketrans({c: "\\" + c for c in string.punctuation})
@@ -68,6 +72,8 @@ def approval_line(ask: ApprovalAsk) -> str:
 
 
 THINKING_LINK = "thinking:"
+OUTPUT_LINK = "output:"
+SHORT_OUTPUT = 6  # lines: more are folded until a click opens them
 
 
 TOOL = "\u2699"  # before what the agent ran, said or asked beside its words
@@ -129,8 +135,36 @@ def _tags_kept(text: str) -> str:
     return "\n".join(kept)
 
 
-def _blocks_markdown(entries: list, open_thoughts: set[int], tones: ChatTones = ChatTones()) -> list[str]:
-    """Text entries as they are; cards in a row as one list."""
+def _fenced(text: str, language: str) -> str:
+    """A code block that no run of backticks in `text` can end."""
+    longest = run = 0
+    for letter in text:
+        run = run + 1 if letter == "`" else 0
+        longest = max(longest, run)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}{language}\n{text}\n{fence}"
+
+
+def _shell_markdown(card: Card, is_open: bool) -> list[str]:
+    """What it is for over the command, in a block that PRISM colours as a shell's; then what it printed, apart, folded when long.
+    A line always parts two blocks: PRISM draws two blocks in a row as one."""
+    said = " ".join((card.description or "Shell command").split()).translate(_MARKUP)
+    status = f" — {card.status}" if card.status else ""
+    link = f" [Δ diff](<diff:{card.key}>)" if "diff" in card.actions else ""
+    blocks = [f"*{TOOL} {said}{status}*{link}", _fenced(card.command, "bash")]
+    lines = card.output.rstrip("\n").split("\n") if card.output.strip() else []
+    if not lines:
+        return blocks
+    if len(lines) <= SHORT_OUTPUT:
+        return [*blocks, "*Output*", _fenced("\n".join(lines), "console")]
+    head = f"[*{'▾' if is_open else '▸'} Output · {len(lines)} lines*](<{OUTPUT_LINK}{card.key}>)"
+    return [*blocks, head, *([_fenced("\n".join(lines), "console")] if is_open else [])]
+
+
+def _blocks_markdown(
+    entries: list, open_thoughts: set[int], open_outputs: frozenset[str] | set[str] = frozenset(), tones: ChatTones = ChatTones()
+) -> list[str]:
+    """Text entries as they are; cards in a row as lines of one paragraph, each shell command a block of its own."""
     blocks: list[str] = []
     for index, entry in enumerate(entries):
         if isinstance(entry, str):
@@ -140,7 +174,9 @@ def _blocks_markdown(entries: list, open_thoughts: set[int], tones: ChatTones = 
             blocks.append(_thought_markdown(entry, entry.key in open_thoughts, tones.thinking))
         elif isinstance(entry, Said):
             blocks.append(_said_markdown(entry, tones))
-        elif index > 0 and isinstance(entries[index - 1], Card):
+        elif entry.command:
+            blocks += _shell_markdown(entry, entry.key in open_outputs)
+        elif index > 0 and isinstance(before := entries[index - 1], Card) and not before.command:
             blocks[-1] += "  \n" + _card_markdown(entry)  # its own line in the same paragraph
         else:
             blocks.append(_card_markdown(entry))
@@ -173,6 +209,7 @@ class Transcript:
         self._thought: list[str] = []
         self._thoughts = 0  # those in _entries
         self._open_thoughts: set[int] = set()
+        self._open_outputs: set[str] = set()
         self._index: dict[str, int] = {}
         self._notices = 0
         self._plan: int | None = None  # its place in _entries, for this turn
@@ -197,7 +234,8 @@ class Transcript:
         if isinstance(event, ToolCall):
             actions = ("diff",) if event.diffs else ()
             line = f"{event.title} — {event.status}"
-            self._put(Card(event.id, line, actions))
+            shell = (event.command, event.description, event.status, event.output) if event.command else ()
+            self._put(Card(event.id, line, actions, *shell))
         elif isinstance(event, Plan):
             self._show_plan(event)
         elif isinstance(event, PermissionAsk):
@@ -224,19 +262,23 @@ class Transcript:
         if index is None:
             return
         card = self._entries[index]
-        self._entries[index] = Card(card.key, f"{card.line} — {text}", ())
+        self._entries[index] = replace(card, line=f"{card.line} — {text}", actions=())
 
     def markdown(self, tones: ChatTones = ChatTones()) -> str:
-        blocks = _blocks_markdown(self._entries, self._open_thoughts, tones)
+        blocks = _blocks_markdown(self._entries, self._open_thoughts, self._open_outputs, tones)
         if self._agent:
             blocks.append(self._answer(''.join(self._agent), self._named))
         if self._thought:
-            blocks += _blocks_markdown([self._thinking_now()], self._open_thoughts, tones)
+            blocks += _blocks_markdown([self._thinking_now()], self._open_thoughts, tones=tones)
         return "\n\n".join(blocks)
 
     def toggle_thought(self, key: int) -> None:
         """Opens what was thought there, or closes it."""
         self._open_thoughts ^= {key}
+
+    def toggle_output(self, key: str) -> None:
+        """Opens what a command printed, or folds it."""
+        self._open_outputs ^= {key}
 
     def cards(self) -> list[Card]:
         return [entry for entry in self._entries if isinstance(entry, Card)]

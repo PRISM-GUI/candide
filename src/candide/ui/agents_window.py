@@ -47,7 +47,7 @@ from candide.ui import panel_icons
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_images import PastedImages
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
-from candide.ui.agent_transcript import THINKING_LINK, Transcript, approval_line, chat_tones
+from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, Transcript, approval_line, chat_tones
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
@@ -711,7 +711,7 @@ class AgentsSide:
             self._showing = False
 
     def link_clicked(self, target: str) -> None:
-        """A link in the chat: a tool call's diff or a thought of the shown session, else a web address or a file
+        """A link in the chat: a tool call's diff or output, or a thought of the shown session, else a web address or a file
         of the project, wherever the agent's own words point."""
         view = self._current_view()
         if view is None:
@@ -722,6 +722,9 @@ class AgentsSide:
             self._open_diff(key, view.diffs[key])
         elif target.startswith(THINKING_LINK) and thought.isdecimal():
             view.transcript.toggle_thought(int(thought))
+            self._render()
+        elif target.startswith(OUTPUT_LINK) and target.removeprefix(OUTPUT_LINK) in view.diffs:  # a tool call of its own
+            view.transcript.toggle_output(target.removeprefix(OUTPUT_LINK))
             self._render()
         else:
             self.w._follow_in_page("", target)

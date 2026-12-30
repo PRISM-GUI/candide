@@ -15,7 +15,7 @@ import types
 import prism
 import pytest
 
-from candide.agents.events import PromptImage, ThoughtChunk, TurnEnded
+from candide.agents.events import PromptImage, ThoughtChunk, ToolCall, TurnEnded
 from candide.app import build_window
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
@@ -206,6 +206,21 @@ def test_a_click_opens_what_the_agent_thought_and_another_closes_it(window):
         app.wait_until(lambda: "a deep idea" in window.ag_transcript.text, 5)
         _on_logic_thread(window, app, lambda: agents.link_clicked("thinking:0"))
         app.wait_until(lambda: "a deep idea" not in window.ag_transcript.text, 5)
+
+
+def test_a_command_of_the_agent_shows_with_its_output_folded_until_a_click(window):
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        agents = window._agents
+        printed = "\n".join(f"line {n}" for n in range(30))
+        call = ToolCall("t1", "meson test", "execute", "completed", (), (), "meson test -C build", "Run the tests", printed)
+        _on_logic_thread(window, app, lambda: agents._event(agents._current, call))
+        app.wait_until(lambda: "meson test -C build" in window.ag_transcript.text and "Run the tests" in window.ag_transcript.text, 5)
+        assert "line 29" not in window.ag_transcript.text
+        _on_logic_thread(window, app, lambda: agents.link_clicked("output:t1"))
+        app.wait_until(lambda: "line 29" in window.ag_transcript.text, 5)
+        _on_logic_thread(window, app, lambda: agents.link_clicked("output:t1"))
+        app.wait_until(lambda: "line 29" not in window.ag_transcript.text, 5)
 
 
 def test_a_link_opens_a_known_diff_a_web_address_or_a_file_of_the_project(window, monkeypatch):

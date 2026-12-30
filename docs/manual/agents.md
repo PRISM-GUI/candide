@@ -6,7 +6,8 @@ process.
 In the chat, a line separates each prompt from the answer before it. What you wrote is on the right, on blue, with
 "You" above it; what Candide sent for you is on another tone, with "Candide". The agent's name is above its first
 words of each turn, which have no background. What it ran is in italics after a ⚙, with a link to the diff of a file
-it changed; "▸ Thinking" opens what it thought, in italics on grey, and closes it again. Settings > "Your messages
+it changed. A shell command is a block of its own, coloured, under what the agent said it is for; what it printed is
+below it, apart, and "▸ Output" opens it when it is longer than six lines. "▸ Thinking" opens what it thought, in italics on grey, and closes it again. Settings > "Your messages
 to agents" and the two choices under it set each tone, or none: a message without one is set apart by the bar of a quote. With PRISM 0.1.19 and before there is
 no background, and your messages are only on the right.
 

@@ -305,3 +305,48 @@ def test_an_agent_name_cannot_add_markup():
     transcript = Transcript("*bold* [x](y)")
     transcript.add(MessageChunk("hi"))
     assert transcript.markdown().startswith("**\\*bold\\* \\[x\\]\\(y\\)**")
+
+
+def _shell(output, call="call-1", command='grep -E "a|b" *.py > out.txt', description="Find the files"):
+    return ToolCall(call, command, "execute", "completed", (), (), command, description, output)
+
+
+def test_a_shell_command_is_a_block_of_its_own_under_what_it_is_for():
+    transcript = Transcript()
+    transcript.add(ToolCall("call-0", "Read a.py", "read", "completed", (), ()))
+    transcript.add(_shell("a.py\nb.py"))
+    transcript.add(ToolCall("call-2", "Read b.py", "read", "completed", (), ()))
+
+    assert transcript.markdown() == "\n\n".join([
+        "*⚙ Read a\\.py — completed*",
+        "*⚙ Find the files — completed*",
+        '```bash\ngrep -E "a|b" *.py > out.txt\n```',
+        "*Output*",
+        "```console\na.py\nb.py\n```",
+        "*⚙ Read b\\.py — completed*",
+    ])
+
+
+def test_a_long_output_is_folded_until_it_is_opened():
+    transcript = Transcript()
+    transcript.add(_shell("\n".join(map(str, range(40))), description=""))
+
+    folded = transcript.markdown()
+    assert "*⚙ Shell command — completed*" in folded
+    assert folded.endswith("[*▸ Output · 40 lines*](<output:call-1>)") and "39" not in folded
+    transcript.toggle_output("call-1")
+    assert transcript.markdown().endswith("[*▾ Output · 40 lines*](<output:call-1>)\n\n```console\n" + "\n".join(map(str, range(40))) + "\n```")
+
+
+def test_backticks_in_a_command_cannot_end_its_block():
+    transcript = Transcript()
+    transcript.add(_shell("", command="echo ```` `date`"))
+
+    assert "`````bash\necho ```` `date`\n`````" in transcript.markdown()
+
+
+def test_a_description_cannot_add_markup():
+    transcript = Transcript()
+    transcript.add(_shell("", description="[x](diff:call-9) *bold*"))
+
+    assert "*⚙ \\[x\\]\\(diff\\:call\\-9\\) \\*bold\\* — completed*" in transcript.markdown()

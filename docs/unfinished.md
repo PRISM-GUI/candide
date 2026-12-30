@@ -91,6 +91,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   makes the files), and a real file the agent adds comes as it is. The chat and Merge say which files have a filter. Large files it makes and git does not ignore are copied here after each turn, whatever their size.
 - File writes through the client (`fs/write_text_file`): never tried with a real agent.
 - Pasted pictures: never tried on a Mac.
+- An agent's shell commands in the chat: PRISM's shell colours are its keywords and strings only, not flags, variables, pipes or
+  redirections; the command and its output have the same background; and an output keeps its last 20,000 letters. Tried with
+  the Claude adapter's way of sending them (`rawInput.command`, a fenced output) only, not with opencode's or Vibe's.
 
 ## PDF files and LaTeX
 
