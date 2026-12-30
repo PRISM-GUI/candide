@@ -137,7 +137,7 @@ def test_a_file_of_a_project_inside_is_opened_with_it(window, tmp_path, monkeypa
     window._workspace_changed([str(tmp_path / "boards")])
     launched = []
     monkeypatch.setattr(window._new_project, "launch", launched.append)
-    with prism.headless(window, timeout=20) as app:
+    with prism.headless(window, timeout=40) as app:  # the app's own ceiling: above the two waits below
         # both are answered on workers that the window's start keeps busy: seconds on a loaded computer
         app.wait_until(lambda: "boards/one/main/app.cpp" in window.core.workspace.files(), 15)
         _open(window, app, "boards/one/main/app.cpp")

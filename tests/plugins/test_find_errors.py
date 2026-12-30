@@ -161,7 +161,8 @@ def test_the_tests_run_watched_in_a_folder_of_their_own(opened, project, system,
     assert given.get("cpp_std", "c++20") == "c++20" and given.get("FAST", "True") == "True" and "-DMINE=1" in given.get("CMAKE_CXX_FLAGS", "-DMINE=1")
     said = _said(core, "build.failures")
     # an older Apple clang's report (atos) names no inlined function; a recent one's and GCC's do, also on a Mac
-    names_inlined = not _is_apple_clang() or said[0][1] == _freed(True)[1]
+    freed_line = next((line for _path, line, told in said if told.startswith("freed")), None)
+    names_inlined = not _is_apple_clang() or freed_line == _freed(True)[1]
     assert said == [(path, line, f"{test}: {told}") for test, (path, line, told) in (("freed", _freed(names_inlined)), ("shifted", SHIFTED))]
     freed = next(fact for fact in core.facts.all("diagnostic") if fact.message.startswith("freed"))
     inlined = ["src/list.cpp:6:1: called from here"] if names_inlined else []
