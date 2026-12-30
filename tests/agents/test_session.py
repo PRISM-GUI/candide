@@ -596,3 +596,10 @@ def test_only_a_command_has_a_command_and_much_output_keeps_its_end():
     printed = ContentToolCallContent(type="content", content=TextContentBlock(type="text", text=much))
     long = _tool_call({}, ToolCallStart(tool_call_id="m", title="y", kind="execute", status="completed", raw_input={"command": "y"}, content=[printed]))
     assert long.output.endswith("END") and long.output.startswith("…") and len(long.output) == session._MOST_OUTPUT + 1
+
+
+def test_a_command_given_as_its_words_shows_as_a_shell_would_read_it():
+    from candide.agents.session import _command_of
+
+    assert _command_of(["git", "commit", "-m", "fix a bug"]) == "git commit -m 'fix a bug'"
+    assert _command_of("make -j8") == "make -j8"

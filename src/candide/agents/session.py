@@ -6,6 +6,7 @@ import codecs
 import contextlib
 import logging
 import os
+import shlex
 import subprocess
 import threading
 from collections import deque
@@ -931,7 +932,7 @@ def _command_of(said: object) -> str:
     """A shell's line, or a program and its arguments."""
     if isinstance(said, str):
         return said
-    return " ".join(part for part in said if isinstance(part, str)) if isinstance(said, list) else ""
+    return shlex.join(part for part in said if isinstance(part, str)) if isinstance(said, list) else ""
 
 
 _MOST_OUTPUT = 20_000  # letters kept of the end; simplify: the chat is drawn again whole, and a build's log would hold it
