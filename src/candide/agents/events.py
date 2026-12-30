@@ -23,6 +23,14 @@ class Prompted:
 
 
 @dataclass(frozen=True)
+class Led:
+    """Another agent started this one, with agents.start: it answers to that one, and ends with it."""
+
+    by: int  # that agent's session
+    title: str  # its name, as "Claude"
+
+
+@dataclass(frozen=True)
 class ApprovalAsk:
     """The agent wants to run a command that changes something: the user allows it or not."""
 

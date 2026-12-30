@@ -282,7 +282,7 @@ def test_a_slow_start_holds_no_other_call(window):  # noqa: F811
 
 
 _SAID = [
-    events.UserMessage("a"), events.Prompted("a"), events.ApprovalAsk(3, "build", {"path": "a"}),
+    events.UserMessage("a"), events.Prompted("a"), events.Led(1, "Claude"), events.ApprovalAsk(3, "build", {"path": "a"}),
     events.Answered("permission-1", "allowed"), events.WaitingChanged(), events.MessageChunk("a"), events.ThoughtChunk("a"),
     events.ToolCall("t", "Edit", "edit", "completed", ("a",), (events.Diff("a", None, "b"),)),
     events.PermissionAsk(1, "Edit", (("yes", "Allow", "allow_once"),), False), events.TurnEnded("end_turn"),

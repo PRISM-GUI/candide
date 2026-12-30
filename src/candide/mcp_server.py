@@ -92,16 +92,16 @@ def _wait_until_started(server: uvicorn.Server, thread: threading.Thread) -> Non
 
 def _tool(core: Core, info: CommandInfo, approve, caller: int | None):
     def call(**arguments: Any):
-        if info.needs_approval(arguments):
-            if approve is None:
-                return "refused: needs the user's approval"
-            verdict = approve(info, arguments)
-            if isinstance(verdict, str):
-                return f"refused: {verdict}"
-            if not verdict:
-                return "refused by the user"
-        before = CALLER.set(caller)
+        before = CALLER.set(caller)  # also while it is asked: who asks may tell whether the user is asked
         try:
+            if info.needs_approval(arguments):
+                if approve is None:
+                    return "refused: needs the user's approval"
+                verdict = approve(info, arguments)
+                if isinstance(verdict, str):
+                    return f"refused: {verdict}"
+                if not verdict:
+                    return "refused by the user"
             answer = core.commands.run(info.name, **arguments)
         except (PermissionError, ValueError, RuntimeError) as error:  # else the agent is not told why
             raise ToolError(str(error)) from error

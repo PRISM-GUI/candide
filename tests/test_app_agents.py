@@ -15,7 +15,7 @@ import types
 import prism
 import pytest
 
-from candide.agents.events import Prompted, PromptImage, ThoughtChunk, ToolCall, TurnEnded
+from candide.agents.events import Led, Prompted, PromptImage, ThoughtChunk, ToolCall, TurnEnded
 from candide.app import build_window
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
@@ -395,6 +395,18 @@ def test_a_tab_dragged_takes_its_session_along(window):
         _on_logic_thread(window, app, lambda: window._agents._event(first.id, TurnEnded("end_turn")))  # its title changes: the order stays
         app.wait_until(lambda: window._agents._ids_in_tabs() == [second.id, first.id] and _tab_tone(window, window._agents.shown_titles()[1]) == "added", 5)
         assert not first.ended and not second.ended
+
+
+def test_a_sub_agent_has_its_tab_after_its_leaders(window):
+    with prism.headless(window, timeout=30) as app:
+        leader, other, sub = (_start_session(window, app) for _ in range(3))
+        app.wait_until(lambda: window._agents._ids_in_tabs() == [leader.id, other.id, sub.id], 5)
+        _on_logic_thread(window, app, lambda: window._agents._event(sub.id, Led(leader.id, "Fake")))
+        app.wait_until(lambda: window._agents._ids_in_tabs() == [leader.id, sub.id, other.id], 5)
+        titles = window._agents.shown_titles()
+        assert titles[0].startswith(f"{leader.id}: Fake · leads 1 agent") and titles[1].startswith(f"{sub.id}: Fake · for {leader.id}")
+        _on_logic_thread(window, app, lambda: setattr(window.ag_shown, "value", 1))
+        app.wait_until(lambda: f"Started by agent {leader.id} (Fake)" in window.ag_transcript.text, 5)
 
 
 def test_the_tab_and_the_line_under_the_chat_say_what_the_agent_does(window):

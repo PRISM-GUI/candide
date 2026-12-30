@@ -10,9 +10,12 @@ from candide.plugins.project_setup import add_command, add_update_command
 
 def activate(core: Core):
     root = Path(core.workspace.root).resolve()
-    if not Trust().trusts(root):
-        return None
     if _inside_worktrees(root):
+        # Its agent starts sub-agents through the project's sessions: they are reviewed and merged there.
+        if core.host is not None and core.host.workers is not None:
+            core.host.workers.serve(core)
+        return None
+    if not Trust().trusts(root):
         return None
     sessions = Sessions(
         core,

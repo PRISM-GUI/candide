@@ -3,6 +3,7 @@ the user (docs/superpowers/specs/2026-12-23-manager-window-design.md, part 3).""
 
 from __future__ import annotations
 
+import collections
 import functools
 import itertools
 import logging
@@ -576,9 +577,14 @@ class ManagerWindow(prism.Model):
         rows.append(Row(manager.folder, "Manager", manager.link.picture.how, self._note(manager), icon=icons.organization, lead=True))
         for each in self._followed.values():
             rows.append(Row(each.folder, each.project.name, each.link.picture.how, self._note(each), manager.folder))
-            for id, view, asked in each.talk.others(each.link.picture.session):
+            workers = each.talk.others(each.link.picture.session)
+            ids = {id for id, _view, _asked in workers}
+            led = collections.Counter(view.leader for _id, view, _asked in workers)
+            for id, view, asked in workers:
                 task = _one_line(asked)[:_MOST_ASKED]
-                rows.append(Row(_worker_key(each, id), f"Worker {id}", _worker_how(view), task, each.folder, icons.hubot))
+                under = _worker_key(each, view.leader) if view.leader in ids else each.folder
+                label = f"Worker {id}" + (f" · leads {led[id]}" if led[id] else "")
+                rows.append(Row(_worker_key(each, id), label, _worker_how(view), task, under, icons.hubot))
         return rows
 
     @staticmethod

@@ -15,6 +15,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A C++ function made by a compiler for Visual C++ keeps the name it has in the program (`?half@@YAMM@Z`) in the assembly: `c++filt` does not know
   these names, LLVM's `llvm-undname` does.
 
+## Sub-agents
+
+- Tried with the fake agent only: Claude starting Vibe or opencode, each signed in with the user's own account, was never run.
+- A sub-agent starts from the project's branch, not from its leader's: what the leader changed is not there until the user merges it.
+- Another kind is asked for once per leader and per kind while Candide runs; a restarted Candide asks again.
+
 ## Reviewing a change with an agent
 
 - Never run with a real agent.

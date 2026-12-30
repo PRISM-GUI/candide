@@ -184,6 +184,8 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         st_build_jobs_here = prism.choice([])
         st_memory_alert_percent = prism.choice([])
         st_cpu_alert_minutes = prism.choice([])
+        st_agents_at_once = prism.choice([])
+        st_agent_levels = prism.choice([])
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save, in every language")
         st_organize_imports = prism.checkbox(False, "Organize imports on save, in every language")

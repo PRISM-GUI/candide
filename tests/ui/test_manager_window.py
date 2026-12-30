@@ -10,7 +10,7 @@ from concurrent.futures import Future
 import prism
 import pytest
 
-from candide.agents.events import Diff, MessageChunk, Option, OptionsChanged, OptionValue, Prompted, SessionEnded, ToolCall, TurnEnded, UserMessage
+from candide.agents.events import Diff, Led, MessageChunk, Option, OptionsChanged, OptionValue, Prompted, SessionEnded, ToolCall, TurnEnded, UserMessage
 from candide.agents.history import History, Past
 from candide.core.agents import AgentSpec
 from candide.core.recent import RecentFolders
@@ -330,6 +330,19 @@ def test_the_workers_of_a_project_are_under_it_with_their_own_chat(rig):
     # the list changes: the tab stays, and says why it is empty
     app.window._list_changed()
     assert "no longer tells of this agent" in _shown(app)
+
+
+def test_a_sub_agent_is_under_the_worker_that_started_it(rig):
+    app = rig("prism")
+    app.join("prism", how="working")
+    app.links["prism"].says(Prompted("lead the work"), session=2)
+    app.links["prism"].says(Led(2, "Fake"), Prompted("write the tests"), session=3)
+    rows = app.window.rows_source
+    project = rows.child_at(rows.root_at(1), 0)
+    (worker,) = [rows.child_at(project, index) for index in range(rows.child_count(project))]
+    assert rows.label(worker) == "Worker 2 · leads 1"
+    (sub,) = [rows.child_at(worker, index) for index in range(rows.child_count(worker))]
+    assert (rows.label(sub), rows.note(sub)) == ("Worker 3", "write the tests")
 
 
 def test_the_chats_are_tabs_of_the_dock(rig):

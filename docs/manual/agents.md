@@ -98,7 +98,15 @@ prompt changes that.
 Ask an agent to split a job: it can
 start other agents (`agents.start`), each in a worktree of its own, wait for them and read what they changed.
 Starting one asks you first, and one on another machine always does, even with auto mode on. Each worker shows in the panel like any session, asks you its questions, and
-its branch is yours to review and merge; at most four run at once. The "+" popup also starts a
+its branch is yours to review and merge; at most four run at once ("Agents started by agents" in File > Settings…).
+
+A worker can split its part again: the agents it starts are its sub-agents. Each works in a worktree of its own, made from the
+project as it is (not from its leader's unfinished work), and is reviewed and merged as any worker. Its tab comes after its leader's
+and says "for 3"; the leader's says how many it leads. In the manager's list, a sub-agent is under its leader. Stopping or closing an
+agent stops its sub-agents; their work stays for you. They go two levels below the agent you started ("Sub-agents go down" in
+File > Settings…). An agent may start one of another kind, Vibe under Claude for example: the first time it does, you are asked, even
+with auto mode on, since it may use another of your accounts. Each kind signs in as it does in a terminal, with what is in your
+configuration or environment: Candide keeps no key. The "+" popup also starts a
 session of yours in another project you opened lately and trust. For work in several projects, see
 [Several projects at once](#several-projects-at-once).
 

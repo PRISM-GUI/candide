@@ -23,7 +23,7 @@ review and merge. The manager cannot merge.
 - **A worker starts without auto-approve**, even from a manager that has it. You can tick it.
 - **Workers have no agents.* tools**: they cannot start others.
 - **A manager only reaches the workers it started through these tools**, never a session you opened.
-- **At most 4 at once** (`MAX_WORKERS`).
+- **At most 4 at once** (`agents_at_once` in the settings).
 - **Another project must be a folder you already trust**, and a git repository. An agent cannot add one.
 
 ## Approaches

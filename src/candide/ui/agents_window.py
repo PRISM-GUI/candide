@@ -28,6 +28,7 @@ from candide.agents.events import (
     Command,
     Commands,
     Diff,
+    Led,
     Option,
     OptionsChanged,
     PermissionAsk,
@@ -181,6 +182,12 @@ def waiting_text(waiting: Sequence[Waiting]) -> str:
     return f"Next: {waiting[0].text.partition(chr(10))[0]}{more}" if waiting else ""
 
 
+def lead_note(view: SessionView, leads: int) -> str:
+    """Whom a session answers to, and how many it leads: sub-agents started with agents.start."""
+    note = f" · for {view.leader}" if view.leader is not None else ""
+    return note + (f" · leads {leads} agent{'s' if leads > 1 else ''}" if leads else "")
+
+
 @dataclass
 class SessionView:
     id: int
@@ -202,6 +209,7 @@ class SessionView:
     doing: str = ""  # a worker's task, in a few words
     project: str = ""  # the name of the other project it works in; "" for this one
     machine: str = ""  # the other computer it works on
+    leader: int | None = None  # the session of the agent that started it
 
     @property
     def label(self) -> str:
@@ -209,7 +217,10 @@ class SessionView:
         return f"{self.id}: {self.title}{doing}"
 
     def apply(self, event: object) -> None:
-        if isinstance(event, OptionsChanged):
+        if isinstance(event, Led):
+            self.leader = event.by
+            self.transcript.add(event)
+        elif isinstance(event, OptionsChanged):
             self.options = event.options
         elif isinstance(event, Commands):
             self.commands = event.commands
@@ -524,6 +535,8 @@ class AgentsSide:
         view.apply(event)
         if isinstance(event, Quota):
             self._quotas[view.title] = event
+        elif isinstance(event, Led):
+            self._put_under_leader(view)
         self._select_if_none(session_id)
         self._render_soon(session_id)
         return view
@@ -574,17 +587,42 @@ class AgentsSide:
     def _current_view(self) -> SessionView | None:
         return self._views.get(self._current) if self._current is not None else None
 
+    def _put_under_leader(self, view: SessionView) -> None:
+        """Its tab after those of its leader and of the leader's other sub-agents; the user may move it then."""
+        ids = [each for each in self._views if each != view.id]
+        if view.leader not in ids:
+            return
+        at = ids.index(view.leader) + 1
+        while at < len(ids) and self._led_by(ids[at], view.leader):
+            at += 1
+        ids.insert(at, view.id)
+        self._views = {each: self._views[each] for each in ids + [view.id] if each in self._views}
+        self._show_choices()
+
+    def _led_by(self, id: int, leader: int | None) -> bool:
+        """Started by `leader`, or by one of its sub-agents."""
+        seen = set()
+        while (view := self._views.get(id)) is not None and view.leader is not None and id not in seen:
+            if view.leader == leader:
+                return True
+            seen.add(id)
+            id = view.leader
+        return False
+
     def _tab_items(self) -> dict[str, int]:
         """The tabs' items, in their order: the sessions' ids, or with a PRISM whose tabs take no title, their titles."""
         return {(str(view.id) if self._keyed else self._title(view)): view.id for view in self._views.values()}
 
     def _title(self, view: SessionView) -> str:
-        """What each session does is a dot before it (`_tab_tones`); with a PRISM without, words after it."""
+        """With the agents it leads or answers to. What each session does is a dot before it (`_tab_tones`); with a
+        PRISM without, words after it."""
+        leads = sum(1 for each in self._views.values() if each.leader == view.id)
+        named = view.label + lead_note(view, leads)
         if self._marked:
-            return view.label
+            return named
         # simplify: words in the title with a PRISM without tab marks (0.1.19 and before); drop them once the least
         # PRISM Candide takes has `tabs.marks`.
-        return view.label + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
+        return named + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
 
     def _title_of_item(self, item: str) -> str:
         view = self._views.get(int(item)) if item.isdecimal() else None

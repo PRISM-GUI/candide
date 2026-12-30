@@ -16,6 +16,7 @@ from candide.agents.events import (
     OptionsChanged,
     Answered,
     ApprovalAsk,
+    Led,
     Notice,
     PermissionAsk,
     PromptImage,
@@ -65,6 +66,7 @@ class Running:
     root: Path | None = None  # the project's folder; the window's own, or another for a worker
     machine: Machine | None = None  # the other computer its agent works on; `worktree` is then the mirror
     task: str = ""  # what a manager agent started it for
+    parent: int | None = None  # the session of the agent that started it, which it ends with
     purpose: object = None  # what the window started it for: an issue, a failed run
     busy: bool = False  # from a prompt until its turn's end is told
     stopping: bool = False  # by the user, in this turn: some agents end it as if they were done
@@ -636,6 +638,13 @@ class Sessions:
     def get(self, id: int) -> Running:
         with self._lock:
             return self._running[id]
+
+    def lead(self, id: int, parent: int) -> None:
+        """`id` is the sub-agent of `parent`: the windows show it under that one."""
+        with self._lock:
+            running, leader = self._running[id], self._running[parent]
+            running.parent = parent
+        self._emit(id, Led(parent, leader.spec.title))
 
     def running(self) -> list[Running]:
         with self._lock:
