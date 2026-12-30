@@ -461,8 +461,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Zoom: only an SDL window has it, not a framebuffer target (`FrameOptions::ui_scale`, fixed at the start); never seen on a Mac or with WebGPU.
   A text that wraps gives way in its own row only, not through a column inside a row.
 - WebGPU: gradients never checked in a browser.
-- The file watcher on a Mac and Windows says nothing of a folder or file made and removed within a moment. Who listed the folder in between, as Candide
-  may, keeps it until the next change.
+- A form's row holds one widget only from Python (`vb.form_row`): a field and its button cannot stand side by side.
 - Fields made while a window runs (`Model.new_field` in Python) stay until the window closes, also once nothing shows them: each notebook cell or
   CI run opened leaves a few. Let one go when nothing holds its handle and no widget shows it.
 - A file that is one line of 2 MB: with View > In the Editor > Wrap Long Lines each letter typed takes about 0.4 s, as the whole line is laid
