@@ -3,6 +3,10 @@
 The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each session is a separate agent
 process.
 
+In the chat, a line separates each prompt from the answer before it. "You" is above what you wrote, set apart by a
+bar; the agent's name is above its first words of each turn. What it ran is in italics after a ⚙, with a link to
+the diff of a file it changed; "▸ Thinking" opens what it thought, in italics, and closes it again.
+
 Candide gives each session its own tools over MCP: build, test, finding and renaming names, the symbol
 graph, the debugger, diagrams, git, GitHub's issues and failed runs, what a data file or a PDF holds, what you are looking at in the window,
 and every other Candide command. A preamble tells the agent what they are for and when to use

@@ -14,6 +14,7 @@ from candide.agents.events import (
     TurnEnded,
 )
 from candide.core.formula_pictures import address_of
+from candide.manager.news import FROM_CANDIDE
 from candide.ui.agent_transcript import Card, Transcript
 
 
@@ -24,8 +25,7 @@ def test_chunks_join_into_one_agent_paragraph():
     transcript.add(MessageChunk("world"))
 
     markdown = transcript.markdown()
-    assert "hello world" in markdown
-    assert markdown.count("**agent:**") == 1
+    assert markdown == "**Agent**\n\nhello world"
 
 
 def test_user_prompts_and_replies_appear_in_order():
@@ -37,7 +37,8 @@ def test_user_prompts_and_replies_appear_in_order():
     transcript.add(MessageChunk("second reply"))
 
     markdown = transcript.markdown()
-    assert "**you:** first question" in markdown
+    assert markdown.startswith("**You**\n\n> first question")
+    assert "\n\n---\n\n**You**\n\n> second question" in markdown  # a line between two turns
     positions = [
         markdown.index(text)
         for text in ("first question", "first reply", "second question", "second reply")
@@ -152,14 +153,14 @@ def test_a_thought_is_one_line_until_it_is_opened():
     transcript.add(MessageChunk("the answer"))
     transcript.add(ThoughtChunk("second"))
     assert transcript.markdown() == "\n\n".join(
-        ["[▸ thinking](<thinking:0>)", "**agent:** the answer", "[▸ thinking](<thinking:1>)"]
+        ["[*▸ Thinking*](<thinking:0>)", "**Agent**", "the answer", "[*▸ Thinking*](<thinking:1>)"]
     )
 
     transcript.toggle_thought(1)
     transcript.add(ThoughtChunk(" idea\non two lines"))
     transcript.add(MessageChunk("done"))
     markdown = transcript.markdown()
-    assert "[▾ thinking](<thinking:1>)\n\n> second idea\n> on two lines\n\n**agent:** done" in markdown
+    assert "[*▾ Thinking*](<thinking:1>)\n\n> *second idea*\n> *on two lines*\n\ndone" in markdown
     assert "first idea" not in markdown
 
     transcript.toggle_thought(1)
@@ -209,12 +210,12 @@ def test_a_tool_call_update_changes_its_chat_line_in_place():
     assert markdown.index("List files — completed") < markdown.index("meanwhile")
 
 
-def test_tool_calls_in_a_row_form_one_list():
+def test_tool_calls_in_a_row_are_lines_of_one_paragraph():
     transcript = Transcript()
     transcript.add(ToolCall("call-1", "List files", "read", "completed", (), ()))
     transcript.add(ToolCall("call-2", "Read a.py", "read", "completed", (), ()))
 
-    assert "- List files — completed\n- Read a\\.py — completed" in transcript.markdown()
+    assert "*⚙ List files — completed*  \n*⚙ Read a\\.py — completed*" in transcript.markdown()
 
 
 def test_a_tool_title_cannot_add_markup_to_the_chat():
@@ -239,7 +240,7 @@ def test_a_tool_call_with_diffs_links_to_its_diff():
 def test_an_answer_that_begins_with_a_block_keeps_it(text):
     transcript = Transcript()
     transcript.add(MessageChunk(text))
-    assert transcript.markdown() == f"**agent:**\n\n{text}"
+    assert transcript.markdown() == f"**Agent**\n\n{text}"
 
 
 def test_a_formula_of_an_answer_is_a_picture_and_two_answers_make_none_together():
@@ -247,5 +248,35 @@ def test_a_formula_of_an_answer_is_a_picture_and_two_answers_make_none_together(
     transcript.add(MessageChunk("$$\nx^2\n$$"))
     transcript.add(TurnEnded("end_turn"))
     transcript.add(MessageChunk("costs $$ a\n\nand $$ b"))
-    assert transcript.markdown().startswith(f"**agent:**\n\n![x²]({address_of('x^2')})")
+    assert transcript.markdown().startswith(f"**Agent**\n\n![x²]({address_of('x^2')})")
     assert transcript.markdown().endswith("costs $$ a\n\nand $$ b")
+
+
+def test_the_agent_is_named_once_a_turn_above_its_first_words():
+    transcript = Transcript("Claude Code")
+    transcript.add(Prompted("go"))
+    transcript.add(MessageChunk("looking"))
+    transcript.add(ToolCall("call-1", "Read a.py", "read", "completed", (), ()))
+    transcript.add(MessageChunk("- one\n- two"))
+    transcript.add(Prompted("again"))
+    transcript.add(MessageChunk("yes"))
+
+    assert transcript.markdown() == "\n\n".join([
+        "**You**", "> go", "**Claude Code**", "looking", "*⚙ Read a\\.py — completed*", "- one\n- two",
+        "---", "**You**", "> again", "**Claude Code**", "yes",
+    ])
+
+
+def test_a_prompt_is_quoted_line_by_line_and_a_message_of_candide_is_named_so():
+    transcript = Transcript()
+    transcript.add(Prompted("first\n\nthird"))
+    assert transcript.markdown() == "**You**\n\n> first  \n>\n> third"
+    transcript = Transcript()
+    transcript.add(Prompted(f"{FROM_CANDIDE} a build failed"))
+    assert transcript.markdown().startswith("**Candide**\n\n> ")
+
+
+def test_an_agent_name_cannot_add_markup():
+    transcript = Transcript("*bold* [x](y)")
+    transcript.add(MessageChunk("hi"))
+    assert transcript.markdown().startswith("**\\*bold\\* \\[x\\]\\(y\\)**")

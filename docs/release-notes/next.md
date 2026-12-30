@@ -2,6 +2,11 @@
 
 Not released yet.
 
+## In the Agents panel
+
+- **Who said what is plain in the chat**: a line between the turns, "You" above your prompt with a bar beside it, the agent's name above
+  its answer, what it ran in italics after a ⚙, and what it thought in italics under "▸ Thinking". ([#5](https://github.com/PRISM-GUI/candide/issues/5))
+
 ## Bugs
 
 - **An agent that stops says why again.** In a fresh installation of 0.0.14, the window told "Agent exited (code 1)" and nothing of what the

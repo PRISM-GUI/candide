@@ -200,6 +200,10 @@ class SessionView:
     project: str = ""  # the name of the other project it works in; "" for this one
     machine: str = ""  # the other computer it works on
 
+    def __post_init__(self) -> None:
+        if self.title:  # the chat names it above its words
+            self.transcript.agent = self.title
+
     @property
     def label(self) -> str:
         doing = f" · {self.doing}" if self.doing else ""

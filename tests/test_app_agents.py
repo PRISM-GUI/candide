@@ -200,7 +200,7 @@ def test_a_click_opens_what_the_agent_thought_and_another_closes_it(window):
             agents._render()
 
         _on_logic_thread(window, app, think)
-        app.wait_until(lambda: "thinking" in window.ag_transcript.text, 5)
+        app.wait_until(lambda: "Thinking" in window.ag_transcript.text, 5)
         assert "a deep idea" not in window.ag_transcript.text
         _on_logic_thread(window, app, lambda: agents.link_clicked("thinking:0"))
         app.wait_until(lambda: "a deep idea" in window.ag_transcript.text, 5)

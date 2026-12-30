@@ -1,4 +1,3 @@
-import re
 import string
 from dataclasses import dataclass
 
@@ -47,12 +46,15 @@ def approval_line(ask: ApprovalAsk) -> str:
 THINKING_LINK = "thinking:"
 
 
+TOOL = "\u2699"  # before what the agent ran, said or asked beside its words
+
+
 def _card_markdown(card: Card) -> str:
-    """A list item whose text the tool or agent named cannot turn into markup: every ASCII
-    punctuation character is escaped, so the diff link after it is the only link."""
-    line = card.line.replace("\n", " ").translate(_MARKUP)
+    """A line in italics whose text the tool or agent named cannot turn into markup: every ASCII
+    punctuation character is escaped, so the diff link after it is the only link. Not a list: one of the agent that follows would go on it."""
+    line = " ".join(card.line.split()).translate(_MARKUP)  # a space at an end would undo the italics
     link = f" [Δ diff](<diff:{card.key}>)" if "diff" in card.actions else ""
-    return f"- {line}{link}"
+    return f"*{TOOL} {line}*{link}"
 
 
 _DONE = {"completed": "x", "in_progress": " ", "pending": " "}
@@ -68,10 +70,10 @@ def _plan_markdown(plan: Plan) -> str:
 
 def _thought_markdown(thought: Thought, is_open: bool) -> str:
     """One line to click, and what was thought under it once open."""
-    link = f"[{'▾' if is_open else '▸'} thinking](<{THINKING_LINK}{thought.key}>)"
+    link = f"[*{'▾' if is_open else '▸'} Thinking*](<{THINKING_LINK}{thought.key}>)"
     if not is_open:
         return link
-    return "\n\n".join([link, "\n".join(f"> {line}" for line in thought.text.splitlines())])
+    return "\n\n".join([link, "\n".join(f"> *{line.strip().translate(_MARKUP)}*" if line.strip() else ">" for line in thought.text.splitlines())])
 
 
 def _blocks_markdown(entries: list, open_thoughts: set[int]) -> list[str]:
@@ -84,26 +86,33 @@ def _blocks_markdown(entries: list, open_thoughts: set[int]) -> list[str]:
         elif isinstance(entry, Thought):
             blocks.append(_thought_markdown(entry, entry.key in open_thoughts))
         elif index > 0 and isinstance(entries[index - 1], Card):
-            blocks[-1] += "\n" + _card_markdown(entry)
+            blocks[-1] += "  \n" + _card_markdown(entry)  # its own line in the same paragraph
         else:
             blocks.append(_card_markdown(entry))
     return blocks
 
 
-_BLOCK = re.compile(r"\s*(```|\[?!\[|~~~|#{1,6}\s|[-*+]\s|\d+[.)]\s|[|><])")
+def _said_by(name: str) -> str:
+    """Who speaks next, on a line of its own."""
+    return f"**{name.translate(_MARKUP)}**"
 
 
-def _answer(text: str) -> str:
-    """A block, code or a list, only begins on a line of its own."""
-    text = with_drawings(text)
-    return f"**agent:**\n\n{text}" if _BLOCK.match(text) else f"**agent:** {text}"
+def _quoted(text: str) -> str:
+    """What the user wrote, set apart by the bar of a quote; each line kept."""
+    return "\n".join(f"> {line}" if line.strip() else ">" for line in text.splitlines() or [""])
+
+
+_TURN = "---"  # between one prompt and the answer before it
 
 
 class Transcript:
     """The chat, in order: text blocks (str), what the agent thought (Thought), and tool, question
-    and notice lines (Card)."""
+    and notice lines (Card). Who speaks is named above what they said: the user, a line above each
+    prompt; `agent`, once a turn, above its first words."""
 
-    def __init__(self):
+    def __init__(self, agent: str = "Agent"):
+        self.agent = agent
+        self._named = False  # the agent was named in this turn
         self._entries: list[str | Card | Thought] = []
         self._agent: list[str] = []
         self._thought: list[str] = []
@@ -142,7 +151,7 @@ class Transcript:
             self._put(Card(approval_key(event.id), approval_line(event), ("Allow", "Deny")))
         elif isinstance(event, TurnEnded):
             if event.stop_reason in ("error", "cancelled"):
-                self._entries.append(f"*turn ended: {event.stop_reason}*")
+                self._entries.append(f"*Turn ended: {event.stop_reason}*")
         elif isinstance(event, Notice):
             self._put(Card(self._notice_key(event), event.text, ()))
         elif isinstance(event, SessionEnded):
@@ -151,9 +160,10 @@ class Transcript:
     def _add_user(self, text: str) -> None:
         self._flush_agent()
         self._flush_thought()
+        who = "Candide" if text.lstrip("- \n").startswith(FROM_CANDIDE) else "You"
         lines = text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
-        self._entries.append(f"**{'Candide' if text.lstrip('- \n').startswith(FROM_CANDIDE) else 'you'}:** {lines}")
-        self._plan = None
+        self._entries.append("\n\n".join([*([_TURN] if self._entries else []), _said_by(who), _quoted(lines)]))
+        self._plan, self._named = None, False
 
     def resolve(self, key: str, text: str) -> None:
         index = self._index.get(key)
@@ -165,7 +175,7 @@ class Transcript:
     def markdown(self) -> str:
         blocks = _blocks_markdown(self._entries, self._open_thoughts)
         if self._agent:
-            blocks.append(_answer(''.join(self._agent)))
+            blocks.append(self._answer(''.join(self._agent), self._named))
         if self._thought:
             blocks += _blocks_markdown([self._thinking_now()], self._open_thoughts)
         return "\n\n".join(blocks)
@@ -179,8 +189,13 @@ class Transcript:
 
     def _flush_agent(self) -> None:
         if self._agent:
-            self._entries.append(_answer(''.join(self._agent)))
+            self._entries.append(self._answer(''.join(self._agent), self._named))
+            self._named = True
             self._agent.clear()
+
+    def _answer(self, text: str, named: bool) -> str:
+        text = with_drawings(text)
+        return text if named else f"{_said_by(self.agent)}\n\n{text}"
 
     def _flush_thought(self) -> None:
         if self._thought:
