@@ -158,6 +158,7 @@ def test_an_installed_package_is_as_asked_when_its_version_is_the_one_named():
     assert npm.as_asked("@s/a@1.2") and npm.as_asked("@s/a")
     assert not npm.as_asked("@s/a@1.3")
     assert not npm.as_asked("@s/b@1")  # not installed
+    assert npm.as_asked("@s/a@latest") and npm.as_asked("@s/a@^1.0")  # npm alone knows: not installed each time
 
 
 def test_a_value_of_a_package_is_read_in_the_copy_of_the_one_that_needs_it_first():

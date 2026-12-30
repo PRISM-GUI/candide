@@ -880,6 +880,10 @@ def test_an_adapter_that_does_not_update_runs_as_it_is(window, monkeypatch):
     install_notices = [e.text for sid, e in rig.events if isinstance(e, Notice) and e.key == "install"]
     assert install_notices[-1] == "Fake's adapter did not update: the one installed runs"
     assert not running.ended
+    second = rig.sessions.open("fake", "folder", False)
+    rig.sessions.get(second).session.prompt("again")
+    rig.wait_event(second, TurnEnded)
+    assert [sid for sid, e in rig.events if isinstance(e, Notice) and e.key == "install"].count(second) == 0  # not tried again
 
 
 def test_two_sessions_never_install_at_once(window, monkeypatch):

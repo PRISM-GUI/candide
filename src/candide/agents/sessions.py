@@ -116,6 +116,7 @@ class Sessions:
         self._agents = agents if agents is not None else load_agents()
         self._installer = installer
         self._install_lock = threading.Lock()
+        self._not_updated: set[str] = set()  # adapters whose update failed: tried again by the next Candide, not each session
         self._read_file = read_file
         self._write_file: WriteFile | None = None
         self._history = history or History(None)
@@ -516,7 +517,7 @@ class Sessions:
         """The agent's command and, when it had to be installed first, the placeholder
         session that stood in meanwhile. It is never a program of `projects`."""
         command = resolve_command(spec, outside=projects)
-        if not spec.npm or not _to_install(spec, command):
+        if not spec.npm or not _to_install(spec, command) or (spec.npm in self._not_updated and not isinstance(command, AgentMissing)):
             return command, None
         placeholder = self._register_installing(session_id, spec, place)
         self._emit(session_id, Notice(f"Installing {spec.title}'s adapter…", key="install"))
@@ -526,6 +527,7 @@ class Sessions:
                     self._installer(spec)
         except Exception as error:
             if not isinstance(command, AgentMissing):  # the one there runs: a computer offline keeps its agent
+                self._not_updated.add(spec.npm)
                 self._emit(session_id, Notice(f"{spec.title}'s adapter did not update: the one installed runs", key="install"))
                 return command, placeholder
             self._emit(session_id, Notice(f"{spec.title}'s adapter did not install", key="install"))

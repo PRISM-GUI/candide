@@ -137,7 +137,13 @@ def cli_environment(spec: AgentSpec, outside: Collection[pathlib.Path] = (), run
     ours = _version_in(npm.value_of(*spec.cli_version, within=npm.package_name(spec.npm) if spec.npm else ""))
     program = find_program(name, outside=outside) if ours else None
     theirs = _program_version(program, run) if program else ()
-    return {variable: program} if program and theirs > ours else {}
+    return {variable: program} if program and _newer(theirs, ours) else {}
+
+
+def _newer(theirs: tuple[int, ...], ours: tuple[int, ...]) -> bool:
+    """1.2 and 1.2.0 are the same version."""
+    width = max(len(theirs), len(ours))
+    return theirs + (0,) * (width - len(theirs)) > ours + (0,) * (width - len(ours))
 
 
 def _program_version(program: str, run: tools.Run) -> tuple[int, ...]:

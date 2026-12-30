@@ -202,6 +202,14 @@ def test_the_users_claude_code_runs_when_it_is_newer_than_the_adapters(adapter_o
     assert asked == [([program, "--version"], nobody)]  # not from the project's folder, whose settings it would read
 
 
+@pytest.mark.parametrize("ours, theirs", [("2.1", "2.1.0"), ("2.1.0", "2.1")])
+def test_the_same_version_written_shorter_is_not_newer(adapter_of, nobody, monkeypatch, ours, theirs):
+    adapter_of(ours)
+    _users_claude(nobody, monkeypatch)
+
+    assert agents.cli_environment(_agent_named("claude"), [nobody / "p"], _says(theirs)) == {}
+
+
 @pytest.mark.parametrize("theirs", ["2.1.347", "2.1.99", "2.0.400", "not a version"])
 def test_the_adapters_own_claude_code_runs_when_the_users_is_not_newer(adapter_of, nobody, monkeypatch, theirs):
     adapter_of("2.1.347")
