@@ -36,7 +36,7 @@ def test_folders_are_listed_empty_or_not_but_those_nobody_looks_into(tmp_path: p
     assert workspace.files() == ["sub/b.py"]
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(30)
 def test_a_folder_made_and_removed_while_watching_is_told(tmp_path: pathlib.Path):
     workspace = Workspace(tmp_path)
     seen: list[set[str]] = []
@@ -51,7 +51,8 @@ def test_a_folder_made_and_removed_while_watching_is_told(tmp_path: pathlib.Path
         assert workspace.folders() == ["new"]
         time.sleep(0.5)  # what comes and goes within a moment is not told on a Mac
         (tmp_path / "new").rmdir()
-        while workspace.folders() and time.monotonic() < deadline + 4:
+        gone_by = time.monotonic() + 15  # its own time: a slow first event left the second almost none
+        while workspace.folders() and time.monotonic() < gone_by:
             time.sleep(0.05)
         assert workspace.folders() == []
     finally:

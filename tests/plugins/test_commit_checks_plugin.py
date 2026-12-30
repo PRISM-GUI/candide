@@ -140,10 +140,11 @@ def _facts(core):
 
 
 def _until(wanted, seconds=20.0):
+    """`wanted`'s first true answer: it is asked once more only while it said no (cancel_running cancels when it says yes)."""
     until = time.monotonic() + seconds
-    while time.monotonic() < until and not wanted():
+    while not (answer := wanted()) and time.monotonic() < until:
         time.sleep(0.02)
-    return wanted()
+    return answer
 
 
 def test_the_checks_are_offered_where_no_hook_is_there(project):

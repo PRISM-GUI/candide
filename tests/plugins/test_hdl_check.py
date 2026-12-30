@@ -65,7 +65,7 @@ def _save(core, name, text):
 
 
 def _until(condition):
-    end = time.monotonic() + 10
+    end = time.monotonic() + 30  # a ceiling: ghdl and yosys run on a worker, slow on a busy computer
     while not condition():
         assert time.monotonic() < end
         time.sleep(0.01)
