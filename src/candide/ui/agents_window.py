@@ -1,4 +1,4 @@
-"""The window's Agents panel: a session picker, the shown session's header, its chat (tool lines included),
+"""The window's Agents panel: a tab per session, the shown session's header, its chat (tool lines included),
 the prompt, and the popup that starts a session. Events and approval questions arrive on agent
 threads and are posted to the logic thread, where the window's ag_* fields are set. Starting,
 stopping and merging run on the window's command worker."""
@@ -277,6 +277,7 @@ class AgentsSide:
         self._opening = 0  # sessions asked for that are not there yet
         self._sent_early = False  # Enter in the prompt before there was a session: it gets the text
         self._current: int | None = None
+        self._tabbed: set[int] = set()  # the sessions with a tab, as last shown
         self._showing = False
         self._ask = tuple(
             (getattr(window, f"ag_ask_{i}"), getattr(window, f"ag_ask_show_{i}"))
@@ -319,7 +320,9 @@ class AgentsSide:
 
     def _wire(self) -> None:
         w = self.w
-        w.ag_session.observe(self._picked)
+        w.ag_shown.observe(self._tab_picked)
+        for observe in (w.ag_tabs.observe_remove, w.ag_tabs.observe_insert, w.ag_tabs.observe_update):
+            observe(lambda *_told: self._tabs_changed())
         w.ag_auto.observe(self._auto_changed)
         w.ag_past.observe(self._past_chosen)
         w.ag_project.observe(self._project_chosen)
@@ -392,10 +395,9 @@ class AgentsSide:
                         vb.widget(w.ag_auto),
                     )
                 ),
-                vb.widget(w.ag_session),
-                vb.widget(w.ag_header),
-                vb.visible_if(w.rv_active, lambda: w._review.build_section(vb)),
-                vb.vstack(lambda: (vb.text_view(w.ag_transcript, follow_tail=True), vb.context_menu(w.ag_menu))),
+                vb.visible_if(w.ag_none, lambda: vb.widget(w.ag_header)),
+                # The chat is the tab's page: a page of its own would take half the panel, empty.
+                vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
                 vb.visible_if(
                     w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
@@ -411,6 +413,13 @@ class AgentsSide:
                 vb.visible_if(w.ag_usage_show, lambda: vb.widget(w.ag_usage)),
             )
         )
+
+    def _build_page(self, vb, _title: str) -> None:
+        """The shown session's: the tabs have one page, built again when a title changes."""
+        w = self.w
+        vb.widget(w.ag_header)
+        vb.visible_if(w.rv_active, lambda: w._review.build_section(vb))
+        vb.vstack(lambda: (vb.text_view(w.ag_transcript, follow_tail=True), vb.context_menu(w.ag_menu)))
 
     def _build_options(self, vb) -> None:
         for menu, show in self._menus.values():
@@ -542,43 +551,66 @@ class AgentsSide:
     def _current_view(self) -> SessionView | None:
         return self._views.get(self._current) if self._current is not None else None
 
-    def _choice_labels(self) -> dict[str, int]:
-        """The combo's entries; a session that is not shown gets a dot when it asks, or has an answer not read yet."""
+    def _tab_titles(self) -> dict[str, int]:
+        """The tabs' titles, in their order; a session that is not shown gets a dot when it asks, or has an answer not read yet."""
 
-        def label(view: SessionView) -> str:
+        def title(view: SessionView) -> str:
             if view.id == self._current or not (view.pending or view.unread):
                 return view.label
             return f"{view.label} \u25cf asks" if view.pending else f"{view.label} \u25cf"
 
-        return {label(view): view.id for view in self._views.values()}
+        return {title(view): view.id for view in self._views.values()}
 
     def _show_choices(self) -> None:
         if (shown := self._current_view()) is not None:
             shown.unread = False
-        labels = self._choice_labels()
+        titles = self._tab_titles()
+        w = self.w
         self._showing = True
         try:
-            self.w.ag_session.options = list(labels)
-            view = self._current_view()
-            if view is not None:
-                self.w.ag_session.value = next(
-                    label for label, session_id in labels.items() if session_id == view.id
-                )
+            if w.ag_tabs.to_list() != list(titles):  # each change builds the page again
+                w.ag_tabs.replace_all(list(titles))
+            self._tabbed = set(titles.values())
+            ids = list(titles.values())
+            if self._current in ids and w.ag_shown.value != ids.index(self._current):
+                w.ag_shown.value = ids.index(self._current)
         finally:
             self._showing = False
+        w.ag_none.value = not titles
 
     def _select(self, session_id: int | None) -> None:
         self._current = session_id
         self._show_choices()
         self._render()
 
-    def _picked(self, label: str | None) -> None:
-        labels = self._choice_labels()
-        if self._showing or label is None or label not in labels:
+    def _tab_picked(self, index: int) -> None:
+        ids = self._ids_in_tabs()
+        if self._showing or not 0 <= index < len(ids) or ids[index] == self._current:
             return
-        self._current = labels[label]
-        self._show_choices()
-        self._render()
+        self._select(ids[index])
+
+    def _ids_in_tabs(self) -> list[int]:
+        """By the number each title begins with: a title may change between a click and its event."""
+        return [int(number) for title in self.w.ag_tabs.to_list() if (number := title.partition(":")[0]).isdecimal()]
+
+    def _tabs_changed(self) -> None:
+        """A tab dragged takes its session along; one closed closes it, after a question when its agent works."""
+        if self._showing:
+            return
+        ids = self._ids_in_tabs()
+        closed = [self._views[each] for each in self._tabbed - set(ids) if each in self._views]
+        self._views = {each: self._views[each] for each in [*ids, *self._views] if each in self._views}
+        for view in closed:
+            if view.busy:
+                self._ask_close(view)
+            else:
+                self._close(view)
+        if closed or [*self._views] != ids:
+            self._show_choices()
+
+    def _ask_close(self, view: SessionView) -> None:
+        """Its tab comes back until the user says yes."""
+        self._confirm(f"{view.label} is still working. Stop it and close its tab?", "Close", lambda: view.id in self._views and self._close(view))
 
     def _render(self) -> None:
         w = self.w
@@ -1084,8 +1116,12 @@ class AgentsSide:
         self._ask_discard(wt.branch, discard)
 
     def _ask_discard(self, branch: str, discard: Callable[[], None]) -> None:
-        self._discarding = discard
-        self.w.ag_discard_text.value = f"Discard {branch}? The work in it is deleted."
+        self._confirm(f"Discard {branch}? The work in it is deleted.", "Discard", discard)
+
+    def _confirm(self, question: str, yes: str, act: Callable[[], object]) -> None:
+        self._discarding = act
+        self.w.ag_discard_text.value = question
+        self.w.ag_discard_yes.text = yes
         self.w.ag_discard_popup.open = True
 
     def _discard_confirmed(self) -> None:

@@ -3,6 +3,10 @@
 The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each session is a separate agent
 process.
 
+Each session has a tab. A tab whose agent asks you something says "● asks"; one with an answer you have not read
+has a dot. Drag a tab to put it elsewhere. Closing a tab closes its session, after a question when its agent is
+still working; a worktree it leaves stays in the list.
+
 Candide gives each session its own tools over MCP: build, test, finding and renaming names, the symbol
 graph, the debugger, diagrams, git, GitHub's issues and failed runs, what a data file or a PDF holds, what you are looking at in the window,
 and every other Candide command. A preamble tells the agent what they are for and when to use

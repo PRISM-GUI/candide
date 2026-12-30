@@ -73,9 +73,15 @@ def _fill_and_start(window, place):
     window.ag_start.value += 1
 
 
+def _shown_tab(window) -> str | None:
+    """The title of the shown session's tab."""
+    titles, index = window.ag_tabs.to_list(), window.ag_shown.value
+    return titles[index] if 0 <= index < len(titles) else None
+
+
 def _start(window, app):
     _on_logic_thread(window, app, lambda: _fill_and_start(window, "folder"))
-    app.wait_until(lambda: window.ag_session.value is not None, 10)
+    app.wait_until(lambda: _shown_tab(window) is not None, 10)
 
 
 def _send(window, app, text):
@@ -250,8 +256,8 @@ def test_a_session_opened_elsewhere_is_selected_on_its_first_event(window):
     with prism.headless(window, timeout=20) as app:
         session_id = window.core.agents.open("fake", "folder", False)
         window.core.agents.get(session_id).session.prompt("hello")
-        app.wait_until(lambda: window.ag_session.value is not None, 10)
-        assert window.ag_session.value.startswith(f"{session_id}:")
+        app.wait_until(lambda: _shown_tab(window) is not None, 10)
+        assert _shown_tab(window).startswith(f"{session_id}:")
 
 
 def test_the_saved_layout_has_version_7_and_the_agents_panel(window):
@@ -305,7 +311,50 @@ def test_close_forgets_the_session_even_when_its_end_event_arrives_after(window)
         _on_logic_thread(window, app, lambda: None)
         _on_logic_thread(window, app, lambda: None)
         assert window._agents._views == {}
-        assert list(window.ag_session.options) == []
+        assert window.ag_tabs.to_list() == []
+
+
+def _close_tab(window, app, session_id):
+    """Its tab's close button."""
+    _on_logic_thread(window, app, lambda: window.ag_tabs.erase(window._agents._ids_in_tabs().index(session_id)))
+
+
+def test_each_session_has_a_tab_and_closing_one_closes_its_session(window):
+    with prism.headless(window, timeout=30) as app:
+        first, second = _start_session(window, app), _start_session(window, app)
+        app.wait_until(lambda: window._agents._ids_in_tabs() == [first.id, second.id], 5)
+        assert _shown_tab(window).startswith(f"{second.id}:")
+        _on_logic_thread(window, app, lambda: setattr(window.ag_shown, "value", 0))
+        app.wait_until(lambda: window._agents._current == first.id, 5)
+        _close_tab(window, app, first.id)
+        app.wait_until(lambda: first.ended, 10)
+        app.wait_until(lambda: window._agents._ids_in_tabs() == [second.id] and window._agents._current == second.id, 5)
+        assert not second.ended
+
+
+def test_closing_the_tab_of_an_agent_that_works_asks_first(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app)
+        _send(window, app, "edit")  # it waits for an answer: its turn goes on
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        _close_tab(window, app, running.id)
+        app.wait_until(lambda: window.ag_discard_popup.open, 5)
+        assert "still working" in window.ag_discard_text.value and window.ag_discard_yes.text == "Close"
+        app.wait_until(lambda: window._agents._ids_in_tabs() == [running.id], 5)  # back until the user says yes
+        assert not running.ended
+        _click(window, app, window.ag_discard_yes)
+        app.wait_until(lambda: running.ended and window.ag_tabs.to_list() == [], 10)
+
+
+def test_a_tab_dragged_takes_its_session_along(window):
+    with prism.headless(window, timeout=30) as app:
+        first, second = _start_session(window, app), _start_session(window, app)
+        app.wait_until(lambda: window._agents._ids_in_tabs() == [first.id, second.id], 5)
+        _on_logic_thread(window, app, lambda: window.ag_tabs.move(1, 0))
+        app.wait_until(lambda: list(window._agents._views) == [second.id, first.id], 5)
+        _on_logic_thread(window, app, lambda: window._agents._event(first.id, TurnEnded("end_turn")))  # its title changes: the order stays
+        app.wait_until(lambda: window._agents._ids_in_tabs() == [second.id, first.id] and "\u25cf" in window.ag_tabs.to_list()[1], 5)
+        assert not first.ended and not second.ended
 
 
 def test_cancelling_a_turn_clears_the_permission_box(window):
@@ -423,16 +472,16 @@ def test_switching_sessions_keeps_a_pending_ask_and_marks_the_other_one(window):
         app.wait_until(lambda: window.ag_ask_has.value, 10)
         second = _start_session(window, app)
         assert not window.ag_ask_has.value
-        marked = [label for label in window.ag_session.options if label.startswith(f"{first.id}:")]
+        marked = [label for label in window.ag_tabs.to_list() if label.startswith(f"{first.id}:")]
         assert marked and marked[0].endswith(" \u25cf asks")
-        window.ag_session.value = marked[0]
+        window.ag_shown.value = window.ag_tabs.to_list().index(marked[0])
         app.wait_until(lambda: window.ag_ask_has.value, 10)
         assert window.ag_ask_text.value == "Edit a.txt"
         assert second.id != first.id
 
 
 def test_an_answer_not_read_has_a_dot_in_the_list_until_its_session_is_shown(window):
-    dotted = lambda: [label for label in window.ag_session.options if "\u25cf" in label]
+    dotted = lambda: [label for label in window.ag_tabs.to_list() if "\u25cf" in label]
     with prism.headless(window, timeout=30) as app:
         first, second = _start_session(window, app), _start_session(window, app)
         end = lambda session, reason: _on_logic_thread(window, app, lambda: window._agents._event(session.id, TurnEnded(reason)))
@@ -669,9 +718,9 @@ def test_a_new_session_starts_with_the_model_last_picked_but_not_its_mode(window
         app.wait_until(lambda: window.ag_usage.value == "Opus · High · Ask", 10)
         _choose_option(window, app, "mode", "Plan")
         app.wait_until(lambda: window.ag_usage.value == "Opus · High · Plan", 10)
-        first = window.ag_session.value
+        first = _shown_tab(window)
         _start(window, app)
-        app.wait_until(lambda: window.ag_session.value != first and window.ag_usage.value == "Opus · High · Ask", 10)
+        app.wait_until(lambda: _shown_tab(window) != first and window.ag_usage.value == "Opus · High · Ask", 10)
 
 
 def test_a_tick_shows_what_the_agent_has_not_what_was_clicked(window):
@@ -836,7 +885,7 @@ def test_a_worker_of_a_manager_shows_like_any_session(window):
     with prism.headless(window, timeout=30) as app:
         future = window._run_command("agents.start", task="say hello")
         app.wait_until(future.done, 20)
-        app.wait_until(lambda: "say hello" in (window.ag_session.value or ""), 10)
+        app.wait_until(lambda: "say hello" in (_shown_tab(window) or ""), 10)
         app.wait_until(lambda: "echo:" in window.ag_transcript.text and not window.ag_busy.value, 20)
         view = window._agents._current_view()
         assert view.branch == "agent/fake-1" and view.busy is False

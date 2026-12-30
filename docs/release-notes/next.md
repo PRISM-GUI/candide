@@ -2,6 +2,11 @@
 
 Not released yet.
 
+## In the Agents panel
+
+- **A tab per agent session**, instead of a list to open: the sessions side by side, a click away, with a dot on the one that asks or has
+  an answer you have not read. A tab is dragged elsewhere, and closed with its session. ([#3](https://github.com/PRISM-GUI/candide/issues/3))
+
 ## Bugs
 
 - **An agent that stops says why again.** In a fresh installation of 0.0.14, the window told "Agent exited (code 1)" and nothing of what the

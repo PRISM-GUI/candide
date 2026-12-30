@@ -691,7 +691,9 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         pv_body = prism.text_area("", rows=5, placeholder="What you think of it as a whole")
         pv_send_now = prism.button("Send")
         pv_send_cancel = prism.button("Cancel", primary=False)
-        ag_session = prism.choice([], placeholder="No session")
+        ag_tabs = prism.list_field([])  # a tab per session, its title from SessionView.label
+        ag_shown = prism.tabs()
+        ag_none = prism.field(True)  # no session to show
         ag_plus = prism.button("+", primary=False, tooltip="New agent session")
         ag_header = prism.label(NO_SESSION)
         ag_auto = prism.checkbox(False, "Auto-approve", tooltip="Say yes to everything this session asks")
