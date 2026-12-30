@@ -120,7 +120,10 @@ def test_an_agent_gets_a_prompt_unless_it_asks_something(scratch, tmp_path):
         (tmp_path / state / "claude").write_text(_AGENT % state)
     idle, asks = (herdr.start(["python3", str(tmp_path / state / "claude")]) for state in ("idle", "blocked"))
     shell = herdr.start([])
-    _until(lambda: {each.address: each.status for each in herdr.snapshot().terminals} == {idle: "idle", asks: "blocked", shell: ""})
+    known = herdr.known_agents()
+    # the status comes with the program's first output, what runs in front when Herdr next looks (later on a Mac)
+    _until(lambda: {each.address: (each.status, each.is_agent(known)) for each in herdr.snapshot().terminals}
+           == {idle: ("idle", True), asks: ("blocked", True), shell: ("", False)})
     herdr.prompt(idle, "repair it\nplease")
     _until(lambda: "got please" in herdr.call("terminal.read", terminal=idle)["text"])
     for address, why in ((asks, "waits for your answer"), (shell, "is not an agent")):
