@@ -2,6 +2,7 @@ import concurrent.futures
 import dataclasses
 import json
 import os
+import shutil
 import pathlib
 import re
 import subprocess
@@ -1760,7 +1761,15 @@ def _fake_install(monkeypatch, failure=None, gate=None):
         server.chmod(0o755)
 
     monkeypatch.setattr(tools, "install", install)
+    _without_on_path(monkeypatch, "ty")
     return calls
+
+
+def _without_on_path(monkeypatch, program):
+    """The folders of the PATH that have `program` are left out: one the user installed (~/.local/bin/ty) is not
+    this test's."""
+    kept = [folder for folder in os.environ.get("PATH", "").split(os.pathsep) if not shutil.which(program, path=folder)]
+    monkeypatch.setenv("PATH", os.pathsep.join(kept))
 
 
 def test_the_news_of_a_server_leaves_by_itself(tmp_path, monkeypatch):
