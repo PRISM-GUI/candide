@@ -34,6 +34,7 @@ class FirstSteps:
             lambda: vb.vstack(lambda: (
                 vb.widget(w.fs_title),
                 vb.form(lambda: (vb.form_row("Theme", w.fs_theme), vb.form_row("Keys of", w.fs_keymap))),
+                vb.widget(w.fs_later),
                 vb.widget(w.fs_agents),
             )),
         )

@@ -127,6 +127,21 @@ def test_the_start_page_opens_beside_the_files_and_its_lines_say_what_they_do(tm
         window.close()
 
 
+def test_a_project_nobody_opened_yet_names_the_files_to_begin_with(tmp_path, missing):
+    (tmp_path / "README.md").write_text("# Lift")
+    (tmp_path / "main.py").write_text("print()")
+    window = _open(tmp_path)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            files = window._start.files
+            assert (files.title.value, [line.text for line in files.lines]) == ("Files to begin with", ["README.md", "main.py"])
+            files._links[1].value += 1
+            app.wait_until(lambda: window.current_file.value == "main.py", 10)
+            app.wait_until(lambda: (files.title.value, [line.text for line in files.lines]) == ("Recent files", ["main.py"]), 10)
+    finally:
+        window.close()
+
+
 def test_the_lines_follow_what_there_is(tmp_path, missing):
     opened = []
     window = _open(tmp_path)

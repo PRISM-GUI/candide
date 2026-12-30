@@ -40,7 +40,6 @@ from candide.ui.meson_panel import Items, OptionsTable, Rows
 from candide.ui.meson_window import more_items
 from candide.ui.module_map_tab import VIEWS, MatrixRows
 from candide.ui.monitor_window import ProgramTable
-from candide.ui.new_project import OTHER_PLACEHOLDER, trust_question
 from candide.ui.outline_window import OutlineSource
 from candide.ui.packages_window import THE_PROJECT, PackageTable
 from candide.ui.problems import ProblemsTree
@@ -119,26 +118,6 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         current_file = prism.field("")
         start_title = prism.label(core.workspace.root.name, heading=True)
         start_button = prism.button(panel_icons.START, primary=False, tooltip="Start page: what the project has, what to do in it, the last files")
-        np_list_popup = prism.popup(modal=True, width=520)
-        np_list_title = prism.label("New Project", heading=True)
-        np_list = prism.list_field([])
-        np_source = prism.text_field("", placeholder=OTHER_PLACEHOLDER)
-        np_next = prism.button("Next")
-        np_form_popup = prism.popup(modal=True, width=560)
-        np_form_title = prism.label("", heading=True)
-        np_notice = prism.label("")
-        np_dest = prism.text_field("", placeholder="Destination folder")
-        np_message = prism.label("", wrap=True)
-        np_ok = prism.field(True)
-        np_idle = prism.field(True)
-        np_list_message = prism.label("", wrap=True)
-        np_list_has_message = prism.field(False)
-        np_create = prism.button("Create")
-        np_cancel = prism.button("Cancel", primary=False)
-        np_trust_popup = prism.popup(modal=True, width=480)
-        np_trust_text = prism.label(trust_question("this template"), wrap=True)
-        np_trust_yes = prism.button("Trust")
-        np_trust_no = prism.button("Cancel", primary=False)
         files = prism.tree_field(source)
         symbol_more_source = more_source
         symbol_more = prism.tree_field(more_source)

@@ -11,6 +11,7 @@ from candide.app import build_window
 from candide.core import copier_form
 from candide.core.copier_form import load_questions
 from candide.core.core import open_workspace
+from candide.core.recent import RecentFolders
 from candide.core.new_project import Generated, NeedsTrust, NewProjectError
 from candide.core.templates import Template, all_templates, own_templates, shipped_templates
 from candide.ui import new_project as module
@@ -116,6 +117,33 @@ def test_the_default_destination_is_the_last_parent_or_home_with_the_name(window
     window._new_project.store.set_last_parent(tmp_path)
     window._new_project.choose(_fake_template(tmp_path))
     assert window.np_dest.value == str(tmp_path / "demo")
+
+
+def test_the_folder_to_make_it_in_is_chosen_in_a_dialog_and_keeps_the_name(window, tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(window._new_project, "_choose_files", lambda done, **how: asked.append(done))
+    (tmp_path / "elsewhere").mkdir()
+    with prism.headless(window, timeout=10) as app:
+        fields = _open_python_form(app, window)
+        window.np_browse.value += 1
+        app.wait_until(lambda: asked, 5)
+        window._post(lambda: asked[0]([str(tmp_path / "elsewhere")], ""))
+        app.wait_until(lambda: pathlib.Path(window.np_dest.value).parent == tmp_path / "elsewhere", 5)
+        fields["project_name"].handle.value = "Lift Control"  # the folder still follows the name, there
+        app.wait_until(lambda: pathlib.Path(window.np_dest.value).name.lower().startswith("lift"), 5)
+        assert pathlib.Path(window.np_dest.value).parent == tmp_path / "elsewhere"
+        window.np_dest.value = str(tmp_path / "mine")
+        window._post(lambda: asked[0]([str(tmp_path / "elsewhere")], ""))
+        app.wait_until(lambda: window.np_dest.value == str(tmp_path / "elsewhere" / "mine"), 5)
+        window._post(lambda: asked[0]([], "no file dialogs here"))
+        app.wait_until(lambda: window.np_message.value == "no file dialogs here", 5)
+
+
+def test_without_a_last_parent_it_goes_beside_the_folder_opened_last(window, tmp_path):
+    (tmp_path / "code/tool").mkdir(parents=True)
+    RecentFolders().add(tmp_path / "code/tool")
+    window._new_project.choose(_fake_template(tmp_path))
+    assert window.np_dest.value == str(tmp_path / "code" / "demo")
 
 
 def test_a_last_parent_that_is_not_an_existing_folder_gives_home(window, tmp_path):

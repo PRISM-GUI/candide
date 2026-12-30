@@ -1,6 +1,5 @@
-"""File > New Project…: choose a template, answer its questions, generate on a worker, open the new
-folder in another Candide window. The window, `w`, owns the fixed widgets (np_*); the question
-fields are made here, per template, because their number and kinds depend on the template."""
+"""New Project, of a project's window and of the start window: choose a template, answer its questions, generate on a
+worker, open the new folder. The question fields are made per template, because their number and kinds depend on it."""
 
 from __future__ import annotations
 
@@ -9,6 +8,7 @@ import importlib.metadata
 import os
 import pathlib
 import subprocess
+from collections.abc import Callable
 
 import prism
 
@@ -34,6 +34,7 @@ from candide.core.new_project import (
     taken,
     user_name,
 )
+from candide.core.recent import RecentFolders
 from candide.core.templates import Template, TemplateStore, all_templates
 from candide.core.project_update import made_from, needs_trust
 from candide.core.trust import Trust
@@ -59,9 +60,9 @@ def _version() -> str | None:
         return None
 
 
-def _start_folder(store: TemplateStore) -> pathlib.Path:
+def _start_folder(store: TemplateStore, recent: RecentFolders) -> pathlib.Path:
     parent = store.last_parent()
-    return parent if parent is not None and parent.is_absolute() and parent.is_dir() else pathlib.Path.home()
+    return parent if parent is not None and parent.is_absolute() and parent.is_dir() else recent.usual_parent()
 
 
 def _truthy(value: object) -> bool:
@@ -126,11 +127,54 @@ class Field:
             self.handle.value = value
 
 
-class NewProjectSide:
-    """Held by the window, `w`: its np_* fields, the template store and a worker."""
+class NewProjectFields(prism.Model):
+    """Of a window that has New Project."""
 
-    def __init__(self, window, store: TemplateStore | None = None):
-        self.w = window
+    np_list_popup = prism.popup(modal=True, width=520)
+    np_list_title = prism.label("New Project", heading=True)
+    np_list = prism.list_field([])
+    np_source = prism.text_field("", placeholder=OTHER_PLACEHOLDER)
+    np_next = prism.button("Next")
+    np_form_popup = prism.popup(modal=True, width=560)
+    np_form_title = prism.label("", heading=True)
+    np_notice = prism.label("")
+    np_dest = prism.text_field("", placeholder="Destination folder")
+    np_browse = prism.button("Choose Folder…", primary=False)
+    np_message = prism.label("", wrap=True)
+    np_ok = prism.field(True)
+    np_idle = prism.field(True)
+    np_list_message = prism.label("", wrap=True)
+    np_list_has_message = prism.field(False)
+    np_create = prism.button("Create")
+    np_cancel = prism.button("Cancel", primary=False)
+    np_trust_popup = prism.popup(modal=True, width=480)
+    np_trust_text = prism.label(trust_question("this template"), wrap=True)
+    np_trust_yes = prism.button("Trust")
+    np_trust_no = prism.button("Cancel", primary=False)
+
+
+def _open_window(folder: pathlib.Path) -> None:
+    subprocess.Popen(candide_command(folder))
+
+
+class NewProjectSide:
+    """Held by the window, `w`, a NewProjectFields. `post` runs a call on its logic thread, `status` is the label that says how
+    it goes once the form is closed, `open_folder` shows the project made."""
+
+    def __init__(
+        self,
+        window,
+        post: Callable,
+        status,
+        store: TemplateStore | None = None,
+        open_folder: Callable[[pathlib.Path], None] = _open_window,
+        choose_files: Callable | None = None,
+        recent: RecentFolders | None = None,
+    ):
+        self.w, self._post, self._status, self._open_folder = window, post, status, open_folder
+        self._choose_files = choose_files or prism.choose_files
+        self._recent = recent or RecentFolders()
+        self._parent: pathlib.Path | None = None  # the folder picked to make it in
         self.store = store or TemplateStore()
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-new-project")
         self._templates: list[Template] = []
@@ -150,6 +194,7 @@ class NewProjectSide:
         window.np_next.observe(lambda _clicks: self._other())
         window.np_create.observe(lambda _clicks: self.create())
         window.np_source.on_submit(lambda _text: self._other())
+        window.np_browse.observe(lambda _clicks: self._ask_parent())
         window.np_dest.observe(lambda _text: self._look_at_destination())
         window.np_dest.on_submit(lambda _text: self.create())
         window.np_cancel.observe(lambda _clicks: setattr(window.np_form_popup, "open", False))
@@ -164,7 +209,7 @@ class NewProjectSide:
         files there that Candide runs once the folder is trusted; the new window asks instead."""
         if trust:
             Trust().trust(folder)
-        subprocess.Popen(candide_command(folder))
+        self._open_folder(folder)
 
     def command(self, template: str, destination: str, answers: dict | None = None) -> str:
         """Makes a project from a template (its title or source) in a folder, with these answers
@@ -188,6 +233,11 @@ class NewProjectSide:
     def _live(self) -> bool:
         return self._template is not None and self._trusts(self._template)
 
+    def build(self, vb) -> None:
+        vb.popup(self.w.np_list_popup, self.build_list)
+        vb.popup(self.w.np_form_popup, self.build_form)
+        vb.popup(self.w.np_trust_popup, self.build_trust)
+
     def build_list(self, vb) -> None:
         w = self.w
         vb.vstack(lambda: (
@@ -208,6 +258,7 @@ class NewProjectSide:
             )),
             vb.widget(w.np_message),
             vb.hstack(lambda: (
+                vb.enabled_if(w.np_idle, lambda: vb.widget(w.np_browse)),
                 vb.spacer(),
                 vb.enabled_if(w.np_idle, lambda: vb.widget(w.np_cancel)),
                 vb.enabled_if(w.np_ok, lambda: vb.widget(w.np_create)),
@@ -234,7 +285,7 @@ class NewProjectSide:
 
     def _read_author(self) -> None:
         self._worker.submit(user_name).add_done_callback(
-            lambda done: self.w._post(lambda: self._author_read(done.result())) if not done.cancelled() else None
+            lambda done: self._post(lambda: self._author_read(done.result())) if not done.cancelled() else None
         )
 
     def _author_read(self, name: str) -> None:
@@ -276,7 +327,7 @@ class NewProjectSide:
         token = self._token
         self._list_message("Reading the template…")
         future = self._worker.submit(fetch_questions, template.source, template.preset)
-        future.add_done_callback(lambda done: self.w._post(lambda: self._fetched(done, template, token)))
+        future.add_done_callback(lambda done: self._post(lambda: self._fetched(done, template, token)))
 
     def _made_from_a_release(self, template: Template, folder: pathlib.Path) -> bool:
         """Copier takes the newest release of a repository on this disk too, except of one not trusted: `generate`
@@ -325,17 +376,30 @@ class NewProjectSide:
             field.show(_initial(field.q, self._answers(), self._live(), self._author))
             self._seen[field.q.name] = field.value()
         self._refreshing = False
-        self.w.np_dest.value = self._defaultdestination_of()
+        self.w.np_dest.value = self._default_destination()
         self.refresh()
 
     def _answers(self) -> dict:
         shown = {field.q.name: field.value() for field in self._fields}
         return {**shown, **(self._template.preset if self._template else {})}
 
-    def _defaultdestination_of(self) -> str:
+    def _default_destination(self) -> str:
         answers = self._answers()
         name = next((str(answers[n]) for n in _NAME_QUESTIONS if answers.get(n)), "project")
-        return str(_start_folder(self.store) / folder_name(name))
+        return str((self._parent or _start_folder(self.store, self._recent)) / folder_name(name))
+
+    def _ask_parent(self) -> None:
+        self._choose_files(self._parent_picked, kind="folder", title="Make the project in")
+
+    def _parent_picked(self, paths: list[str], error: str) -> None:
+        if error:
+            self.w.np_message.value = error
+        elif paths:
+            self._parent = pathlib.Path(paths[0])
+            typed = self.w.np_dest.value
+            own = "" if typed == self._dest_seen else pathlib.Path(typed.strip()).name
+            self._dest_seen = self._default_destination()
+            self.w.np_dest.value = str(self._parent / own) if own else self._dest_seen
 
     def refresh(self) -> None:
         """After any answer changes: show or hide questions, move the defaults the user has not
@@ -345,7 +409,7 @@ class NewProjectSide:
         self._refreshing = True
         for field in self._fields:
             self._refresh_field(field)
-        self._followdestination_of()
+        self._follow_destination()
         self._refreshing = False
         self.w.np_ok.value = not self._busy and not any(f.error.value for f in self._fields if f.flag.value)
 
@@ -360,8 +424,8 @@ class NewProjectSide:
         field.error.value = error_of(q, self._answers(), live)
         field.has_error.value = bool(field.error.value)
 
-    def _followdestination_of(self) -> None:
-        fresh = self._defaultdestination_of()
+    def _follow_destination(self) -> None:
+        fresh = self._default_destination()
         if self.w.np_dest.value in ("", self._dest_seen):
             self.w.np_dest.value = fresh
         self._dest_seen = fresh
@@ -375,7 +439,7 @@ class NewProjectSide:
             self._destination_seen(text, "")
             return
         self._worker.submit(taken, dest).add_done_callback(
-            lambda done: self.w._post(lambda: self._destination_seen(text, done.result())) if not done.cancelled() else None
+            lambda done: self._post(lambda: self._destination_seen(text, done.result())) if not done.cancelled() else None
         )
 
     def _destination_seen(self, text: str, why: str) -> None:
@@ -406,11 +470,11 @@ class NewProjectSide:
         self.w.np_ok.value = False
         self.w.np_idle.value = False
         self.w.np_message.value = "Generating…"
-        self.w.status.value = "Generating…"
+        self._status.value = "Generating…"
         token = self._token
         future = self._worker.submit(generate, template, dest, answers, unsafe=unsafe, version=_version())
         future.add_done_callback(
-            lambda done: self.w._post(lambda: self._generated(done, template, dest, answers, token))
+            lambda done: self._post(lambda: self._generated(done, template, dest, answers, token))
         )
 
     def _generated(self, done, template: Template, dest: pathlib.Path, answers: dict, token: int) -> None:
@@ -428,12 +492,12 @@ class NewProjectSide:
                 template.source, trust_question(template.source),
                 lambda: self._generate(template, dest, answers, unsafe=True),
             )
-            w.status.value = ""
+            self._status.value = ""
         except Exception as error:
             w.np_message.value = str(error) if isinstance(error, NewProjectError) else f"Could not generate: {error}"
             self.refresh()
             w.np_form_popup.open = True  # closed by the trust question: the message lives in the form
-            w.status.value = ""
+            self._status.value = ""
         else:
             self._opened(template, made)
 
@@ -443,9 +507,9 @@ class NewProjectSide:
         try:
             made = done.result()
         except NeedsTrust:
-            self.w.status.value = f"{template.source} is not trusted: make a project from it in File > New Project… once"
+            self._status.value = f"{template.source} is not trusted: make a project from it in File > New Project… once"
         except Exception as error:
-            self.w.status.value = str(error) if isinstance(error, NewProjectError) else f"Could not generate: {error}"
+            self._status.value = str(error) if isinstance(error, NewProjectError) else f"Could not generate: {error}"
         else:
             self._launch(template, made)
 
@@ -460,9 +524,9 @@ class NewProjectSide:
         try:
             self.launch(made.folder, trust=self._trusts(template))
         except OSError as error:
-            self.w.status.value = f"Created {made.folder}, but could not open a window: {error}"
+            self._status.value = f"Created {made.folder}, but could not open a window: {error}"
             return
-        self.w.status.value = " ".join(
+        self._status.value = " ".join(
             part for part in (f"Opened {made.folder} in a new window", made.note) if part
         )
 

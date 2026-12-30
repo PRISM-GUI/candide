@@ -3,6 +3,7 @@ settings, next to the trusted folders."""
 
 from __future__ import annotations
 
+import os
 import pathlib
 
 from candide.core.files import read_json, write_json
@@ -21,6 +22,11 @@ class RecentFolders:
     def folders(self) -> list[pathlib.Path]:
         """The ones that still exist."""
         return [folder for folder in self._stored() if folder.is_dir()]
+
+    def usual_parent(self) -> pathlib.Path:
+        """Where another project would go: beside the one opened last, else in the home folder."""
+        parent = next((folder.parent for folder in self.folders()), None)
+        return parent if parent is not None and os.access(parent, os.W_OK) else pathlib.Path.home()
 
     def add(self, folder: pathlib.Path) -> None:
         opened = pathlib.Path(folder).resolve()

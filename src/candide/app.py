@@ -130,7 +130,7 @@ from candide.ui.names_offer import NamesOffer
 from candide.ui.names_offered import NamesOffered, opens_after
 from candide.ui.needed_imports import NeededImports
 from candide.ui.neovim_window import NeovimSide
-from candide.ui.new_project import NewProjectSide
+from candide.ui.new_project import NewProjectFields, NewProjectSide
 from candide.ui.news import NewsSide
 from candide.ui.notebook_tools import NotebookTools
 from candide.ui.notebook_window import NotebookSide
@@ -254,7 +254,7 @@ def status_line(path: str, saved: bool) -> str:
 _MOST_HEADERS = 8  # kept at the top of an editor: namespaces, a class, a function and its blocks
 
 
-class _Window(prism.Model):
+class _Window(NewProjectFields):
     def __init__(self, core: Core, tree_source: FileTree, initial=None):
         super().__init__()
         self._unsubscribers = []
@@ -418,7 +418,7 @@ class _Window(prism.Model):
         self._review = ReviewSide(self, lambda path: highlight_of(core, path))
         self._wraps = WrapsSide(self)
         self._neovim = NeovimSide(self)
-        self._new_project = NewProjectSide(self)
+        self._new_project = NewProjectSide(self, self._post, self.status)
         self._code_font = CodeFont()
         self._settings = SettingsSide(self)
         self._unsubscribers.append(core.settings.observe(self._settings_changed))
@@ -558,9 +558,7 @@ class _Window(prism.Model):
                 vb.popup(self.wraps_confirm, self._wraps.build_confirm),
                 vb.popup(self.ag_popup, self._agents.build_new),
                 vb.popup(self.ag_discard_popup, self._agents.build_discard),
-                vb.popup(self.np_list_popup, self._new_project.build_list),
-                vb.popup(self.np_form_popup, self._new_project.build_form),
-                vb.popup(self.np_trust_popup, self._new_project.build_trust),
+                self._new_project.build(vb),
                 vb.popup(self.st_popup, self._settings.build),
                 vb.popup(self.su_popup, self._setup.build),
                 self._python and vb.popup(self.py_popup, self._python.build),

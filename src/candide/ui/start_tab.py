@@ -1,4 +1,4 @@
-"""The Start page: what the project has, what to do first in it, with the keys, and the files opened last. It shows where no
+"""The Start page: what the project has, what to do first in it, with the keys, and the files opened last or to begin with. It shows where no
 file is open, and as a tab when it is asked for."""
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 import prism
 
+from candide.core.first_files import first_files
 from candide.ui import panel_icons
 from candide.ui.action_lines import Line, Section
 from candide.ui.file_icons import icon_for
@@ -62,7 +63,11 @@ class StartTab:
         there = [do for do in _DO if do.action != "view.agents" or "agents" in panels]
         self.do.show([Line(do.text, "", do.icon, functools.partial(do.run, self.w), prism.shortcut_text(keys.get(do.action, ""))) for do in there])
 
-    def show_files(self, paths: list[str]) -> None:
+    def show_files(self, opened: list[str]) -> None:
+        """Those opened last; in a project where none was yet, the ones to begin with."""
+        paths = opened or first_files(self.w.core.workspace.root)
+        self.files.title.value = "Recent files" if opened else "Files to begin with"
+
         def line(path: str) -> Line:
             folder, _, name = displayable(path).rpartition("/")
             return Line(name, folder, icon_for(name), lambda: self.w._see(path))

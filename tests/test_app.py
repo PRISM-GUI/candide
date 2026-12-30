@@ -1034,6 +1034,19 @@ def test_a_side_that_cannot_close_does_not_keep_the_core_open(tmp_path):
     assert closed == [True]
 
 
+def test_what_the_start_window_asked_the_first_time_is_not_asked_again_in_the_project(tmp_path, monkeypatch):
+    from candide import __main__
+    from candide.core.first_start import is_first
+
+    became = []
+    monkeypatch.setattr(__main__, "become", became.append)
+    monkeypatch.setattr(__main__.prism, "run", lambda start, **how: start.open(tmp_path))
+    monkeypatch.setattr(__main__.prism, "quit", lambda: None)
+    assert is_first()
+    __main__.main([])
+    assert became == [tmp_path] and not is_first()
+
+
 def test_a_close_error_does_not_hide_the_run_error(tmp_path, monkeypatch):
     from candide import __main__
 

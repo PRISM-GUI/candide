@@ -25,7 +25,7 @@ from candide.core.setup import complete_path
 from candide.manager.kept import claim_kept
 from candide.ui import window_place
 from candide.ui.manager_window import manager_window
-from candide.ui.start_window import start_window
+from candide.ui.start_window import folder_of, start_window
 
 _LOGGER = logging.getLogger(__name__)
 _TURN_SECONDS = 0.0005  # of a thread that computes, before another gets Python's lock. With Python's own 5 ms, a thread that reads files, or the window's,
@@ -145,13 +145,14 @@ def _start(said: str = "") -> None:
     start = start_window(RecentFolders(), first=is_first())
     if said:
         start.message.value = said
-    prism.on_file_drop(start.folder_dropped)
+    prism.on_file_drop(start.dropped)
     try:
         prism.run(start, title="Candide", **window_place.of_start())
     finally:
         prism.on_file_drop(None)
         start.close()
     if start.chosen is not None:
+        _remember(folder_of(start.chosen))  # what the first start asks was asked here: not again in the project
         become(start.chosen)
     elif start.wants_manager:
         become("--manager")

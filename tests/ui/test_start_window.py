@@ -13,6 +13,7 @@ from candide.core.first_start import is_first
 from candide.core.registry import Entry, the_folder
 from candide.core.settings import user_only
 from candide.core.setup import Check
+from candide.core.trust import Trust
 
 from candide.plugins.clone import CloneError
 from candide.plugins.github_model import RemoteRepository
@@ -45,9 +46,9 @@ class Fakes:
         self.quits += 1
 
 
-def _window(recent):
+def _window(recent, **how):
     fakes = Fakes()
-    return start_window(recent, choose_files=fakes.choose_files, quit=fakes.quit, entries=lambda: []), fakes
+    return start_window(recent, choose_files=fakes.choose_files, quit=fakes.quit, entries=lambda: [], **how), fakes
 
 
 def test_the_recent_folders_are_listed_newest_first(folders):
@@ -109,14 +110,26 @@ def test_open_folder_asks_for_a_folder_and_opens_the_one_picked(folders, tmp_pat
     assert fakes.quits == 1
 
 
-def test_a_dropped_folder_opens_and_a_file_does_not(folders, tmp_path):
+def test_a_dropped_folder_opens_and_a_file_too(folders, tmp_path):
     recent, (one, _two) = folders
     window, fakes = _window(recent)
-    (tmp_path / "file.txt").touch()
-    window.folder_dropped([str(tmp_path / "file.txt")], 0, 0)
-    assert window.chosen is None and "folder" in window.message.value
-    window.folder_dropped([str(one)], 0, 0)
+    window.dropped([str(tmp_path / "gone.txt")], 0, 0)
+    assert window.chosen is None and "gone.txt" in window.message.value
+    window.dropped([str(one)], 0, 0)
     assert window.chosen == one and fakes.quits == 1
+    file = tmp_path / "file.txt"
+    file.touch()
+    window.dropped([str(file)], 0, 0)
+    assert window.chosen == file and fakes.quits == 2
+
+
+def test_a_dropped_file_of_a_project_open_elsewhere_is_said(folders):
+    recent, (one, _two) = folders
+    window, fakes = _window(recent)
+    (one / "a.py").touch()
+    window.entries = lambda: [Entry(the_folder(one), 1)]
+    window.dropped([str(one / "a.py")], 0, 0)
+    assert "one is open in another Candide window" in window.message.value and not fakes.quits
 
 
 def test_a_cancelled_dialog_opens_nothing(folders):
@@ -137,10 +150,39 @@ def test_a_dialog_error_is_shown_and_opens_nothing(folders):
     assert fakes.quits == 0
 
 
-def test_with_no_recent_folder_it_says_so(tmp_path):
+def test_with_no_recent_folder_there_is_no_list(tmp_path):
     window, _ = _window(RecentFolders(tmp_path / "none.json"))
-    assert not window.has_recent.value
-    assert window.message.value == "No recent folders yet"
+    assert not window.has_recent.value and window.message.value == ""
+
+
+def test_a_project_made_here_opens_in_place_of_this_window(folders, tmp_path):
+    recent, (one, _two) = folders
+    window, fakes = _window(recent)
+    with prism.headless(window, timeout=30) as app:
+        window.new_button.value += 1
+        app.wait_until(lambda: window.np_list_popup.open, 5)
+        titles = window.np_list.to_list()
+        window.np_list.selected = titles.index("Python package")
+        app.wait_until(lambda: window.np_form_popup.open, 5)
+        assert pathlib.Path(window.np_dest.value).parent == one.parent  # where the last folder is
+        window.np_dest.value = str(tmp_path / "made")
+        window.np_create.value += 1
+        app.wait_until(lambda: fakes.quits == 1, 20)
+    assert window.chosen == tmp_path / "made" and (window.chosen / "pyproject.toml").exists()
+    assert Trust().trusts(window.chosen)  # its template is Candide's own
+    window.close()
+
+
+def test_a_template_that_cannot_be_read_says_so_here(folders, tmp_path):
+    window, fakes = _window(folders[0])
+    with prism.headless(window, timeout=30) as app:
+        window.new_button.value += 1
+        app.wait_until(lambda: window.np_list_popup.open, 5)
+        window.np_source.value = str(tmp_path / "nothing-here")
+        window.np_next.value += 1
+        app.wait_until(lambda: "Could not read" in window.np_list_message.value, 15)
+        assert not fakes.quits
+    window.close()
 
 
 class FakeGitHub:
