@@ -1,5 +1,8 @@
 """Programs watched for wrong uses of memory: what they are built and run with, then the real compilers, Meson, CMake and valgrind."""
 
+import functools
+import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -58,7 +61,25 @@ foreach(what good freed shifted race)
   add_test(NAME ${what} COMMAND prog ${what})
 endforeach()
 """
-FREED = ("src/list.cpp", 6 if sys.platform == "darwin" else 2, "memory used after it was freed (heap-use-after-free, read of 4 bytes)")
+
+
+def _compiler() -> list[str]:
+    """The C++ compiler Meson and CMake build with: the user's CXX (Homebrew's g++ on some Macs), else c++."""
+    return shlex.split(os.environ.get("CXX", "")) or ["c++"]
+
+
+@functools.cache
+def _is_apple_clang() -> bool:
+    if sys.platform != "darwin" or not shutil.which(_compiler()[0]):
+        return False
+    return "clang" in subprocess.run([*_compiler(), "--version"], capture_output=True, text=True).stdout
+
+
+def _freed(names_inlined: bool) -> tuple[str, int, str]:
+    """Where the freed memory is read: in first(), inlined into freed(), where the report names what is inlined."""
+    return ("src/list.cpp", 2 if names_inlined else 6, "memory used after it was freed (heap-use-after-free, read of 4 bytes)")
+
+
 SHIFTED = ("src/list.cpp", 8, "shift exponent 40 is too large for 32-bit type 'int'")
 
 
@@ -113,9 +134,9 @@ def opened(project):
 
 def _sanitizes(kind: str) -> bool:
     """A compiler may come without the libraries of its sanitizers."""
-    if sys.platform == "win32" or not shutil.which("c++"):
+    if sys.platform == "win32" or not shutil.which(_compiler()[0]):
         return False
-    made = subprocess.run(["c++", "-x", "c++", "-", f"-fsanitize={memory_checks.SANITIZERS[kind]}", "-o", "/dev/null"], input=b"int main() {}", capture_output=True)
+    made = subprocess.run([*_compiler(), "-x", "c++", "-", f"-fsanitize={memory_checks.SANITIZERS[kind]}", "-o", "/dev/null"], input=b"int main() {}", capture_output=True)
     return made.returncode == 0
 
 
@@ -138,9 +159,12 @@ def test_the_tests_run_watched_in_a_folder_of_their_own(opened, project, system,
     assert core.facts.query("select * from runs where source = 'meson.test'") == []  # its times are no news of the project
     given = {option.name: str(option.value) for option in run(f"{system}.model").options}
     assert given.get("cpp_std", "c++20") == "c++20" and given.get("FAST", "True") == "True" and "-DMINE=1" in given.get("CMAKE_CXX_FLAGS", "-DMINE=1")
-    assert _said(core, "build.failures") == [(path, line, f"{test}: {said}") for test, (path, line, said) in (("freed", FREED), ("shifted", SHIFTED))]
+    said = _said(core, "build.failures")
+    # an older Apple clang's report (atos) names no inlined function; a recent one's and GCC's do, also on a Mac
+    names_inlined = not _is_apple_clang() or said[0][1] == _freed(True)[1]
+    assert said == [(path, line, f"{test}: {told}") for test, (path, line, told) in (("freed", _freed(names_inlined)), ("shifted", SHIFTED))]
     freed = next(fact for fact in core.facts.all("diagnostic") if fact.message.startswith("freed"))
-    inlined = [] if sys.platform == "darwin" else ["src/list.cpp:6:1: called from here"]  # its reports do not name what is inlined
+    inlined = ["src/list.cpp:6:1: called from here"] if names_inlined else []
     assert freed.data["notes"][: len(inlined)] == inlined and freed.data["notes"][-3:] == [
         "src/main.cpp:8:1: called from here", "src/list.cpp:5:1: freed here, in freed()", "src/list.cpp:4:1: allocated here, in freed()",
     ]
