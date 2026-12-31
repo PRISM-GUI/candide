@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 
-from candide.agents.progress import minutes
+from candide.agents.progress import estimate, minutes, said_estimate
 from candide.agents.timeline import Branch, Commit, TimelineRow, timeline_rows
 
 TIMELINE_KEY = "timeline:"  # its tab among the files; no file in the workspace is named so
@@ -13,6 +13,18 @@ _COLUMNS = (("Step", 0.0), ("Began", 64.0), ("Took", 80.0))
 _LABEL_COLORS = {"now": 2, "stopped": 4, "running": 2, "failed": 4}  # of the theme's wire colours: they are not tones
 _TOOL = "⚙"
 _COMMITS_AGAIN = 5.0  # seconds: the commits are read again no sooner
+_LAST_RUNS = "select source, seconds from runs where seconds is not null and ok order by taken desc limit 50"
+
+
+def known_times(runs: list[dict]) -> dict[str, float]:
+    """How long the last test run and the last build took, of the runs the facts keep, the newest first."""
+    known: dict[str, float] = {}
+    for run in runs:
+        source = str(run["source"])
+        kind = "test" if "test" in source else "build" if "build" in source else ""
+        if kind:
+            known.setdefault(kind, float(run["seconds"]))
+    return known
 
 
 class TimelineTable:
@@ -80,12 +92,20 @@ class TimelineSide:
         self._opened: set[str] = set()
         self._shown: int | None = None
         self._commits: list[Commit] = []
+        self._known: dict[str, float] = {}  # how long the tests and the build last took
         self._reading, self._read_at = False, 0.0
         window.tl_rows.observe_selection(self._clicked)
 
     def show(self) -> None:
         self.w._open_tool_tab(TIMELINE_KEY)
         self.changed()
+        future = self.w._runner.submit(self.w.core.facts.query, _LAST_RUNS)
+        future.add_done_callback(lambda done: self.w._post(lambda: self._known_read(done)))
+
+    def _known_read(self, done) -> None:
+        if done.exception() is None:
+            self._known = known_times(done.result())
+            self._draw(self.w._agents.current_view())
 
     def changed(self) -> None:
         """The agent shown in the Agents panel, or what it or its sub-agents did."""
@@ -123,8 +143,10 @@ class TimelineSide:
             return ""
         if not view.progress.total:
             return "The agent keeps no plan yet: its steps show here once it does."
-        began = view.progress.began
-        return f"{view.progress.done} of {view.progress.total} steps done" + (f", in {minutes(time.time() - began)}" if began else "")
+        now, began = time.time(), view.progress.began
+        said = f"{view.progress.done} of {view.progress.total} steps done" + (f", in {minutes(now - began)}" if began else "")
+        left = estimate(view.progress, now, self._known)
+        return said + (f"; {said_estimate(left)}" if left is not None and left[1] > 0 else "")
 
     def _clicked(self, rows) -> None:
         table = self.w.tl_table.rows

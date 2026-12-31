@@ -90,3 +90,41 @@ def test_when_it_was_started_by_another_agent_and_when_its_last_turn_ended():
     assert (progress.led, progress.rested) == (50.0, 90.0)
     progress.apply(Prompted("more"), 100.0)
     assert progress.rested is None
+
+
+def _timed_plan(took, left):
+    """Steps done that took `took` seconds each, in turn, then one that runs from the last's end, then `left` to come."""
+    names = [f"step {at}" for at in range(len(took) + 1 + left)]
+    statuses = lambda done: tuple((name, "completed" if at < done else "in_progress" if at == done else "pending") for at, name in enumerate(names))
+    timed, now = [], 0.0
+    for done in range(len(took) + 1):
+        timed.append((Plan(statuses(done)), now))
+        now += took[done] if done < len(took) else 0
+    return _told(*timed), now
+
+
+def test_the_time_left_is_a_range_from_the_steps_done_and_none_with_too_few():
+    from candide.agents.progress import estimate
+
+    progress, now = _timed_plan([60.0, 120.0, 180.0, 240.0], left=2)
+    low, high = estimate(progress, now, {})
+    assert 3 * 60 <= low < high <= 3 * 240  # the one that runs and two to come
+    assert estimate(_timed_plan([60.0], left=3)[0], 60.0, {}) is None  # one step done tells too little
+    assert estimate(_timed_plan([60.0, 60.0], left=0)[0], 500.0, {}) == (0.0, 0.0)  # the last one, overdue
+
+
+def test_a_step_to_come_that_runs_the_tests_takes_at_least_as_long_as_they_did():
+    from candide.agents.progress import estimate
+
+    progress, now = _timed_plan([60.0, 60.0], left=0)
+    progress.steps.append(type(progress.steps[0])("Run the tests"))
+    low, _high = estimate(progress, now, {"test": 600.0})
+    assert low >= 600.0
+
+
+def test_the_estimate_is_said_in_minutes_as_one():
+    from candide.agents.progress import said_estimate
+
+    assert said_estimate((300.0, 900.0)) == "about 5–15 min left (an estimate)"
+    assert said_estimate((20.0, 50.0)) == "about a minute left (an estimate)"
+    assert said_estimate((290.0, 310.0)) == "about 5 min left (an estimate)"

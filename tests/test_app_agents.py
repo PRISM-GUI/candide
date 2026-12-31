@@ -473,6 +473,9 @@ def test_the_timeline_tab_shows_the_plan_of_the_agent_shown_and_a_step_clicked_i
         app.wait_until(lambda: texts()[2:] == ["    \u2699 Read a.txt"], 5)
         tell(Plan((("Read the code", "completed"), ("Fix", "in_progress"))))
         app.wait_until(lambda: window.tl_said.value.startswith("1 of 2"), 5)
+        assert "estimate" not in window.tl_said.value  # one step done tells too little
+        tell(Plan((("Read the code", "completed"), ("Fix", "completed"), ("Check", "in_progress"), ("Tell", "pending"))))
+        app.wait_until(lambda: window.tl_said.value.endswith("left (an estimate)"), 5)
 
 
 def test_the_timeline_has_a_branch_for_each_sub_agent_and_a_node_for_each_commit(window):

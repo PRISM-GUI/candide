@@ -130,3 +130,45 @@ def minutes(seconds: float) -> str:
 def _short(text: str) -> str:
     line = " ".join(text.split())
     return line if len(line) <= _MOST_SAID else line[: _MOST_SAID - 1] + "…"
+
+
+_FEWEST_DONE = 2  # timed steps done, for an estimate
+_KNOWN_WORDS = {"test": ("test",), "build": ("build", "compil")}  # in a step's words: it runs what Candide timed
+
+
+def estimate(progress: Progress, now: float, known: dict[str, float]) -> tuple[float, float] | None:
+    """Seconds left, (low, high), from how long the steps done took, the middle half of them; a step that runs the tests
+    or the build takes at least as long as they last did (`known`, by "test" and "build"). None when too few steps
+    were timed to tell."""
+    took = sorted(step.took for step in progress.steps if step.status == "completed" and step.took is not None)
+    if len(took) < _FEWEST_DONE:
+        return None
+    usual = (_quartile(took, 0.25), _quartile(took, 0.75))
+    left = [(step, 0.0) for step in progress.steps if step.status == "pending"]
+    if (step := progress.current) is not None:
+        left.append((step, now - step.began if step.began is not None else 0.0))
+    low = sum(max(0.0, max(usual[0], _at_least(step, known)) - spent) for step, spent in left)
+    high = sum(max(0.0, max(usual[1], _at_least(step, known)) - spent) for step, spent in left)
+    return low, high
+
+
+def _at_least(step: Step, known: dict[str, float]) -> float:
+    """What Candide timed of what the step's words say it runs."""
+    words = step.text.lower()
+    return max((known.get(kind, 0.0) for kind, stems in _KNOWN_WORDS.items() if any(stem in words for stem in stems)), default=0.0)
+
+
+def _quartile(values: list[float], share: float) -> float:
+    at = share * (len(values) - 1)
+    below = int(at)
+    above = min(below + 1, len(values) - 1)
+    return values[below] + (values[above] - values[below]) * (at - below)
+
+
+def said_estimate(seconds: tuple[float, float]) -> str:
+    low, high = (round(each / 60) for each in seconds)
+    if high <= 1:
+        return "about a minute left (an estimate)"
+    if low == high:
+        return f"about {high} min left (an estimate)"
+    return f"about {max(low, 1)}–{high} min left (an estimate)"

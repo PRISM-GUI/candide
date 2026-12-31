@@ -92,3 +92,11 @@ def test_a_sub_agent_still_at_work_has_no_return_and_the_commits_are_nodes_on_th
         ("Sub-agent 2 started", 1, ()),
         ("step 1", 0, ("now",)),
     ]
+
+
+def test_the_known_times_are_the_last_test_run_and_the_last_build():
+    from candide.ui.timeline_tab import known_times
+
+    runs = [{"source": "meson.test", "seconds": 40.0}, {"source": "meson.build", "seconds": 90.0}, {"source": "pytest", "seconds": 7.0},
+            {"source": "meson.test", "seconds": 300.0}]
+    assert known_times(runs) == {"test": 40.0, "build": 90.0}
