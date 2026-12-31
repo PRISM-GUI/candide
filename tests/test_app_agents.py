@@ -459,6 +459,8 @@ def test_a_tab_says_how_far_its_agent_is_in_its_plan_with_its_sub_agents(window)
 
 
 def test_the_timeline_tab_shows_the_plan_of_the_agent_shown_and_a_step_clicked_its_tool_calls(window):
+    from candide.ui.timeline_tab import FOLDING, PULSING, TONED
+
     with prism.headless(window, timeout=30) as app:
         running = _start_session(window, app)
         tell = lambda event: _on_logic_thread(window, app, lambda: window._agents._event(running.id, event))
@@ -467,12 +469,20 @@ def test_the_timeline_tab_shows_the_plan_of_the_agent_shown_and_a_step_clicked_i
         tell(ToolCall("t1", "Read a.txt", "read", "completed", (), ()))
         _on_logic_thread(window, app, lambda: window._agents._more_chosen("Timeline"))
         app.wait_until(lambda: window.current_file.value == "timeline:", 5)
-        texts = lambda: [window.tl_table.cell_text(row, 0) for row in range(window.tl_table.row_count())]
+        table = window.tl_table
+        texts = lambda: [table.cell_text(row, 0) for row in range(table.row_count()) if not table.row_depth(row) or table.row_open(row - 1)]
         app.wait_until(lambda: texts() == ["Fix", "Read the code  (1 tool call)"], 5)
         assert window.tl_said.value.startswith("0 of 2 steps done, in ")
-        assert window.tl_table.cell_graph(1, 0)["labels"] == [("now", 2)] and window.tl_table.cell_graph(0, 0)["hollow"]
-        _on_logic_thread(window, app, lambda: setattr(window.tl_rows, "selection", [1]))
-        app.wait_until(lambda: texts()[2:] == ["    \u2699 Read a.txt"], 5)
+        now = table.cell_graph(1, 0)
+        assert now["labels"] == ([("now", 1, "info")] if TONED else [("now", 2)]) and table.cell_graph(0, 0)["hollow"]
+        assert now.get("pulse", False) == PULSING and "pulse" not in table.cell_graph(0, 0)
+        if FOLDING:  # its arrow, or Right
+            _on_logic_thread(window, app, lambda: table.set_row_open(1, True))
+            app.wait_until(lambda: texts()[2:] == ["\u2699 Read a.txt"], 5)
+            assert table.row_depth(2) == 1
+        else:  # a click
+            _on_logic_thread(window, app, lambda: setattr(window.tl_rows, "selection", [1]))
+            app.wait_until(lambda: texts()[2:] == ["    \u2699 Read a.txt"], 5)
         tell(Plan((("Read the code", "completed"), ("Fix", "in_progress"))))
         app.wait_until(lambda: window.tl_said.value.startswith("1 of 2"), 5)
         assert "estimate" not in window.tl_said.value  # one step done tells too little

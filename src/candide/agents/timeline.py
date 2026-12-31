@@ -36,6 +36,8 @@ class TimelineRow:
     began: float | None = None
     took: float | None = None
     acts: int = 0  # the tool calls under a step, shown or not
+    depth: int = 0  # 1: a tool call under its step, which folds it
+    under: str = ""  # that step's key
     spans: tuple[str, ...] = ()  # of its lane across the row: "through", "above" or "below" its dot
     joins: tuple[tuple[int, int, str], ...] = ()  # the other lanes across it, then the bends of a branch: (from, to, span)
 
@@ -53,25 +55,27 @@ _STATES = {"waiting_user": "asks you", "waiting_agent": "waits for an agent", "b
 
 
 def timeline_rows(
-    progress: Progress, opened: set[str], branches: list[Branch] = (), commits: list[Commit] = ()
+    progress: Progress, opened: set[str], branches: list[Branch] = (), commits: list[Commit] = (), folding: bool = False
 ) -> list[TimelineRow]:
-    """`opened`: the keys of the steps whose tool calls show."""
-    groups = _steps(progress, 0, opened, to_come=True)
+    """`opened`: the keys of the steps whose tool calls show. `folding`: every step's tool calls are rows, under it, for
+    a table that folds them itself."""
+    groups = _steps(progress, 0, opened, to_come=True, folding=folding)
     groups += [_Group((_TIMED, each.time, 0), [_commit_row(each)]) for each in commits]
     for lane, branch in enumerate(branches, start=1):
-        groups += _branch(branch, lane, opened)
+        groups += _branch(branch, lane, opened, folding)
     groups.append(_Group((_LAST, 0, 0), [_act_row(act, 0) for act in reversed(progress.loose)]))
     ordered = [row for group in sorted(groups, key=lambda group: group.when, reverse=True) for row in group.rows]
-    return _drawn(ordered)
+    return _drawn(ordered, {at for at, row in enumerate(ordered) if row.under and row.under not in opened})
 
 
-def _steps(progress: Progress, lane: int, opened: set[str], to_come: bool) -> list[_Group]:
+def _steps(progress: Progress, lane: int, opened: set[str], to_come: bool, folding: bool = False) -> list[_Group]:
     groups = []
     for at, step in enumerate(progress.steps):
         if step.status == "pending" and not to_come:
             continue
         row = _step_row(at, step, lane)
-        rows = [row, *([_act_row(act, lane) for act in reversed(step.acts)] if row.key in opened else [])]
+        shown = folding or row.key in opened
+        rows = [row, *([_act_row(act, lane, under=row.key) for act in reversed(step.acts)] if shown else [])]
         groups.append(_Group(_when(step, at), rows))
     return groups
 
@@ -84,10 +88,10 @@ def _when(step: Step, at: int) -> tuple:
     return (_TIMED, step.began, at)
 
 
-def _branch(branch: Branch, lane: int, opened: set[str]) -> list[_Group]:
+def _branch(branch: Branch, lane: int, opened: set[str], folding: bool = False) -> list[_Group]:
     progress = branch.progress
     started = TimelineRow(f"started:{lane}", f"{branch.name} started", lane, began=progress.led)
-    groups = [_Group(_at(progress.led, -1), [started]), *_steps(progress, lane, opened, to_come=False)]
+    groups = [_Group(_at(progress.led, -1), [started]), *_steps(progress, lane, opened, to_come=False, folding=folding)]
     if progress.rested is not None:
         returned = TimelineRow(f"returned:{lane}", f"{branch.name} returned", lane, began=progress.rested)
         groups.append(_Group(_at(progress.rested, 1 << 20), [returned]))
@@ -105,22 +109,23 @@ def _step_row(at: int, step: Step, lane: int) -> TimelineRow:
     return TimelineRow(key, text, lane, hollow=step.status == "pending", labels=labels, began=step.began, took=step.took, acts=len(step.acts))
 
 
-def _act_row(act: Act, lane: int) -> TimelineRow:
+def _act_row(act: Act, lane: int, under: str = "") -> TimelineRow:
     labels = ("running",) if act.status in RUNNING else ("failed",) if act.status == "failed" else ()
     took = act.ended - act.began if act.began is not None and act.ended is not None else None
-    return TimelineRow(f"act:{act.id}", act.title, lane, dot=False, labels=labels, began=act.began, took=took)
+    return TimelineRow(f"act:{act.id}", act.title, lane, dot=False, labels=labels, began=act.began, took=took, depth=1 if under else 0, under=under)
 
 
 def _commit_row(commit: Commit) -> TimelineRow:
     return TimelineRow(f"commit:{commit.sha}", commit.subject, labels=(commit.sha[:7],), began=commit.time)
 
 
-def _drawn(rows: list[TimelineRow]) -> list[TimelineRow]:
+def _drawn(rows: list[TimelineRow], folded: set[int] = frozenset()) -> list[TimelineRow]:
     """Each lane's line from its top row to its bottom one; a branch bends off the agent's line where it started, and
-    back into it where it returned, when that line is there."""
+    back into it where it returned, when that line is there. `folded`: rows a table leaves out, which end no line."""
     lanes = sorted({row.lane for row in rows})
-    edges = {lane: _edges([at for at, row in enumerate(rows) if row.lane == lane]) for lane in lanes}  # edge e: rows e, e+1
-    mine = [at for at, row in enumerate(rows) if row.lane == 0]
+    shown = [at for at in range(len(rows)) if at not in folded]
+    edges = {lane: _edges([at for at in shown if rows[at].lane == lane]) for lane in lanes}  # edge e: rows e, e+1
+    mine = [at for at in shown if rows[at].lane == 0]
     bends: dict[int, tuple[int, int, str]] = {}
     for at, row in enumerate(rows):
         if row.key.startswith("started:") and (below := [each for each in mine if each > at]):

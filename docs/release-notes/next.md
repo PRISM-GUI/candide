@@ -20,7 +20,8 @@ Not released yet.
   its sub-agents; the manager's list says it of each project and worker. An agent without a plan says where it is with
   `agents.report_progress`.
 - **An agent's timeline**: ⋯ > Timeline shows its plan as a git log graph, with when each step began, how long it took,
-  and the tool calls under each; its sub-agents are branches, its commits nodes. Above it, Candide's estimate of the time
+  and the tool calls folded under each; the step going on pulses, a stopped or blocked one is on its tone. Its sub-agents
+  are branches, its commits nodes. Above it, Candide's estimate of the time
   left, as a range.
 
 ## With several projects

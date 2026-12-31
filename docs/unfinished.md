@@ -106,9 +106,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   attaches, and above the prompt they are names with a cross. The manager's window takes none.
 - An agent's chat, with PRISM 0.1.19 and before: drawn whole at each change, so while you select in it, it waits, and
   shows nothing new until the selection is gone. A later PRISM keeps the selection and the scroll across `set_text`.
-- The timeline: the manager's window has none yet. PRISM's graph cells take a wire colour, not a tone, so "now" and
-  "stopped" are words, not a pulsing or red dot (asked of PRISM); a step's tool calls open by a click, as rows below
-  it, not folded in place. It follows the agent shown in the Agents panel only. Only an agent in a worktree has its
+- The timeline: the manager's window has none yet. With PRISM 0.1.19, "now" and "stopped" are words on a wire colour,
+  not a pulsing or toned dot, and a step's tool calls open by a click, as rows put in below it. With a later PRISM,
+  a folded step at the bottom has its line drawn on to the table's end when there are sub-agents, and a tool call's
+  label is not indented with its text (both asked of PRISM). It follows the agent shown in the Agents panel only. Only an agent in a worktree has its
   commits shown; a commit's time is in whole seconds, so one made in the same second as a step may be drawn under it.
 - The chat's messages: a table in a bubble makes it as wide as the chat (PRISM). With PRISM 0.1.19, a tone is a box as
   wide as the chat, two in a row are one box, and the time is in italics.

@@ -1,16 +1,22 @@
 """An agent's timeline as a tab: its plan's steps on a line as `git log --graph` draws commits, the newest on top, and
-under a step clicked, the tool calls it made. It follows the agent shown in the Agents panel."""
+under a step opened, the tool calls it made. It follows the agent shown in the Agents panel."""
 
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 from candide.agents.progress import estimate, minutes, said_estimate
 from candide.agents.timeline import Branch, Commit, TimelineRow, timeline_rows
+from candide.ui.prism_features import prism_has
 
 TIMELINE_KEY = "timeline:"  # its tab among the files; no file in the workspace is named so
 _COLUMNS = (("Step", 0.0), ("Began", 64.0), ("Took", 80.0))
 _LABEL_COLORS = {"now": 2, "stopped": 4, "running": 2, "failed": 4, "blocked": 4, "asks you": 3, "waits for an agent": 3}  # of the theme's wire colours: they are not tones
+_LABEL_TONES = {"now": "info", "running": "info", "stopped": "warning", "failed": "error", "blocked": "error", "asks you": "warning", "waits for an agent": "info"}
+# simplify: with PRISM 0.1.19 and before, wire colours for the states, no pulse, and a step's tool calls are rows put
+# in and taken out at a click; drop it then.
+TONED, PULSING, FOLDING = prism_has("graph_tones"), prism_has("graph_pulse"), prism_has("folding_rows")
 _TOOL = "⚙"
 _COMMITS_AGAIN = 5.0  # seconds: the commits are read again no sooner
 _LAST_RUNS = "select source, seconds from runs where seconds is not null and ok order by taken desc limit 50"
@@ -32,6 +38,8 @@ class TimelineTable:
 
     def __init__(self) -> None:
         self.rows: list[TimelineRow] = []
+        self.opened: set[str] = set()  # the steps whose tool calls show
+        self.on_open: Callable[[], None] = lambda: None
 
     def column_count(self) -> int:
         return len(_COLUMNS)
@@ -58,11 +66,22 @@ class TimelineTable:
             return time.strftime("%H:%M", time.localtime(each.began)) if each.began is not None else ""
         return said_took(each.took) if each.took is not None else ""
 
+    def row_depth(self, row: int) -> int:
+        return self.rows[row].depth if row < len(self.rows) else 0
+
+    def row_open(self, row: int) -> bool:
+        return row < len(self.rows) and self.rows[row].key in self.opened
+
+    def set_row_open(self, row: int, open: bool) -> None:
+        if row < len(self.rows):
+            self.opened = (self.opened | {self.rows[row].key}) if open else (self.opened - {self.rows[row].key})
+            self.on_open()
+
     def cell_graph(self, row: int, col: int) -> dict | None:
         if col != 0 or row >= len(self.rows):
             return None
         each = self.rows[row]
-        return {
+        graph = {
             "dot": each.lane if each.dot else -1,
             "color": each.lane,
             "hollow": each.hollow,
@@ -70,13 +89,25 @@ class TimelineTable:
                 *((each.lane, each.lane, span, each.lane) for span in each.spans),
                 *((start, end, span, max(start, end)) for start, end, span in each.joins),
             ],
-            "labels": [(label, _LABEL_COLORS.get(label, 1)) for label in each.labels],  # else a commit's hash
+            "labels": [_label(label) for label in each.labels],
         }
+        if TONED and (tone := next((_LABEL_TONES[label] for label in each.labels if label in _LABEL_TONES), None)):
+            graph["tone"] = tone
+        if PULSING and "now" in each.labels:
+            graph["pulse"] = True
+        return graph
+
+
+def _label(label: str) -> tuple:
+    """A state on its tone, or with PRISM 0.1.19 a wire colour; a commit's hash on the second wire colour."""
+    if TONED and label in _LABEL_TONES:
+        return (label, 1, _LABEL_TONES[label])
+    return (label, _LABEL_COLORS.get(label, 1))
 
 
 def _step_text(row: TimelineRow) -> str:
     if not row.dot:
-        return f"    {_TOOL} {row.text}"
+        return f"{_TOOL} {row.text}" if FOLDING else f"    {_TOOL} {row.text}"  # a table that folds indents it
     return f"{row.text}  ({row.acts} tool call{'s' if row.acts > 1 else ''})" if row.acts else row.text
 
 
@@ -89,7 +120,7 @@ class TimelineSide:
 
     def __init__(self, window) -> None:
         self.w = window
-        self._opened: set[str] = set()
+        window.tl_table.on_open = lambda: self._draw(self.w._agents.current_view())
         self._shown: int | None = None
         self._commits: list[Commit] = []
         self._known: dict[str, float] = {}  # how long the tests and the build last took
@@ -113,7 +144,7 @@ class TimelineSide:
             return
         view = self.w._agents.current_view()
         if view is None or view.id != self._shown:
-            self._opened.clear()
+            self.w.tl_table.opened = set()
             self._commits, self._read_at = [], 0.0
             self._shown = view.id if view is not None else None
         self._draw(view)
@@ -134,7 +165,7 @@ class TimelineSide:
             w.tl_table.rows = []
         else:
             branches = [Branch(f"Sub-agent {each.id}", each.progress) for each in w._agents.sub_agents(view)]
-            w.tl_table.rows = timeline_rows(view.progress, self._opened, branches, self._commits)
+            w.tl_table.rows = timeline_rows(view.progress, w.tl_table.opened, branches, self._commits, folding=FOLDING)
         w.tl_said.value = self._said(view)
         w.tl_rows.refresh()
 
@@ -149,10 +180,11 @@ class TimelineSide:
         return said + (f"; {said_estimate(left)}" if left is not None and left[1] > 0 else "")
 
     def _clicked(self, rows) -> None:
+        """With PRISM 0.1.19: a click opens a step, or closes it. A table that folds has its arrow, and Left and Right."""
         table = self.w.tl_table.rows
-        if not rows or rows[0] >= len(table) or not table[rows[0]].acts:
+        if FOLDING or not rows or rows[0] >= len(table) or not table[rows[0]].acts:
             return
-        self._opened ^= {table[rows[0]].key}
+        self.w.tl_table.opened ^= {table[rows[0]].key}
         self.w.tl_rows.selection = []  # to be clicked again
         self._draw(self.w._agents.current_view())
 
