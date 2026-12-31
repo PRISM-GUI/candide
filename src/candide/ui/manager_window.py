@@ -218,8 +218,10 @@ class _Page:
 
 
 def _selecting(document) -> bool:
-    start, end = document.selection
-    return start != end
+    """Whether drawing waits: never with a PRISM whose set_text keeps the selection (observe_selection came with it).
+
+    simplify: the hold is for PRISM 0.1.19 and before; drop it with them."""
+    return not hasattr(document, "observe_selection") and document.selection[0] != document.selection[1]
 
 
 def _worker_how(view) -> str:
@@ -1009,7 +1011,7 @@ class ManagerWindow(prism.Model):
         text = self._text(key)
         if text == page.text:
             return
-        if page.text and _selecting(page.document):  # drawing replaces the whole text, which takes the selection away
+        if page.text and _selecting(page.document):  # with 0.1.19, drawing replaces the whole text and the selection
             self._hold(page)
             return
         if page.text and key not in self.layout.shown:

@@ -462,8 +462,8 @@ def test_what_the_agent_says_while_a_message_waits_comes_at_the_end_of_its_chat(
     assert not app.window.waiting_show.value
 
 
-def test_the_chat_waits_for_the_user_to_end_a_selection_before_it_shows_more(rig):
-    """Drawing the chat replaces its text, which would take the selection away."""
+def test_new_words_in_the_chat_keep_the_selection(rig):
+    """With a PRISM whose set_text replaces the whole text, drawing would take the selection away; a later one keeps it."""
     app = rig("prism")
     app.join("prism", Prompted("work long"), MessageChunk("first words"), how="working", busy=True)
     app.select(1)
@@ -472,6 +472,10 @@ def test_the_chat_waits_for_the_user_to_end_a_selection_before_it_shows_more(rig
     document.set_selections([((0, 0), (0, 3))])
     app.wait(lambda: document.selection[0] != document.selection[1])
     app.links["prism"].says(MessageChunk(" and newer words"))
+    if hasattr(document, "observe_selection"):
+        app.wait(lambda: _shown(app).rstrip().endswith("newer words"))
+        assert document.selections == [((0, 0), (0, 3))]
+        return
     assert "newer words" not in _shown(app)
     document.set_selections([((0, 0), (0, 0))])
     app.wait(lambda: _shown(app).rstrip().endswith("newer words"))

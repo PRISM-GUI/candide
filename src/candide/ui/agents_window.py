@@ -1218,8 +1218,8 @@ class AgentsSide:
         return active + [(pathlib.Path(path), "") for path in named if path not in shown]
 
     def _draw_chat(self, view: SessionView | None) -> None:
-        """The chat drawn again only when it changed, and not while the user selects in it: drawing replaces the
-        whole text, which takes the selection away. Held, it is drawn once the selection is gone."""
+        """The chat drawn again only when it changed. With PRISM 0.1.19, not while the user selects in it: drawing
+        replaces the whole text, which takes the selection away. Held, it is drawn once the selection is gone."""
         w = self.w
         shown = (view.id if view else None, view.transcript.markdown(chat_tones(w.core.settings.current)) if view else "")
         if shown == self._drawn:
@@ -1238,8 +1238,11 @@ class AgentsSide:
         self._draw_chat(self._current_view())
 
     def _selecting(self) -> bool:
-        start, end = self.w.ag_transcript.selection
-        return start != end
+        """Whether drawing waits: never with a PRISM whose set_text keeps the selection (observe_selection came with it).
+
+        simplify: the hold is for PRISM 0.1.19 and before; drop it with them."""
+        document = self.w.ag_transcript
+        return not hasattr(document, "observe_selection") and document.selection[0] != document.selection[1]
 
     def _active_file(self) -> list[tuple[pathlib.Path, str]]:
         w = self.w

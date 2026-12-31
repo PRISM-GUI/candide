@@ -106,10 +106,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   attaches, and above the prompt they are names with a cross. 24 chips show, wrapped onto lines that scroll past three,
   and the others are counted: PRISM's `each` places its parts one above another, even in a flow. The manager's window
   takes none.
-- An agent's chat is drawn whole at each change (PRISM's `set_text`): while you select in it, it waits, and shows nothing
-  new until the selection is gone; a chat followed at its end may also go back to its top when drawn while you read above
-  (not seen in a test). Asked of PRISM: adding at the end of a Markdown document, or keeping the selection and the
-  scroll across `set_text`.
+- An agent's chat, with PRISM 0.1.19 and before: drawn whole at each change, so while you select in it, it waits, and
+  shows nothing new until the selection is gone. A later PRISM keeps the selection and the scroll across `set_text`.
 - The timeline: the manager's window has none yet. PRISM's graph cells take a wire colour, not a tone, so "now" and
   "stopped" are words, not a pulsing or red dot (asked of PRISM); a step's tool calls open by a click, as rows below
   it, not folded in place. It follows the agent shown in the Agents panel only. Only an agent in a worktree has its

@@ -63,7 +63,8 @@ Not released yet.
   for as long as the turn lasted. It is now under the conversation, apart. A right-click on a project, **Show Its Chat
   Again**, draws its conversation anew from the start.
 - **A selection in an agent's chat stays while the agent writes.** The chat was drawn again for each of its words, which took
-  the selection away. It now waits until you click elsewhere, in the Agents panel and in `candide --manager`.
+  the selection away. New words now show while you select, in the Agents panel and in `candide --manager`; with PRISM
+  0.1.19, the chat waits until you click elsewhere.
 - **The worktrees left by agents that ended take one line** at the top of the Agents panel, with Merge, Discard and Review buttons,
   in place of a list that took close to half of the panel for one row and named each action twice.
 - **An agent that stops says why again.** In a fresh installation of 0.0.14, the window told "Agent exited (code 1)" and nothing of what the
