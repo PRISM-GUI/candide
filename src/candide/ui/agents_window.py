@@ -49,7 +49,7 @@ from candide.ui import panel_icons
 from candide.agents.progress import Progress, progress_line
 from candide.ui.agent_activity import Activity, status_line, tab_mark, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
-from candide.ui.agent_attachments import Attachments, images_of, paths_of
+from candide.ui.agent_attachments import Attachments, images_of, paths_of, place_chips
 from candide.ui.files import DraggedFiles
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, Transcript, approval_line, chat_tones
@@ -466,13 +466,7 @@ class AgentsSide:
         if not (chips := self._attachments.chips):
             vb.text_view(w.ag_attached, rows=1)
             return
-        vb.hstack(
-            lambda: (
-                *(vb.visible_if(show, lambda chip=chip: vb.widget(chip)) for chip, show in chips),
-                vb.widget(w.ag_chips_more),
-                vb.spacer(),
-            )
-        )
+        place_chips(vb, chips, w.ag_chips_more)
 
     def _place_prompt(self, vb) -> None:
         """A file dragged from the file tree onto it goes with the next message."""

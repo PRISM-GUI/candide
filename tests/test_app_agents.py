@@ -1074,6 +1074,11 @@ def test_a_prompt_of_several_lines_with_a_pasted_picture(window):
 def _take_out(window, app, index):
     """Its chip's x, or with a PRISM without chips, its cross."""
     attachments = window._agents._attachments
+    if attachments.chips and hasattr(attachments.chips[index][0], "close"):
+        closes = len(attachments.attached)
+        attachments.chips[index][0].close()
+        app.wait_until(lambda: len(attachments.attached) < closes, 5)
+        return
     take = (lambda: attachments._take_out(index)) if attachments.chips else (lambda: attachments._clicked(f"unattach:{index}"))
     _on_logic_thread(window, app, take)
 
@@ -1081,7 +1086,7 @@ def _take_out(window, app, index):
 def test_each_attachment_is_a_chip_a_picture_with_its_thumbnail(window, tmp_path):
     if not window._agents._attachments.chips:
         pytest.skip("a PRISM with chips")
-    names = [f"f{index}.txt" for index in range(7)]
+    names = [f"f{index}.txt" for index in range(9)]
     for name in names:
         (tmp_path / name).write_text("x\n")
     with prism.headless(window, timeout=30) as app:
@@ -1090,12 +1095,38 @@ def test_each_attachment_is_a_chip_a_picture_with_its_thumbnail(window, tmp_path
         _on_logic_thread(window, app, lambda: attachments.add_image("image/png", _PNG))
         _on_logic_thread(window, app, lambda: window._agents.attach([tmp_path / name for name in names]))
         chips = attachments.chips
-        assert [chip.text for chip, show in chips if show.value] == ["Picture 1", *names[:5]]
+        assert [chip.text for chip, show in chips if show.value] == ["Picture 1", *names]  # no "+N more" for a few
         assert chips[0][0].has_thumbnail and not chips[1][0].has_thumbnail
-        assert window.ag_chips_more.value == "+2 more"
+        assert window.ag_chips_more.value == ""
         _take_out(window, app, 0)
-        assert [chip.text for chip, show in chips if show.value] == names[:6] and not chips[0][0].has_thumbnail
-        assert window.ag_chips_more.value == "+1 more"
+        assert [chip.text for chip, show in chips if show.value] == names and not chips[0][0].has_thumbnail
+
+
+def test_many_attachments_wrap_onto_lines_that_scroll_past_three():
+    from candide.ui.agent_attachments import FLOW_HEIGHT, place_chips
+
+    if not hasattr(prism, "chip") or not hasattr(prism, "_rect"):
+        pytest.skip("a PRISM with chips, and the places of widgets")
+
+    class Prompt(prism.Model):
+        more = prism.label("")
+        below = prism.label("the prompt")
+
+        def __init__(self, count):
+            super().__init__()
+            self.chips = [(self.new_field(prism.chip(f"attachment_{at}.txt"), f"c{at}"), self.new_field(prism.field(at < count), f"s{at}")) for at in range(24)]
+
+        def view(self, vb):
+            place_chips(vb, self.chips, self.more)
+            vb.widget(self.below)
+
+    def below(count, width):
+        prompt = Prompt(count)
+        return prism._rect(prompt, prompt.below, width, 600)[1]
+
+    assert below(1, 600) == below(3, 2000)  # one line while they fit
+    assert below(3, 300) > below(3, 2000)  # onto new lines when they do not
+    assert below(24, 300) <= FLOW_HEIGHT + 20  # past three lines, they scroll
 
 
 def test_files_go_with_the_prompt_as_their_paths_and_pictures_as_pictures(window, tmp_path):

@@ -103,8 +103,9 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Attachments: files copied in a file manager and pasted, files dropped on the prompt or dragged from the file tree, and
   chips with thumbnails need a PRISM after 0.1.19 (`on_paste_files`, `on_files_dropped`, `chip`, a tree's `drag`); before,
   a pasted file is its path as text, only pictures dropped on the window go with the message, the file tree's menu
-  attaches, and above the prompt they are names with a cross. Six chips show, the others are counted: PRISM has no
-  list of chips that grows. The manager's window takes none.
+  attaches, and above the prompt they are names with a cross. 24 chips show, wrapped onto lines that scroll past three,
+  and the others are counted: PRISM's `each` places its parts one above another, even in a flow. The manager's window
+  takes none.
 - An agent's chat is drawn whole at each change (PRISM's `set_text`): while you select in it, it waits, and shows nothing
   new until the selection is gone; a chat followed at its end may also go back to its top when drawn while you read above
   (not seen in a test). Asked of PRISM: adding at the end of a Markdown document, or keeping the selection and the

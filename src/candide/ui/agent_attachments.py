@@ -19,8 +19,11 @@ PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".
 MOST_PICTURE_BYTES = 20_000_000
 _TAKE_OUT = "unattach:"
 _SAME_DROP_SECONDS = 2.0  # the prompt, then the window, hear of one drop at once
-CHIPS = 6  # shown one by one; past them, how many more
+# simplify: a pool of chips made at start, as PRISM's `each` places its parts one above another even in a flow; past
+# them, how many more. A flow of `each` (asked of PRISM) makes one chip an attachment, with no pool.
+CHIPS = 24
 CHIPPED = hasattr(prism, "chip")  # simplify: with PRISM 0.1.19 and before, a line of names and crosses; drop it then
+FLOW_HEIGHT = 100  # three lines of chips; past them, the flow scrolls
 
 
 def images_of(attached: list[Attached]) -> list[PromptImage]:
@@ -44,11 +47,25 @@ def chips_line(attached: list[Attached]) -> tuple[str, list[tuple]]:
     return text, spans
 
 
+def place_chips(vb, chips: list[tuple], more) -> None:
+    """Side by side, onto the next line when one does not fit, and scrolled past three lines."""
+    if not hasattr(vb, "flow"):
+        # simplify: a PRISM with chips but no flow puts them on one line, which a few fill.
+        vb.hstack(lambda: (*(vb.visible_if(show, lambda chip=chip: vb.widget(chip)) for chip, show in chips), vb.widget(more), vb.spacer()))
+        return
+    vb.flow(lambda: [*(vb.widget(chip, visible=show) for chip, show in chips), vb.widget(more)], max_height=FLOW_HEIGHT)
+
+
 def _size(path: pathlib.Path) -> int:
     try:
         return path.stat().st_size
     except OSError:
         return 0
+
+
+def _new_chip(window, index: int) -> tuple:
+    chip = window.new_field(prism.chip("", tooltip="Goes with your next message: its x takes it out"), f"ag_chip_{index}")
+    return chip, window.new_field(prism.field(False), f"ag_chip_show_{index}")
 
 
 class Attachments:
@@ -63,7 +80,7 @@ class Attachments:
         self._dropped: tuple[list[str], float] = ([], 0.0)  # on the prompt, and when
         window.ag_prompt.on_paste_image(self.add_image)
         window.ag_attached.set_link_click(self._clicked)
-        self._chips = [(getattr(window, f"ag_chip_{index}"), getattr(window, f"ag_chip_show_{index}")) for index in range(CHIPS)] if CHIPPED else []
+        self._chips = [_new_chip(window, index) for index in range(CHIPS)] if CHIPPED else []
         self._on_chips: list[Attached | None] = [None] * len(self._chips)  # what each shows, its thumbnail set
         for index, (chip, _show) in enumerate(self._chips):
             chip.on_close(lambda _closes, index=index: self._take_out(index))
