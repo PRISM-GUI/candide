@@ -4,6 +4,8 @@ Not released yet.
 
 ## Bugs
 
+- **The worktrees left by agents that ended take one line** at the top of the Agents panel, with Merge, Discard and Review buttons,
+  in place of a list that took close to half of the panel for one row and named each action twice.
 - **An agent that stops says why again.** In a fresh installation of 0.0.14, the window told "Agent exited (code 1)" and nothing of what the
   agent had said, that it is not logged in for example, or that it is not installed on the other machine.
 - **A project with a Makefile and a `justfile`** was taken for one of just in an installation of 0.0.14, so its programs and tests were not

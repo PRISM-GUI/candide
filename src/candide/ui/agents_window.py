@@ -88,8 +88,6 @@ _PLACE_NOTES = {
     THIS_FOLDER: "It changes the files you have here, beside what you do.",
     OWN_COPY: "It starts from your last commit, on a branch of its own. You look at its changes, then merge or discard them.",
 }
-_LEFTOVER_ACTIONS = ("merge", "discard", "review")
-_LEFTOVER_GLYPHS = ("M", "D", "R")
 _UNCOMMITTED = "uncommitted changes in:"  # Merge's refusal, worktree.merge
 _KEEP_ALL_HINT = "; commit them first, or use Keep all to bring the agent's changes in beside them"
 
@@ -304,6 +302,7 @@ class AgentsSide:
         self._show_running()
         self._fill_new_popup()
         self._wire()
+        self._wire_leftovers()
 
     def _show_running(self) -> None:
         """The sessions of the project, with all they said while another window was here, or none."""
@@ -384,7 +383,7 @@ class AgentsSide:
         w = self.w
         vb.vstack(
             lambda: (
-                vb.visible_if(w.ag_has_left, lambda: vb.tree(w.ag_left, detail=False)),
+                vb.visible_if(w.ag_has_left, lambda: self._build_leftovers(vb)),
                 vb.hstack(
                     lambda: (
                         vb.widget(w.ag_plus),
@@ -1160,24 +1159,46 @@ class AgentsSide:
             _LOGGER.exception("cannot list the leftover worktrees")
             return []
 
+    def _build_leftovers(self, vb) -> None:
+        """One line above the chat, as high as a button: a list there took the room of the chat."""
+        w = self.w
+        vb.hstack(
+            lambda: (
+                vb.widget(w.ag_left_text),
+                vb.visible_if(w.ag_left_many, lambda: vb.widget(w.ag_left_pick)),
+                vb.spacer(),
+                vb.widget(w.ag_left_merge),
+                vb.widget(w.ag_left_discard),
+                vb.widget(w.ag_left_review),
+            )
+        )
+
+    def _wire_leftovers(self) -> None:
+        w = self.w
+        w.ag_left_merge.observe(lambda _clicks: self._on_leftover(lambda wt: self._leftover(self.sessions.merge_leftover, wt)))
+        w.ag_left_discard.observe(lambda _clicks: self._on_leftover(self.ask_discard_leftover))
+        w.ag_left_review.observe(lambda _clicks: self._on_leftover(w._review.start))
+
     def _show_leftovers(self, worktrees: list) -> None:
         w = self.w
         self._leftovers = worktrees
         w.ag_has_left.value = bool(worktrees)
-        w.ag_left_source.show_rows([self._leftover_row(wt) for wt in worktrees])
-        w.ag_left.refresh()
+        w.ag_left_many.value = len(worktrees) > 1
+        branches = [wt.branch for wt in worktrees]
+        w.ag_left_pick.options = branches
+        if w.ag_left_pick.value not in branches:
+            w.ag_left_pick.value = branches[0] if branches else None
+        # The worktrees of agents that ended; the buttons' tooltips say what they do with them.
+        w.ag_left_text.value = f"Leftover: {branches[0]}" if len(worktrees) == 1 else f"Leftovers ({len(worktrees)})"
 
-    def _leftover_row(self, wt) -> tuple[str, list[tuple[str, Callable[[], None]]]]:
-        keys = " ".join(
-            f"[{glyph} {name}]"
-            for glyph, name in zip(_LEFTOVER_GLYPHS, _LEFTOVER_ACTIONS)
-        )
-        calls = [
-            lambda: self._leftover(self.sessions.merge_leftover, wt),
-            lambda: self.ask_discard_leftover(wt),
-            lambda: self.w._review.start(wt),
-        ]
-        return f"{wt.branch} (leftover worktree)   {keys}", list(zip(_LEFTOVER_GLYPHS, calls))
+    def leftover_shown(self):
+        """The leftover worktree the buttons act on: the only one, or the one chosen."""
+        chosen = self.w.ag_left_pick.value
+        return next((wt for wt in self._leftovers if wt.branch == chosen), None)
+
+    def _on_leftover(self, act: Callable) -> None:
+        if (wt := self.leftover_shown()) is not None:
+            act(wt)
 
     def _leftover(self, act, wt) -> None:
         def run():

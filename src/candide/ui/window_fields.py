@@ -107,7 +107,6 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
     problem_tree = ProblemsTree()
     hits_tree = HitsTree()
     review_files = ReviewFiles()
-    agent_leftovers = ActionRows()
     review_rows = ActionRows()
 
     keys_table = KeysTable()
@@ -698,9 +697,14 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Pull request…", "Continue", "Discard", "Stop", "Close"], tooltip="What to do with this agent")
         ag_transcript = prism.document("")
         ag_menu = prism.context_menu([])
-        ag_left_source = agent_leftovers
-        ag_left = prism.tree_field(agent_leftovers)
+        # The worktrees of sessions that ended: one line, whatever their number.
         ag_has_left = prism.field(False)
+        ag_left_text = prism.label("", tooltip="Worktrees of agent sessions that ended, with their changes")
+        ag_left_many = prism.field(False)
+        ag_left_pick = prism.choice([], tooltip="The leftover worktree the buttons act on")
+        ag_left_merge = prism.button("Merge", primary=False, tooltip="Merge its branch into yours")
+        ag_left_discard = prism.button("Discard", primary=False, tooltip="Delete the worktree and its branch")
+        ag_left_review = prism.button("Review", primary=False, tooltip="Review its changes, change by change")
         ag_busy = prism.field(False)
         ag_next = prism.label("")  # the message that goes when the turn ends
         ag_next_show = prism.field(False)
