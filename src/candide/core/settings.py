@@ -73,6 +73,9 @@ class Settings(pydantic.BaseModel):
     # One program uses that much of the machine's memory, or keeps a core busy that long (0: never told).
     memory_alert_percent: int = pydantic.Field(50, ge=1, le=100)
     cpu_alert_minutes: int = pydantic.Field(30, ge=0)
+    # Agents that agents start: at most that many at once, and that many levels below the agent the user started.
+    agents_at_once: int = pydantic.Field(4, ge=1, le=16)
+    agent_levels: int = pydantic.Field(2, ge=1, le=5)
     servers: dict[str, str] = {}  # a language's name -> its language server; without one, the first listed
     formatters: dict[str, str] = {}  # a language's name -> what formats it; without one, the first found
     suggestion_server: dict[str, str] = {}  # url, model, key_variable, certificate: see core/suggestions.py

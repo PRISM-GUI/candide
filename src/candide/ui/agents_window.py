@@ -1,4 +1,4 @@
-"""The window's Agents panel: a session picker, the shown session's header, its chat (tool lines included),
+"""The window's Agents panel: a tab per session, the shown session's header, its chat (tool lines included),
 the prompt, and the popup that starts a session. Events and approval questions arrive on agent
 threads and are posted to the logic thread, where the window's ag_* fields are set. Starting,
 stopping and merging run on the window's command worker."""
@@ -9,6 +9,7 @@ import concurrent.futures
 import functools
 import logging
 import pathlib
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -27,6 +28,7 @@ from candide.agents.events import (
     Command,
     Commands,
     Diff,
+    Led,
     Option,
     OptionsChanged,
     PermissionAsk,
@@ -44,6 +46,7 @@ from candide.core.herdr import Terminal
 from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
+from candide.ui.agent_activity import Activity, status_line, tab_mark, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_images import PastedImages
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
@@ -159,6 +162,8 @@ def header_text(view: SessionView | None) -> str:
         where += f" on {view.machine}"
     if view.project:
         where += f" of {view.project}"
+    if view.base:
+        where += f", {view.base}"
     count = len(view.changed)
     changes = f" · {count} file{'s' if count != 1 else ''} changed" if count else ""
     return f"{where}{changes}"
@@ -179,6 +184,12 @@ def waiting_text(waiting: Sequence[Waiting]) -> str:
     return f"Next: {waiting[0].text.partition(chr(10))[0]}{more}" if waiting else ""
 
 
+def lead_note(view: SessionView, leads: int) -> str:
+    """Whom a session answers to, and how many it leads: sub-agents started with agents.start."""
+    note = f" · for {view.leader}" if view.leader is not None else ""
+    return note + (f" · leads {leads} agent{'s' if leads > 1 else ''}" if leads else "")
+
+
 @dataclass
 class SessionView:
     id: int
@@ -196,9 +207,12 @@ class SessionView:
     commands: tuple[Command, ...] = ()
     usage: Usage | None = None
     unread: bool = False  # it ended a turn while another one was shown
+    activity: Activity = field(default_factory=Activity)
     doing: str = ""  # a worker's task, in a few words
     project: str = ""  # the name of the other project it works in; "" for this one
     machine: str = ""  # the other computer it works on
+    leader: int | None = None  # the session of the agent that started it
+    base: str = ""  # where its work began, when an agent started it: "from main"
 
     def __post_init__(self) -> None:
         if self.title:  # the chat names it above its words
@@ -210,7 +224,10 @@ class SessionView:
         return f"{self.id}: {self.title}{doing}"
 
     def apply(self, event: object) -> None:
-        if isinstance(event, OptionsChanged):
+        if isinstance(event, Led):
+            self.leader, self.base = event.by, event.base
+            self.transcript.add(event)
+        elif isinstance(event, OptionsChanged):
             self.options = event.options
         elif isinstance(event, Commands):
             self.commands = event.commands
@@ -221,6 +238,7 @@ class SessionView:
 
     def _chat(self, event: object) -> None:
         self.transcript.add(event)
+        self.activity.apply(event)
         if isinstance(event, Prompted):
             self.busy = True
         elif isinstance(event, ToolCall):
@@ -281,6 +299,10 @@ class AgentsSide:
         self._opening = 0  # sessions asked for that are not there yet
         self._sent_early = False  # Enter in the prompt before there was a session: it gets the text
         self._current: int | None = None
+        self._tabbed: set[int] = set()  # the sessions with a tab, as last shown
+        self._keyed = False  # the tabs' items are the sessions' ids, their titles apart (`_place_tabs`)
+        self._titled: dict[int, str] = {}  # each tab's title, as last shown
+        self._ticking: threading.Timer | None = None  # until the shown agent's time is said again
         self._showing = False
         self._ask = tuple(
             (getattr(window, f"ag_ask_{i}"), getattr(window, f"ag_ask_show_{i}"))
@@ -325,7 +347,9 @@ class AgentsSide:
 
     def _wire(self) -> None:
         w = self.w
-        w.ag_session.observe(self._picked)
+        w.ag_shown.observe(self._tab_picked)
+        for observe in (w.ag_tabs.observe_remove, w.ag_tabs.observe_insert, w.ag_tabs.observe_update):
+            observe(lambda *_told: self._tabs_changed())
         w.ag_auto.observe(self._auto_changed)
         w.ag_past.observe(self._past_chosen)
         w.ag_project.observe(self._project_chosen)
@@ -398,10 +422,13 @@ class AgentsSide:
                         vb.widget(w.ag_auto),
                     )
                 ),
-                vb.widget(w.ag_session),
-                vb.widget(w.ag_header),
-                vb.visible_if(w.rv_active, lambda: w._review.build_section(vb)),
-                vb.vstack(lambda: (vb.text_view(w.ag_transcript, follow_tail=True), vb.context_menu(w.ag_menu))),
+                vb.visible_if(w.ag_none, lambda: vb.widget(w.ag_header)),
+                # The chat is the tab's page: a page of its own would take half the panel, empty.
+                self._place_tabs(vb),
+                vb.visible_if(
+                    w.ag_activity_show,
+                    lambda: vb.vstack(lambda: (vb.visible_if(w.ag_busy, lambda: vb.widget(w.ag_working)), vb.widget(w.ag_activity))),
+                ),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
                 vb.visible_if(
                     w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
@@ -417,6 +444,25 @@ class AgentsSide:
                 vb.visible_if(w.ag_usage_show, lambda: vb.widget(w.ag_usage)),
             )
         )
+
+    def _place_tabs(self, vb) -> None:
+        """A tab per session, whose item is its id: its title changes and the chat's page stays, with its scroll and
+        selection."""
+        w = self.w
+        try:
+            vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page, title=self._title_of_item)
+            self._keyed = True
+        except TypeError:
+            # simplify: with a PRISM whose tabs take no title (0.1.19 and before), the items are the titles, and each
+            # change of one builds the page again; drop this once the least PRISM Candide takes has `title=`.
+            vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page)
+
+    def _build_page(self, vb, _item: str) -> None:
+        """The shown session's: the tabs have one page."""
+        w = self.w
+        vb.widget(w.ag_header)
+        vb.visible_if(w.rv_active, lambda: w._review.build_section(vb))
+        vb.vstack(lambda: (vb.text_view(w.ag_transcript, follow_tail=True), vb.context_menu(w.ag_menu)))
 
     def _build_options(self, vb) -> None:
         for menu, show in self._menus.values():
@@ -498,6 +544,8 @@ class AgentsSide:
         view.apply(event)
         if isinstance(event, Quota):
             self._quotas[view.title] = event
+        elif isinstance(event, Led):
+            self._put_under_leader(view)
         self._select_if_none(session_id)
         self._render_soon(session_id)
         return view
@@ -506,6 +554,7 @@ class AgentsSide:
         view = self._told(session_id, event)
         if view is None:
             return
+        view.activity.timed(event, time.monotonic())
         if isinstance(event, (TurnEnded, SessionEnded)):
             self.w._review.turn_ended(session_id)
             self._pictures.files_changed()
@@ -540,51 +589,133 @@ class AgentsSide:
             self._select(session_id)
 
     def _rendered_if_current(self, session_id: int) -> None:
+        self._show_choices()  # its tab says what it does
         if session_id == self._current:
             self._render()
-        else:
-            self._show_choices()
 
     def _current_view(self) -> SessionView | None:
         return self._views.get(self._current) if self._current is not None else None
 
-    def _choice_labels(self) -> dict[str, int]:
-        """The combo's entries; a session that is not shown gets a dot when it asks, or has an answer not read yet."""
+    def _put_under_leader(self, view: SessionView) -> None:
+        """Its tab after those of its leader and of the leader's other sub-agents; the user may move it then."""
+        ids = [each for each in self._views if each != view.id]
+        if view.leader not in ids:
+            return
+        at = ids.index(view.leader) + 1
+        while at < len(ids) and self._led_by(ids[at], view.leader):
+            at += 1
+        ids.insert(at, view.id)
+        self._views = {each: self._views[each] for each in ids + [view.id] if each in self._views}
+        self._show_choices()
 
-        def label(view: SessionView) -> str:
-            if view.id == self._current or not (view.pending or view.unread):
-                return view.label
-            return f"{view.label} \u25cf asks" if view.pending else f"{view.label} \u25cf"
+    def _led_by(self, id: int, leader: int | None) -> bool:
+        """Started by `leader`, or by one of its sub-agents."""
+        seen = set()
+        while (view := self._views.get(id)) is not None and view.leader is not None and id not in seen:
+            if view.leader == leader:
+                return True
+            seen.add(id)
+            id = view.leader
+        return False
 
-        return {label(view): view.id for view in self._views.values()}
+    def _tab_items(self) -> dict[str, int]:
+        """The tabs' items, in their order: the sessions' ids, or with a PRISM whose tabs take no title, their titles."""
+        return {(str(view.id) if self._keyed else self._title(view)): view.id for view in self._views.values()}
+
+    def _title(self, view: SessionView) -> str:
+        """With the agents it leads or answers to. What each session does is a dot before it (`_tab_tones`); with a
+        PRISM without, words after it."""
+        leads = sum(1 for each in self._views.values() if each.leader == view.id)
+        named = view.label + lead_note(view, leads)
+        if self._marked:
+            return named
+        # simplify: words in the title with a PRISM without tab marks (0.1.19 and before); drop them once the least
+        # PRISM Candide takes has `tabs.marks`.
+        return named + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
+
+    def _title_of_item(self, item: str) -> str:
+        view = self._views.get(int(item)) if item.isdecimal() else None
+        return self._title(view) if view is not None else item
+
+    def shown_titles(self) -> list[str]:
+        """The tabs' titles as the user reads them, in their order."""
+        return [self._title_of_item(item) if self._keyed else item for item in self.w.ag_tabs.to_list()]
+
+    def _tab_tones(self) -> dict[str, str]:
+        """By title, as marks are: working, asks, failed, ended, or an answer not read yet on a tab not shown."""
+        tones = {}
+        for view in self._views.values():
+            if tone := tab_tone(view.activity, bool(view.pending), view.unread and view.id != self._current):
+                tones[self._title(view)] = tone
+        return tones
+
+    def _retitle(self) -> None:
+        """A tab whose title changed shows it, its item and its page kept."""
+        tabs = self.w.ag_tabs
+        for index, item in enumerate(tabs.to_list()):
+            id = int(item)
+            if self._titled.get(id) != (title := self._title(self._views[id])):
+                self._titled[id] = title
+                tabs.set(index, item)
+
+    @property
+    def _marked(self) -> bool:
+        return hasattr(self.w.ag_shown, "marks")
 
     def _show_choices(self) -> None:
         if (shown := self._current_view()) is not None:
             shown.unread = False
-        labels = self._choice_labels()
+        titles = self._tab_items()
+        w = self.w
         self._showing = True
         try:
-            self.w.ag_session.options = list(labels)
-            view = self._current_view()
-            if view is not None:
-                self.w.ag_session.value = next(
-                    label for label, session_id in labels.items() if session_id == view.id
-                )
+            if w.ag_tabs.to_list() != list(titles):  # without `title=`, each change builds the page again
+                w.ag_tabs.replace_all(list(titles))
+            if self._keyed:
+                self._retitle()
+            if self._marked and w.ag_shown.marks != (tones := self._tab_tones()):
+                w.ag_shown.marks = tones
+            self._tabbed = set(titles.values())
+            ids = list(titles.values())
+            if self._current in ids and w.ag_shown.value != ids.index(self._current):
+                w.ag_shown.value = ids.index(self._current)
         finally:
             self._showing = False
+        w.ag_none.value = not titles
 
     def _select(self, session_id: int | None) -> None:
         self._current = session_id
         self._show_choices()
         self._render()
 
-    def _picked(self, label: str | None) -> None:
-        labels = self._choice_labels()
-        if self._showing or label is None or label not in labels:
+    def _tab_picked(self, index: int) -> None:
+        ids = self._ids_in_tabs()
+        if self._showing or not 0 <= index < len(ids) or ids[index] == self._current:
             return
-        self._current = labels[label]
-        self._show_choices()
-        self._render()
+        self._select(ids[index])
+
+    def _ids_in_tabs(self) -> list[int]:
+        """By the number each item is or begins with: a title may change between a click and its event."""
+        return [int(number) for title in self.w.ag_tabs.to_list() if (number := title.partition(":")[0]).isdecimal()]
+
+    def _tabs_changed(self) -> None:
+        """A tab dragged takes its session along; one closed closes it, after a question when its agent works."""
+        if self._showing:
+            return
+        ids = self._ids_in_tabs()
+        closed = [self._views[each] for each in self._tabbed - set(ids) if each in self._views]
+        self._views = {each: self._views[each] for each in [*ids, *self._views] if each in self._views}
+        for view in closed:
+            if view.busy:
+                self._ask_close(view)
+            else:
+                self._close(view)
+        if closed or [*self._views] != ids:
+            self._show_choices()
+
+    def _ask_close(self, view: SessionView) -> None:
+        """Its tab comes back until the user says yes."""
+        self._confirm(f"{view.label} is still working. Stop it and close its tab?", "Close", lambda: view.id in self._views and self._close(view))
 
     def _render(self) -> None:
         w = self.w
@@ -597,12 +728,26 @@ class AgentsSide:
         self._show_pending(view.pending[0] if view and view.pending else None)
         busy = view is not None and view.busy
         w.ag_busy.value = busy
+        self._show_activity(view)
         w.ag_next.value = waiting_text(self.sessions.waiting(view.id)) if view else ""
         w.ag_next_show.value = bool(w.ag_next.value)
         self._show_auto(view)
         self._show_options(view.options if view else ())
         w.ag_usage.value = self._status(view) if view else ""
         w.ag_usage_show.value = bool(w.ag_usage.value)
+
+    def _show_activity(self, view: SessionView | None) -> None:
+        w = self.w
+        w.ag_activity.value = status_line(view.activity, bool(view.pending), time.monotonic()) if view else ""
+        w.ag_activity_show.value = bool(w.ag_activity.value)
+        if view is not None and view.activity.began is not None and self._ticking is None:
+            self._ticking = threading.Timer(1.0, lambda: self.w._post(self._ticked))  # the seconds it works go on
+            self._ticking.daemon = True
+            self._ticking.start()
+
+    def _ticked(self) -> None:
+        self._ticking = None
+        self._show_activity(self._current_view())
 
     def set_light(self, light: bool) -> None:
         if self.sessions is not None:  # without agents, nothing is shown
@@ -1093,8 +1238,12 @@ class AgentsSide:
         self._ask_discard(wt.branch, discard)
 
     def _ask_discard(self, branch: str, discard: Callable[[], None]) -> None:
-        self._discarding = discard
-        self.w.ag_discard_text.value = f"Discard {branch}? The work in it is deleted."
+        self._confirm(f"Discard {branch}? The work in it is deleted.", "Discard", discard)
+
+    def _confirm(self, question: str, yes: str, act: Callable[[], object]) -> None:
+        self._discarding = act
+        self.w.ag_discard_text.value = question
+        self.w.ag_discard_yes.text = yes
         self.w.ag_discard_popup.open = True
 
     def _discard_confirmed(self) -> None:
@@ -1206,6 +1355,8 @@ class AgentsSide:
         if self.sessions is not None:
             self.sessions.disconnect()
             self._pictures.stop()
+        if self._ticking is not None:
+            self._ticking.cancel()
         self._opener.shutdown(wait=False, cancel_futures=True)
 
     def _submit(self, call, *args, then, failed=None, worker=None, **more) -> None:

@@ -1,18 +1,22 @@
 """The manager agent's tools, with real sessions of the fake agent."""
 
+import dataclasses
 import threading
 
 import pytest
 from agents.test_sessions import FAKE_SPEC, _git, _repo, wait_for
 
-from candide.agents.events import Prompted
+from candide.agents import review
+from candide.agents.events import Led, Prompted
 from candide.agents.sessions import Sessions
-from candide.agents.workers import MAX_WORKERS, Workers
+from candide.agents.workers import Workers
+from candide.core.commands import CALLER
 from candide.core.core import open_workspace
 from candide.core.recent import RecentFolders
 from candide.core.trust import Trust
 
 pytestmark = pytest.mark.timeout(60)
+OTHER_SPEC = dataclasses.replace(FAKE_SPEC, name="other", title="Other")
 
 
 class Team:
@@ -23,7 +27,7 @@ class Team:
         self.root, self.events, self.asked = root, [], []
         self.core = open_workspace(root)
         self.sessions = Sessions(
-            self.core, lambda id, event: self.events.append((id, event)), agents=[FAKE_SPEC]
+            self.core, lambda id, event: self.events.append((id, event)), agents=[FAKE_SPEC, OTHER_SPEC]
         )
         self.core.commands._commands = {
             name: command for name, command in self.core.commands._commands.items() if not name.startswith("agents.")
@@ -32,6 +36,21 @@ class Team:
 
     def run(self, name, **arguments):
         return self.core.commands.run(name, **arguments)
+
+    def run_as(self, session, name, core=None, **arguments):
+        """As the agent of that session asks it, through its tools."""
+        before = CALLER.set(session)
+        try:
+            return (core or self.core).commands.run(name, **arguments)
+        finally:
+            CALLER.reset(before)
+
+    def asks_always(self, session, **arguments):
+        before = CALLER.set(session)
+        try:
+            return next(info for info in self.core.commands.list() if info.name == "agents.start").insists(arguments)
+        finally:
+            CALLER.reset(before)
 
     def close(self):
         self.sessions.close()
@@ -58,7 +77,7 @@ def test_a_worker_gets_its_task_in_a_worktree_and_its_answer_is_read(team):
     assert (id, Prompted("say hello\nwith care")) in team.events  # the window shows it
     running = team.sessions.get(id)
     assert running.place == "worktree" and running.session.auto is False
-    assert not any(info.name.startswith("agents.") for info in running.core.commands.list())  # no workers of its own
+    assert any(info.name == "agents.start" for info in running.core.commands.list())  # for its sub-agents
 
     team.run("agents.send", id=id, text="again")
     team.run("agents.wait", ids=[id])
@@ -101,7 +120,7 @@ def test_only_workers_are_reached(team):
 
 
 def test_there_is_a_limit_and_a_stopped_worker_makes_room(team):
-    ids = [_id(team.run("agents.start", task=f"task {n}")) for n in range(MAX_WORKERS)]
+    ids = [_id(team.run("agents.start", task=f"task {n}")) for n in range(team.core.settings.current.agents_at_once)]
     with pytest.raises(RuntimeError, match="stop one"):
         team.run("agents.start", task="one more")
     assert "ended" in team.run("agents.stop", id=ids[0])
@@ -155,3 +174,153 @@ def test_a_message_to_a_worker_that_works_goes_after_its_turn(team):
     ask, allow = next(iter(session._pending_allow_once.items()))
     team.sessions.choose(id, ask, allow)
     wait_for(lambda: "and then this" in team.run("agents.read", id=id))
+
+
+def test_a_worker_starts_a_sub_agent_in_its_own_worktree(team):
+    worker = _id(team.run("agents.start", task="lead"))
+    team.run("agents.wait", ids=[worker])
+    sub = _id(team.run_as(worker, "agents.start", core=team.sessions.get(worker).core, task="help"))
+    assert team.sessions.get(sub).parent == worker
+    assert (sub, Led(worker, "Fake", "from main")) in team.events  # the windows show it under its leader, from where
+    assert team.run("agents.wait", ids=[sub]).endswith("finished its turn")
+    assert team.sessions.get(sub).worktree.path != team.sessions.get(worker).worktree.path
+    assert team.sessions.get(sub).root == team.sessions.get(worker).root  # the same project
+
+
+def test_sub_agents_go_as_deep_as_the_settings_allow(team):
+    worker = _id(team.run("agents.start", task="lead"))
+    sub = _id(team.run_as(worker, "agents.start", task="help"))
+    with pytest.raises(RuntimeError, match="2 levels deep"):
+        team.run_as(sub, "agents.start", task="help more")
+    team.core.settings.set("agent_levels", 3)
+    deeper = _id(team.run_as(sub, "agents.start", task="help more"))
+    assert team.sessions.get(deeper).parent == sub
+
+
+def test_the_number_at_once_is_a_setting(team):
+    team.core.settings.set("agents_at_once", 1)
+    worker = _id(team.run("agents.start", task="lead"))
+    with pytest.raises(RuntimeError, match="1 workers are running"):
+        team.run_as(worker, "agents.start", task="help")
+
+
+def test_stopping_an_agent_stops_its_sub_agents(team):
+    worker = _id(team.run("agents.start", task="lead"))
+    sub = _id(team.run_as(worker, "agents.start", task="help"))
+    team.core.settings.set("agent_levels", 3)
+    subsub = _id(team.run_as(sub, "agents.start", task="help more"))
+    other = _id(team.run("agents.start", task="alone"))
+    team.run("agents.stop", id=worker)
+    wait_for(lambda: team.sessions.get(sub).ended and team.sessions.get(subsub).ended)
+    assert team.sessions.get(sub).worktree.path.is_dir()  # its work stays for review
+    assert not team.sessions.get(other).ended
+
+
+def test_a_sub_agent_of_another_kind_is_asked_for_the_first_time(team):
+    worker = _id(team.run("agents.start", task="lead"))
+    assert not team.asks_always(worker, task="help")  # its own kind: as it allows itself
+    assert team.asks_always(worker, task="help", agent="other")
+    sub = _id(team.run_as(worker, "agents.start", task="help", agent="other"))  # the user allowed it
+    assert team.sessions.get(sub).spec.name == "other"
+    assert not team.asks_always(worker, task="help again", agent="other")
+    assert team.asks_always(sub, task="help", agent="fake")  # each agent asks for itself
+    assert not team.asks_always(None, task="help", agent="other")  # the user's own command
+
+
+def _head(where):
+    return _git(where, "rev-parse", "HEAD").stdout.strip()
+
+
+def _state(where):
+    """All that a start from it must leave as it is: files, index, branch, stashes."""
+    return (_git(where, "status", "--porcelain", "-uall").stdout, _git(where, "diff", "--cached").stdout, _head(where),
+            _git(where, "stash", "list").stdout, sorted(path.name for path in where.iterdir()))
+
+
+def _leader_with_work(team):
+    """A worker that committed b.txt, changed a.txt, made c.txt and removed d.txt without committing."""
+    worker = _id(team.run("agents.start", task="lead"))
+    team.run("agents.wait", ids=[worker])
+    where = team.sessions.get(worker).worktree.path
+    (where / "b.txt").write_text("committed\n")
+    (where / "d.txt").write_text("to go\n")
+    _git(where, "add", "-A")
+    _git(where, "commit", "-m", "the leader's commit")
+    (where / "a.txt").write_text("one\nTWO\n")
+    (where / "c.txt").write_text("new\n")
+    (where / "d.txt").unlink()
+    return worker, where
+
+
+def test_a_sub_agent_starts_from_the_project_by_default(team):
+    worker, _where = _leader_with_work(team)
+    line = team.run_as(worker, "agents.start", core=team.sessions.get(worker).core, task="help")
+    sub = _id(line)
+    assert line.endswith("It starts from main.")
+    assert _head(team.sessions.get(sub).worktree.path) == _head(team.root)
+    assert not (team.sessions.get(sub).worktree.path / "b.txt").exists()
+
+
+def test_a_sub_agent_goes_on_with_its_leaders_work_which_stays_as_it_was(team):
+    worker, where = _leader_with_work(team)
+    before = _state(where)
+    line = team.run_as(worker, "agents.start", core=team.sessions.get(worker).core, task="go on", base="leader")
+    sub = _id(line)
+    assert f"from the leader's work ({_head(where)[:7]}) and its uncommitted changes: a.txt, c.txt, d.txt." in line
+    assert _state(where) == before  # its files, index, branch and stashes
+    mine = team.sessions.get(sub).worktree.path
+    assert _head(mine) == _head(where)
+    assert (mine / "a.txt").read_text() == "one\nTWO\n" and (mine / "c.txt").read_text() == "new\n" and not (mine / "d.txt").exists()
+    assert _git(mine, "status", "--porcelain").stdout.split("\n")[:3] == ["M  a.txt", "A  c.txt", "D  d.txt"]  # given, staged
+    assert ("from the leader's work" in event.base for id, event in team.events if id == sub and isinstance(event, Led))
+    assert team.run("agents.changes", id=sub) == "it changed nothing"  # against where it began
+    (mine / "e.txt").write_text("its own\n")
+    (mine / "a.txt").write_text("one\nTWO\nthree\n")
+    assert team.run("agents.changes", id=sub).startswith("a.txt\ne.txt\n")
+    reviewed = {file.path: file for file in review.changes(team.root, team.sessions.get(sub).worktree)}
+    assert sorted(reviewed) == ["a.txt", "e.txt"]  # its own work, not the leader's it was given
+
+
+def test_a_sub_agent_of_a_leader_with_nothing_uncommitted_starts_at_its_commit(team):
+    worker = _id(team.run("agents.start", task="lead"))
+    team.run("agents.wait", ids=[worker])
+    where = team.sessions.get(worker).worktree.path
+    line = team.run_as(worker, "agents.start", core=team.sessions.get(worker).core, task="go on", base="leader")
+    assert line.endswith(f"It starts from the leader's work ({_head(where)[:7]}).")
+
+
+def test_a_worker_starts_from_a_branch_tag_or_commit_and_is_reviewed_against_it(team):
+    _git(team.root, "switch", "-c", "side")
+    (team.root / "s.txt").write_text("side\n")
+    _git(team.root, "add", "-A")
+    _git(team.root, "commit", "-m", "side")
+    side = _head(team.root)
+    _git(team.root, "switch", "main")
+    line = team.run("agents.start", task="on the side", base="side")
+    id = _id(line)
+    assert line.endswith(f"It starts from side ({side[:7]}).")
+    assert _head(team.sessions.get(id).worktree.path) == side
+    assert team.run("agents.changes", id=id) == "it changed nothing"  # not s.txt, which main lacks
+    _git(team.root, "tag", "v1", "HEAD")
+    assert _head(team.sessions.get(_id(team.run("agents.start", task="old", base="v1"))).worktree.path) == _head(team.root)
+
+
+def test_an_unknown_or_odd_base_is_refused_with_why(team):
+    with pytest.raises(ValueError, match="no branch, tag or commit 'nope'"):
+        team.run("agents.start", task="x", base="nope")
+    with pytest.raises(ValueError, match="is not a git ref"):
+        team.run("agents.start", task="x", base="--upload-pack=evil")
+    with pytest.raises(ValueError, match='base "leader" is for an agent'):
+        team.run("agents.start", task="x", base="leader")
+    assert team.sessions.running() == []
+
+
+def test_a_discarded_worktree_forgets_where_it_began(team):
+    from candide.agents import worktree
+
+    id = _id(team.run("agents.start", task="x", base="main"))
+    wt = team.sessions.get(id).worktree
+    assert _git(team.root, "show-ref", f"{worktree.BASES}{wt.name}").returncode == 0
+    team.run("agents.stop", id=id)
+    assert worktree.discard(team.root, wt)[0]
+    assert _git(team.root, "for-each-ref", worktree.BASES).stdout == ""

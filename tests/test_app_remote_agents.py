@@ -5,7 +5,7 @@ import os
 import prism
 import pytest
 from ssh_help import make_box
-from test_app_agents import _click, _echoed, _on_logic_thread, _send, window  # noqa: F401  (a fixture)
+from test_app_agents import _click, _echoed, _on_logic_thread, _send, _shown_tab, window  # noqa: F401  (a fixture)
 
 pytestmark = [
     pytest.mark.timeout(90),
@@ -29,7 +29,7 @@ def _start_there(window, app, place):  # noqa: F811
 
 def _started_there(window, app, box):  # noqa: F811
     _start_there(window, app, box.place)
-    app.wait_until(lambda: window.ag_session.value is not None, 20)
+    app.wait_until(lambda: _shown_tab(window) is not None, 20)
     [there] = box.worktrees()
     return there
 
@@ -83,4 +83,4 @@ def test_a_machine_that_refuses_says_why_in_the_form(window, box):  # noqa: F811
         _on_logic_thread(window, app, lambda: setattr(window.ag_elsewhere, "value", box.place))
         _click(window, app, window.ag_start)
         app.wait_until(lambda: "has to work without one" in window.ag_elsewhere_note.value, 15)
-        assert window.ag_popup.open and window.ag_elsewhere.value == box.place and window.ag_session.value is None
+        assert window.ag_popup.open and window.ag_elsewhere.value == box.place and _shown_tab(window) is None

@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from candide.agents.events import (
     Answered,
     ApprovalAsk,
+    Led,
     MessageChunk,
     Notice,
     PermissionAsk,
@@ -253,6 +254,9 @@ class Transcript:
         elif isinstance(event, TurnEnded):
             if event.stop_reason in ("error", "cancelled"):
                 self._entries.append(f"*Turn ended: {event.stop_reason}*")
+        elif isinstance(event, Led):
+            base = f", {event.base}" if event.base else ""
+            self._put(Card("led", f"Started by agent {event.by} ({event.title}){base}", ()))
         elif isinstance(event, Notice):
             self._put(Card(self._notice_key(event), event.text, ()))
         elif isinstance(event, SessionEnded):

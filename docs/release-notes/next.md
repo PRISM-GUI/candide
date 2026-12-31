@@ -15,6 +15,26 @@ Not released yet.
   Settings. ([#5](https://github.com/PRISM-GUI/candide/issues/5))
 - **An agent's shell commands stand out**: each is a coloured block under what it is for, and what it printed is below it on grey, folded
   under "▸ Output" when it is long.
+## With several projects
+
+- **Each chat in a tab of its own**, in `candide --manager`: the manager's, each project's, each of their workers', side by
+  side when dragged so. A click on the list opens a chat, or shows the one open; what you write goes to the agent of the
+  chat shown.
+- **The list is a tree**: the manager, marked ◆, with its projects under it, and their workers under them. Each row and
+  each tab says how its agent is.
+
+## In the Agents panel
+
+- **A tab per agent session**, instead of a list to open: the sessions side by side, a click away, with a dot on the one that asks or has
+  an answer you have not read. A tab is dragged elsewhere, and closed with its session. ([#3](https://github.com/PRISM-GUI/candide/issues/3))
+- **What an agent does is in sight**: its tab says whether it works, asks, failed or ended, and the line under the chat what it runs
+  and since when, then how long its turn took. ([#4](https://github.com/PRISM-GUI/candide/issues/4))
+
+- **A worker starts its own sub-agents**, of its kind or of another one: Claude can hand a part to Vibe or opencode. A sub-agent's tab
+  comes after its leader's and says whom it answers to, the leader's how many it leads; in `candide --manager` it is under its leader.
+  Stopping an agent stops its sub-agents. Another kind asks you the first time. File > Settings… says how many run and how deep they go.
+  The leader chooses where a sub-agent begins: the project's branch, its own unfinished work (its uncommitted changes copied, its own
+  files left alone), or a branch, tag or commit; the sub-agent's changes are reviewed against that.
 
 ## Bugs
 

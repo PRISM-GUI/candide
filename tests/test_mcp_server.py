@@ -373,3 +373,24 @@ def test_a_picture_reaches_the_agent_as_an_image(server):
         assert "image/png" in image.model_dump(by_alias=True).values()
     finally:
         stop_mcp(url)
+
+
+def test_what_a_command_says_of_an_argument_is_in_the_tools_schema():
+    from typing import Annotated
+
+    import pydantic
+    from mcp.server.mcpserver import MCPServer
+
+    from candide.mcp_server import _tool
+
+    commands = Commands()
+
+    @commands.command("agents.go")
+    def go(where: Annotated[str, pydantic.Field(description="project, leader or a ref")] = "project") -> str:
+        return where
+
+    (info,) = commands.list()
+    server = MCPServer("test")
+    server.add_tool(_tool(None, info, None, None), name=info.name, description=info.doc, structured_output=False)
+    (tool,) = asyncio.run(server.list_tools())
+    assert tool.input_schema["properties"]["where"] == {"default": "project", "description": "project, leader or a ref", "type": "string"}

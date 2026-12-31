@@ -15,6 +15,13 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - A C++ function made by a compiler for Visual C++ keeps the name it has in the program (`?half@@YAMM@Z`) in the assembly: `c++filt` does not know
   these names, LLVM's `llvm-undname` does.
 
+## Sub-agents
+
+- Tried with the fake agent only: Claude starting Vibe or opencode, each signed in with the user's own account, was never run.
+- A worker on another machine starts from the project's branch only; a leader on another machine cannot give its work to a sub-agent.
+- A sub-agent started from its leader's work and merged brings the leader's commits and changes it was given along with its own.
+- Another kind is asked for once per leader and per kind while Candide runs; a restarted Candide asks again.
+
 ## Reviewing a change with an agent
 
 - Never run with a real agent.
@@ -82,9 +89,17 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Manager window
 
 - Never run with a real manager agent, on macOS or on Windows.
+- The open chats and their places are not kept: opened again, the window shows *All projects* alone. The manager's own
+  workers, if it had any, are not in the list; a worker is not written to, its project's agent is.
+- A tab's title is words only: its state is a mark after the name (⋯, ● asks), and the manager's ◆, as PRISM gives a dock
+  document no icon nor colour of its own. A tree row has no colour but its icon's, and no bold: the manager is told by
+  its icon, its ◆ and its place.
+- The tree's source has no `parent()`: PRISM 0.1.18, the one on PyPI, fails (std::bad_cast) on the None of a root; 0.1.19 does not.
 
 ## Agent sessions
 
+- A chat's tab: when another tab opens or closes, or its title changes, the chat is built again, losing its scroll and
+  selection. Candide keys the tabs by session for PRISM's `document_tabs(title=)`, but PRISM still builds the pages again (asked of PRISM).
 - An agent on another machine (ssh): never run with a real machine nor a real agent, only with a fake `ssh`. The other machine needs `sh` (no Windows).
   Git's filters, hooks and merge drivers do not run for its files, there or here, since the files of the other machine could name what runs. So
   Git LFS does not work for them: the agent and the review see pointers, Keep and Merge write pointers into the user's folder (`git lfs pull`

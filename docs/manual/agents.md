@@ -10,6 +10,12 @@ it changed. A shell command is a block of its own, coloured, under what the agen
 below it, apart, on grey, and "▸ Output" opens it when it is longer than six lines. "▸ Thinking" opens what it thought, in italics on grey, and closes it again. Settings > "Your messages
 to agents" and the two choices under it set each tone, or none: a message without one is set apart by the bar of a quote. With PRISM 0.1.19 and before there is
 no background, and your messages are only on the right.
+Each session has a tab, whose dot says what its agent does: blue while it works, orange when it waits for your answer,
+red when its turn failed, grey once it ended, green on another tab for an answer you have not read. (With PRISM
+0.1.19 or older, words after the title say it: "⋯", "● asks", "· failed", "· ended", "●".) The line under the chat says what
+the shown agent does and since when ("Running meson compile… (32 s)", "Thinking…"), then how its turn ended ("Done in
+1 min 4 s"). When you are in another program, the desktop tells you that an agent asks or is done. Drag a tab to put it elsewhere. Closing a tab closes its session, after a question when its agent is
+still working; a worktree it leaves stays in the list.
 
 Candide gives each session its own tools over MCP: build, test, finding and renaming names, the symbol
 graph, the debugger, diagrams, git, GitHub's issues and failed runs, what a data file or a PDF holds, what you are looking at in the window,
@@ -104,7 +110,20 @@ prompt changes that.
 Ask an agent to split a job: it can
 start other agents (`agents.start`), each in a worktree of its own, wait for them and read what they changed.
 Starting one asks you first, and one on another machine always does, even with auto mode on. Each worker shows in the panel like any session, asks you its questions, and
-its branch is yours to review and merge; at most four run at once. The "+" popup also starts a
+its branch is yours to review and merge; at most four run at once ("Agents started by agents" in File > Settings…).
+
+A worker can split its part again: the agents it starts are its sub-agents. Each works in a worktree of its own, and is reviewed
+and merged as any worker. The agent that starts one chooses where its worktree begins (`base` of `agents.start`): the project's
+branch, for a task of its own, which is the default; its own work as it is, commits and changes not committed yet, to go on with it or
+split it; or a branch, tag or commit of the project. The leader's uncommitted changes are copied, staged, into the new worktree, and
+the leader's own files, index and branch stay as they were. A sub-agent's changes are reviewed against where it began, not against
+the project's branch. Its tab comes after its leader's and says "for 3"; the leader's says how many it leads. The line under its
+chat and its row in the manager's list say where it began: "from main", "from the leader's work (1a2b3c4)". In the manager's list, a
+sub-agent is under its leader. Stopping or closing an
+agent stops its sub-agents; their work stays for you. They go two levels below the agent you started ("Sub-agents go down" in
+File > Settings…). An agent may start one of another kind, Vibe under Claude for example: the first time it does, you are asked, even
+with auto mode on, since it may use another of your accounts. Each kind signs in as it does in a terminal, with what is in your
+configuration or environment: Candide keeps no key. The "+" popup also starts a
 session of yours in another project you opened lately and trust. For work in several projects, see
 [Several projects at once](#several-projects-at-once).
 
@@ -142,8 +161,16 @@ A folder is open in one Candide at a time: a second one says so.
 - Its model and its effort are chosen under the prompt, before its first message too once that agent has run in any window of Candide. A right click on it, **Its agent, its conversation…**, takes another
   agent, or goes on with one of its past conversations.
 - Write `@project` first to speak to that project's agent yourself. It starts in the background with its first message.
-- *All projects* shows what you said and what each agent answered in the end. A click on a project shows its whole
-  conversation, and what you write then goes to it without the `@`.
+- The list is a tree: *All projects*, then the **Manager**, in bold and in the accent colour (with PRISM 0.1.19 or
+  older, its tab has ◆ before its name), and its projects under it. Under a
+  project are its other agents, its workers, with what each was given to do. Each row says how its agent is: working,
+  asks you, idle, not answering.
+- Each chat has a tab of its own. *All projects* shows what you said and what each agent answered in the end. A click on
+  a row opens its whole conversation in a new tab, or shows the tab it has. Drag a tab beside another to see both; a
+  tab's icon and colour say how its agent is, as its row does (with PRISM 0.1.19 or older, "⋯" while it works and
+  "● asks"), and a dot marks one with words you have not seen.
+- What you write goes to the agent of the chat shown, without the `@`: the line under the prompt says which. In *All
+  projects*, and in the manager's tab, it is the manager; in a worker's tab, its project's agent.
 - A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**), or *not
   sent* and why (**Send again**, **Edit**, **Drop**).
 - What an agent asks shows above the prompt, whichever project it is in. Only you answer.

@@ -42,6 +42,8 @@ _NUMBERS = {
     "build_jobs": {0: "As many as the machine can", BY_MEMORY: "As the free memory allows", **{each: f"{each} at most" for each in (1, 2, 3, 4, 6, 8, 12, 16)}},
     "memory_alert_percent": {each: f"{each}% of the memory" for each in (25, 50, 75, 90)},
     "cpu_alert_minutes": {0: "Never", **{each: f"{each} minutes" for each in (5, 10, 30, 60, 120)}},
+    "agents_at_once": {each: f"{each} at most" for each in (1, 2, 4, 6, 8, 12, 16)},
+    "agent_levels": {1: "Workers only", **{each: f"{each} levels" for each in (2, 3, 4, 5)}},
 }
 _HERE = ("build_jobs",)  # the numbers that this project may also set for itself
 DEFAULT = "default"
@@ -265,6 +267,8 @@ class SettingsSide:
                     vb.form_row("Say when a program uses", w.st_memory_alert_percent),
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
                     *(vb.form_row(words, getattr(w, f"st_{name}")) for name, words in _TONED.items()),
+                    vb.form_row("Agents started by agents", w.st_agents_at_once),
+                    vb.form_row("Sub-agents go down", w.st_agent_levels),
                 )),
                 vb.widget(w.st_close_pairs),
                 vb.widget(w.st_code_hints),

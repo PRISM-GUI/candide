@@ -684,7 +684,7 @@ def test_agents_plugin_skips_worktree_cores(tmp_path):
     Trust().trust(repo)
     wt = repo / ".candide" / "worktrees" / "fake-1"
     wt.mkdir(parents=True)
-    core = SimpleNamespace(workspace=SimpleNamespace(root=wt))
+    core = SimpleNamespace(workspace=SimpleNamespace(root=wt), host=None)
 
     assert activate(core) is None
 

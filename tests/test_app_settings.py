@@ -348,6 +348,16 @@ def test_numbers_are_chosen_and_one_written_by_hand_is_kept(make):
         assert _saved()["memory_alert_percent"] == 60
 
 
+def test_how_many_agents_agents_start_is_chosen(make):
+    window = make()
+    with prism.headless(window, timeout=20) as app:
+        window._post(window._settings.show)
+        app.wait_until(lambda: window.st_agents_at_once.value == "4 at most" and window.st_agent_levels.value == "2 levels", 5)
+        window.st_agents_at_once.value = "2 at most"
+        window.st_agent_levels.value = "Workers only"
+        app.wait_until(lambda: _saved().get("agents_at_once") == 2 and _saved().get("agent_levels") == 1, 5)
+
+
 @pytest.mark.parametrize("now, steps, then", [(100, 1, 110), (100, -1, 90), (120, 1, 125), (120, -1, 110), (300, 1, 300), (50, -1, 50)])
 def test_the_steps_of_the_zoom(now, steps, then):
     assert zoomed(now, steps) == then

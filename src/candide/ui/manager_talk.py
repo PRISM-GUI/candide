@@ -17,6 +17,7 @@ class _Session:
     past: list[Words] = field(default_factory=list)
     live: list[Words] = field(default_factory=list)
     met: bool = False  # `past` was compared with the chat
+    asked: str = ""  # its first prompt: what a worker was given to do
 
 
 class Talk:
@@ -45,11 +46,21 @@ class Talk:
         session = self._sessions.get(self._agent)
         return session.view if session is not None else None
 
+    def others(self, agent: int | None) -> list[tuple[int, SessionView, str]]:
+        """The sessions of the project's other agents, its workers, with what each was first asked. `agent`: the
+        project agent's session."""
+        return [(id, each.view, each.asked) for id, each in self._sessions.items() if id not in (agent, self._agent)]
+
+    def session(self, id: int) -> SessionView | None:
+        found = self._sessions.get(id)
+        return found.view if found is not None else None
+
     def add(self, id: int, event: object, past: bool) -> None:
         session = self._sessions.setdefault(id, _Session(SessionView(id, "", "folder", ""), Turns(self._read)))
         session.view.apply(event)
         words = session.turns.add(event)
         if isinstance(event, Prompted):
+            session.asked = session.asked or event.text
             self._keep(session, words[:-1], past)
             session.prompted = True
             words = words[-1:]

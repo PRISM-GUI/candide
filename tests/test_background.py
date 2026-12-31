@@ -259,7 +259,7 @@ def test_the_managers_window_opens_and_closes_on_a_home_that_does_not_answer(mon
     answers, shown = threading.Event(), []
     monkeypatch.setattr(__main__, "_PROMPT_SECONDS", 0.1)
     monkeypatch.setattr(__main__, "claim_kept", lambda: answers.wait(30))
-    monkeypatch.setattr(prism, "run", lambda window, **_: shown.append(window.shown_text.text))
+    monkeypatch.setattr(prism, "run", lambda window, **_: shown.append(window.chat_text()))
     begin = time.monotonic()
     try:
         __main__.main(["--manager"])

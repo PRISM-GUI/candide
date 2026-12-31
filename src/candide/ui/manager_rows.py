@@ -1,13 +1,11 @@
-"""The manager's list: "All projects", then each project and how it is."""
+"""The manager's list, a tree: the whole chat, then the manager with its projects under it, and under each project
+the other agents at work there. Each row opens its chat, and says how its agent is."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from dataclasses import dataclass
 
 from prism import icons
-
-from candide.manager.link import Picture
-from candide.manager.project_list import Project
 
 ALL = "All projects"
 _LOOKS = {  # icon, tone
@@ -21,52 +19,87 @@ _LOOKS = {  # icon, tone
 _QUIET = (icons.circle_large, "muted")
 
 
+@dataclass(frozen=True)
+class Row:
+    key: str  # of its chat
+    label: str
+    how: str  # as a project's Picture has it; "" for the whole chat
+    note: str = ""
+    parent: str | None = None  # the key of the row it is under
+    icon: str | None = None  # else that of how it is
+    lead: bool = False  # the manager's: its label in bold, of the accent's tone
+
+
+def looks(how: str) -> tuple[str, str | None]:
+    """The icon and the tone of a row in that state."""
+    return _LOOKS.get(how, _QUIET) if how else (icons.comment_discussion, None)
+
+
 class ProjectRows:
-    """A PRISM TreeSource. A project keeps its node when others come and go: the selection stays on it."""
+    """A PRISM TreeSource. A row keeps its node when others come and go: the selection stays on it."""
 
     def __init__(self) -> None:
-        self._nodes: dict[Path, int] = {}
-        self._shown: list[tuple[Project, Picture]] = []
-        self._at: dict[int, tuple[Project, Picture]] = {}
+        self._nodes: dict[str, int] = {}
+        self._rows: dict[int, Row] = {}
+        self._under: dict[str | None, list[int]] = {}
 
-    def show(self, projects: list[tuple[Project, Picture]]) -> None:
-        self._shown = projects
-        self._at = {self.node_of(project.folder): (project, picture) for project, picture in projects}
+    def show(self, rows: list[Row]) -> None:
+        """Those under another come after it."""
+        self._rows = {self.node_of(row.key): row for row in rows}
+        self._under = {}
+        for node, row in self._rows.items():
+            parent = row.parent if row.parent is None or self._nodes.get(row.parent) in self._rows else None
+            self._under.setdefault(parent, []).append(node)
 
-    def node_of(self, folder: Path) -> int:
-        return self._nodes.setdefault(folder, len(self._nodes) + 1)
+    def node_of(self, key: str) -> int:
+        return self._nodes.setdefault(key, len(self._nodes))
 
-    def at(self, node: int | None) -> Project | None:
-        """None for "All projects"."""
-        return self._at[node][0] if node in self._at else None
+    def key_of(self, node: int | None) -> str | None:
+        row = self._rows.get(node)
+        return row.key if row is not None else None
+
+    def row(self, key: str) -> Row | None:
+        return self._rows.get(self._nodes.get(key))
 
     def root_count(self) -> int:
-        return len(self._shown) + 1
+        return len(self._under.get(None, []))
 
     def root_at(self, index: int) -> int:
-        return 0 if index == 0 else self.node_of(self._shown[index - 1][0].folder)
+        return self._under[None][index]
 
-    def child_count(self, _node: int) -> int:
-        return 0
+    def child_count(self, node: int) -> int:
+        return len(self._children(node))
 
-    def child_at(self, _node: int, index: int) -> int:
-        raise IndexError(index)
+    def child_at(self, node: int, index: int) -> int:
+        return self._children(node)[index]
 
-    def has_children(self, _node: int) -> bool:
-        return False
+    def has_children(self, node: int) -> bool:
+        return bool(self._children(node))
+
+    # simplify: no parent(), which reveal() and expand() need only on a large tree; PRISM 0.1.18 fails on the None
+    # of a root (std::bad_cast), 0.1.19 does not. A list of projects is small: give it one once 0.1.19 is the least.
+
+    def _children(self, node: int) -> list[int]:
+        row = self._rows.get(node)
+        return self._under.get(row.key, []) if row is not None else []
 
     def label(self, node: int) -> str:
-        return self._at[node][0].name if node in self._at else ALL
+        return self._rows[node].label if node in self._rows else ""
 
     def note(self, node: int) -> str:
-        if node in self._at:
-            picture = self._at[node][1]
-            return picture.how + ("  auto-approves" if picture.auto else "")
-        waiting = sum(len(picture.questions) for _project, picture in self._shown)
-        return f"{waiting} question{'s' if waiting > 1 else ''}" if waiting else ""
+        return self._rows[node].note if node in self._rows else ""
 
     def icon(self, node: int) -> str:
-        return _LOOKS.get(self._at[node][1].how, _QUIET)[0] if node in self._at else icons.comment_discussion
+        row = self._rows.get(node)
+        return (row.icon or looks(row.how)[0]) if row is not None else _QUIET[0]
+
+    def bold(self, node: int) -> bool:
+        row = self._rows.get(node)
+        return row is not None and row.lead
+
+    def label_tone(self, node: int) -> str | None:
+        return "info" if self.bold(node) else None
 
     def tone(self, node: int) -> str | None:
-        return _LOOKS.get(self._at[node][1].how, _QUIET)[1] if node in self._at else None
+        row = self._rows.get(node)
+        return looks(row.how)[1] if row is not None else None

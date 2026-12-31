@@ -188,6 +188,8 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         st_build_jobs_here = prism.choice([])
         st_memory_alert_percent = prism.choice([])
         st_cpu_alert_minutes = prism.choice([])
+        st_agents_at_once = prism.choice([])
+        st_agent_levels = prism.choice([])
         st_keymap = prism.choice(list(KEYMAPS.values()))
         st_format = prism.checkbox(False, "Format on save, in every language")
         st_organize_imports = prism.checkbox(False, "Organize imports on save, in every language")
@@ -696,7 +698,9 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         pv_body = prism.text_area("", rows=5, placeholder="What you think of it as a whole")
         pv_send_now = prism.button("Send")
         pv_send_cancel = prism.button("Cancel", primary=False)
-        ag_session = prism.choice([], placeholder="No session")
+        ag_tabs = prism.list_field([])  # a tab per session, its title from SessionView.label
+        ag_shown = prism.tabs()
+        ag_none = prism.field(True)  # no session to show
         ag_plus = prism.button("+", primary=False, tooltip="New agent session")
         ag_header = prism.label(NO_SESSION)
         ag_auto = prism.checkbox(False, "Auto-approve", tooltip="Say yes to everything this session asks")
@@ -707,6 +711,9 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         ag_left = prism.tree_field(agent_leftovers)
         ag_has_left = prism.field(False)
         ag_busy = prism.field(False)
+        ag_working = prism.progress(0.0, busy=True)
+        ag_activity = prism.label("")  # what the shown agent does, or how its turn ended
+        ag_activity_show = prism.field(False)
         ag_next = prism.label("")  # the message that goes when the turn ends
         ag_next_show = prism.field(False)
         ag_next_back = prism.button(icons.discard, primary=False, tooltip="Take it back to the prompt, to change it or not send it")
