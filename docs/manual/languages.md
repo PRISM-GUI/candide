@@ -34,6 +34,14 @@ sets up pyright gets pyright's rules, in the files it says to check. For a proje
 Python. In the others Candide reports what is surely wrong: a name that does not exist, an import that is not found, a missing
 argument, a forgotten `await`. Settings > "Report the type errors of every Python project" gives all of them everywhere.
 
+### Build files
+
+Each build system of a project has its files' language server, also when Candide builds with another one: a project with
+`CMakeLists.txt` and `meson.build` gets neocmakelsp for the first, `Cargo.toml` gets tombi, `package.json` the JSON
+server. In a folder you trust, each of them that is installed starts with the project. One that is
+not installed is offered once, above the files ("Install neocmakelsp for CMake completion"), after any other offer;
+"Not for this project" is remembered for that project. Meson has no server that is still maintained, so nothing is offered for it.
+
 ### Formatters and language files
 
 The settings, build and data files of the last rows are formatted on save only when you chose a formatter for them.

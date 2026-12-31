@@ -271,12 +271,12 @@ class LspLanguage:
         session, wake = self._running, self._wake
         return (wake is not None and not wake.done()) or (session is not None and session.settling)
 
-    def wake(self) -> None:
+    def wake(self, path: str | None = None) -> None:
         """For a question about the whole project, asked before any of its files was opened: starts the server with one of
-        them, because clangd reads the project only once it has a file. Tried once. Not on the window's thread: the
-        project's files may still have to be listed."""
+        them, `path` or the first, because clangd reads the project only once it has a file. Tried once. Not on the
+        window's thread: the project's files may still have to be listed."""
         with self._waking:
-            if self._never_needed() and (path := self._first_file()) is not None:
+            if self._never_needed() and (path := path or self._first_file()) is not None:
                 self._kept_open = path
                 try:
                     self._core.documents.open(path, lease=True)
