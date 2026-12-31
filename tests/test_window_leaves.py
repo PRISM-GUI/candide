@@ -291,7 +291,7 @@ def test_what_was_said_is_in_the_next_window_and_looks_the_same(core):
         assert second._agents._current_view().transcript.markdown() == chats[0]
 
     _shown(second, look)
-    assert "**You**\n\n> hello there" in chats[0]
+    assert "**You**\n\nhello there" in chats[0]
 
 
 def test_a_question_waits_from_one_window_to_the_next(core):

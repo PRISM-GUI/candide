@@ -32,6 +32,7 @@ Theme = Literal["dark", "light", "system", "classic_dark", "classic_light"]
 Wrap = Literal["prose", "always", "never"]
 SerialEnding = Literal["return", "newline", "both", "none"]
 Keymap = Literal["candide", "vscode", "jetbrains"]
+Tone = Literal["info", "warning", "error", "added", "modified", "deleted", "muted", "none"]
 
 
 class Settings(pydantic.BaseModel):
@@ -65,6 +66,10 @@ class Settings(pydantic.BaseModel):
     notify_runs: bool = True
     notify_github: bool = True
     notify_monitor: bool = True
+    # The background of each kind of message in an agent's chat; the agent's own words have none.
+    chat_you_tone: Tone = "info"
+    chat_candide_tone: Tone = "modified"
+    chat_thinking_tone: Tone = "muted"
     # One program uses that much of the machine's memory, or keeps a core busy that long (0: never told).
     memory_alert_percent: int = pydantic.Field(50, ge=1, le=100)
     cpu_alert_minutes: int = pydantic.Field(30, ge=0)

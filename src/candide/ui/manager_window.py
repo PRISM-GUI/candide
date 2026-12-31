@@ -34,7 +34,7 @@ from candide.manager.project_commands import ProjectCommands
 from candide.manager.project_list import MANAGER, Project, addressed
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
-from candide.ui.agent_transcript import THINKING_LINK
+from candide.ui.agent_transcript import THINKING_LINK, ChatTones, chat_tones
 from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.git_view import DIFF_LANGUAGE
@@ -304,6 +304,7 @@ class ManagerWindow(prism.Model):
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
         self.diff_text.set_language(DIFF_LANGUAGE)
+        self._tones = ChatTones()  # of the chat, as the settings read aside say
         self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
         self._savers: list[LastWord] = []
         self.desk = ManagerDesk(self)
@@ -316,6 +317,7 @@ class ManagerWindow(prism.Model):
 
     def _look_read(self, settings: Settings) -> None:
         apply_look(settings)
+        self._tones = chat_tones(settings)
         self._pictures.set_light(is_light(settings))
         prism.on_theme_change(lambda name: self._pictures.set_light(name == "light"))  # that of the system, when it is followed
         CodeFont().show(settings.font)
@@ -771,7 +773,7 @@ class ManagerWindow(prism.Model):
         about = {each.folder: self._about(each) for each in self._everyone()}
         if project is not None and project.talk.view is not None:
             pending = chat_markdown(self._pending(project), about)
-            return project.talk.view.transcript.markdown() + (f"\n\n{pending}" if pending else "")
+            return project.talk.view.transcript.markdown(self._tones) + (f"\n\n{pending}" if pending else "")
         entries = self._chat.entries() if project is None else self._chat.of(project.folder)
         return chat_markdown(entries, about) or (_NOTHING_YET if self._followed else _NO_PROJECT)
 

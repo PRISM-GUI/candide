@@ -15,7 +15,9 @@ from candide.agents.events import (
 )
 from candide.core.formula_pictures import address_of
 from candide.manager.news import FROM_CANDIDE
-from candide.ui.agent_transcript import Card, Transcript
+from candide.ui.agent_transcript import Card, ChatTones, Transcript
+
+PLAIN = ChatTones("", "", "")  # no tone: the words and the bars of quotes alone
 
 
 def test_chunks_join_into_one_agent_paragraph():
@@ -36,7 +38,7 @@ def test_user_prompts_and_replies_appear_in_order():
     transcript.add(Prompted("second question"))
     transcript.add(MessageChunk("second reply"))
 
-    markdown = transcript.markdown()
+    markdown = transcript.markdown(PLAIN)
     assert markdown.startswith("**You**\n\n> first question")
     assert "\n\n---\n\n**You**\n\n> second question" in markdown  # a line between two turns
     positions = [
@@ -159,7 +161,7 @@ def test_a_thought_is_one_line_until_it_is_opened():
     transcript.toggle_thought(1)
     transcript.add(ThoughtChunk(" idea\non two lines"))
     transcript.add(MessageChunk("done"))
-    markdown = transcript.markdown()
+    markdown = transcript.markdown(PLAIN)
     assert "[*▾ Thinking*](<thinking:1>)\n\n> *second idea*\n> *on two lines*\n\ndone" in markdown
     assert "first idea" not in markdown
 
@@ -261,7 +263,7 @@ def test_the_agent_is_named_once_a_turn_above_its_first_words():
     transcript.add(Prompted("again"))
     transcript.add(MessageChunk("yes"))
 
-    assert transcript.markdown() == "\n\n".join([
+    assert transcript.markdown(PLAIN) == "\n\n".join([
         "**You**", "> go", "**Claude Code**", "looking", "*⚙ Read a\\.py — completed*", "- one\n- two",
         "---", "**You**", "> again", "**Claude Code**", "yes",
     ])
@@ -270,10 +272,33 @@ def test_the_agent_is_named_once_a_turn_above_its_first_words():
 def test_a_prompt_is_quoted_line_by_line_and_a_message_of_candide_is_named_so():
     transcript = Transcript()
     transcript.add(Prompted("first\n\nthird"))
-    assert transcript.markdown() == "**You**\n\n> first  \n>\n> third"
+    assert transcript.markdown(PLAIN) == "**You**\n\n> first  \n>\n> third"
     transcript = Transcript()
     transcript.add(Prompted(f"{FROM_CANDIDE} a build failed"))
-    assert transcript.markdown().startswith("**Candide**\n\n> ")
+    assert transcript.markdown(PLAIN).startswith("**Candide**\n\n> ")
+
+
+def test_a_prompt_is_on_the_right_on_its_tone_and_what_was_thought_on_another():
+    transcript = Transcript()
+    transcript.add(Prompted("why?"))
+    transcript.add(ThoughtChunk("the linker\n\nthe ABI"))
+    transcript.add(MessageChunk("because"))
+    transcript.add(Prompted(f"{FROM_CANDIDE} a build failed"))
+    transcript.toggle_thought(0)
+    assert transcript.markdown(ChatTones("info", "warning", "muted")) == "\n\n".join([
+        '<div data-tone="info" align="right">', "**You**", "why?", "</div>",
+        "[*▾ Thinking*](<thinking:0>)", '<div data-tone="muted">', "*the linker*  \n\n*the ABI*  ", "</div>",
+        "**Agent**", "because",
+        "---", '<div data-tone="warning" align="right">', "**Candide**", f"{FROM_CANDIDE} a build failed", "</div>",
+    ])
+
+
+def test_a_prompt_cannot_end_its_box():
+    transcript = Transcript()
+    transcript.add(Prompted("see </div> and `<b>`\n```\n</div>\n```"))
+    markdown = transcript.markdown()
+    assert "see \\</div> and `<b>`" in markdown and "```  \n</div>  \n```" in markdown
+    assert markdown.endswith("\n\n</div>")
 
 
 def test_an_agent_name_cannot_add_markup():

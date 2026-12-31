@@ -37,6 +37,30 @@ class Thought:
     text: str
 
 
+@dataclass
+class Said:
+    """A prompt: the user's, or one Candide sent for them."""
+
+    who: str
+    text: str
+    first: bool  # the chat's first: no line above it
+
+
+def chat_tones(settings) -> "ChatTones":
+    """The tones the user chose, "none" being none."""
+    tone = lambda value: "" if value == "none" else value
+    return ChatTones(tone(settings.chat_you_tone), tone(settings.chat_candide_tone), tone(settings.chat_thinking_tone))
+
+
+@dataclass(frozen=True)
+class ChatTones:
+    """The background of each kind of message, a tone of PRISM's Markdown; "" for none. The agent's words have none."""
+
+    you: str = "info"
+    candide: str = "modified"
+    thinking: str = "muted"
+
+
 def approval_line(ask: ApprovalAsk) -> str:
     """The short ones first: a long one never hides where a command goes."""
     arguments = dict(sorted(ask.arguments.items(), key=lambda item: len(str(item[1]))))
@@ -68,15 +92,44 @@ def _plan_markdown(plan: Plan) -> str:
     return "\n".join(["**plan:**", "", *(row(text, status) for text, status in plan.entries)])
 
 
-def _thought_markdown(thought: Thought, is_open: bool) -> str:
-    """One line to click, and what was thought under it once open."""
+def _thought_markdown(thought: Thought, is_open: bool, tone: str = "") -> str:
+    """One line to click, and what was thought under it once open: on its tone, or beside the bar of a quote."""
     link = f"[*{'▾' if is_open else '▸'} Thinking*](<{THINKING_LINK}{thought.key}>)"
     if not is_open:
         return link
-    return "\n\n".join([link, "\n".join(f"> *{line.strip().translate(_MARKUP)}*" if line.strip() else ">" for line in thought.text.splitlines())])
+    lines = [f"*{line.strip().translate(_MARKUP)}*" if line.strip() else "" for line in thought.text.splitlines()]
+    if tone:
+        return "\n\n".join([link, _toned(tone, "\n".join(f"{line}  " if line else "" for line in lines))])
+    return "\n\n".join([link, "\n".join(f"> {line}" if line else ">" for line in lines)])
 
 
-def _blocks_markdown(entries: list, open_thoughts: set[int]) -> list[str]:
+def _toned(tone: str, markdown: str, right: bool = False) -> str:
+    """Blocks on a pale background, one box; a PRISM without tones shows them plain."""
+    align = ' align="right"' if right else ""
+    return f'<div data-tone="{tone}"{align}>\n\n{markdown}\n\n</div>'
+
+
+def _said_markdown(said: Said, tones: ChatTones) -> str:
+    """Who wrote it above it, on the right on its tone; without a tone, set apart by the bar of a quote."""
+    tone = tones.candide if said.who == "Candide" else tones.you
+    lines = said.text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
+    body = _toned(tone, f"{_said_by(said.who)}\n\n{_tags_kept(lines)}", right=True) if tone else f"{_said_by(said.who)}\n\n{_quoted(lines)}"
+    return body if said.first else f"{_TURN}\n\n{body}"
+
+
+def _tags_kept(text: str) -> str:
+    """A `<` written outside code shows as it is: a `</div>` in a prompt does not end its box."""
+    kept, fenced = [], False
+    for line in text.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced:
+            line = "`".join(part.replace("<", "\\<") if index % 2 == 0 else part for index, part in enumerate(line.split("`")))
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def _blocks_markdown(entries: list, open_thoughts: set[int], tones: ChatTones = ChatTones()) -> list[str]:
     """Text entries as they are; cards in a row as one list."""
     blocks: list[str] = []
     for index, entry in enumerate(entries):
@@ -84,7 +137,9 @@ def _blocks_markdown(entries: list, open_thoughts: set[int]) -> list[str]:
             if entry:
                 blocks.append(entry)
         elif isinstance(entry, Thought):
-            blocks.append(_thought_markdown(entry, entry.key in open_thoughts))
+            blocks.append(_thought_markdown(entry, entry.key in open_thoughts, tones.thinking))
+        elif isinstance(entry, Said):
+            blocks.append(_said_markdown(entry, tones))
         elif index > 0 and isinstance(entries[index - 1], Card):
             blocks[-1] += "  \n" + _card_markdown(entry)  # its own line in the same paragraph
         else:
@@ -113,7 +168,7 @@ class Transcript:
     def __init__(self, agent: str = "Agent"):
         self.agent = agent
         self._named = False  # the agent was named in this turn
-        self._entries: list[str | Card | Thought] = []
+        self._entries: list[str | Card | Thought | Said] = []
         self._agent: list[str] = []
         self._thought: list[str] = []
         self._thoughts = 0  # those in _entries
@@ -161,8 +216,7 @@ class Transcript:
         self._flush_agent()
         self._flush_thought()
         who = "Candide" if text.lstrip("- \n").startswith(FROM_CANDIDE) else "You"
-        lines = text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
-        self._entries.append("\n\n".join([*([_TURN] if self._entries else []), _said_by(who), _quoted(lines)]))
+        self._entries.append(Said(who, text, first=not self._entries))
         self._plan, self._named = None, False
 
     def resolve(self, key: str, text: str) -> None:
@@ -172,12 +226,12 @@ class Transcript:
         card = self._entries[index]
         self._entries[index] = Card(card.key, f"{card.line} — {text}", ())
 
-    def markdown(self) -> str:
-        blocks = _blocks_markdown(self._entries, self._open_thoughts)
+    def markdown(self, tones: ChatTones = ChatTones()) -> str:
+        blocks = _blocks_markdown(self._entries, self._open_thoughts, tones)
         if self._agent:
             blocks.append(self._answer(''.join(self._agent), self._named))
         if self._thought:
-            blocks += _blocks_markdown([self._thinking_now()], self._open_thoughts)
+            blocks += _blocks_markdown([self._thinking_now()], self._open_thoughts, tones)
         return "\n\n".join(blocks)
 
     def toggle_thought(self, key: int) -> None:

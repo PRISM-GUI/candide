@@ -4,8 +4,9 @@ Not released yet.
 
 ## In the Agents panel
 
-- **Who said what is plain in the chat**: a line between the turns, "You" above your prompt with a bar beside it, the agent's name above
-  its answer, what it ran in italics after a ⚙, and what it thought in italics under "▸ Thinking". ([#5](https://github.com/PRISM-GUI/candide/issues/5))
+- **Who said what is plain in the chat**: a line between the turns, your prompt on the right on its own tone, the agent's name above
+  its answer, what it ran in italics after a ⚙, and what it thought in italics on grey under "▸ Thinking". The tones are chosen in
+  Settings. ([#5](https://github.com/PRISM-GUI/candide/issues/5))
 
 ## Bugs
 
