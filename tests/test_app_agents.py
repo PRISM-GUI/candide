@@ -366,7 +366,6 @@ def test_each_session_has_a_tab_and_closing_one_closes_its_session(window):
         assert not second.ended
 
 
-@pytest.mark.xfail(reason="PRISM's document_tabs builds the pages again when its list changes (asked of PRISM)", strict=False)
 def test_the_shown_chat_stays_while_its_title_changes_and_other_tabs_close(window):
     built = []
     build = window._agents._build_page

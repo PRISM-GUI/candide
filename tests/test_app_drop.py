@@ -103,12 +103,11 @@ def test_a_file_of_the_tree_given_to_the_prompt_goes_with_it_a_folder_does_not(w
     assert [each.path for each in window._agents._attachments.attached] == [tmp_path / "a.txt"]
 
 
-@pytest.mark.xfail(reason="PRISM's _drag_text lays out one frame: the dock's panels come on the second", strict=False)
 def test_a_file_dragged_from_the_file_tree_onto_the_prompt_goes_with_it(window, tmp_path):  # noqa: F811
     if not hasattr(prism, "chip"):  # the drags between widgets came with chips
         pytest.skip("a PRISM whose tree rows are dragged onto other widgets")
     window.layout.auto_hidden = [entry for entry in window.layout.auto_hidden if entry["name"] not in ("files", "agents")]
-    window.layout.value = {"vertical": False, "sizes": [150.0, 250.0], "parts": [  # beside each other, in 400 pixels
+    window.layout.value = {"vertical": False, "sizes": [250.0, 150.0], "parts": [  # beside each other, in 400 pixels: the name uncut
         {"panels": ["files"], "active": 0}, {"panels": ["agents", "start"], "active": 0}]}
     prism._drag_text(window, "a.txt", "Ask the agent: / commands, @ files, # symbols")
     assert [each.path for each in window._agents._attachments.attached] == [tmp_path / "a.txt"]
