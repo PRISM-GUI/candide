@@ -282,6 +282,8 @@ class AgentsSide:
         self._sent_early = False  # Enter in the prompt before there was a session: it gets the text
         self._current: int | None = None
         self._tabbed: set[int] = set()  # the sessions with a tab, as last shown
+        self._keyed = False  # the tabs' items are the sessions' ids, their titles apart (`_place_tabs`)
+        self._titled: dict[int, str] = {}  # each tab's title, as last shown
         self._ticking: threading.Timer | None = None  # until the shown agent's time is said again
         self._showing = False
         self._ask = tuple(
@@ -402,7 +404,7 @@ class AgentsSide:
                 ),
                 vb.visible_if(w.ag_none, lambda: vb.widget(w.ag_header)),
                 # The chat is the tab's page: a page of its own would take half the panel, empty.
-                vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page),
+                self._place_tabs(vb),
                 vb.visible_if(
                     w.ag_activity_show,
                     lambda: vb.vstack(lambda: (vb.visible_if(w.ag_busy, lambda: vb.widget(w.ag_working)), vb.widget(w.ag_activity))),
@@ -423,8 +425,20 @@ class AgentsSide:
             )
         )
 
-    def _build_page(self, vb, _title: str) -> None:
-        """The shown session's: the tabs have one page, built again when a title changes."""
+    def _place_tabs(self, vb) -> None:
+        """A tab per session, whose item is its id: its title changes and the chat's page stays, with its scroll and
+        selection."""
+        w = self.w
+        try:
+            vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page, title=self._title_of_item)
+            self._keyed = True
+        except TypeError:
+            # simplify: with a PRISM whose tabs take no title (0.1.19 and before), the items are the titles, and each
+            # change of one builds the page again; drop this once the least PRISM Candide takes has `title=`.
+            vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page)
+
+    def _build_page(self, vb, _item: str) -> None:
+        """The shown session's: the tabs have one page."""
         w = self.w
         vb.widget(w.ag_header)
         vb.visible_if(w.rv_active, lambda: w._review.build_section(vb))
@@ -560,27 +574,42 @@ class AgentsSide:
     def _current_view(self) -> SessionView | None:
         return self._views.get(self._current) if self._current is not None else None
 
-    def _tab_titles(self) -> dict[str, int]:
-        """The tabs' titles, in their order. What each session does is a dot before it (`_tab_tones`); with a PRISM
-        without, words after it."""
+    def _tab_items(self) -> dict[str, int]:
+        """The tabs' items, in their order: the sessions' ids, or with a PRISM whose tabs take no title, their titles."""
+        return {(str(view.id) if self._keyed else self._title(view)): view.id for view in self._views.values()}
 
-        def title(view: SessionView) -> str:
-            if self._marked:
-                return view.label
-            # simplify: words in the title, which build the page again at each change, with a PRISM without tab marks
-            # (0.1.19 and before); drop them once the least PRISM Candide takes has `tabs.marks`.
-            return view.label + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
+    def _title(self, view: SessionView) -> str:
+        """What each session does is a dot before it (`_tab_tones`); with a PRISM without, words after it."""
+        if self._marked:
+            return view.label
+        # simplify: words in the title with a PRISM without tab marks (0.1.19 and before); drop them once the least
+        # PRISM Candide takes has `tabs.marks`.
+        return view.label + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
 
-        return {title(view): view.id for view in self._views.values()}
+    def _title_of_item(self, item: str) -> str:
+        view = self._views.get(int(item)) if item.isdecimal() else None
+        return self._title(view) if view is not None else item
 
-    def _tab_tones(self, titles: dict[str, int]) -> dict[str, str]:
-        """By title: working, asks, failed, ended, or an answer not read yet on a tab not shown."""
+    def shown_titles(self) -> list[str]:
+        """The tabs' titles as the user reads them, in their order."""
+        return [self._title_of_item(item) if self._keyed else item for item in self.w.ag_tabs.to_list()]
+
+    def _tab_tones(self) -> dict[str, str]:
+        """By title, as marks are: working, asks, failed, ended, or an answer not read yet on a tab not shown."""
         tones = {}
-        for title, id in titles.items():
-            view = self._views[id]
-            if tone := tab_tone(view.activity, bool(view.pending), view.unread and id != self._current):
-                tones[title] = tone
+        for view in self._views.values():
+            if tone := tab_tone(view.activity, bool(view.pending), view.unread and view.id != self._current):
+                tones[self._title(view)] = tone
         return tones
+
+    def _retitle(self) -> None:
+        """A tab whose title changed shows it, its item and its page kept."""
+        tabs = self.w.ag_tabs
+        for index, item in enumerate(tabs.to_list()):
+            id = int(item)
+            if self._titled.get(id) != (title := self._title(self._views[id])):
+                self._titled[id] = title
+                tabs.set(index, item)
 
     @property
     def _marked(self) -> bool:
@@ -589,13 +618,15 @@ class AgentsSide:
     def _show_choices(self) -> None:
         if (shown := self._current_view()) is not None:
             shown.unread = False
-        titles = self._tab_titles()
+        titles = self._tab_items()
         w = self.w
         self._showing = True
         try:
-            if w.ag_tabs.to_list() != list(titles):  # each change builds the page again
+            if w.ag_tabs.to_list() != list(titles):  # without `title=`, each change builds the page again
                 w.ag_tabs.replace_all(list(titles))
-            if self._marked and w.ag_shown.marks != (tones := self._tab_tones(titles)):
+            if self._keyed:
+                self._retitle()
+            if self._marked and w.ag_shown.marks != (tones := self._tab_tones()):
                 w.ag_shown.marks = tones
             self._tabbed = set(titles.values())
             ids = list(titles.values())
@@ -617,7 +648,7 @@ class AgentsSide:
         self._select(ids[index])
 
     def _ids_in_tabs(self) -> list[int]:
-        """By the number each title begins with: a title may change between a click and its event."""
+        """By the number each item is or begins with: a title may change between a click and its event."""
         return [int(number) for title in self.w.ag_tabs.to_list() if (number := title.partition(":")[0]).isdecimal()]
 
     def _tabs_changed(self) -> None:

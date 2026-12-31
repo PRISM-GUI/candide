@@ -89,7 +89,7 @@ def _shown_tone(window):
 
 def _shown_tab(window) -> str | None:
     """The title of the shown session's tab."""
-    titles, index = window.ag_tabs.to_list(), window.ag_shown.value
+    titles, index = window._agents.shown_titles(), window.ag_shown.value
     return titles[index] if 0 <= index < len(titles) else None
 
 
@@ -346,6 +346,32 @@ def test_each_session_has_a_tab_and_closing_one_closes_its_session(window):
         assert not second.ended
 
 
+@pytest.mark.xfail(reason="PRISM's document_tabs builds the pages again when its list changes (asked of PRISM)", strict=False)
+def test_the_shown_chat_stays_while_its_title_changes_and_other_tabs_close(window):
+    built = []
+    build = window._agents._build_page
+    window._agents._build_page = lambda vb, item: (built.append(item), build(vb, item))
+    with prism.headless(window, timeout=30) as app:
+        first, second = _start_session(window, app), _start_session(window, app)
+        if not window._agents._keyed:
+            pytest.skip("a PRISM whose tabs take a title")
+        _on_logic_thread(window, app, lambda: setattr(window.ag_shown, "value", 0))
+        app.wait_until(lambda: window._agents._current == first.id, 5)
+        _on_logic_thread(window, app, lambda: None)
+        before = len(built)
+        _close_tab(window, app, second.id)
+        app.wait_until(lambda: second.ended, 10)
+
+        def rename() -> None:
+            window._agents._views[first.id].doing = "reads the tests"
+            window._agents._show_choices()
+
+        _on_logic_thread(window, app, rename)
+        app.wait_until(lambda: _shown_tab(window) == f"{first.id}: {window._agents._views[first.id].title} · reads the tests", 5)
+        _on_logic_thread(window, app, lambda: None)
+        assert built[before:] == []
+
+
 def test_closing_the_tab_of_an_agent_that_works_asks_first(window):
     with prism.headless(window, timeout=30) as app:
         running = _start_session(window, app)
@@ -367,7 +393,7 @@ def test_a_tab_dragged_takes_its_session_along(window):
         _on_logic_thread(window, app, lambda: window.ag_tabs.move(1, 0))
         app.wait_until(lambda: list(window._agents._views) == [second.id, first.id], 5)
         _on_logic_thread(window, app, lambda: window._agents._event(first.id, TurnEnded("end_turn")))  # its title changes: the order stays
-        app.wait_until(lambda: window._agents._ids_in_tabs() == [second.id, first.id] and _tab_tone(window, window.ag_tabs.to_list()[1]) == "added", 5)
+        app.wait_until(lambda: window._agents._ids_in_tabs() == [second.id, first.id] and _tab_tone(window, window._agents.shown_titles()[1]) == "added", 5)
         assert not first.ended and not second.ended
 
 
@@ -510,16 +536,16 @@ def test_switching_sessions_keeps_a_pending_ask_and_marks_the_other_one(window):
         app.wait_until(lambda: window.ag_ask_has.value, 10)
         second = _start_session(window, app)
         assert not window.ag_ask_has.value
-        marked = [label for label in window.ag_tabs.to_list() if label.startswith(f"{first.id}:")]
+        marked = [label for label in window._agents.shown_titles() if label.startswith(f"{first.id}:")]
         assert marked and _tab_tone(window, marked[0]) == "warning"
-        window.ag_shown.value = window.ag_tabs.to_list().index(marked[0])
+        window.ag_shown.value = window._agents.shown_titles().index(marked[0])
         app.wait_until(lambda: window.ag_ask_has.value, 10)
         assert window.ag_ask_text.value == "Edit a.txt"
         assert second.id != first.id
 
 
 def test_an_answer_not_read_has_a_dot_in_the_list_until_its_session_is_shown(window):
-    dotted = lambda: [label for label in window.ag_tabs.to_list() if _tab_tone(window, label) == "added"]
+    dotted = lambda: [label for label in window._agents.shown_titles() if _tab_tone(window, label) == "added"]
     with prism.headless(window, timeout=30) as app:
         first, second = _start_session(window, app), _start_session(window, app)
         end = lambda session, reason: _on_logic_thread(window, app, lambda: window._agents._event(session.id, TurnEnded(reason)))

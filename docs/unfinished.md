@@ -85,6 +85,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Agent sessions
 
+- A chat's tab: when another tab opens or closes, or its title changes, the chat is built again, losing its scroll and
+  selection. Candide keys the tabs by session for PRISM's `document_tabs(title=)`, but PRISM still builds the pages again (asked of PRISM).
 - An agent on another machine (ssh): never run with a real machine nor a real agent, only with a fake `ssh`. The other machine needs `sh` (no Windows).
   Git's filters, hooks and merge drivers do not run for its files, there or here, since the files of the other machine could name what runs. So
   Git LFS does not work for them: the agent and the review see pointers, Keep and Merge write pointers into the user's folder (`git lfs pull`
