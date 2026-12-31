@@ -128,3 +128,16 @@ def test_the_estimate_is_said_in_minutes_as_one():
     assert said_estimate((300.0, 900.0)) == "about 5–15 min left (an estimate)"
     assert said_estimate((20.0, 50.0)) == "about a minute left (an estimate)"
     assert said_estimate((290.0, 310.0)) == "about 5 min left (an estimate)"
+
+
+def test_an_agent_without_a_plan_has_the_steps_it_reports_and_a_plan_wins():
+    from candide.agents.events import Reported
+    from candide.agents.progress import progress_line
+
+    progress = _told((Reported(1, 3, "reading", "working"), 100.0), (Reported(2, 3, "running the tests", "blocked"), 160.0))
+    assert [(step.text, step.status) for step in progress.steps] == [("Step 1", "completed"), ("Step 2", "in_progress"), ("Step 3", "pending")]
+    assert progress.steps[0].took == 60.0 and progress.current.doing == "running the tests" and progress.current.state == "blocked"
+    assert progress_line(progress, [], None) == "1/3 · running the tests"
+    progress.apply(_plan("in_progress"), 170.0)
+    progress.apply(Reported(3, 3, "done", "working"), 180.0)
+    assert [step.text for step in progress.steps] == ["step 1"]

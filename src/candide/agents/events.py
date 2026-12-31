@@ -185,6 +185,16 @@ class Commands:
 
 
 @dataclass(frozen=True)
+class Reported:
+    """Where an agent that keeps no plan says it is, with agents.report_progress."""
+
+    step: int
+    total: int
+    activity: str
+    state: str  # "working", "waiting_user", "waiting_agent" or "blocked"
+
+
+@dataclass(frozen=True)
 class Plan:
     """The agent's to-do list: (what, "pending", "in_progress" or "completed")."""
 

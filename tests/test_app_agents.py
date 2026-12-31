@@ -15,7 +15,7 @@ import types
 import prism
 import pytest
 
-from candide.agents.events import Led, MessageChunk, Plan, Prompted, PromptImage, ThoughtChunk, ToolCall, TurnEnded
+from candide.agents.events import Led, MessageChunk, Plan, Prompted, PromptImage, Reported, ThoughtChunk, ToolCall, TurnEnded
 from candide.app import build_window
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
@@ -454,6 +454,9 @@ def test_a_tab_says_how_far_its_agent_is_in_its_plan_with_its_sub_agents(window)
         app.wait_until(lambda: "1/3 · Run the tests" in window._agents.shown_titles()[0], 5)
         assert "sub-agents 1/2" in window._agents.shown_titles()[0]
         assert "1/2" in window._agents.shown_titles()[1]
+        other = _start_session(window, app)
+        tell(other.id, Reported(2, 4, "running the tests", "blocked"))  # an agent without a plan, with agents.report_progress
+        app.wait_until(lambda: "1/4 · running the tests" in window._agents.shown_titles()[2], 5)
 
 
 def test_the_timeline_tab_shows_the_plan_of_the_agent_shown_and_a_step_clicked_its_tool_calls(window):

@@ -652,6 +652,10 @@ class Sessions:
             running.parent = parent
         self._emit(id, Led(parent, leader.spec.title, base))
 
+    def tell(self, id: int, event: object) -> None:
+        """An event of that session that Candide makes, not its agent: the windows show it as the agent's."""
+        self._emit(id, event)
+
     def running(self) -> list[Running]:
         with self._lock:
             return list(self._running.values())

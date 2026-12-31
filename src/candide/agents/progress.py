@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from candide.agents.events import Led, Plan, Prompted, SessionEnded, ToolCall, TurnEnded
+from candide.agents.events import Led, Plan, Prompted, Reported, SessionEnded, ToolCall, TurnEnded
 
 RUNNING = ("pending", "in_progress")  # a tool call's status before it ends
 
@@ -31,6 +31,8 @@ class Step:
     began: float | None = None
     ended: float | None = None
     acts: list[Act] = field(default_factory=list)
+    doing: str = ""  # what it does, as an agent without a plan says
+    state: str = ""  # "waiting_user", "waiting_agent" or "blocked", as it says; "" or "working" else
 
     @property
     def took(self) -> float | None:
@@ -45,6 +47,7 @@ class Progress:
         self.led: float | None = None  # when another agent started it
         self.rested: float | None = None  # when its last turn ended; None while it works
         self._acts: dict[str, Act] = {}
+        self._planned = False  # it keeps a plan: what it reports is not needed
 
     @property
     def done(self) -> int:
@@ -65,7 +68,10 @@ class Progress:
         elif isinstance(event, Led):
             self.led = now
         elif isinstance(event, Plan):
+            self._planned = True
             self._plan(event, now)
+        elif isinstance(event, Reported) and not self._planned:
+            self._reported(event, now)
         elif isinstance(event, ToolCall):
             self._act(event, now)
         elif isinstance(event, (TurnEnded, SessionEnded)):
@@ -75,6 +81,12 @@ class Progress:
         # simplify: a step is known again by its words; one the agent rewords starts again, its times lost.
         before = {step.text: step for step in self.steps}
         self.steps = [self._step(before.pop(text, None) or Step(text), status, now) for text, status in plan.entries]
+
+    def _reported(self, said: Reported, now: float | None) -> None:
+        status = lambda at: "completed" if at < said.step else "in_progress" if at == said.step else "pending"  # noqa: E731
+        self._plan(Plan(tuple((f"Step {at}", status(at)) for at in range(1, said.total + 1))), now)
+        if (step := self.current) is not None:
+            step.doing, step.state = said.activity, said.state
 
     @staticmethod
     def _step(step: Step, status: str, now: float | None) -> Step:
@@ -111,7 +123,7 @@ def progress_line(progress: Progress, subs: list[Progress], now: float | None) -
     it leads, all together; "" without a plan. `now`: None leaves the minutes out."""
     said = [f"{progress.done}/{progress.total}"] if progress.total else []
     if (step := progress.current) is not None:
-        said.append(_short(step.text))
+        said.append(_short(step.doing or step.text))
         if now is not None and step.began is not None:
             said.append(minutes(now - step.began))
     planned = [each for each in subs if each.total]

@@ -13,7 +13,7 @@ import pydantic
 
 from candide.agents import remote, worktree
 from candide.agents.conversation import Waiting
-from candide.agents.events import MessageChunk, Prompted, SessionEnded, ToolCall
+from candide.agents.events import MessageChunk, Prompted, Reported, SessionEnded, ToolCall
 from candide.agents.history import title_of
 from candide.agents.sessions import Sessions
 from candide.core.commands import CALLER
@@ -27,6 +27,9 @@ _LOOK_SECONDS = 0.5
 _MOST_SAID = 20_000  # characters
 _MOST_DIFF = 60_000
 _MOST_NEW_FILES = 50
+_STATES = ("working", "waiting_user", "waiting_agent", "blocked")
+_STATE = "working; waiting_user: you wait for the user's answer; waiting_agent: for another agent; blocked: you cannot go on."
+_MOST_STEPS, _MOST_SAID = 100, 200
 _BASE = (
     'Where the worktree begins. "project": the project\'s branch, for a task of its own (the default). "leader": your own '
     "work as it is now, commits and uncommitted changes, to go on with it or split it. Else a branch, tag or commit of the "
@@ -68,8 +71,24 @@ class Workers:
             ("agents.read", self.read, False),
             ("agents.changes", self.changes, False),
             ("agents.stop", self.stop, False),
+            ("agents.report_progress", self.report_progress, False),
         ):
             core.commands.command(name, mutating=mutating)(function)
+
+    def report_progress(
+        self, step: int, total: int, activity: str = "", state: Annotated[str, pydantic.Field(description=_STATE)] = "working",
+    ) -> str:
+        """Where you are in your work, when you keep no to-do list: step `step` of `total`, what you do now. The user
+        sees it in your tab and your timeline."""
+        caller = self._caller()
+        if caller is None:
+            raise ValueError("only an agent reports its progress, from its session")
+        if not 1 <= step <= total <= _MOST_STEPS:
+            raise ValueError(f"step is from 1 to the total, and the total at most {_MOST_STEPS}")
+        if state not in _STATES:
+            raise ValueError(f"state is one of {', '.join(_STATES)}")
+        self._sessions.tell(caller, Reported(step, total, " ".join(activity.split())[:_MOST_SAID], state))
+        return f"Told: step {step} of {total}."
 
     def choices(self) -> dict[str, list[str]]:
         """The agents agents.start can take."""

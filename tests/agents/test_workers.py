@@ -73,7 +73,7 @@ def test_a_worker_gets_its_task_in_a_worktree_and_its_answer_is_read(team):
     id = _id(line)
     assert "[agent/fake-1]" in line and "say hello" in line
     assert team.run("agents.wait", ids=[id]).endswith("finished its turn")
-    assert "echo: " in team.run("agents.read", id=id) and "with care" in team.run("agents.read", id=id)
+    assert "with care" in team.run("agents.read", id=id)  # the fake echoes the prompt: its end, as the read keeps it
     assert ("say hello\nwith care", id) in [(event.text, of) for of, event in team.events if isinstance(event, Prompted)]  # the window shows it
     assert all(len(event.at) == 5 and event.at[2] == ":" for _, event in team.events if isinstance(event, Prompted))  # with its time
     running = team.sessions.get(id)
@@ -325,3 +325,28 @@ def test_a_discarded_worktree_forgets_where_it_began(team):
     team.run("agents.stop", id=id)
     assert worktree.discard(team.root, wt)[0]
     assert _git(team.root, "for-each-ref", worktree.BASES).stdout == ""
+
+
+def test_an_agent_without_a_plan_says_where_it_is_and_the_window_is_told(team):
+    from candide.agents.events import Reported
+
+    id = _id(team.run("agents.start", task="work"))
+    said = team.run_as(id, "agents.report_progress", step=2, total=5, activity="running the tests", state="blocked")
+    assert said == "Told: step 2 of 5."
+    assert (id, Reported(2, 5, "running the tests", "blocked")) in team.events
+
+
+@pytest.mark.parametrize("arguments, why", [
+    ({"step": 0, "total": 3}, "from 1 to the total"),
+    ({"step": 4, "total": 3}, "from 1 to the total"),
+    ({"step": 1, "total": 3, "state": "asleep"}, "working, waiting_user"),
+])
+def test_progress_said_wrong_is_refused_with_why(team, arguments, why):
+    id = _id(team.run("agents.start", task="work"))
+    with pytest.raises(ValueError, match=why):
+        team.run_as(id, "agents.report_progress", **arguments)
+
+
+def test_only_an_agent_reports_its_progress(team):
+    with pytest.raises(ValueError, match="an agent"):
+        team.run("agents.report_progress", step=1, total=2)

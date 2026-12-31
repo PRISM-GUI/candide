@@ -49,6 +49,7 @@ class _Group:
 
 
 _TO_COME, _TIMED, _UNTIMED, _LAST = 3, 2, 1, 0  # ranks, from the top
+_STATES = {"waiting_user": "asks you", "waiting_agent": "waits for an agent", "blocked": "blocked"}  # as agents report them
 
 
 def timeline_rows(
@@ -98,9 +99,10 @@ def _at(time: float | None, order: int) -> tuple:
 
 
 def _step_row(at: int, step: Step, lane: int) -> TimelineRow:
-    labels = {"in_progress": ("now",), "stopped": ("stopped",)}.get(step.status, ())
+    labels = {"in_progress": (_STATES.get(step.state, "now"),), "stopped": ("stopped",)}.get(step.status, ())
     key = f"step:{at}" if lane == 0 else f"step{lane}:{at}"
-    return TimelineRow(key, step.text, lane, hollow=step.status == "pending", labels=labels, began=step.began, took=step.took, acts=len(step.acts))
+    text = f"{step.text}: {step.doing}" if step.doing else step.text
+    return TimelineRow(key, text, lane, hollow=step.status == "pending", labels=labels, began=step.began, took=step.took, acts=len(step.acts))
 
 
 def _act_row(act: Act, lane: int) -> TimelineRow:

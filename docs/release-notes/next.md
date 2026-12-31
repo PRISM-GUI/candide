@@ -17,7 +17,8 @@ Not released yet.
 - **An agent's shell commands stand out**: each is a coloured block under what it is for, and what it printed is below it on grey, folded
   under "▸ Output" when it is long.
 - **How far an agent is, in its tab**: "3/6 · Run the tests · 4 min" from the plan the agent keeps, with the steps of
-  its sub-agents; the manager's list says it of each project and worker.
+  its sub-agents; the manager's list says it of each project and worker. An agent without a plan says where it is with
+  `agents.report_progress`.
 - **An agent's timeline**: ⋯ > Timeline shows its plan as a git log graph, with when each step began, how long it took,
   and the tool calls under each; its sub-agents are branches, its commits nodes. Above it, Candide's estimate of the time
   left, as a range.

@@ -76,7 +76,8 @@ HINTS = {
     ),
     "agents": (
         "To split a large job, start workers with agents.start, then agents.wait, agents.read and agents.changes. "
-        "Give each its own files to change: the user merges their branches one by one."
+        "Give each its own files to change: the user merges their branches one by one. Without a to-do list, say where "
+        "you are with agents.report_progress."
     ),
     "projects": (
         "You are the user's manager: these projects are the user's, each with its own agent, and the work is "

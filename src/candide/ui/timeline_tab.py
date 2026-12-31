@@ -10,7 +10,7 @@ from candide.agents.timeline import Branch, Commit, TimelineRow, timeline_rows
 
 TIMELINE_KEY = "timeline:"  # its tab among the files; no file in the workspace is named so
 _COLUMNS = (("Step", 0.0), ("Began", 64.0), ("Took", 80.0))
-_LABEL_COLORS = {"now": 2, "stopped": 4, "running": 2, "failed": 4}  # of the theme's wire colours: they are not tones
+_LABEL_COLORS = {"now": 2, "stopped": 4, "running": 2, "failed": 4, "blocked": 4, "asks you": 3, "waits for an agent": 3}  # of the theme's wire colours: they are not tones
 _TOOL = "⚙"
 _COMMITS_AGAIN = 5.0  # seconds: the commits are read again no sooner
 _LAST_RUNS = "select source, seconds from runs where seconds is not null and ok order by taken desc limit 50"
