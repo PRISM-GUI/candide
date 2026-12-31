@@ -47,7 +47,7 @@ from candide.ui import panel_icons
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_images import PastedImages
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
-from candide.ui.agent_transcript import THINKING_LINK, Transcript, approval_line
+from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, Transcript, approval_line, chat_tones
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
@@ -200,6 +200,10 @@ class SessionView:
     project: str = ""  # the name of the other project it works in; "" for this one
     machine: str = ""  # the other computer it works on
 
+    def __post_init__(self) -> None:
+        if self.title:  # the chat names it above its words
+            self.transcript.agent = self.title
+
     @property
     def label(self) -> str:
         doing = f" · {self.doing}" if self.doing else ""
@@ -298,8 +302,10 @@ class AgentsSide:
         self._opener = concurrent.futures.ThreadPoolExecutor(
             max_workers=2, thread_name_prefix="candide-agents"
         )
+        self._unobserve: Callable[[], None] = lambda: None
         if self.sessions is None:
             return
+        self._unobserve = window.core.settings.observe(lambda _now: window._post(self._render))  # the chat's tones
         window.core.panels.add("agents", "Agents", self.build_panel, area="right", icon=panel_icons.AGENTS)
         self._show_running()
         self._fill_new_popup()
@@ -585,7 +591,7 @@ class AgentsSide:
         view = self._current_view()
         w.ag_header.value = header_text(view)
         w.ag_transcript.set_text(
-            view.transcript.markdown() if view else "", markdown=prism.has_markdown
+            view.transcript.markdown(chat_tones(w.core.settings.current)) if view else "", markdown=prism.has_markdown
         )
         self._pictures.drawn(self._folder_of(view) if view else None)
         self._show_pending(view.pending[0] if view and view.pending else None)
@@ -705,7 +711,7 @@ class AgentsSide:
             self._showing = False
 
     def link_clicked(self, target: str) -> None:
-        """A link in the chat: a tool call's diff or a thought of the shown session, else a web address or a file
+        """A link in the chat: a tool call's diff or output, or a thought of the shown session, else a web address or a file
         of the project, wherever the agent's own words point."""
         view = self._current_view()
         if view is None:
@@ -716,6 +722,9 @@ class AgentsSide:
             self._open_diff(key, view.diffs[key])
         elif target.startswith(THINKING_LINK) and thought.isdecimal():
             view.transcript.toggle_thought(int(thought))
+            self._render()
+        elif target.startswith(OUTPUT_LINK) and target.removeprefix(OUTPUT_LINK) in view.diffs:  # a tool call of its own
+            view.transcript.toggle_output(target.removeprefix(OUTPUT_LINK))
             self._render()
         else:
             self.w._follow_in_page("", target)
@@ -1193,6 +1202,7 @@ class AgentsSide:
         self.start()
 
     def stop(self) -> None:
+        self._unobserve()
         if self.sessions is not None:
             self.sessions.disconnect()
             self._pictures.stop()

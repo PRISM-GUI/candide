@@ -572,3 +572,42 @@ def test_an_agent_that_takes_no_picture_gets_the_text_alone(make_rig, monkeypatc
     rig.wait_for(TurnEnded)
     assert "echo: what is this" in rig.text() and "picture:" not in rig.text()
     assert "takes no pictures" in rig.wait_for(Notice).text
+
+
+def test_a_shell_command_comes_with_what_it_is_for_and_what_it_printed():
+    from acp.schema import ContentToolCallContent, TextContentBlock, ToolCallProgress, ToolCallStart
+
+    from candide.agents.session import _tool_call
+
+    state = {}
+    started = _tool_call(state, ToolCallStart(
+        tool_call_id="c1", title="ls -la", kind="execute", status="pending",
+        raw_input={"command": "ls -la", "description": "List the files"},
+    ))
+    assert (started.command, started.description, started.output) == ("ls -la", "List the files", "")
+    printed = ContentToolCallContent(type="content", content=TextContentBlock(type="text", text="```console\na\nb\n```"))
+    done = _tool_call(state, ToolCallProgress(tool_call_id="c1", status="completed", content=[printed]))
+    assert (done.command, done.description, done.output) == ("ls -la", "List the files", "a\nb")
+
+
+def test_only_a_command_has_a_command_and_much_output_keeps_its_end():
+    from acp.schema import ContentToolCallContent, TextContentBlock, ToolCallStart
+
+    from candide.agents import session
+    from candide.agents.session import _tool_call
+
+    read = _tool_call({}, ToolCallStart(tool_call_id="r", title="Read a", kind="read", status="pending", raw_input={"command": "x"}))
+    assert read.command == ""
+    listed = _tool_call({}, ToolCallStart(tool_call_id="l", title="x", kind="execute", status="pending", raw_input={"command": ["git", "log"]}))
+    assert listed.command == "git log"
+    much = "x" * (session._MOST_OUTPUT + 10) + "END"
+    printed = ContentToolCallContent(type="content", content=TextContentBlock(type="text", text=much))
+    long = _tool_call({}, ToolCallStart(tool_call_id="m", title="y", kind="execute", status="completed", raw_input={"command": "y"}, content=[printed]))
+    assert long.output.endswith("END") and long.output.startswith("…") and len(long.output) == session._MOST_OUTPUT + 1
+
+
+def test_a_command_given_as_its_words_shows_as_a_shell_would_read_it():
+    from candide.agents.session import _command_of
+
+    assert _command_of(["git", "commit", "-m", "fix a bug"]) == "git commit -m 'fix a bug'"
+    assert _command_of("make -j8") == "make -j8"

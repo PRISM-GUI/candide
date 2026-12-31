@@ -6,6 +6,7 @@ import codecs
 import contextlib
 import logging
 import os
+import shlex
 import subprocess
 import threading
 from collections import deque
@@ -912,14 +913,48 @@ def _tool_call(state: dict[str, dict[str, Any]], update: object) -> ToolCall:
         else previous.get("location_paths", ())
     )
     paths = tuple(dict.fromkeys((*location_paths, *(diff.path for diff in diffs))))
+    raw = _item_field(update, "raw_input", None)
+    said = raw if isinstance(raw, dict) else {}
+    command = _command_of(said.get("command")) if kind == "execute" else ""
+    command = command or previous.get("command", "")
+    description = said.get("description") if isinstance(said.get("description"), str) else previous.get("description", "")
+    output = _output(content) if content is not None and command else previous.get("output", "")
     state[call_id] = {
         "title": title,
         "kind": kind,
         "status": status,
         "diffs": diffs,
         "location_paths": location_paths,
+        "command": command,
+        "description": description,
+        "output": output,
     }
-    return ToolCall(call_id, title, kind, status, paths, diffs)
+    return ToolCall(call_id, title, kind, status, paths, diffs, command, description, output)
+
+
+def _command_of(said: object) -> str:
+    """A shell's line, or a program and its arguments."""
+    if isinstance(said, str):
+        return said
+    return shlex.join(part for part in said if isinstance(part, str)) if isinstance(said, list) else ""
+
+
+_MOST_OUTPUT = 20_000  # letters kept of the end; simplify: the chat is drawn again whole, and a build's log would hold it
+
+
+def _output(content: object) -> str:
+    """The text a tool call's content gives, without the fence an adapter puts around it."""
+    texts = [_content_text(_item_field(item, "content", None)) for item in content or [] if _item_field(item, "type", None) == "content"]
+    text = _unfenced("\n".join(each for each in texts if each))
+    return text if len(text) <= _MOST_OUTPUT else "\u2026" + text[-_MOST_OUTPUT:]
+
+
+def _unfenced(text: str) -> str:
+    lines = text.strip("\n").split("\n")
+    fence = lines[0][: len(lines[0]) - len(lines[0].lstrip("`"))]
+    if len(lines) >= 2 and len(fence) >= 3 and lines[-1].strip() == fence:
+        return "\n".join(lines[1:-1])
+    return text
 
 
 def _with_paths(call: ToolCall, shown: Callable[[str], str]) -> ToolCall:

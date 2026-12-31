@@ -1,6 +1,5 @@
-import re
 import string
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from candide.agents.events import (
     Answered,
@@ -27,6 +26,10 @@ class Card:
     key: str
     line: str
     actions: tuple[str, ...]
+    command: str = ""  # a shell command the agent runs: a block of its own
+    description: str = ""
+    status: str = ""
+    output: str = ""
 
 
 _MARKUP = str.maketrans({c: "\\" + c for c in string.punctuation})
@@ -38,6 +41,30 @@ class Thought:
     text: str
 
 
+@dataclass
+class Said:
+    """A prompt: the user's, or one Candide sent for them."""
+
+    who: str
+    text: str
+    first: bool  # the chat's first: no line above it
+
+
+def chat_tones(settings) -> "ChatTones":
+    """The tones the user chose, "none" being none."""
+    tone = lambda value: "" if value == "none" else value
+    return ChatTones(tone(settings.chat_you_tone), tone(settings.chat_candide_tone), tone(settings.chat_thinking_tone))
+
+
+@dataclass(frozen=True)
+class ChatTones:
+    """The background of each kind of message, a tone of PRISM's Markdown; "" for none. The agent's words have none."""
+
+    you: str = "info"
+    candide: str = "modified"
+    thinking: str = "muted"
+
+
 def approval_line(ask: ApprovalAsk) -> str:
     """The short ones first: a long one never hides where a command goes."""
     arguments = dict(sorted(ask.arguments.items(), key=lambda item: len(str(item[1]))))
@@ -45,14 +72,19 @@ def approval_line(ask: ApprovalAsk) -> str:
 
 
 THINKING_LINK = "thinking:"
+OUTPUT_LINK = "output:"
+SHORT_OUTPUT = 6  # lines: more are folded until a click opens them
+
+
+TOOL = "\u2699"  # before what the agent ran, said or asked beside its words
 
 
 def _card_markdown(card: Card) -> str:
-    """A list item whose text the tool or agent named cannot turn into markup: every ASCII
-    punctuation character is escaped, so the diff link after it is the only link."""
-    line = card.line.replace("\n", " ").translate(_MARKUP)
+    """A line in italics whose text the tool or agent named cannot turn into markup: every ASCII
+    punctuation character is escaped, so the diff link after it is the only link. Not a list: one of the agent that follows would go on it."""
+    line = " ".join(card.line.split()).translate(_MARKUP)  # a space at an end would undo the italics
     link = f" [Δ diff](<diff:{card.key}>)" if "diff" in card.actions else ""
-    return f"- {line}{link}"
+    return f"*{TOOL} {line}*{link}"
 
 
 _DONE = {"completed": "x", "in_progress": " ", "pending": " "}
@@ -66,49 +98,126 @@ def _plan_markdown(plan: Plan) -> str:
     return "\n".join(["**plan:**", "", *(row(text, status) for text, status in plan.entries)])
 
 
-def _thought_markdown(thought: Thought, is_open: bool) -> str:
-    """One line to click, and what was thought under it once open."""
-    link = f"[{'▾' if is_open else '▸'} thinking](<{THINKING_LINK}{thought.key}>)"
+def _thought_markdown(thought: Thought, is_open: bool, tone: str = "") -> str:
+    """One line to click, and what was thought under it once open: on its tone, or beside the bar of a quote."""
+    link = f"[*{'▾' if is_open else '▸'} Thinking*](<{THINKING_LINK}{thought.key}>)"
     if not is_open:
         return link
-    return "\n\n".join([link, "\n".join(f"> {line}" for line in thought.text.splitlines())])
+    lines = [f"*{line.strip().translate(_MARKUP)}*" if line.strip() else "" for line in thought.text.splitlines()]
+    if tone:
+        return "\n\n".join([link, _toned(tone, "\n".join(f"{line}  " if line else "" for line in lines))])
+    return "\n\n".join([link, "\n".join(f"> {line}" if line else ">" for line in lines)])
 
 
-def _blocks_markdown(entries: list, open_thoughts: set[int]) -> list[str]:
-    """Text entries as they are; cards in a row as one list."""
+def _toned(tone: str, markdown: str, right: bool = False) -> str:
+    """Blocks on a pale background, one box; a PRISM without tones shows them plain."""
+    align = ' align="right"' if right else ""
+    return f'<div data-tone="{tone}"{align}>\n\n{markdown}\n\n</div>'
+
+
+def _said_markdown(said: Said, tones: ChatTones) -> str:
+    """Who wrote it above it, on the right on its tone; without a tone, set apart by the bar of a quote."""
+    tone = tones.candide if said.who == "Candide" else tones.you
+    lines = said.text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
+    body = _toned(tone, f"{_said_by(said.who)}\n\n{_tags_kept(lines)}", right=True) if tone else f"{_said_by(said.who)}\n\n{_quoted(lines)}"
+    return body if said.first else f"{_TURN}\n\n{body}"
+
+
+def _tags_kept(text: str) -> str:
+    """A `<` written outside code shows as it is: a `</div>` in a prompt does not end its box."""
+    kept, fenced = [], False
+    for line in text.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced:
+            line = "`".join(part.replace("<", "\\<") if index % 2 == 0 else part for index, part in enumerate(line.split("`")))
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def _fenced(text: str, language: str) -> str:
+    """A code block that no run of backticks in `text` can end."""
+    longest = run = 0
+    for letter in text:
+        run = run + 1 if letter == "`" else 0
+        longest = max(longest, run)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}{language}\n{text}\n{fence}"
+
+
+def _shell_markdown(card: Card, is_open: bool) -> list[str]:
+    """What it is for over the command, in a block that PRISM colours as a shell's; then what it printed, apart, on a
+    muted tone, folded when long."""
+    said = " ".join((card.description or "Shell command").split()).translate(_MARKUP)
+    status = f" — {card.status}" if card.status else ""
+    link = f" [Δ diff](<diff:{card.key}>)" if "diff" in card.actions else ""
+    blocks = [f"*{TOOL} {said}{status}*{link}", _fenced(card.command, "bash")]
+    lines = card.output.rstrip("\n").split("\n") if card.output.strip() else []
+    if not lines:
+        return blocks
+    printed = _output_markdown("\n".join(lines))
+    # simplify: a line always parts the two blocks, which a PRISM of 0.1.19 and before draws as one; drop "Output"
+    # once the least PRISM Candide takes frames each block.
+    if len(lines) <= SHORT_OUTPUT:
+        return [*blocks, "*Output*", printed]
+    head = f"[*{'▾' if is_open else '▸'} Output · {len(lines)} lines*](<{OUTPUT_LINK}{card.key}>)"
+    return [*blocks, head, *([printed] if is_open else [])]
+
+
+def _output_markdown(text: str) -> str:
+    """On a tone of its own, apart from the command; a PRISM without tones shows it plain."""
+    return f'<div data-tone="muted">\n\n{_fenced(text, "console")}\n\n</div>'
+
+
+def _blocks_markdown(
+    entries: list, open_thoughts: set[int], open_outputs: frozenset[str] | set[str] = frozenset(), tones: ChatTones = ChatTones()
+) -> list[str]:
+    """Text entries as they are; cards in a row as lines of one paragraph, each shell command a block of its own."""
     blocks: list[str] = []
     for index, entry in enumerate(entries):
         if isinstance(entry, str):
             if entry:
                 blocks.append(entry)
         elif isinstance(entry, Thought):
-            blocks.append(_thought_markdown(entry, entry.key in open_thoughts))
-        elif index > 0 and isinstance(entries[index - 1], Card):
-            blocks[-1] += "\n" + _card_markdown(entry)
+            blocks.append(_thought_markdown(entry, entry.key in open_thoughts, tones.thinking))
+        elif isinstance(entry, Said):
+            blocks.append(_said_markdown(entry, tones))
+        elif entry.command:
+            blocks += _shell_markdown(entry, entry.key in open_outputs)
+        elif index > 0 and isinstance(before := entries[index - 1], Card) and not before.command:
+            blocks[-1] += "  \n" + _card_markdown(entry)  # its own line in the same paragraph
         else:
             blocks.append(_card_markdown(entry))
     return blocks
 
 
-_BLOCK = re.compile(r"\s*(```|\[?!\[|~~~|#{1,6}\s|[-*+]\s|\d+[.)]\s|[|><])")
+def _said_by(name: str) -> str:
+    """Who speaks next, on a line of its own."""
+    return f"**{name.translate(_MARKUP)}**"
 
 
-def _answer(text: str) -> str:
-    """A block, code or a list, only begins on a line of its own."""
-    text = with_drawings(text)
-    return f"**agent:**\n\n{text}" if _BLOCK.match(text) else f"**agent:** {text}"
+def _quoted(text: str) -> str:
+    """What the user wrote, set apart by the bar of a quote; each line kept."""
+    return "\n".join(f"> {line}" if line.strip() else ">" for line in text.splitlines() or [""])
+
+
+_TURN = "---"  # between one prompt and the answer before it
 
 
 class Transcript:
     """The chat, in order: text blocks (str), what the agent thought (Thought), and tool, question
-    and notice lines (Card)."""
+    and notice lines (Card). Who speaks is named above what they said: the user, a line above each
+    prompt; `agent`, once a turn, above its first words."""
 
-    def __init__(self):
-        self._entries: list[str | Card | Thought] = []
+    def __init__(self, agent: str = "Agent"):
+        self.agent = agent
+        self._named = False  # the agent was named in this turn
+        self._entries: list[str | Card | Thought | Said] = []
         self._agent: list[str] = []
         self._thought: list[str] = []
         self._thoughts = 0  # those in _entries
         self._open_thoughts: set[int] = set()
+        self._open_outputs: set[str] = set()
         self._index: dict[str, int] = {}
         self._notices = 0
         self._plan: int | None = None  # its place in _entries, for this turn
@@ -133,7 +242,8 @@ class Transcript:
         if isinstance(event, ToolCall):
             actions = ("diff",) if event.diffs else ()
             line = f"{event.title} — {event.status}"
-            self._put(Card(event.id, line, actions))
+            shell = (event.command, event.description, event.status, event.output) if event.command else ()
+            self._put(Card(event.id, line, actions, *shell))
         elif isinstance(event, Plan):
             self._show_plan(event)
         elif isinstance(event, PermissionAsk):
@@ -142,7 +252,7 @@ class Transcript:
             self._put(Card(approval_key(event.id), approval_line(event), ("Allow", "Deny")))
         elif isinstance(event, TurnEnded):
             if event.stop_reason in ("error", "cancelled"):
-                self._entries.append(f"*turn ended: {event.stop_reason}*")
+                self._entries.append(f"*Turn ended: {event.stop_reason}*")
         elif isinstance(event, Notice):
             self._put(Card(self._notice_key(event), event.text, ()))
         elif isinstance(event, SessionEnded):
@@ -151,36 +261,45 @@ class Transcript:
     def _add_user(self, text: str) -> None:
         self._flush_agent()
         self._flush_thought()
-        lines = text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
-        self._entries.append(f"**{'Candide' if text.lstrip('- \n').startswith(FROM_CANDIDE) else 'you'}:** {lines}")
-        self._plan = None
+        who = "Candide" if text.lstrip("- \n").startswith(FROM_CANDIDE) else "You"
+        self._entries.append(Said(who, text, first=not self._entries))
+        self._plan, self._named = None, False
 
     def resolve(self, key: str, text: str) -> None:
         index = self._index.get(key)
         if index is None:
             return
         card = self._entries[index]
-        self._entries[index] = Card(card.key, f"{card.line} — {text}", ())
+        self._entries[index] = replace(card, line=f"{card.line} — {text}", actions=())
 
-    def markdown(self) -> str:
-        blocks = _blocks_markdown(self._entries, self._open_thoughts)
+    def markdown(self, tones: ChatTones = ChatTones()) -> str:
+        blocks = _blocks_markdown(self._entries, self._open_thoughts, self._open_outputs, tones)
         if self._agent:
-            blocks.append(_answer(''.join(self._agent)))
+            blocks.append(self._answer(''.join(self._agent), self._named))
         if self._thought:
-            blocks += _blocks_markdown([self._thinking_now()], self._open_thoughts)
+            blocks += _blocks_markdown([self._thinking_now()], self._open_thoughts, tones=tones)
         return "\n\n".join(blocks)
 
     def toggle_thought(self, key: int) -> None:
         """Opens what was thought there, or closes it."""
         self._open_thoughts ^= {key}
 
+    def toggle_output(self, key: str) -> None:
+        """Opens what a command printed, or folds it."""
+        self._open_outputs ^= {key}
+
     def cards(self) -> list[Card]:
         return [entry for entry in self._entries if isinstance(entry, Card)]
 
     def _flush_agent(self) -> None:
         if self._agent:
-            self._entries.append(_answer(''.join(self._agent)))
+            self._entries.append(self._answer(''.join(self._agent), self._named))
+            self._named = True
             self._agent.clear()
+
+    def _answer(self, text: str, named: bool) -> str:
+        text = with_drawings(text)
+        return text if named else f"{_said_by(self.agent)}\n\n{text}"
 
     def _flush_thought(self) -> None:
         if self._thought:

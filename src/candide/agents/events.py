@@ -70,6 +70,9 @@ class ToolCall:
     status: str
     paths: tuple[str, ...]
     diffs: tuple[Diff, ...]
+    command: str = ""  # of a shell command the agent runs
+    description: str = ""  # what the agent says that command is for
+    output: str = ""  # what the command printed, its end when it printed much
 
 
 @dataclass(frozen=True)

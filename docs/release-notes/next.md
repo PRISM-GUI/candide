@@ -8,6 +8,13 @@ Not released yet.
   neocmakelsp starts with a project that has both `meson.build` and `CMakeLists.txt`, tombi with one that has `Cargo.toml`. A server
   that is not installed is offered once per project, above the files, after other offers; Meson has none.
   ([#2](https://github.com/PRISM-GUI/candide/issues/2))
+## In the Agents panel
+
+- **Who said what is plain in the chat**: a line between the turns, your prompt on the right on its own tone, the agent's name above
+  its answer, what it ran in italics after a ⚙, and what it thought in italics on grey under "▸ Thinking". The tones are chosen in
+  Settings. ([#5](https://github.com/PRISM-GUI/candide/issues/5))
+- **An agent's shell commands stand out**: each is a coloured block under what it is for, and what it printed is below it on grey, folded
+  under "▸ Output" when it is long.
 
 ## Bugs
 

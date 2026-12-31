@@ -57,6 +57,7 @@ from candide.ui.settings_window import (
     OWN_FONT,
     OWN_SHELL,
     THEMES,
+    TONES,
     WRAPS,
     ZOOMS,
     KeysTable,
@@ -179,6 +180,9 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         st_font = prism.choice([OWN_FONT])
         st_shell = prism.choice([OWN_SHELL])
         st_wrap = prism.choice(list(WRAPS.values()))
+        st_chat_you_tone = prism.choice(list(TONES.values()))
+        st_chat_candide_tone = prism.choice(list(TONES.values()))
+        st_chat_thinking_tone = prism.choice(list(TONES.values()))
         st_tab_size = prism.choice([])
         st_build_jobs = prism.choice([])
         st_build_jobs_here = prism.choice([])

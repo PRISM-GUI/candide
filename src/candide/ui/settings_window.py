@@ -15,7 +15,7 @@ from candide.core import server_choice, shells
 from candide.core.build_limit import BY_MEMORY
 from candide.core.keys import BadKey, check, layered, preset, usable
 from candide.core.languages import Language
-from candide.core.settings import Keymap, Settings, SettingsError, Theme, Wrap
+from candide.core.settings import Keymap, Settings, SettingsError, Theme, Tone, Wrap
 from candide.ui import menus
 from candide.ui.palette import runnable
 from candide.ui.suggestions_side import SuggestionsPage
@@ -25,6 +25,12 @@ THEMES = {"dark": "Dark", "light": "Light", "system": "As the system",
 KEYMAPS = {"candide": "Candide", "vscode": "VS Code", "jetbrains": "JetBrains"}
 WRAPS = {"prose": "In text and Markdown", "always": "In every file", "never": "Never"}
 assert set(WRAPS) == set(typing.get_args(Wrap))
+TONES = {"info": "Information", "warning": "Warning", "error": "Error", "added": "Added", "modified": "Changed",
+         "deleted": "Removed", "muted": "Muted", "none": "None"}
+assert set(TONES) == set(typing.get_args(Tone))
+# The background of each kind of message in an agent's chat, and the words before its choice.
+_TONED = {"chat_you_tone": "Your messages to agents", "chat_candide_tone": "Candide's messages to agents",
+          "chat_thinking_tone": "What agents thought"}
 assert set(THEMES) == set(typing.get_args(Theme)) and set(KEYMAPS) == set(typing.get_args(Keymap))
 OWN_FONT = "Candide's own"
 OWN_SHELL = "The system's own"
@@ -218,6 +224,8 @@ class SettingsSide:
         window.st_theme.observe(lambda label: self._chosen("theme", THEMES, label))
         window.st_keymap.observe(lambda label: self._chosen("keymap", KEYMAPS, label))
         window.st_wrap.observe(lambda label: self._chosen("wrap", WRAPS, label))
+        for name in _TONED:
+            getattr(window, f"st_{name}").observe(functools.partial(self._chosen, name, TONES))
         window.st_zoom.observe(lambda label: label and self._set("zoom", int(label.rstrip("%"))))
         window.st_font.observe(lambda label: self._listed_chosen("font", OWN_FONT, label))
         window.st_shell.observe(lambda label: self._listed_chosen("shell", OWN_SHELL, label))
@@ -256,6 +264,7 @@ class SettingsSide:
                     prism.has_terminal and vb.form_row("Shell of terminals", w.st_shell),
                     vb.form_row("Say when a program uses", w.st_memory_alert_percent),
                     vb.form_row("or keeps a core busy for", w.st_cpu_alert_minutes),
+                    *(vb.form_row(words, getattr(w, f"st_{name}")) for name, words in _TONED.items()),
                 )),
                 vb.widget(w.st_close_pairs),
                 vb.widget(w.st_code_hints),
@@ -286,6 +295,8 @@ class SettingsSide:
         self.w.st_theme.value = THEMES[settings.theme]
         self.w.st_keymap.value = KEYMAPS[settings.keymap]
         self.w.st_wrap.value = WRAPS[settings.wrap]
+        for name in _TONED:
+            getattr(self.w, f"st_{name}").value = TONES[getattr(settings, name)]
         self._show_zoom(settings.zoom)
         self._show_listed("font", OWN_FONT, [])
         self._show_listed("shell", OWN_SHELL, [])

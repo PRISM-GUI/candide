@@ -93,6 +93,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Pasted pictures: never tried on a Mac.
 - The user's own Claude Code given to the adapter (`CLAUDE_CODE_EXECUTABLE`, when newer than the adapter's): tried with a fake agent only,
   not with a real session. The version is asked once per update of the program, and its `--version` is trusted to say it.
+- An agent's shell commands in the chat: with PRISM 0.1.19 and before, its shell colours are its keywords and strings only, not
+  flags, variables, pipes or redirections, and the command and its output have the same background; an "Output" line parts
+  them, since that PRISM draws two blocks in a row as one. An output keeps its last 20,000 letters. Tried with
+  the Claude adapter's way of sending them (`rawInput.command`, a fenced output) only, not with opencode's or Vibe's.
 
 ## PDF files and LaTeX
 
