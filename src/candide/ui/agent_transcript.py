@@ -49,6 +49,7 @@ class Said:
     who: str
     text: str
     first: bool  # the chat's first: no line above it
+    at: str = ""  # the time it went, as 14:02
 
 
 def chat_tones(settings) -> "ChatTones":
@@ -116,12 +117,25 @@ def _toned(tone: str, markdown: str, right: bool = False) -> str:
     return f'<div data-tone="{tone}"{align}>\n\n{markdown}\n\n</div>'
 
 
-def _said_markdown(said: Said, tones: ChatTones) -> str:
-    """Who wrote it above it, on the right on its tone; without a tone, set apart by the bar of a quote."""
+def _said_markdown(said: Said, tones: ChatTones, again: bool = False) -> str:
+    """Who wrote it above it, on the right on its tone, its time under it; without a tone, set apart by the bar of a
+    quote. `again`: the one before is theirs too, so neither line nor name parts them.
+
+    simplify: on a PRISM tone, a box as wide as the chat, and two in a row are one box; bubbles that fit their text are
+    asked of PRISM (`data-bubble`, `data-time`)."""
     tone = tones.candide if said.who == "Candide" else tones.you
-    lines = said.text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
-    body = _toned(tone, f"{_said_by(said.who)}\n\n{_tags_kept(lines)}", right=True) if tone else f"{_said_by(said.who)}\n\n{_quoted(lines)}"
-    return body if said.first else f"{_TURN}\n\n{body}"
+    lines = _timed(said.text, said.at).replace("\n", "  \n")  # two spaces: Markdown keeps the line break
+    named = "" if again else f"{_said_by(said.who)}\n\n"
+    body = _toned(tone, f"{named}{_tags_kept(lines)}", right=True) if tone else f"{named}{_quoted(lines)}"
+    return body if said.first or again else f"{_TURN}\n\n{body}"
+
+
+def _timed(text: str, at: str) -> str:
+    """The time at the end of the last line, as a messenger has it; under a block of code, on a line of its own."""
+    if not at:
+        return text
+    fenced = text.rstrip().endswith(("```", "~~~"))
+    return f"{text}\n\n*{at}*" if fenced else f"{text}\u2003*{at}*"
 
 
 def _tags_kept(text: str) -> str:
@@ -182,7 +196,8 @@ def _blocks_markdown(
         elif isinstance(entry, Thought):
             blocks.append(_thought_markdown(entry, entry.key in open_thoughts, tones.thinking))
         elif isinstance(entry, Said):
-            blocks.append(_said_markdown(entry, tones))
+            before = entries[index - 1] if index > 0 else None
+            blocks.append(_said_markdown(entry, tones, isinstance(before, Said) and before.who == entry.who))
         elif entry.command:
             blocks += _shell_markdown(entry, entry.key in open_outputs)
         elif index > 0 and isinstance(before := entries[index - 1], Card) and not before.command:
@@ -233,7 +248,7 @@ class Transcript:
             self._thought.append(event.text)
             return
         if isinstance(event, (UserMessage, Prompted)):
-            self._add_user(event.text)
+            self._add_user(event.text, getattr(event, "at", ""))
             return
         if isinstance(event, Answered):
             self.resolve(event.key, event.text)
@@ -262,11 +277,11 @@ class Transcript:
         elif isinstance(event, SessionEnded):
             self._put(Card("session-ended", event.message, ()))
 
-    def _add_user(self, text: str) -> None:
+    def _add_user(self, text: str, at: str = "") -> None:
         self._flush_agent()
         self._flush_thought()
         who = "Candide" if text.lstrip("- \n").startswith(FROM_CANDIDE) else "You"
-        self._entries.append(Said(who, text, first=not self._entries))
+        self._entries.append(Said(who, text, first=not self._entries, at=at))
         self._plan, self._named = None, False
 
     def resolve(self, key: str, text: str) -> None:

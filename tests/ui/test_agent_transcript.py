@@ -293,6 +293,29 @@ def test_a_prompt_is_on_the_right_on_its_tone_and_what_was_thought_on_another():
     ])
 
 
+def test_prompts_in_a_row_are_named_once_with_no_line_between_them():
+    transcript = Transcript()
+    transcript.add(Prompted("one"))
+    transcript.add(Prompted("two"))
+    transcript.add(MessageChunk("yes"))
+    transcript.add(Prompted("three"))
+    assert transcript.markdown(PLAIN) == "\n\n".join([
+        "**You**", "> one", "> two", "**Agent**", "yes", "---", "**You**", "> three",
+    ])
+
+
+def test_a_prompt_ends_with_the_time_it_went_on_its_last_line():
+    transcript = Transcript()
+    transcript.add(Prompted("why?", at="14:02"))
+    transcript.add(Prompted("and how?", at="14:03"))
+    transcript.add(Prompted("so:\n```\nmake\n```", at="14:04"))
+    assert transcript.markdown(ChatTones("info", "", "")) == "\n\n".join([
+        '<div data-tone="info" align="right">', "**You**", "why?\u2003*14:02*", "</div>",
+        '<div data-tone="info" align="right">', "and how?\u2003*14:03*", "</div>",
+        '<div data-tone="info" align="right">', "so:  \n```  \nmake  \n```  \n  \n*14:04*", "</div>",
+    ])
+
+
 def test_a_prompt_cannot_end_its_box():
     transcript = Transcript()
     transcript.add(Prompted("see </div> and `<b>`\n```\n</div>\n```"))

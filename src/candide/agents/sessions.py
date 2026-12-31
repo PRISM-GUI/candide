@@ -224,7 +224,7 @@ class Sessions:
                 raise RuntimeError("the agent session is not running")
             running.session.prompt(
                 message.text, message.files, message.images,
-                accepted=lambda: self._emit(running.id, Prompted(message.text)),
+                accepted=lambda: self._emit(running.id, Prompted(message.text, time.strftime("%H:%M"))),
             )
         except RuntimeError:
             running.busy = False

@@ -110,6 +110,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   new until the selection is gone; a chat followed at its end may also go back to its top when drawn while you read above
   (not seen in a test). Asked of PRISM: adding at the end of a Markdown document, or keeping the selection and the
   scroll across `set_text`.
+- The chat's messages: a PRISM tone is a box as wide as the chat with square corners, two in a row are one box, and a
+  block of code inside one breaks it; the time is in italics, not dim. Bubbles that fit their text are asked of PRISM.
 - Lists of a few rows: a PRISM list or tree takes its share of a column whatever its rows (a height that follows its rows is
   asked of PRISM). The projects at work on the start window, the matches under an agent's prompt, the exception filters
   of the Debug panel and the leftover worktrees are lines instead, which do not scroll; in a narrow panel, a leftover's

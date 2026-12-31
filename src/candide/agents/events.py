@@ -20,6 +20,7 @@ class Prompted:
     """A prompt the agent got, from the user or from a manager agent: it works on it from now on."""
 
     text: str
+    at: str = ""  # the time it went, as 14:02; "" when not known
 
 
 @dataclass(frozen=True)

@@ -74,7 +74,8 @@ def test_a_worker_gets_its_task_in_a_worktree_and_its_answer_is_read(team):
     assert "[agent/fake-1]" in line and "say hello" in line
     assert team.run("agents.wait", ids=[id]).endswith("finished its turn")
     assert "echo: " in team.run("agents.read", id=id) and "with care" in team.run("agents.read", id=id)
-    assert (id, Prompted("say hello\nwith care")) in team.events  # the window shows it
+    assert ("say hello\nwith care", id) in [(event.text, of) for of, event in team.events if isinstance(event, Prompted)]  # the window shows it
+    assert all(len(event.at) == 5 and event.at[2] == ":" for _, event in team.events if isinstance(event, Prompted))  # with its time
     running = team.sessions.get(id)
     assert running.place == "worktree" and running.session.auto is False
     assert any(info.name == "agents.start" for info in running.core.commands.list())  # for its sub-agents
