@@ -323,3 +323,16 @@ def test_its_log_is_the_users_only(make):
     _until(lambda: rig.of("sent"))
     (log,) = (user_state() / "manager" / "logs").iterdir()
     assert log.stat().st_mode & 0o077 == 0
+
+
+def test_following_again_tells_the_whole_conversation_once_more(make):
+    """What the user asks when a chat looks wrong: it is told again from its start, as when the manager opens."""
+    rig = make()
+    rig.link.send("hello", "m1")
+    _until(lambda: "hello" in rig.text() and rig.how == "idle")
+    rig.told.clear()
+    rig.link.follow_again()
+    _until(lambda: rig.of("followed"))
+    said = [about[0] for about in rig.told if about[0] in ("joined", "followed")]
+    assert said == ["joined", "followed"] and rig.prompts() == ["hello"]
+    assert all(past for _id, _event, past in rig.of("event"))

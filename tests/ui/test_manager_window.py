@@ -178,7 +178,8 @@ def rig(tmp_path, monkeypatch):
 
         def link(self, words):
             """Clicks the link that says `words`."""
-            (target,) = re.findall(rf"\[{re.escape(words)}\]\(<([^>]*)>\)", self.window._text())
+            shown = self.window._text() + self.window._waiting_markdown()
+            (target,) = re.findall(rf"\[{re.escape(words)}\]\(<([^>]*)>\)", shown)
             self.window.link_clicked(target)
 
         def join(self, name, *past, **how):
@@ -279,6 +280,27 @@ def test_a_message_waits_for_the_turn_and_is_taken_back(rig):
     app.links["prism"].tell("taken", "later")
     app.links["prism"].seen(waiting=())
     assert "taken back" in _shown(app)
+
+
+def test_what_the_agent_says_while_a_message_waits_comes_at_the_end_of_its_chat(rig):
+    """A message that waits for the turn is not in the conversation yet: under it, the agent's words would come above
+    it, in the middle of what is shown, for as long as the turn lasts."""
+    app = rig("prism")
+    app.join("prism", Prompted("work long"), MessageChunk("first words"), how="working", busy=True)
+    app.select(1)
+    app.write("later")
+    app.links["prism"].tell("sent", app.links["prism"].asked[0][2])
+    app.links["prism"].seen(waiting=("later",))
+    app.links["prism"].says(MessageChunk(" and newer words"))
+    assert _shown(app).rstrip().endswith("newer words")
+    assert "later" not in _shown(app) and "later" in app.window.waiting_text.text and app.window.waiting_show.value
+    app.link("Take back")
+    assert app.links["prism"].asked[-1] == ("take_back",)
+    app.links["prism"].tell("taken", "later")
+    app.links["prism"].seen(waiting=())
+    assert "taken back" in app.window.waiting_text.text and "later" not in _shown(app)  # still not the agent's
+    app.link("Drop")
+    assert not app.window.waiting_show.value
 
 
 def test_a_message_that_waited_when_the_project_died_is_not_sent(rig):
@@ -501,10 +523,12 @@ def test_the_menu_of_a_project(rig):
     app.select(1)
     link.seen(how="working", session=1)
     texts = [each if isinstance(each, str) else each["text"] for each in window.menu_items()]
-    assert texts == ["Open in Candide", "Changes", "Stop its turn", "Auto-approve", "-", "Stop the project", "Remove from the list"]
-    for label in ("Open in Candide", "Stop its turn", "Auto-approve", "Stop the project"):
+    assert texts == [
+        "Open in Candide", "Changes", "Stop its turn", "Auto-approve", "Show Its Chat Again", "-", "Stop the project", "Remove from the list",
+    ]
+    for label in ("Open in Candide", "Stop its turn", "Auto-approve", "Show Its Chat Again", "Stop the project"):
         window.menu_choice(label)
-    assert link.asked == [("show",), ("stop_turn",), ("set_auto", True), ("stop",)]
+    assert link.asked == [("show",), ("stop_turn",), ("set_auto", True), ("follow_again",), ("stop",)]
     window.menu_choice("Changes")
     window._run_posted()
     assert window.diff_popup.open and "+two" in window.diff_text.text
@@ -1236,3 +1260,13 @@ def test_only_what_the_user_said_or_approved_goes_to_one_on_auto_approve(rig):
     assert app.links["prism"].asked[-1][-1] == ("if_it_asks", False)
     app.write("@prism c")
     assert app.links["prism"].asked[-1][-1] == ("if_it_asks", False)
+
+
+def test_a_chat_shown_again_is_told_from_its_start(rig):
+    app = rig("prism")
+    app.join("prism", Prompted("go"), MessageChunk("done it"), TurnEnded("end_turn"))
+    app.select(1)
+    app.window.menu_choice("Show Its Chat Again")
+    assert app.links["prism"].asked[-1] == ("follow_again",)
+    app.join("prism", Prompted("go"), MessageChunk("done it"), TurnEnded("end_turn"))  # what the link then tells
+    assert _shown(app).count("done it") == 1 and _shown(app).rstrip().endswith("done it")

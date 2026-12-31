@@ -4,6 +4,7 @@ say to it, follows it through its door, and keeps a small picture of how it is. 
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import logging
 import os
@@ -104,6 +105,16 @@ class Link:
 
     def stop_turn(self) -> None:
         self._ask("stop_turn")
+
+    def follow_again(self) -> None:
+        """Its conversations are told again from their start, after "joined": the chat is drawn anew."""
+        self._quick.submit(self._try, self._drop_client)
+
+    def _drop_client(self) -> None:
+        with self._joining:
+            if self._client is not None:
+                self._client.close()
+            self._client = None
 
     def set_auto(self, on: bool) -> None:
         self._ask("set_auto", on=on)
@@ -260,7 +271,7 @@ class Link:
             client = Client(entry, seconds=_ANSWERS_SECONDS)
             self._tell("joined")
             try:
-                client.follow(self._happened)
+                client.follow(functools.partial(self._happened, client))
             except BaseException:
                 client.close()
                 raise
@@ -271,9 +282,9 @@ class Link:
 
     # How it is
 
-    def _happened(self, session: int, kind: str, data: dict, past: bool) -> None:
+    def _happened(self, client: Client, session: int, kind: str, data: dict, past: bool) -> None:
         event = event_of(kind, data)
-        if event is None:
+        if event is None or client.gone:  # one left: what it still had would be told twice
             return
         self._tell("event", session, event, past)
         if not past and isinstance(event, NEWS):
