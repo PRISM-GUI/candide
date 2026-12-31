@@ -9,6 +9,8 @@ import threading
 import time
 from collections.abc import Callable
 
+import prism
+
 from candide.agents.conversation import Attached
 from candide.agents.events import PromptImage
 from candide.core.files import read_regular
@@ -17,6 +19,8 @@ PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".
 MOST_PICTURE_BYTES = 20_000_000
 _TAKE_OUT = "unattach:"
 _SAME_DROP_SECONDS = 2.0  # the prompt, then the window, hear of one drop at once
+CHIPS = 6  # shown one by one; past them, how many more
+CHIPPED = hasattr(prism, "chip")  # simplify: with PRISM 0.1.19 and before, a line of names and crosses; drop it then
 
 
 def images_of(attached: list[Attached]) -> list[PromptImage]:
@@ -59,6 +63,22 @@ class Attachments:
         self._dropped: tuple[list[str], float] = ([], 0.0)  # on the prompt, and when
         window.ag_prompt.on_paste_image(self.add_image)
         window.ag_attached.set_link_click(self._clicked)
+        self._chips = [(getattr(window, f"ag_chip_{index}"), getattr(window, f"ag_chip_show_{index}")) for index in range(CHIPS)] if CHIPPED else []
+        self._on_chips: list[Attached | None] = [None] * len(self._chips)  # what each shows, its thumbnail set
+        for index, (chip, _show) in enumerate(self._chips):
+            chip.on_close(lambda _closes, index=index: self._take_out(index))
+
+    def shown(self) -> str:
+        """What the user reads above the prompt."""
+        if not self._chips:
+            return self.w.ag_attached.text
+        names = [chip.text for chip, show in self._chips if show.value]
+        return "  ".join([*names, *([self.w.ag_chips_more.value] if self.w.ag_chips_more.value else [])])
+
+    @property
+    def chips(self) -> list:
+        """The chips and the fields that show them, with a PRISM that has chips."""
+        return list(self._chips)
 
     @property
     def attached(self) -> list[Attached]:
@@ -131,8 +151,12 @@ class Attachments:
 
     def _clicked(self, target: str) -> None:
         index = target.removeprefix(_TAKE_OUT)
-        if target.startswith(_TAKE_OUT) and index.isdecimal() and int(index) < len(self._attached):
-            del self._attached[int(index)]
+        if target.startswith(_TAKE_OUT) and index.isdecimal():
+            self._take_out(int(index))
+
+    def _take_out(self, index: int) -> None:
+        if index < len(self._attached):
+            del self._attached[index]
             self._show()
 
     def take(self) -> list[Attached]:
@@ -146,7 +170,25 @@ class Attachments:
         self._show()
 
     def _show(self) -> None:
+        self.w.ag_attached_show.value = bool(self._attached)
+        if self._chips:
+            self._show_chips()
+            return
         self.w.ag_attached.clear()
         if self._attached:
             self.w.ag_attached.append([chips_line(self._attached)])
-        self.w.ag_attached_show.value = bool(self._attached)
+
+    def _show_chips(self) -> None:
+        for index, (chip, show) in enumerate(self._chips):
+            each = self._attached[index] if index < len(self._attached) else None
+            show.value = each is not None
+            if each is None or each is self._on_chips[index]:
+                continue
+            self._on_chips[index] = each
+            chip.text = each.name
+            try:
+                chip.set_thumbnail(each.image.data if each.image is not None else None)
+            except ValueError:  # a picture PRISM cannot draw: its name says it
+                chip.set_thumbnail(None)
+        more = len(self._attached) - len(self._chips)
+        self.w.ag_chips_more.value = f"+{more} more" if more > 0 else ""

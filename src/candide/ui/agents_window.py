@@ -49,6 +49,7 @@ from candide.ui import panel_icons
 from candide.ui.agent_activity import Activity, status_line, tab_mark, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_attachments import Attachments, images_of, paths_of
+from candide.ui.files import DraggedFiles
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, Transcript, approval_line, chat_tones
 from candide.ui.chat_pictures import ChatPictures
@@ -442,10 +443,10 @@ class AgentsSide:
                 vb.visible_if(
                     w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
                 ),
-                vb.visible_if(w.ag_attached_show, lambda: vb.text_view(w.ag_attached, rows=1)),
+                vb.visible_if(w.ag_attached_show, lambda: self._build_attached(vb)),
                 vb.hstack(
                     lambda: (
-                        vb.widget(w.ag_prompt),
+                        self._place_prompt(vb),
                         vb.visible_if(w.ag_busy, lambda: vb.widget(w.ag_cancel)),
                     )
                 ),
@@ -454,6 +455,32 @@ class AgentsSide:
                 vb.visible_if(w.ag_usage_show, lambda: vb.widget(w.ag_usage)),
             )
         )
+
+    def _build_attached(self, vb) -> None:
+        """What goes with the next message: a chip each, or with a PRISM without chips, a line of names and crosses."""
+        w = self.w
+        if not (chips := self._attachments.chips):
+            vb.text_view(w.ag_attached, rows=1)
+            return
+        vb.hstack(
+            lambda: (
+                *(vb.visible_if(show, lambda chip=chip: vb.widget(chip)) for chip, show in chips),
+                vb.widget(w.ag_chips_more),
+                vb.spacer(),
+            )
+        )
+
+    def _place_prompt(self, vb) -> None:
+        """A file dragged from the file tree onto it goes with the next message."""
+        w = self.w
+        try:
+            vb.widget(w.ag_prompt, drop=self._files_dragged, accepts=DraggedFiles)
+        except TypeError:
+            # simplify: a PRISM without drags between widgets (0.1.19 and before) takes none: the tree's menu attaches.
+            vb.widget(w.ag_prompt)
+
+    def _files_dragged(self, dragged: DraggedFiles, _x: float, _y: float) -> None:
+        self.attach(list(dragged.paths))
 
     def _place_tabs(self, vb) -> None:
         """A tab per session, whose item is its id: its title changes and the chat's page stays, with its scroll and

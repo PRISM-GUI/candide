@@ -100,10 +100,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - A chat's tab: when another tab opens or closes, or its title changes, the chat is built again, losing its scroll and
   selection. Candide keys the tabs by session for PRISM's `document_tabs(title=)`, but PRISM still builds the pages again (asked of PRISM).
-- Attachments: files copied in a file manager and pasted, and files dropped on the prompt, are attached only with a PRISM
-  after 0.1.19 (`on_paste_files`, `on_files_dropped`); before, a pasted file is its path as text and only pictures
-  dropped on the window go with the message; nothing can be dragged from the file tree, whose menu attaches instead. Above the prompt they are
-  names with a cross, not chips with a picture. The manager's window takes none.
+- Attachments: files copied in a file manager and pasted, files dropped on the prompt or dragged from the file tree, and
+  chips with thumbnails need a PRISM after 0.1.19 (`on_paste_files`, `on_files_dropped`, `chip`, a tree's `drag`); before,
+  a pasted file is its path as text, only pictures dropped on the window go with the message, the file tree's menu
+  attaches, and above the prompt they are names with a cross. Six chips show, the others are counted: PRISM has no
+  list of chips that grows. The drag from the tree is tested by its two ends only, as PRISM's `_drag_text` lays out
+  one frame, before the dock shows its panels; a chip's cross is not clicked in a test either. The manager's window takes none.
 - An agent's chat is drawn whole at each change (PRISM's `set_text`): while you select in it, it waits, and shows nothing
   new until the selection is gone; a chat followed at its end may also go back to its top when drawn while you read above
   (not seen in a test). Asked of PRISM: adding at the end of a Markdown document, or keeping the selection and the
