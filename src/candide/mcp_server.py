@@ -5,7 +5,9 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any
+
+import pydantic
 
 import uvicorn
 from mcp.server.mcpserver import Image, MCPServer
@@ -113,13 +115,18 @@ def _tool(core: Core, info: CommandInfo, approve, caller: int | None):
     return call
 
 
+def _described(annotation, description: str):
+    """What a command says of an argument goes in the tool's schema, for the agent."""
+    return Annotated[annotation, pydantic.Field(description=description)] if description else annotation
+
+
 def _signature(schema: dict) -> inspect.Signature:
     required = set(schema.get("required", ()))
     parameters = [
         inspect.Parameter(
             name,
             inspect.Parameter.KEYWORD_ONLY,
-            annotation=_TYPES.get(field.get("type"), Any),
+            annotation=_described(_TYPES.get(field.get("type"), Any), field.get("description", "")),
             default=inspect.Parameter.empty
             if name in required
             else field.get("default"),

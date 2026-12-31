@@ -20,6 +20,8 @@ Not released yet.
 - **A worker starts its own sub-agents**, of its kind or of another one: Claude can hand a part to Vibe or opencode. A sub-agent's tab
   comes after its leader's and says whom it answers to, the leader's how many it leads; in `candide --manager` it is under its leader.
   Stopping an agent stops its sub-agents. Another kind asks you the first time. File > Settings… says how many run and how deep they go.
+  The leader chooses where a sub-agent begins: the project's branch, its own unfinished work (its uncommitted changes copied, its own
+  files left alone), or a branch, tag or commit; the sub-agent's changes are reviewed against that.
 
 ## Bugs
 

@@ -145,7 +145,8 @@ class Transcript:
             if event.stop_reason in ("error", "cancelled"):
                 self._entries.append(f"*turn ended: {event.stop_reason}*")
         elif isinstance(event, Led):
-            self._put(Card("led", f"Started by agent {event.by} ({event.title})", ()))
+            base = f", {event.base}" if event.base else ""
+            self._put(Card("led", f"Started by agent {event.by} ({event.title}){base}", ()))
         elif isinstance(event, Notice):
             self._put(Card(self._notice_key(event), event.text, ()))
         elif isinstance(event, SessionEnded):

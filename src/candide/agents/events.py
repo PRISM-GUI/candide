@@ -28,6 +28,7 @@ class Led:
 
     by: int  # that agent's session
     title: str  # its name, as "Claude"
+    base: str = ""  # where its work began, as "from the leader's work (1a2b3c4)"
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,9 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Annotated
+
+import pydantic
 
 from candide.agents import remote, worktree
 from candide.agents.conversation import Waiting
@@ -24,6 +27,11 @@ _LOOK_SECONDS = 0.5
 _MOST_SAID = 20_000  # characters
 _MOST_DIFF = 60_000
 _MOST_NEW_FILES = 50
+_BASE = (
+    'Where the worktree begins. "project": the project\'s branch, for a task of its own (the default). "leader": your own '
+    "work as it is now, commits and uncommitted changes, to go on with it or split it. Else a branch, tag or commit of the "
+    "project. Its changes are reviewed against where it began."
+)
 
 
 @dataclass
@@ -67,12 +75,18 @@ class Workers:
         """The agents agents.start can take."""
         return {"agents": self._sessions.agents()}
 
-    def start(self, task: str, agent: str = "", machine: str = "", folder: str = "") -> str:
+    def start(
+        self, task: str, agent: str = "", machine: str = "", folder: str = "",
+        base: Annotated[str, pydantic.Field(description=_BASE)] = "project",
+    ) -> str:
         """Start a worker: another agent that does `task` in a git worktree of its own. It knows nothing
         of this conversation, so the task says all it needs. The user answers its questions, reviews and
         merges its work. It can work on another computer: `machine` is a host of the user's ssh configuration
         and `folder` a clone of this project there, both as the user named them. A worker starts its own the same way,
-        sub-agents: of its own kind unless `agent` names another (agents.choices), which the user is asked for once."""
+        sub-agents: of its own kind unless `agent` names another (agents.choices), which the user is asked for once.
+        `base` is where its worktree begins: "project", the project's branch, for a task of its own (the default);
+        "leader", your own work as it is now, your commits and what you have not committed yet, to go on with it or
+        to split it; or a branch, tag or commit of the project. Its changes are then reviewed against that."""
         if not task.strip():
             raise ValueError("say what the worker has to do")
         if bool(machine) != bool(folder):
@@ -92,7 +106,8 @@ class Workers:
             self._starting += 1
         kind = agent or self._default_agent(parent)
         try:
-            id = self._sessions.open(kind, "worktree", False, task=title_of(task), elsewhere=elsewhere)
+            start = self._start_of(base, parent, elsewhere)
+            id = self._sessions.open(kind, "worktree", False, task=title_of(task), elsewhere=elsewhere, start=start)
             with self._changed:
                 self._workers[id] = _Worker(title_of(task), parent=parent)
                 if parent is not None:
@@ -101,11 +116,30 @@ class Workers:
             with self._changed:
                 self._starting -= 1
         if parent is not None:
-            self._sessions.lead(id, parent)
+            self._sessions.lead(id, parent, start.said)
         if self._sessions.get(id).session is None:
             return f"{id}: did not start: {self._ends.get(id, 'the user stopped it')}"
         self._sessions.prompt(id, task)
-        return self._line(id)
+        given = f": {', '.join(start.files)}" if start.files else ""
+        return f"{self._line(id)}\nIt starts {start.said}{given}."
+
+    def _start_of(self, base: str, parent: int | None, elsewhere: str) -> worktree.Start:
+        """Where the worktree begins: the project's HEAD, the leader's work, or a ref of the project."""
+        root = Path(self._core.workspace.root).resolve()
+        if base == "project":
+            code, branch, _ = Git(root)._run(["git", "rev-parse", "--abbrev-ref", "HEAD"])
+            named = branch.strip() if code == 0 and branch.strip() not in ("", "HEAD") else "the project's branch"
+            return worktree.Start(said=f"from {named}")
+        if elsewhere:
+            raise ValueError("on another machine, a worker starts from the project's branch: base \"project\"")
+        if base == "leader":
+            if parent is None:
+                raise ValueError('base "leader" is for an agent that starts a sub-agent from its own work')
+            leader = self._sessions.get(parent)
+            if leader.worktree is not None and remote.of(leader.root, leader.worktree) is not None:
+                raise ValueError("the leader works on another machine: its work is not here to start from")
+            return worktree.start_at_work(leader.worktree.path if leader.worktree is not None else root)
+        return worktree.start_at_ref(root, base)
 
     def send(self, id: int, text: str) -> str:
         """Give a worker more to do, or answer what it asked in its text. One that still works gets it
@@ -251,12 +285,12 @@ def _is_elsewhere(arguments: dict) -> bool:
 
 
 def _diff(root: Path, wt: worktree.AgentWorktree) -> str:
-    """Committed or not, against where its branch started."""
-    code, base, _ = Git(root)._run(["git", "merge-base", "HEAD", wt.branch])
-    if code != 0:
+    """Committed or not, against where its work began."""
+    base = worktree.base_of(root, wt)
+    if not base:
         return ""
     git, diff = Git(wt.path), ["git", "diff", "--no-ext-diff", "--no-textconv"]
-    _code, tracked, _err = git._run([*diff, base.strip()])
+    _code, tracked, _err = git._run([*diff, base])
     _code, names, _err = git._run(["git", "ls-files", "--others", "--exclude-standard", "-z"])
     new = [name for name in names.split("\0") if name][:_MOST_NEW_FILES]
     return tracked + "".join(git._run([*diff, "--no-index", "--", "/dev/null", name])[1] for name in new)

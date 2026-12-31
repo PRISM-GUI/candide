@@ -162,6 +162,8 @@ def header_text(view: SessionView | None) -> str:
         where += f" on {view.machine}"
     if view.project:
         where += f" of {view.project}"
+    if view.base:
+        where += f", {view.base}"
     count = len(view.changed)
     changes = f" · {count} file{'s' if count != 1 else ''} changed" if count else ""
     return f"{where}{changes}"
@@ -210,6 +212,7 @@ class SessionView:
     project: str = ""  # the name of the other project it works in; "" for this one
     machine: str = ""  # the other computer it works on
     leader: int | None = None  # the session of the agent that started it
+    base: str = ""  # where its work began, when an agent started it: "from main"
 
     @property
     def label(self) -> str:
@@ -218,7 +221,7 @@ class SessionView:
 
     def apply(self, event: object) -> None:
         if isinstance(event, Led):
-            self.leader = event.by
+            self.leader, self.base = event.by, event.base
             self.transcript.add(event)
         elif isinstance(event, OptionsChanged):
             self.options = event.options

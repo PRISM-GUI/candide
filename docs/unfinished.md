@@ -18,7 +18,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Sub-agents
 
 - Tried with the fake agent only: Claude starting Vibe or opencode, each signed in with the user's own account, was never run.
-- A sub-agent starts from the project's branch, not from its leader's: what the leader changed is not there until the user merges it.
+- A worker on another machine starts from the project's branch only; a leader on another machine cannot give its work to a sub-agent.
+- A sub-agent started from its leader's work and merged brings the leader's commits and changes it was given along with its own.
 - Another kind is asked for once per leader and per kind while Candide runs; a restarted Candide asks again.
 
 ## Reviewing a change with an agent

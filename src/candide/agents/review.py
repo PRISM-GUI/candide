@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 from candide.agents import remote, three_way
 from candide.agents.three_way import Edit, Lines
-from candide.agents.worktree import AgentWorktree, working_path
+from candide.agents.worktree import AgentWorktree, base_of, working_path
 from candide.core.files import read_regular, write_bytes_atomic
 from candide.core.notebook import is_notebook
 from candide.plugins.git import Git
@@ -178,10 +178,10 @@ def _session(root: Path, wt: AgentWorktree) -> _Session | None:
     root = Path(root).resolve()
     if not Path(wt.path).is_dir():
         return None
-    code, out, _ = Git(root)._run(["git", "merge-base", "HEAD", wt.branch])
-    if code != 0 or not out.strip():
+    base = base_of(root, wt)
+    if not base:
         return None
-    return _Session(root, Path(wt.path).resolve(), working_path(root, wt), out.strip())
+    return _Session(root, Path(wt.path).resolve(), working_path(root, wt), base)
 
 
 def _all_sides(session: _Session) -> list[_Sides]:

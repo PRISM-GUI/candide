@@ -17,8 +17,76 @@ class AgentWorktree:
     branch: str
 
 
-def create(root: Path, agent: str, elsewhere: bool = False) -> AgentWorktree:
-    """`elsewhere`: its files will be those of another machine, whose programs git must not run."""
+BASES = "refs/candide/base/"  # by worktree name: where a worktree's work began, when not where its branch meets HEAD
+_REF_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-@^~")
+
+
+@dataclass(frozen=True)
+class Start:
+    """Where a new worktree begins: a commit, and the uncommitted work it is given on top of it, as a commit of its own
+    that no branch holds. `said` tells what it started from, for the agent and the user."""
+
+    commit: str = "HEAD"
+    carried: str = ""
+    said: str = "from the project's branch"
+    files: tuple[str, ...] = ()  # those of `carried`
+
+
+def start_at_ref(root: Path, ref: str) -> Start:
+    """A branch, tag or commit of the project's repository."""
+    if not ref or len(ref) > 200 or ref.startswith("-") or not set(ref) <= _REF_LETTERS:
+        raise ValueError(f"{ref!r} is not a git ref: a branch, a tag or a commit")
+    code, out, _ = Git(Path(root).resolve())._run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}"])
+    if code != 0 or not out.strip():
+        raise ValueError(f"no branch, tag or commit {ref!r} in this project's repository")
+    return Start(out.strip(), said=f"from {ref} ({out.strip()[:7]})")
+
+
+def start_at_work(path: Path) -> Start:
+    """Where the worktree at `path` is: its HEAD, and what is not committed there, untracked files too, written as a
+    commit object that no branch, index or stash holds, so that its own files and index stay as they are."""
+    git = Git(Path(path))
+    code, head, err = git._run(["git", "rev-parse", "--verify", "HEAD^{commit}"])
+    if code != 0:
+        raise RuntimeError(_message(head, err) or "the leader's worktree has no commit")
+    head = head.strip()
+    files = sorted(_uncommitted(git))
+    if not files:
+        return Start(head, said=f"from the leader's work ({head[:7]})")
+    code, folder, err = git._run(["git", "rev-parse", "--absolute-git-dir"])
+    if code != 0:
+        raise RuntimeError(_message(folder, err) or "the leader's worktree has no git folder")
+    index = Path(folder.strip()) / "candide-carried-index"  # its own: the leader's index stays as it is
+    try:
+        own = {"GIT_INDEX_FILE": str(index)}
+        for argv in (["git", "read-tree", head], ["git", "add", "-A", "--", ":/"]):
+            code, out, err = git._run(argv, environment=own)
+            if code != 0:
+                raise RuntimeError(_message(out, err) or "the leader's changes could not be read")
+        code, tree, err = git._run(["git", "write-tree"], environment=own)
+        if code != 0:
+            raise RuntimeError(_message(tree, err) or "the leader's changes could not be read")
+    finally:
+        index.unlink(missing_ok=True)
+    code, carried, err = git._run(["git", "commit-tree", tree.strip(), "-p", head, "-m", "the leader's uncommitted work"])
+    if code != 0:
+        raise RuntimeError(_message(carried, err) or "the leader's changes could not be read")
+    return Start(head, carried.strip(), f"from the leader's work ({head[:7]}) and its uncommitted changes", tuple(files))
+
+
+def base_of(root: Path, wt: AgentWorktree) -> str:
+    """Where its work began: the commit it was started from, with what it was given; else where its branch meets HEAD."""
+    git = Git(Path(root).resolve())
+    code, out, _ = git._run(["git", "rev-parse", "--verify", "--quiet", f"{BASES}{wt.name}^{{commit}}"])
+    if code == 0 and out.strip():
+        return out.strip()
+    code, out, _ = git._run(["git", "merge-base", "HEAD", wt.branch])
+    return out.strip() if code == 0 else ""
+
+
+def create(root: Path, agent: str, elsewhere: bool = False, start: Start = Start()) -> AgentWorktree:
+    """`elsewhere`: its files will be those of another machine, whose programs git must not run. `start`: where it
+    begins; anywhere but the project's HEAD, it is kept as its base."""
     root = Path(root).resolve()
     git = Git(root)
     if not git.available():
@@ -33,12 +101,31 @@ def create(root: Path, agent: str, elsewhere: bool = False) -> AgentWorktree:
         git_guard.check(dict(os.environ), root)
         git_guard.mark(path)
     code, out, err = Git(root, writes=path)._run(
-        ["git", "worktree", "add", "-b", branch, str(path), "HEAD"]
+        ["git", "worktree", "add", "-b", branch, str(path), start.commit]
     )
     if code != 0:
         git_guard.unmark(path)
         raise RuntimeError(_message(out, err) or "git worktree add failed")
-    return AgentWorktree(name, path, branch)
+    wt = AgentWorktree(name, path, branch)
+    if start.commit != "HEAD":
+        try:
+            _begin_at(root, wt, start)
+        except RuntimeError:
+            discard(root, wt)
+            raise
+    return wt
+
+
+def _begin_at(root: Path, wt: AgentWorktree, start: Start) -> None:
+    """The work it was given, in its files and staged, not committed, and its base kept: staged, a new file of the
+    leader's is not one of its own."""
+    if start.carried:
+        code, out, err = Git(wt.path)._run(["git", "read-tree", "-m", "-u", start.commit, start.carried])
+        if code != 0:
+            raise RuntimeError(_message(out, err) or "the leader's changes could not be given")
+    code, out, err = Git(root)._run(["git", "update-ref", f"{BASES}{wt.name}", start.carried or start.commit])
+    if code != 0:
+        raise RuntimeError(_message(out, err) or "its base could not be kept")
 
 
 def working_path(root: Path, wt: AgentWorktree) -> Path:
@@ -116,10 +203,12 @@ def changed_files(root: Path, wt: AgentWorktree) -> list[str]:
     root = Path(root).resolve()
     git_root = Git(root)
     paths: set[str] = set()
-    code, base, _ = git_root._run(["git", "merge-base", "HEAD", wt.branch])
-    if code == 0 and base.strip():
+    if _kept_base(git_root, wt) and wt.path.is_dir():
+        return _changed_since(Git(wt.path), base_of(root, wt))
+    base = base_of(root, wt)
+    if base:
         code, out, _ = git_root._run(
-            ["git", "diff", "--name-only", "-z", "--no-renames", base.strip(), wt.branch]
+            ["git", "diff", "--name-only", "-z", "--no-renames", base, wt.branch]
         )
         if code == 0:
             paths.update(_paths(out))
@@ -187,6 +276,7 @@ def merge(root: Path, wt: AgentWorktree, session: str) -> tuple[bool, str]:
     before = merging._run(["git", "rev-parse", "HEAD"])[1].strip()
     code, out, err = merging._run(["git", "merge", "--no-ff", wt.branch])
     if code == 0:
+        _merged_base(git_root, wt)
         return True, "\n".join(filter(None, [_message(out, err), _unfiltered(root, wt, before)]))
     code, conflicts, _ = merging._run(
         ["git", "diff", "--name-only", "-z", "--no-renames", "--diff-filter=U"]
@@ -197,6 +287,24 @@ def merge(root: Path, wt: AgentWorktree, session: str) -> tuple[bool, str]:
     if names:
         return False, "conflict in: " + ", ".join(names)
     return False, _message(out, err) or "merge failed"
+
+
+def _kept_base(git: Git, wt: AgentWorktree) -> bool:
+    return git._run(["git", "rev-parse", "--verify", "--quiet", f"{BASES}{wt.name}"])[0] == 0
+
+
+def _changed_since(git: Git, base: str) -> list[str]:
+    """Its files that differ from `base`, committed or not, and those git does not know yet."""
+    code, out, _ = git._run(["git", "diff", "--name-only", "-z", "--no-renames", base])
+    tracked = _paths(out) if code == 0 else []
+    code, out, _ = git._run(["git", "ls-files", "--others", "--exclude-standard", "-z"])
+    return sorted({*tracked, *(_paths(out) if code == 0 else [])})
+
+
+def _merged_base(git: Git, wt: AgentWorktree) -> None:
+    """What was merged is no longer its work: a kept base moves to its branch, as where it meets HEAD would."""
+    if _kept_base(git, wt):
+        git._run(["git", "update-ref", f"{BASES}{wt.name}", wt.branch])
 
 
 def _unfiltered(root: Path, wt: AgentWorktree, before: str) -> str:
@@ -214,6 +322,7 @@ def discard(root: Path, wt: AgentWorktree) -> tuple[bool, str]:
     if code != 0:
         return False, _message(out, err) or "git worktree remove failed"
     code, out, err = git._run(["git", "branch", "-D", wt.branch])
+    git._run(["git", "update-ref", "-d", f"{BASES}{wt.name}"])
     git_guard.unmark(wt.path)
     if code != 0:
         return False, _message(out, err) or "git branch -D failed"

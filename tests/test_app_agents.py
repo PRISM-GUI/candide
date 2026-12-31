@@ -401,12 +401,13 @@ def test_a_sub_agent_has_its_tab_after_its_leaders(window):
     with prism.headless(window, timeout=30) as app:
         leader, other, sub = (_start_session(window, app) for _ in range(3))
         app.wait_until(lambda: window._agents._ids_in_tabs() == [leader.id, other.id, sub.id], 5)
-        _on_logic_thread(window, app, lambda: window._agents._event(sub.id, Led(leader.id, "Fake")))
+        _on_logic_thread(window, app, lambda: window._agents._event(sub.id, Led(leader.id, "Fake", "from the leader's work (1a2b3c4)")))
         app.wait_until(lambda: window._agents._ids_in_tabs() == [leader.id, sub.id, other.id], 5)
         titles = window._agents.shown_titles()
         assert titles[0].startswith(f"{leader.id}: Fake · leads 1 agent") and titles[1].startswith(f"{sub.id}: Fake · for {leader.id}")
         _on_logic_thread(window, app, lambda: setattr(window.ag_shown, "value", 1))
-        app.wait_until(lambda: f"Started by agent {leader.id} (Fake)" in window.ag_transcript.text, 5)
+        app.wait_until(lambda: f"Started by agent {leader.id} (Fake), from the leader's work (1a2b3c4)" in window.ag_transcript.text, 5)
+        assert window.ag_header.value.endswith(", from the leader's work (1a2b3c4)")
 
 
 def test_the_tab_and_the_line_under_the_chat_say_what_the_agent_does(window):

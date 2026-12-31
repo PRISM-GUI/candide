@@ -388,11 +388,11 @@ class Sessions:
 
     def open(
         self, agent: str, place: str, auto: bool, past: Past | None = None, *, project: Path | None = None, task: str = "",
-        elsewhere: str = "", before: Running | None = None,
+        elsewhere: str = "", before: Running | None = None, start: worktree.Start = worktree.Start(),
     ) -> int:
         """`project`: another folder the user trusts, for a worktree there; `task` names the session.
         `elsewhere`: a clone of this project on another machine, as `box:~/prog/project`, for a worktree there. `before`: the
-        ended session whose place it takes."""
+        ended session whose place it takes. `start`: where a new worktree begins, the project's HEAD unless told."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("the sessions are closed")
@@ -423,7 +423,7 @@ class Sessions:
         registered = False
         try:
             if place == "worktree":
-                wt, opened_core, cwd = self._worktree_core(root, agent, kept)
+                wt, opened_core, cwd = self._worktree_core(root, agent, kept, start)
                 session_core = opened_core
             else:
                 session_core, cwd = self._core, root
@@ -539,9 +539,9 @@ class Sessions:
             self._running[session_id] = placeholder
         return placeholder
 
-    def _worktree_core(self, root: Path, agent: str, kept: AgentWorktree | None):
+    def _worktree_core(self, root: Path, agent: str, kept: AgentWorktree | None, start: worktree.Start = worktree.Start()):
         """A new worktree, or the `kept` one of a past session, which a failure leaves alone."""
-        wt = kept or worktree.create(root, agent)
+        wt = kept or worktree.create(root, agent, start=start)
         if kept is None:
             if root == Path(self._core.workspace.root).resolve():
                 self._history.forget_worktree(wt.name)  # an old one had this name
@@ -639,12 +639,12 @@ class Sessions:
         with self._lock:
             return self._running[id]
 
-    def lead(self, id: int, parent: int) -> None:
-        """`id` is the sub-agent of `parent`: the windows show it under that one."""
+    def lead(self, id: int, parent: int, base: str = "") -> None:
+        """`id` is the sub-agent of `parent`: the windows show it under that one, and where its work began."""
         with self._lock:
             running, leader = self._running[id], self._running[parent]
             running.parent = parent
-        self._emit(id, Led(parent, leader.spec.title))
+        self._emit(id, Led(parent, leader.spec.title, base))
 
     def running(self) -> list[Running]:
         with self._lock:

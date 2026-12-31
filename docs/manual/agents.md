@@ -100,9 +100,14 @@ start other agents (`agents.start`), each in a worktree of its own, wait for the
 Starting one asks you first, and one on another machine always does, even with auto mode on. Each worker shows in the panel like any session, asks you its questions, and
 its branch is yours to review and merge; at most four run at once ("Agents started by agents" in File > Settings…).
 
-A worker can split its part again: the agents it starts are its sub-agents. Each works in a worktree of its own, made from the
-project as it is (not from its leader's unfinished work), and is reviewed and merged as any worker. Its tab comes after its leader's
-and says "for 3"; the leader's says how many it leads. In the manager's list, a sub-agent is under its leader. Stopping or closing an
+A worker can split its part again: the agents it starts are its sub-agents. Each works in a worktree of its own, and is reviewed
+and merged as any worker. The agent that starts one chooses where its worktree begins (`base` of `agents.start`): the project's
+branch, for a task of its own, which is the default; its own work as it is, commits and changes not committed yet, to go on with it or
+split it; or a branch, tag or commit of the project. The leader's uncommitted changes are copied, staged, into the new worktree, and
+the leader's own files, index and branch stay as they were. A sub-agent's changes are reviewed against where it began, not against
+the project's branch. Its tab comes after its leader's and says "for 3"; the leader's says how many it leads. The line under its
+chat and its row in the manager's list say where it began: "from main", "from the leader's work (1a2b3c4)". In the manager's list, a
+sub-agent is under its leader. Stopping or closing an
 agent stops its sub-agents; their work stays for you. They go two levels below the agent you started ("Sub-agents go down" in
 File > Settings…). An agent may start one of another kind, Vibe under Claude for example: the first time it does, you are asked, even
 with auto mode on, since it may use another of your accounts. Each kind signs in as it does in a terminal, with what is in your

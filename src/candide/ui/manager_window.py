@@ -583,7 +583,7 @@ class ManagerWindow(prism.Model):
             for id, view, asked in workers:
                 task = _one_line(asked)[:_MOST_ASKED]
                 under = _worker_key(each, view.leader) if view.leader in ids else each.folder
-                label = f"Worker {id}" + (f" · leads {led[id]}" if led[id] else "")
+                label = f"Worker {id}" + (f" · {view.base}" if view.base else "") + (f" · leads {led[id]}" if led[id] else "")
                 rows.append(Row(_worker_key(each, id), label, _worker_how(view), task, under, icons.hubot))
         return rows
 
