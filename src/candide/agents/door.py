@@ -279,6 +279,8 @@ class Client:
         return self._gone
 
     def close(self) -> None:
+        with self._lock:
+            self._gone = True  # at once: what its reader still has is not wanted
         _hang_up(self._conn)
 
     def _read(self) -> None:

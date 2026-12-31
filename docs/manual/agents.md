@@ -178,7 +178,9 @@ A folder is open in one Candide at a time: a second one says so.
 - What you write goes to the agent of the chat shown, without the `@`: the line under the prompt says which. In *All
   projects*, and in the manager's tab, it is the manager; in a worker's tab, its project's agent.
 - A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**), or *not
-  sent* and why (**Send again**, **Edit**, **Drop**).
+  sent* and why (**Send again**, **Edit**, **Drop**). In a project's conversation, these are under it, apart: what the
+  agent writes meanwhile comes at the end of the conversation.
 - What an agent asks shows above the prompt, whichever project it is in. Only you answer.
-- Right-click a project: open it in Candide, see its changes, stop its turn, auto-approve, stop it.
+- Right-click a project: open it in Candide, see its changes, stop its turn, auto-approve, show its chat again (from the
+  start, as the project tells it, should it ever look wrong), stop it.
 - Closing the window asks whether the projects go on. Opened again, it finds them and the chat.

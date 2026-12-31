@@ -48,6 +48,12 @@ Not released yet.
 - **Claude's newest models are in the Model menu.** The adapter of Claude Code ran the copy of Claude Code it brings, older than yours, so a
   model of your update was not offered. Your own `claude` runs when it is newer. An adapter of another version than Candide asks for is
   installed again, and the old one runs when that fails.
+- **What an agent writes comes at the end of its conversation** in `candide --manager`, also while a message of yours waits
+  for its turn to end. That message was drawn under the conversation, so the agent's new words came above it, in the middle,
+  for as long as the turn lasted. It is now under the conversation, apart. A right-click on a project, **Show Its Chat
+  Again**, draws its conversation anew from the start.
+- **A selection in an agent's chat stays while the agent writes.** The chat was drawn again for each of its words, which took
+  the selection away. It now waits until you click elsewhere, in the Agents panel and in `candide --manager`.
 - **An agent that stops says why again.** In a fresh installation of 0.0.14, the window told "Agent exited (code 1)" and nothing of what the
   agent had said, that it is not logged in for example, or that it is not installed on the other machine.
 - **A project with a Makefile and a `justfile`** was taken for one of just in an installation of 0.0.14, so its programs and tests were not

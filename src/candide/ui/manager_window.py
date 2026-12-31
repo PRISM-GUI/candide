@@ -51,6 +51,7 @@ from candide.ui.start_window import shown
 _LOGGER = logging.getLogger(__name__)
 _BUTTONS = 4
 _LAST_WRITE_SECONDS = 2.0
+_HOLD_SECONDS = 0.5  # how often a chat held for a selection looks whether it is gone
 _MOST_FOUND = 12  # names under the prompt, on two lines at most
 _OPTIONS = {"model": "model", "effort": "thought_level"}  # the window's field, the option's category
 _SETTLE_SECONDS = 0.5  # a click sooner after the question changed was meant for another
@@ -75,6 +76,7 @@ _MANAGER_GLYPH = "◆"
 _MOST_ASKED = 60  # characters of a worker's task, after its name in the list
 OPEN, CHANGES, STOP_TURN, AUTO = "Open in Candide", "Changes", "Stop its turn", "Auto-approve"
 ITS_AGENT = "Its agent, its conversation…"
+AGAIN = "Show Its Chat Again"  # from the start, as the project tells it: for a chat that looks wrong
 STOP, REMOVE = "Stop the project", "Remove from the list"
 
 
@@ -211,6 +213,12 @@ class _Page:
     document: object
     pictures: ChatPictures
     text: str = ""
+    held: bool = False  # it changed while the user selects in it: drawn once the selection is gone
+
+
+def _selecting(document) -> bool:
+    start, end = document.selection
+    return start != end
 
 
 def _worker_how(view) -> str:
@@ -267,6 +275,9 @@ class ManagerWindow(prism.Model):
         "", rows=1, max_rows=10, mono=False, placeholder="To the agent of the chat shown, or @project",
         tooltip="Enter sends, Shift+Enter starts a new line. It goes to the agent of the chat shown, the manager in All projects.",
     )
+    # Under a project's conversation, what waits for its agent's turn to end: in it, the agent's words would come above
+    waiting_text = prism.document("")
+    waiting_show = prism.field(False)
     matches = prism.document("")
     matches_show = prism.field(False)
     model = prism.choice([], placeholder="Model", tooltip="The model of the manager")
@@ -328,6 +339,7 @@ class ManagerWindow(prism.Model):
         self._stopping = False  # to quit once all are stopped
         self._draw_later: threading.Timer | None = None
         self._draw_after = 0.0
+        self._waiting_shown = ""  # the markdown of waiting_text
         self._found: list[str] = []  # names under the prompt
         self._match = 0  # the one of them Enter takes
         self._past: dict[str, str] = {}  # conversations of the agent in the popup, by label
@@ -407,6 +419,7 @@ class ManagerWindow(prism.Model):
         self.prompt.observe(self._typed)
         self.prompt.on_key(self._key)
         self.matches.set_link_click(self._match_clicked)
+        self.waiting_text.set_link_click(self.link_clicked)
         self.add_folder.observe(self._folder_chosen)
         self.agent_choice.observe(lambda _title: self._offer_talks())
         for name in _OPTIONS:
@@ -460,6 +473,7 @@ class ManagerWindow(prism.Model):
     def _build_prompt(self, vb) -> None:
         """Under the chats: one prompt for all of them, to the agent of the one shown."""
         vb.vstack(lambda: (
+            vb.visible_if(self.waiting_show, lambda: vb.text_view(self.waiting_text, rows=3)),
             vb.visible_if(self.ask_has, lambda: self._build_question(vb)),
             vb.visible_if(self.matches_show, lambda: vb.text_view(self.matches, rows=2)),
             vb.widget(self.prompt),
@@ -652,6 +666,7 @@ class ManagerWindow(prism.Model):
 
     def _chat_switched(self) -> None:
         self._show_options()
+        self._draw_waiting()  # that of the chat shown
         to = self._current() or self.manager
         self.to_whom.value = "" if to is None else "To the manager" if to is self.manager else f"To {to.project.name}'s agent"
         node = self.rows_source.node_of(self.chat_shown.value) if self.rows_source.row(self.chat_shown.value) else None
@@ -976,6 +991,7 @@ class ManagerWindow(prism.Model):
         begin = time.monotonic()
         for key, page in list(self._pages.items()):
             self._draw_page(key, page)
+        self._draw_waiting()
         end = time.monotonic()
         self._draw_later, self._draw_after = None, end + _pause(end - begin)
 
@@ -983,12 +999,28 @@ class ManagerWindow(prism.Model):
         text = self._text(key)
         if text == page.text:
             return
+        if page.text and _selecting(page.document):  # drawing replaces the whole text, which takes the selection away
+            self._hold(page)
+            return
         if page.text and key not in self.layout.shown:
             self.layout.add_news(key)  # a dot on its tab, till it is seen
         page.text = text
         page.document.set_text(text, markdown=prism.has_markdown)
         project = self._chat_of(key)[0]
         page.pictures.drawn(project.project.folder if project is not None else None)
+
+    def _hold(self, page: _Page) -> None:
+        if page.held:
+            return
+        page.held = True
+
+        def again() -> None:
+            page.held = False
+            self._draw()
+
+        held = threading.Timer(_HOLD_SECONDS, lambda: self.post(again))
+        held.daemon = True
+        held.start()
 
     def _text(self, key: str | None = None) -> str:
         """That of the chat shown, or of `key`."""
@@ -1004,9 +1036,23 @@ class ManagerWindow(prism.Model):
         if session is not None:
             return project.talk.session(session).transcript.markdown()
         if project.talk.view is not None:
-            pending = chat_markdown(self._pending(project), about)
-            return project.talk.view.transcript.markdown(self._tones) + (f"\n\n{pending}" if pending else "")
+            return project.talk.view.transcript.markdown(self._tones)
         return chat_markdown(self._chat.of(project.folder), about) or "*Nothing said here yet: write below.*"
+
+    def _draw_waiting(self) -> None:
+        waiting = self._waiting_markdown()
+        if waiting != self._waiting_shown:  # a drawing for each word would make its view begin again
+            self._waiting_shown = waiting
+            self.waiting_text.set_text(waiting, markdown=prism.has_markdown)
+        self.waiting_show.value = bool(waiting)
+
+    def _waiting_markdown(self) -> str:
+        """The messages the agent of the project's conversation shown does not have yet; in the whole chat, they are in
+        their place."""
+        project, session = self._chat_of(self.chat_shown.value or _ALL_KEY)
+        if self.manager is None or project is None or session is not None or project.talk.view is None:
+            return ""
+        return chat_markdown(self._pending(project), {each.folder: self._about(each) for each in self._everyone()})
 
     @staticmethod
     def _about(project: _Followed) -> _About:
@@ -1244,7 +1290,7 @@ class ManagerWindow(prism.Model):
         if how in ("working", "asks you"):
             items.append(STOP_TURN)
         if project.link.picture.session is not None:
-            items.append({"text": AUTO, "checked": project.link.picture.auto})
+            items += [{"text": AUTO, "checked": project.link.picture.auto}, AGAIN]
         items.append("-")
         return [*items, *([STOP] if how in _AT_WORK else []), REMOVE]
 
@@ -1266,6 +1312,8 @@ class ManagerWindow(prism.Model):
             link.stop_turn()
         elif label == AUTO:
             link.set_auto(not link.picture.auto)
+        elif label == AGAIN:
+            link.follow_again()
         elif label == STOP:
             link.stop()
         elif label == REMOVE:

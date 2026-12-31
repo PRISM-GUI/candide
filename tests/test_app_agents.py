@@ -15,7 +15,7 @@ import types
 import prism
 import pytest
 
-from candide.agents.events import Led, Prompted, PromptImage, ThoughtChunk, ToolCall, TurnEnded
+from candide.agents.events import Led, MessageChunk, Prompted, PromptImage, ThoughtChunk, ToolCall, TurnEnded
 from candide.app import build_window
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
@@ -1126,3 +1126,19 @@ def test_a_picture_an_agent_names_is_shown_from_the_project_and_offered_from_the
         assert items == ["Load the picture from example.org: https://example.org/a.png"]
         _on_logic_thread(window, app, lambda: window._agents._pictures.picked(items[0]))
         app.wait_until(lambda: window.status.value == "no picture for https://example.org/a.png: none", 10)
+
+
+def test_the_chat_waits_for_the_user_to_end_a_selection_before_it_shows_more(window):
+    """Drawing the chat replaces its text, which would take the selection away."""
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app)
+        say = lambda text: _on_logic_thread(window, app, lambda: window._agents._event(running.id, MessageChunk(text)))
+        say("first words")
+        app.wait_until(lambda: "first words" in window.ag_transcript.text, 5)
+        _on_logic_thread(window, app, lambda: window.ag_transcript.set_selections([((0, 0), (0, 3))]))
+        app.wait_until(lambda: window._agents._selecting(), 5)
+        say(" and more")
+        _on_logic_thread(window, app, lambda: None)
+        assert "and more" not in window.ag_transcript.text and window._agents._selecting()
+        _on_logic_thread(window, app, lambda: window.ag_transcript.set_selections([((0, 0), (0, 0))]))
+        app.wait_until(lambda: "first words and more" in window.ag_transcript.text, 5)
