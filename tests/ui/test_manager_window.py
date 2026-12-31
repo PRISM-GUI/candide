@@ -269,6 +269,21 @@ def test_a_closed_chat_goes_and_a_removed_project_closes_its_own(rig):
     assert window.chats.to_list() == ["all"]
 
 
+_WORDS = ((" \u25cf asks", "warning"), (" \u22ef", "info"))
+
+
+def _tab(window, key):
+    """A chat's tab: its title and the tone of what its agent does; with a PRISM whose dock tabs have no tone, as the
+    title's glyph and words say it."""
+    title = window._title(key)
+    if hasattr(window.layout, "set_tab"):
+        window._retitle()
+        shown, _icon, tone = window.layout.tabs.get(key, (title, "", "normal"))
+        return shown, None if tone in ("normal", "muted", "added") else tone  # quiet: the words said nothing
+    words = next(((suffix, tone) for suffix, tone in _WORDS if title.endswith(suffix)), ("", None))
+    return title.removeprefix("\u25c6 ").removesuffix(words[0]), words[1]
+
+
 def test_the_manager_is_at_the_root_and_looks_its_own(rig):
     app = rig("prism")
     window, rows = app.window, app.window.rows_source
@@ -276,20 +291,24 @@ def test_the_manager_is_at_the_root_and_looks_its_own(rig):
     assert rows.root_count() == 2 and rows.label(manager) == "Manager" and rows.icon(manager) == prism.icons.organization
     assert [rows.label(rows.child_at(manager, index)) for index in range(rows.child_count(manager))] == ["prism"]
     app.select_manager()
-    assert window._title(window.manager.folder) == "◆ Manager"
+    assert _tab(window, window.manager.folder) == ("Manager", None)
+    if hasattr(window.layout, "set_tab"):
+        assert window.layout.tabs[window.manager.folder][1] == prism.icons.organization
+        assert rows.bold(manager) and rows.label_tone(manager) == "info" and not rows.bold(rows.child_at(manager, 0))
+    else:
+        assert window._title(window.manager.folder) == "\u25c6 Manager"
     app.manager().seen(how="working", busy=True)
     assert rows.icon(manager) == prism.icons.organization and rows.tone(manager) == "info"
-    assert window._title(window.manager.folder) == "◆ Manager ⋯"
+    assert _tab(window, window.manager.folder) == ("Manager", "info")
 
 
 def test_a_tab_says_how_its_agent_is(rig):
     app = rig("prism")
     app.select(1)
     folder = app.window.named("prism").folder
-    assert app.window._title(folder) == "prism"
+    assert _tab(app.window, folder) == ("prism", None)
     app.links["prism"].seen(how="asks you", questions=(_question(),))
-    assert app.window._titles[folder] == "prism"  # what the dock has, till it asks again
-    assert app.window.chats.to_list()[1] == folder and app.window._title(folder) == "prism ● asks"
+    assert app.window.chats.to_list()[1] == folder and _tab(app.window, folder) == ("prism", "warning")
 
 
 def test_the_workers_of_a_project_are_under_it_with_their_own_chat(rig):
@@ -301,7 +320,7 @@ def test_the_workers_of_a_project_are_under_it_with_their_own_chat(rig):
     (worker,) = [rows.child_at(project, index) for index in range(rows.child_count(project))]
     assert (rows.label(worker), rows.note(worker), rows.tone(worker)) == ("Worker 2", "write the tests of the parser", "info")
     window.rows.selected = worker
-    assert "on it" in _shown(app) and window._title(window.chat_shown.value) == "prism · worker 2 ⋯"
+    assert "on it" in _shown(app) and _tab(window, window.chat_shown.value) == ("prism · worker 2", "info")
     app.links["prism"].says(TurnEnded("end_turn"), session=2)
     assert rows.tone(worker) == "added"
     app.write("and the docs")

@@ -136,12 +136,14 @@ A folder is open in one Candide at a time: a second one says so.
 - Its model and its effort are chosen under the prompt, before its first message too once that agent has run in any window of Candide. A right click on it, **Its agent, its conversation…**, takes another
   agent, or goes on with one of its past conversations.
 - Write `@project` first to speak to that project's agent yourself. It starts in the background with its first message.
-- The list is a tree: *All projects*, then the **Manager**, with ◆ before its name, and its projects under it. Under a
+- The list is a tree: *All projects*, then the **Manager**, in bold and in the accent colour (with PRISM 0.1.19 or
+  older, its tab has ◆ before its name), and its projects under it. Under a
   project are its other agents, its workers, with what each was given to do. Each row says how its agent is: working,
   asks you, idle, not answering.
 - Each chat has a tab of its own. *All projects* shows what you said and what each agent answered in the end. A click on
   a row opens its whole conversation in a new tab, or shows the tab it has. Drag a tab beside another to see both; a
-  tab says whether its agent works (⋯) or asks (● asks), and a dot marks one with words you have not seen.
+  tab's icon and colour say how its agent is, as its row does (with PRISM 0.1.19 or older, "⋯" while it works and
+  "● asks"), and a dot marks one with words you have not seen.
 - What you write goes to the agent of the chat shown, without the `@`: the line under the prompt says which. In *All
   projects*, and in the manager's tab, it is the manager; in a worker's tab, its project's agent.
 - A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**), or *not

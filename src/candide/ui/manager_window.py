@@ -40,7 +40,7 @@ from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.git_view import DIFF_LANGUAGE
 from candide.ui.manager_desk import ManagerDesk
-from candide.ui.manager_rows import ALL, ProjectRows, Row
+from candide.ui.manager_rows import ALL, ProjectRows, Row, looks
 from candide.ui.manager_talk import Talk
 from candide.ui.quick_open import distinct, moved, rank
 from candide.ui.code_font import CodeFont
@@ -573,7 +573,7 @@ class ManagerWindow(prism.Model):
         if self.manager is None:
             return rows
         manager = self.manager
-        rows.append(Row(manager.folder, "Manager", manager.link.picture.how, self._note(manager), icon=icons.organization))
+        rows.append(Row(manager.folder, "Manager", manager.link.picture.how, self._note(manager), icon=icons.organization, lead=True))
         for each in self._followed.values():
             rows.append(Row(each.folder, each.project.name, each.link.picture.how, self._note(each), manager.folder))
             for id, view, asked in each.talk.others(each.link.picture.session):
@@ -615,6 +615,8 @@ class ManagerWindow(prism.Model):
         if key not in self.chats.to_list():
             self._page(key)
             self.chats.push(key)
+            if self._tabs_toned:
+                self._tone_tab(key)
         self.chat_shown.value = key
         self._draw()
 
@@ -653,15 +655,38 @@ class ManagerWindow(prism.Model):
         return title
 
     def _title_of(self, key: str) -> str:
+        title, _icon, how = self._tab_of(key)
+        if self._tabs_toned:
+            return title
+        # simplify: with a PRISM whose dock tabs have no icon nor tone (0.1.19 and before), a glyph before the manager's
+        # title and words after a busy one; a change of title builds the page again. Drop it once the least PRISM has
+        # dock_layout.set_tab.
+        return (f"{_MANAGER_GLYPH} " if title == "Manager" else "") + title + _MARKS.get(how, "")
+
+    def _tab_of(self, key: str) -> tuple[str, str, str]:
+        """Its title, its icon ("" for none) and how its agent is ("" for the whole chat)."""
         if key == _ALL_KEY:
-            return ALL
+            return ALL, "", ""
         project, session = self._chat_of(key)
         if project is None:
-            return "Gone"
+            return "Gone", "", ""
         if session is not None:
-            return f"{project.project.name} · worker {session}" + _MARKS.get(_worker_how(project.talk.session(session)), "")
-        name = f"{_MANAGER_GLYPH} Manager" if project is self.manager else project.project.name
-        return name + _MARKS.get(project.link.picture.how, "")
+            return f"{project.project.name} · worker {session}", "", _worker_how(project.talk.session(session))
+        if project is self.manager:
+            return "Manager", icons.organization, project.link.picture.how
+        return project.project.name, "", project.link.picture.how
+
+    @property
+    def _tabs_toned(self) -> bool:
+        return hasattr(self.layout, "set_tab")
+
+    def _tone_tab(self, key: str) -> None:
+        """Its icon and tone say how its agent is; the manager's icon stays its own."""
+        title, icon, how = self._tab_of(key)
+        shape, tone = looks(how) if how else ("", None)
+        wanted = (title, icon or (shape if tone else ""), tone or "normal")
+        if self.layout.tabs.get(key) != wanted:
+            self.layout.set_tab(key, *wanted)
 
     def _tooltip(self, key: str) -> str:
         project, session = self._chat_of(key)
@@ -672,9 +697,11 @@ class ManagerWindow(prism.Model):
         return str(project.project.folder) + (f": the agent of session {session}" if session is not None else "")
 
     def _retitle(self) -> None:
-        """The dock asks for the titles again when its list changes."""
+        """The dock asks for the titles again when its list changes; with toned tabs, they change by themselves."""
         for index, key in enumerate(self.chats.to_list()):
-            if key in self._titles and self._titles[key] != self._title_of(key):
+            if self._tabs_toned:
+                self._tone_tab(key)
+            elif key in self._titles and self._titles[key] != self._title_of(key):
                 self.chats.set(index, key)
 
     def _set_light(self, light: bool) -> None:

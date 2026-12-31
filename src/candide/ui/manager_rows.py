@@ -27,6 +27,7 @@ class Row:
     note: str = ""
     parent: str | None = None  # the key of the row it is under
     icon: str | None = None  # else that of how it is
+    lead: bool = False  # the manager's: its label in bold, of the accent's tone
 
 
 def looks(how: str) -> tuple[str, str | None]:
@@ -91,6 +92,13 @@ class ProjectRows:
     def icon(self, node: int) -> str:
         row = self._rows.get(node)
         return (row.icon or looks(row.how)[0]) if row is not None else _QUIET[0]
+
+    def bold(self, node: int) -> bool:
+        row = self._rows.get(node)
+        return row is not None and row.lead
+
+    def label_tone(self, node: int) -> str | None:
+        return "info" if self.bold(node) else None
 
     def tone(self, node: int) -> str | None:
         row = self._rows.get(node)
