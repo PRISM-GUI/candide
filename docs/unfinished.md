@@ -85,6 +85,10 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Agent sessions
 
+- An agent's chat is drawn whole at each change (PRISM's `set_text`): while you select in it, it waits, and shows nothing
+  new until the selection is gone; a chat followed at its end may also go back to its top when drawn while you read above
+  (not seen in a test). Asked of PRISM: adding at the end of a Markdown document, or keeping the selection and the
+  scroll across `set_text`.
 - An agent on another machine (ssh): never run with a real machine nor a real agent, only with a fake `ssh`. The other machine needs `sh` (no Windows).
   Git's filters, hooks and merge drivers do not run for its files, there or here, since the files of the other machine could name what runs. So
   Git LFS does not work for them: the agent and the review see pointers, Keep and Merge write pointers into the user's folder (`git lfs pull`

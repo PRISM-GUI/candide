@@ -49,6 +49,7 @@ from candide.ui.start_window import shown
 _LOGGER = logging.getLogger(__name__)
 _BUTTONS = 4
 _LAST_WRITE_SECONDS = 2.0
+_HOLD_SECONDS = 0.5  # how often a chat held for a selection looks whether it is gone
 _MOST_FOUND = 12  # names under the prompt, on two lines at most
 _OPTIONS = {"model": "model", "effort": "thought_level"}  # the window's field, the option's category
 _SETTLE_SECONDS = 0.5  # a click sooner after the question changed was meant for another
@@ -309,6 +310,7 @@ class ManagerWindow(prism.Model):
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
         self.diff_text.set_language(DIFF_LANGUAGE)
+        self._chat_drawn: tuple[object, str] = (None, "")  # the conversation and the text last drawn
         self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
         self._savers: list[LastWord] = []
         self.desk = ManagerDesk(self)
@@ -765,7 +767,7 @@ class ManagerWindow(prism.Model):
         if self._draw_later is not None:
             self._draw_later.cancel()
         begin = time.monotonic()
-        self.shown_text.set_text(self._text(), markdown=prism.has_markdown)
+        self._draw_chat()
         waiting = self._waiting_markdown()
         if waiting != self._waiting_shown:  # a drawing for each word would make its view begin again
             self._waiting_shown = waiting
@@ -775,6 +777,25 @@ class ManagerWindow(prism.Model):
         self._pictures.drawn(project.project.folder if project is not None else None)
         end = time.monotonic()
         self._draw_later, self._draw_after = None, end + _pause(end - begin)
+
+    def _draw_chat(self) -> None:
+        """Only when it changed, and not while the user selects in it: drawing replaces the whole text, which takes the
+        selection away. Held, it looks again a moment later."""
+        project = self._selected()
+        shown = (project.project.folder if project is not None else None, self._text())
+        if shown == self._chat_drawn:
+            return
+        if shown[0] == self._chat_drawn[0] and self._selecting():
+            held = threading.Timer(_HOLD_SECONDS, lambda: self.post(self._draw))
+            held.daemon = True
+            held.start()
+            return
+        self._chat_drawn = shown
+        self.shown_text.set_text(shown[1], markdown=prism.has_markdown)
+
+    def _selecting(self) -> bool:
+        start, end = self.shown_text.selection
+        return start != end
 
     def _text(self) -> str:
         if self.manager is None:

@@ -9,6 +9,7 @@ import concurrent.futures
 import functools
 import logging
 import pathlib
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -67,6 +68,7 @@ _ELSEWHERE_NOTE = (
 NO_SESSION = "No agent session: press + to start one"
 _DIFF_LINK = "diff:"
 _ASK_BUTTONS = 4  # with more answers than that, the last button lists them all
+_HOLD_SECONDS = 0.5  # how often a chat held for a selection looks whether it is gone
 _MORE_ANSWERS = "More\u2026"
 _FILES_SHOWN = 20
 # What the ⋯ menu runs on the Sessions object, by item; Close and Review are the panel's own.
@@ -333,6 +335,8 @@ class AgentsSide:
         for name, (menu, _show) in self._menus.items():
             menu.on_choice(lambda label, name=name: self._option_chosen(name, label))
         w.ag_transcript.set_link_click(self.link_clicked)
+        self._drawn: tuple[int | None, str] = (None, "")  # the session and the chat last drawn
+        self._held = False  # a chat that changed waits for the user's selection to go
         self._pictures = ChatPictures(w.ag_transcript, w.ag_menu, w._post, lambda text: setattr(w.status, "value", text), w.light)
         for index, (button, _show) in enumerate(self._ask):
             button.observe(lambda clicks, index=index: self._ask_clicked(index, clicks))
@@ -584,10 +588,7 @@ class AgentsSide:
         w = self.w
         view = self._current_view()
         w.ag_header.value = header_text(view)
-        w.ag_transcript.set_text(
-            view.transcript.markdown() if view else "", markdown=prism.has_markdown
-        )
-        self._pictures.drawn(self._folder_of(view) if view else None)
+        self._draw_chat(view)
         self._show_pending(view.pending[0] if view and view.pending else None)
         busy = view is not None and view.busy
         w.ag_busy.value = busy
@@ -982,6 +983,30 @@ class AgentsSide:
         named = mentioned(text, self.w.core.workspace.files()) if "@" in text else []
         shown = {path.as_posix() for path, _selection in active}
         return active + [(pathlib.Path(path), "") for path in named if path not in shown]
+
+    def _draw_chat(self, view: SessionView | None) -> None:
+        """The chat drawn again only when it changed, and not while the user selects in it: drawing replaces the
+        whole text, which takes the selection away. Held, it is drawn once the selection is gone."""
+        w = self.w
+        shown = (view.id if view else None, view.transcript.markdown() if view else "")
+        if shown == self._drawn:
+            return
+        if shown[0] == self._drawn[0] and self._selecting():
+            if not self._held:
+                self._held = True
+                threading.Timer(_HOLD_SECONDS, lambda: w._post(self._draw_held)).start()
+            return
+        self._drawn = shown
+        w.ag_transcript.set_text(shown[1], markdown=prism.has_markdown)
+        self._pictures.drawn(self._folder_of(view) if view else None)
+
+    def _draw_held(self) -> None:
+        self._held = False
+        self._draw_chat(self._current_view())
+
+    def _selecting(self) -> bool:
+        start, end = self.w.ag_transcript.selection
+        return start != end
 
     def _active_file(self) -> list[tuple[pathlib.Path, str]]:
         w = self.w
