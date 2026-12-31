@@ -320,6 +320,11 @@ def test_projects_at_work_are_listed(at_work):
         assert window.has_at_work.value
         projects[1].agent["busy"] = True
         app.wait_until(lambda: _at_work(window)[1] == ("idle", "working"), 10)  # looked at again
+        if hasattr(app, "rect"):  # three short rows, and Recent folders keeps the room under them
+            lines = [app.rect(window._at_work.lines.link(at)) for at in range(3)]
+            recent = app.rect(window.recent)
+            assert all(after[1] - before[1] < 60 for before, after in zip(lines, lines[1:])), lines
+            assert recent[1] >= lines[-1][1] + lines[-1][3] and recent[3] > sum(line[3] for line in lines), (lines, recent)
         window._at_work.lines.link(1).value += 1
         app.wait_until(lambda: fakes.quits == 1, 5)
     assert window.chosen == projects[1].entry.folder
