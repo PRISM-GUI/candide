@@ -185,6 +185,7 @@ from candide.ui.tidy_code import TidyCode
 from candide.ui.tidy_fixes_side import TidyFixesSide
 from candide.ui.timing_tab import COMMAND as _TIME
 from candide.ui.timing_tab import TIMING_KEY, TimingSide
+from candide.ui.timeline_tab import TIMELINE_KEY, TimelineSide
 from candide.ui.trends_panel import TRENDS_KEY, TrendsSide
 from candide.ui.unbuilt_file import UnbuiltFile
 from candide.ui.unsaved import Unsaved
@@ -354,6 +355,7 @@ class _Window(prism.Model):
         self._profile = ProfileSide(self)
         self._window_tab = WindowSide(self)
         self._timing = TimingSide(self)
+        self._timeline = TimelineSide(self)
         self._runs = RunSide(self)
         self._own_commands = OwnCommandsSide(self)
         self._watched_runs = FindErrorsSide(self)
@@ -1716,6 +1718,7 @@ class _Window(prism.Model):
             PROFILE_KEY: self._profile.build,
             WINDOW_KEY: self._window_tab.build,
             TIMING_KEY: self._timing.build,
+            TIMELINE_KEY: self._timeline.build,
         }.get(path)
         if build is not None:
             build(vb)

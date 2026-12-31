@@ -67,6 +67,7 @@ from candide.ui.terminal_window import RENAME, RESTART
 from candide.ui.tests_view import TestsTree
 from candide.ui.timing_tab import HOW as TIMING_HOW
 from candide.ui.timing_tab import TimingRows
+from candide.ui.timeline_tab import TimelineTable
 from candide.ui.trends_panel import TrendRows
 from candide.ui.versions_side import VersionRows
 from candide.ui.waves_tab import HOW as WAVES_HOW
@@ -100,6 +101,7 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
     trends = TrendRows()
     timed = FunctionRows()
     times_taken = TimingRows()
+    timeline = TimelineTable()
     parts, steps, uses = part_rows(), step_rows(), use_rows()
     signals = SignalTree()
     matrix = MatrixRows()
@@ -371,6 +373,10 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         ti_there = prism.field(False)
         ti_rows_source = times_taken
         ti_rows = prism.table_field(times_taken)
+        tl_title = prism.label("", heading=True)
+        tl_said = prism.label("", wrap=True)
+        tl_table = timeline
+        tl_rows = prism.table_field(timeline)
         wn_title = prism.label("", tooltip="Click a widget: its code. Wheel: zoom, drag: move, double click: real size")
         wn_each_save = prism.checkbox(True, "After each save", tooltip="Builds and draws it again when a file of the project is saved")
         wn_again = prism.button("Redraw", primary=False)
@@ -705,7 +711,7 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         ag_plus = prism.button("+", primary=False, tooltip="New agent session")
         ag_header = prism.label(NO_SESSION)
         ag_auto = prism.checkbox(False, "Auto-approve", tooltip="Say yes to everything this session asks")
-        ag_more = prism.menu(AGENTS_MORE, ["Review", "Merge", "Pull request…", "Continue", "Discard", "Stop", "Close"], tooltip="What to do with this agent")
+        ag_more = prism.menu(AGENTS_MORE, ["Timeline", "Review", "Merge", "Pull request…", "Continue", "Discard", "Stop", "Close"], tooltip="What to do with this agent")
         ag_transcript = prism.document("")
         ag_menu = prism.context_menu([])
         # The worktrees of sessions that ended: one line, whatever their number.

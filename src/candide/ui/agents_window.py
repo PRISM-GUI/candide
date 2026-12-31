@@ -637,6 +637,10 @@ class AgentsSide:
     def _current_view(self) -> SessionView | None:
         return self._views.get(self._current) if self._current is not None else None
 
+    def current_view(self) -> SessionView | None:
+        """The session shown."""
+        return self._current_view()
+
     def _put_under_leader(self, view: SessionView) -> None:
         """Its tab after those of its leader and of the leader's other sub-agents; the user may move it then."""
         ids = [each for each in self._views if each != view.id]
@@ -768,6 +772,7 @@ class AgentsSide:
         w = self.w
         view = self._current_view()
         w.ag_header.value = header_text(view)
+        w._timeline.changed()
         self._draw_chat(view)
         self._show_pending(view.pending[0] if view and view.pending else None)
         busy = view is not None and view.busy
@@ -1247,6 +1252,8 @@ class AgentsSide:
             return
         if label == "Close":
             self._close(view)
+        elif label == "Timeline":
+            self.w._timeline.show()
         elif label == "Review":
             self.w._review.start(view.id)
         elif label == "Pull request…":

@@ -456,6 +456,25 @@ def test_a_tab_says_how_far_its_agent_is_in_its_plan_with_its_sub_agents(window)
         assert "1/2" in window._agents.shown_titles()[1]
 
 
+def test_the_timeline_tab_shows_the_plan_of_the_agent_shown_and_a_step_clicked_its_tool_calls(window):
+    with prism.headless(window, timeout=30) as app:
+        running = _start_session(window, app)
+        tell = lambda event: _on_logic_thread(window, app, lambda: window._agents._event(running.id, event))
+        tell(Prompted("fix it"))
+        tell(Plan((("Read the code", "in_progress"), ("Fix", "pending"))))
+        tell(ToolCall("t1", "Read a.txt", "read", "completed", (), ()))
+        _on_logic_thread(window, app, lambda: window._agents._more_chosen("Timeline"))
+        app.wait_until(lambda: window.current_file.value == "timeline:", 5)
+        texts = lambda: [window.tl_table.cell_text(row, 0) for row in range(window.tl_table.row_count())]
+        app.wait_until(lambda: texts() == ["Fix", "Read the code  (1 tool call)"], 5)
+        assert window.tl_said.value.startswith("0 of 2 steps done, in ")
+        assert window.tl_table.cell_graph(1, 0)["labels"] == [("now", 2)] and window.tl_table.cell_graph(0, 0)["hollow"]
+        _on_logic_thread(window, app, lambda: setattr(window.tl_rows, "selection", [1]))
+        app.wait_until(lambda: texts()[2:] == ["    \u2699 Read a.txt"], 5)
+        tell(Plan((("Read the code", "completed"), ("Fix", "in_progress"))))
+        app.wait_until(lambda: window.tl_said.value.startswith("1 of 2"), 5)
+
+
 def test_a_question_of_the_agent_is_said_under_the_chat(window):
     with prism.headless(window, timeout=30) as app:
         _start_session(window, app)

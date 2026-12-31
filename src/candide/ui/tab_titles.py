@@ -18,6 +18,7 @@ from candide.ui.pull_review_window import is_pull_key, pull_title
 from candide.ui.release_window import is_release_key, release_title
 from candide.ui.review_window import is_review_key, review_title
 from candide.ui.start_tab import START_KEY
+from candide.ui.timeline_tab import TIMELINE_KEY
 from candide.ui.timing_tab import TIMING_KEY
 from candide.ui.trends_panel import TRENDS_KEY
 from candide.ui.value_page import is_value_key, value_of
@@ -28,6 +29,7 @@ from candide.ui.window_tab import WINDOW_KEY
 TOOL_TITLES = {
     START_KEY: "Start", TRENDS_KEY: "Trends", MODULES_KEY: "Module map", ASSEMBLY_KEY: "Assembly", WAVES_KEY: "Waves",
     BLOCKS_KEY: "Block Diagram", CHIP_KEY: "Chip", PROFILE_KEY: "Profile", TIMING_KEY: "Time", WINDOW_KEY: "Window",
+    TIMELINE_KEY: "Timeline",
 }
 
 
