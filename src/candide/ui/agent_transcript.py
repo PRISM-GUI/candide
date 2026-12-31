@@ -55,7 +55,18 @@ class Said:
 def chat_tones(settings) -> "ChatTones":
     """The tones the user chose, "none" being none."""
     tone = lambda value: "" if value == "none" else value
-    return ChatTones(tone(settings.chat_you_tone), tone(settings.chat_candide_tone), tone(settings.chat_thinking_tone))
+    return ChatTones(tone(settings.chat_you_tone), tone(settings.chat_candide_tone), tone(settings.chat_thinking_tone), has_bubbles())
+
+
+def has_bubbles() -> bool:
+    """Whether PRISM draws `<div data-bubble>` as a chat's bubble. No flag says it: bubbles came after vb.flow, which
+    0.1.19 has not.
+
+    simplify: a PRISM between the two (an unreleased build) draws the bubbles as boxes as wide as the chat, without
+    their time; a flag of PRISM's for bubbles is the way out."""
+    import prism
+
+    return hasattr(getattr(prism, "ViewBuilder", None), "flow")
 
 
 @dataclass(frozen=True)
@@ -65,6 +76,7 @@ class ChatTones:
     you: str = "info"
     candide: str = "modified"
     thinking: str = "muted"
+    bubbles: bool = False  # a PRISM that draws a prompt as a bubble on the right, its time in its corner
 
 
 def approval_line(ask: ApprovalAsk) -> str:
@@ -121,13 +133,30 @@ def _said_markdown(said: Said, tones: ChatTones, again: bool = False) -> str:
     """Who wrote it above it, on the right on its tone, its time under it; without a tone, set apart by the bar of a
     quote. `again`: the one before is theirs too, so neither line nor name parts them.
 
-    simplify: on a PRISM tone, a box as wide as the chat, and two in a row are one box; bubbles that fit their text are
-    asked of PRISM (`data-bubble`, `data-time`)."""
+    With a PRISM that draws bubbles, a bubble (`_bubble`). simplify: with PRISM 0.1.19, on a tone, a box as wide as the
+    chat, and two in a row are one box; drop this with it."""
     tone = tones.candide if said.who == "Candide" else tones.you
+    if tones.bubbles:
+        return _bubble(said, tone)
     lines = _timed(said.text, said.at).replace("\n", "  \n")  # two spaces: Markdown keeps the line break
     named = "" if again else f"{_said_by(said.who)}\n\n"
     body = _toned(tone, f"{named}{_tags_kept(lines)}", right=True) if tone else f"{named}{_quoted(lines)}"
     return body if said.first or again else f"{_TURN}\n\n{body}"
+
+
+def _bubble(said: Said, tone: str) -> str:
+    """On the right, as wide as its text, its time in its corner; named only when Candide sent it. Bubbles need
+    neither the line between turns nor the name of the user: a change of side parts them."""
+    tone = f' data-tone="{tone}"' if tone else ""
+    at = f' data-meta="{said.at}"' if _is_time(said.at) else ""
+    named = f"{_said_by(said.who)}\n\n" if said.who != _YOU else ""
+    lines = said.text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
+    return f'<div{tone} data-bubble="right"{at}>\n\n{named}{_tags_kept(lines)}\n\n</div>'
+
+
+def _is_time(at: str) -> bool:
+    hours, colon, minutes = at.partition(":")
+    return bool(colon) and len(hours) == len(minutes) == 2 and (hours + minutes).isdecimal()
 
 
 def _timed(text: str, at: str) -> str:
@@ -218,6 +247,7 @@ def _quoted(text: str) -> str:
 
 
 _TURN = "---"  # between one prompt and the answer before it
+_YOU = "You"
 
 
 class Transcript:
@@ -280,7 +310,7 @@ class Transcript:
     def _add_user(self, text: str, at: str = "") -> None:
         self._flush_agent()
         self._flush_thought()
-        who = "Candide" if text.lstrip("- \n").startswith(FROM_CANDIDE) else "You"
+        who = "Candide" if text.lstrip("- \n").startswith(FROM_CANDIDE) else _YOU
         self._entries.append(Said(who, text, first=not self._entries, at=at))
         self._plan, self._named = None, False
 

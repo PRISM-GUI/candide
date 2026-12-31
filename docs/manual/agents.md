@@ -3,9 +3,10 @@
 The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each session is a separate agent
 process.
 
-In the chat, a line separates each prompt from the answer before it. What you wrote is on the right, on blue, with
-"You" above it and the time it went at the end of its last line; prompts sent one after another are named once, with
-no line between them. What Candide sent for you is on another tone, with "Candide". The agent's name is above its first
+In the chat, what you wrote is a bubble on the right, on blue, as wide as its text, with the time it went in its
+corner. What Candide sent for you is a bubble on another tone, with "Candide" in it. With PRISM 0.1.19, a line
+separates each prompt from the answer before it, and a prompt is a box with "You" above it and its time at the end of
+its last line. The agent's name is above its first
 words of each turn, which have no background. What it ran is in italics after a ⚙, with a link to the diff of a file
 it changed. A shell command is a block of its own, coloured, under what the agent said it is for; what it printed is
 below it, apart, on grey, and "▸ Output" opens it when it is longer than six lines. "▸ Thinking" opens what it thought, in italics on grey, and closes it again. Settings > "Your messages

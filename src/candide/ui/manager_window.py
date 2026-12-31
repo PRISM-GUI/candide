@@ -37,7 +37,7 @@ from candide.manager.project_commands import ProjectCommands
 from candide.manager.project_list import MANAGER, Project, addressed
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
-from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, ChatTones, chat_tones
+from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, ChatTones, chat_tones, has_bubbles
 from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.git_view import DIFF_LANGUAGE
@@ -358,7 +358,7 @@ class ManagerWindow(prism.Model):
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
         self.diff_text.set_language(DIFF_LANGUAGE)
-        self._tones = ChatTones()  # of the chat, as the settings read aside say
+        self._tones = ChatTones(bubbles=has_bubbles())  # of the chat, as the settings read aside say
         self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
         self._savers: list[LastWord] = []
         self._pages: dict[str, _Page] = {}  # by key, as `chats` has them

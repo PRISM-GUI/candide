@@ -373,3 +373,34 @@ def test_a_description_cannot_add_markup():
     transcript.add(_shell("", description="[x](diff:call-9) *bold*"))
 
     assert "*⚙ \\[x\\]\\(diff\\:call\\-9\\) \\*bold\\* — completed*" in transcript.markdown()
+
+
+BUBBLES = ChatTones("info", "warning", "muted", bubbles=True)
+
+
+def test_with_bubbles_a_prompt_is_a_bubble_on_the_right_its_time_in_its_corner():
+    transcript = Transcript()
+    transcript.add(Prompted("why?", at="14:02"))
+    transcript.add(Prompted("and how?\nsay", at="14:03"))
+    transcript.add(MessageChunk("because"))
+    transcript.add(Prompted(f"{FROM_CANDIDE} a build failed", at="14:05"))
+    assert transcript.markdown(BUBBLES) == "\n\n".join([
+        '<div data-tone="info" data-bubble="right" data-meta="14:02">', "why?", "</div>",
+        '<div data-tone="info" data-bubble="right" data-meta="14:03">', "and how?  \nsay", "</div>",
+        "**Agent**", "because",
+        '<div data-tone="warning" data-bubble="right" data-meta="14:05">', "**Candide**", f"{FROM_CANDIDE} a build failed", "</div>",
+    ])
+
+
+def test_a_bubble_keeps_its_code_and_cannot_be_ended_by_it():
+    transcript = Transcript()
+    transcript.add(Prompted("so:\n```\n</div>\n```"))
+    markdown = transcript.markdown(BUBBLES)
+    assert markdown.startswith('<div data-tone="info" data-bubble="right">') and "*" not in markdown
+    assert "```  \n</div>  \n```" in markdown and markdown.endswith("\n\n</div>")
+
+
+def test_a_bubble_with_no_tone_and_a_time_that_is_no_time():
+    transcript = Transcript()
+    transcript.add(Prompted("hi", at='1" onclick="x'))
+    assert transcript.markdown(ChatTones("", "", "", bubbles=True)) == '<div data-bubble="right">\n\nhi\n\n</div>'
