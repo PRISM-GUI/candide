@@ -77,6 +77,11 @@ from candide.ui.window_tree import WidgetSource
 from candide.ui.wraps_window import REDOWNLOAD_QUESTION
 
 
+def _chip():
+    """An attachment above the agent's prompt; with a PRISM without chips (0.1.19 and before), a label never shown."""
+    return prism.chip("", tooltip="Goes with your next message: its x takes it out") if hasattr(prism, "chip") else prism.label("")
+
+
 def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
     """The class of a window: `base` with a field for each thing it shows. Its lists and tables are its own, so there is one class a window."""
     stack = CallStackSource(core.debugger, core.post, lambda: None)
@@ -718,8 +723,22 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
             placeholder="Ask the agent: / commands, @ files, # symbols",
             tooltip="Enter sends, Shift+Enter starts a new line. Paste a picture, or drop files, to send them with it.",
         )
-        ag_attached = prism.document("")  # what goes with the prompt, each with a cross
+        ag_attached = prism.document("")  # what goes with the prompt, each with a cross: with a PRISM without chips
         ag_attached_show = prism.field(False)
+        # With a PRISM that has them, a chip each, a picture's with its thumbnail; past them, how many more.
+        ag_chip_0 = _chip()
+        ag_chip_show_0 = prism.field(False)
+        ag_chip_1 = _chip()
+        ag_chip_show_1 = prism.field(False)
+        ag_chip_2 = _chip()
+        ag_chip_show_2 = prism.field(False)
+        ag_chip_3 = _chip()
+        ag_chip_show_3 = prism.field(False)
+        ag_chip_4 = _chip()
+        ag_chip_show_4 = prism.field(False)
+        ag_chip_5 = _chip()
+        ag_chip_show_5 = prism.field(False)
+        ag_chips_more = prism.label("")
         ag_cancel = prism.button("Cancel", primary=False)
         ag_matches = prism.list_field([])
         ag_matches_show = prism.field(False)

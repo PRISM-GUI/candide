@@ -55,6 +55,11 @@ def window(tmp_path, monkeypatch):
     window.close()
 
 
+_PNG = __import__("base64").b64decode(  # one pixel
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
+
+
 def _on_logic_thread(window, app, call):
     done = threading.Event()
 
@@ -475,7 +480,7 @@ def test_a_waiting_message_is_taken_back_with_its_picture(window):
         _click(window, app, window.ag_next_back)
         assert window.ag_prompt.value == "see this" and not window.ag_next_show.value
         assert [each.image for each in attachments.attached] == [PromptImage("image/png", b"one")]
-        assert window.ag_attached_show.value and "Picture 1" in window.ag_attached.text
+        assert window.ag_attached_show.value and "Picture 1" in window._agents._attachments.shown()
 
 
 def test_a_message_waiting_when_the_user_stops_the_agent_is_not_sent(window):
@@ -934,12 +939,12 @@ def test_a_prompt_of_several_lines_with_a_pasted_picture(window):
         _focus_prompt(window, app)
         _type_in_prompt(window, app, "first line\nsee")
         _paste_picture(app, b"one")
-        app.wait_until(lambda: "Picture 1" in window.ag_attached.text, 5)
+        app.wait_until(lambda: "Picture 1" in window._agents._attachments.shown(), 5)
         _paste_picture(app, b"two")
-        app.wait_until(lambda: "Picture 2" in window.ag_attached.text, 5)
+        app.wait_until(lambda: "Picture 2" in window._agents._attachments.shown(), 5)
         assert window.ag_prompt.value == "first line\nsee"  # the text is left as it is
         _take_out(window, app, 0)  # its cross
-        assert "Picture 1" not in window.ag_attached.text and "Picture 2" in window.ag_attached.text
+        assert "Picture 1" not in window._agents._attachments.shown() and "Picture 2" in window._agents._attachments.shown()
         app.press_keys(["Enter"])
         app.wait_until(lambda: "picture: image/png" in window.ag_transcript.text, 10)
         assert "picture: image/png dHdv" in window.ag_transcript.text  # "two", and not "one"
@@ -948,7 +953,30 @@ def test_a_prompt_of_several_lines_with_a_pasted_picture(window):
 
 
 def _take_out(window, app, index):
-    _on_logic_thread(window, app, lambda: window._agents._attachments._clicked(f"unattach:{index}"))
+    """Its chip's x, or with a PRISM without chips, its cross."""
+    attachments = window._agents._attachments
+    take = (lambda: attachments._take_out(index)) if attachments.chips else (lambda: attachments._clicked(f"unattach:{index}"))
+    _on_logic_thread(window, app, take)
+
+
+def test_each_attachment_is_a_chip_a_picture_with_its_thumbnail(window, tmp_path):
+    if not window._agents._attachments.chips:
+        pytest.skip("a PRISM with chips")
+    names = [f"f{index}.txt" for index in range(7)]
+    for name in names:
+        (tmp_path / name).write_text("x\n")
+    with prism.headless(window, timeout=30) as app:
+        _start_session(window, app)
+        attachments = window._agents._attachments
+        _on_logic_thread(window, app, lambda: attachments.add_image("image/png", _PNG))
+        _on_logic_thread(window, app, lambda: window._agents.attach([tmp_path / name for name in names]))
+        chips = attachments.chips
+        assert [chip.text for chip, show in chips if show.value] == ["Picture 1", *names[:5]]
+        assert chips[0][0].has_thumbnail and not chips[1][0].has_thumbnail
+        assert window.ag_chips_more.value == "+2 more"
+        _take_out(window, app, 0)
+        assert [chip.text for chip, show in chips if show.value] == names[:6] and not chips[0][0].has_thumbnail
+        assert window.ag_chips_more.value == "+1 more"
 
 
 def test_files_go_with_the_prompt_as_their_paths_and_pictures_as_pictures(window, tmp_path):
@@ -960,8 +988,8 @@ def test_files_go_with_the_prompt_as_their_paths_and_pictures_as_pictures(window
         app.wait_until(lambda: window._agents._commands(), 10)
         paths = [tmp_path / name for name in ("notes.txt", "shot.png", "data.bin", "notes.txt")]
         _on_logic_thread(window, app, lambda: window._agents.attach([*paths, tmp_path]))
-        app.wait_until(lambda: "shot.png" in window.ag_attached.text, 5)  # read aside
-        assert window.ag_attached.text.count("notes.txt") == 1 and "is a folder" in window.status.value
+        app.wait_until(lambda: "shot.png" in window._agents._attachments.shown(), 5)  # read aside
+        assert window._agents._attachments.shown().count("notes.txt") == 1 and "is a folder" in window.status.value
         _send(window, app, "")  # attachments alone go too
         app.wait_until(lambda: "file: data.bin" in window.ag_transcript.text, 10)
         text = window.ag_transcript.text
@@ -1007,7 +1035,7 @@ def test_a_picture_too_large_goes_as_its_path(window, tmp_path, monkeypatch):
         _start(window, app)
         app.wait_until(lambda: window._agents._commands(), 10)
         _on_logic_thread(window, app, lambda: window._agents.attach([tmp_path / "big.png"]))
-        app.wait_until(lambda: "big.png" in window.ag_attached.text, 5)
+        app.wait_until(lambda: "big.png" in window._agents._attachments.shown(), 5)
         assert "too large" in window.status.value
         assert window._agents._attachments.attached[0].image is None
 
@@ -1018,7 +1046,7 @@ def test_a_file_of_the_tree_is_attached_from_its_menu(window, tmp_path):
         _on_logic_thread(window, app, lambda: setattr(window.files, "selected", window.tree_source.id_of("a.txt")))
         assert "Attach to Agent Prompt" in window._files.menu_items()
         _on_logic_thread(window, app, lambda: window._files.menu_choice("Attach to Agent Prompt"))
-        assert "a.txt" in window.ag_attached.text and window._agents._attachments.attached[0].path == tmp_path / "a.txt"
+        assert "a.txt" in window._agents._attachments.shown() and window._agents._attachments.attached[0].path == tmp_path / "a.txt"
 
 
 def test_a_picture_is_refused_when_the_agent_takes_none(window, monkeypatch):

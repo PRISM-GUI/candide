@@ -1,10 +1,18 @@
 import pathlib
+from dataclasses import dataclass
 
 from candide.ui.file_icons import FOLDER, icon_for
 from candide.ui.git_view import letter_tone
 
 
 ATTACH = "Attach to Agent Prompt"
+
+
+@dataclass(frozen=True)
+class DraggedFiles:
+    """What a row of the file tree carries when dragged: the prompt of an agent takes it."""
+
+    paths: tuple[pathlib.Path, ...]
 
 
 def menu_items(is_file: bool, letter: str | None = None) -> list[str]:
@@ -157,6 +165,12 @@ class FileTree:
     def path_of(self, node: int) -> str | None:
         parts = self._paths[node]
         return "/".join(parts) if parts else None
+
+    def drag(self, node: int) -> DraggedFiles | None:
+        """A file dragged out of the tree; a folder, none."""
+        if not self.is_file(node):
+            return None
+        return DraggedFiles((self.root.joinpath(*self._paths[node]),))
 
     def is_file(self, node: int) -> bool:
         return self._paths[node] in self._files
