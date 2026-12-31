@@ -95,6 +95,19 @@ Left:
   `docs/superpowers/specs/2026-12-23-manager-agent-design.md`); the "+" popup has a Project choice too.
   A worker of another project is reviewed from this window too, and a worker can work on another machine, since 2026-12-25.
 
+- **Cloud agents through Claude Code on the web** (subscription, not API; asked 2026-12-31). For a computer too small for
+  the work: the agent runs in Anthropic's cloud on the user's Claude plan (Pro, Max, Ultra, Team or Enterprise seats; it counts
+  toward the plan's limits, with no API billing). Source: https://code.claude.com/docs/en/claude-code-on-the-web
+  - Start: `claude --cloud "<task>"` clones the folder's GitHub remote at the current branch (push first). A local
+    repository without GitHub can be bundled when under 100 MB, its untracked files left out.
+  - Follow-ups: `claude -p "<msg>" --cloud <session-id> --output-format json` answers `{ok, session_id, url}`.
+  - Bring it back: `claude --teleport <session-id>` (a clean checkout of the same repository, the branch pushed, the same
+    claude.ai account), or fetch the branch the session pushed; then Candide's usual review.
+  - Limit: no stream of events (`stream-json` is not taken with `--cloud`, and there is no SDK), so the UI shows only how
+    it is, a link to claude.ai/code and "Bring it back": no live chat, no timeline.
+  - UI: a "Run in the cloud" choice when an agent or a sub-agent starts, shown in the tree and the tabs with its link.
+  - Tests with a fake `claude`, never the user's plan.
+
 ## GitHub
 
 Done 2026-12-22: clone from the start window, the GitHub panel with issue and pull request tabs, an issue to
