@@ -46,7 +46,7 @@ from candide.core.herdr import Terminal
 from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
-from candide.agents.progress import Progress
+from candide.agents.progress import Progress, progress_line
 from candide.ui.agent_activity import Activity, status_line, tab_mark, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_attachments import Attachments, images_of, paths_of
@@ -667,12 +667,18 @@ class AgentsSide:
         """With the agents it leads or answers to. What each session does is a dot before it (`_tab_tones`); with a
         PRISM without, words after it."""
         leads = sum(1 for each in self._views.values() if each.leader == view.id)
-        named = view.label + lead_note(view, leads)
+        named = view.label + lead_note(view, leads) + self._progress_note(view)
         if self._marked:
             return named
         # simplify: words in the title with a PRISM without tab marks (0.1.19 and before); drop them once the least
         # PRISM Candide takes has `tabs.marks`.
         return named + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
+
+    def _progress_note(self, view: SessionView) -> str:
+        """Its plan's steps and its sub-agents'; the minutes only where a title changes without the page built again."""
+        subs = [each.progress for each in self._views.values() if self._led_by(each.id, view.id)]
+        line = progress_line(view.progress, subs, time.time() if self._keyed else None)
+        return f" · {line}" if line else ""
 
     def _title_of_item(self, item: str) -> str:
         view = self._views.get(int(item)) if item.isdecimal() else None
@@ -786,6 +792,8 @@ class AgentsSide:
     def _ticked(self) -> None:
         self._ticking = None
         self._show_activity(self._current_view())
+        if self._keyed:
+            self._retitle()  # simplify: the minutes in the titles go on only while the shown agent works
 
     def set_light(self, light: bool) -> None:
         if self.sessions is not None:  # without agents, nothing is shown

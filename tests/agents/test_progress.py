@@ -62,3 +62,22 @@ def test_a_conversation_read_again_has_its_steps_but_no_times():
     progress = _told((UserMessage("go"), None), (_plan("completed", "in_progress"), None), (MessageChunk("hm"), None))
     assert [(step.status, step.began, step.ended) for step in progress.steps] == [("completed", None, None), ("in_progress", None, None)]
     assert progress.began is None
+
+
+def test_the_progress_line_says_the_steps_done_the_one_that_runs_and_its_minutes():
+    from candide.agents.progress import progress_line
+
+    progress = _told((_plan("completed", "completed", "in_progress", "pending"), 100.0))
+    assert progress_line(progress, [], 100.0 + 4 * 60 + 10) == "2/4 · step 3 · 4 min"
+    assert progress_line(progress, [], 130.0) == "2/4 · step 3 · <1 min"
+    assert progress_line(progress, [], None) == "2/4 · step 3"  # no time: a title that would change each minute
+    assert progress_line(Progress(), [], 100.0) == ""  # an agent without a plan
+
+
+def test_sub_agents_roll_up_into_their_leaders_line():
+    from candide.agents.progress import progress_line
+
+    leader = _told((_plan("completed", "pending"), 100.0))
+    subs = [_told((_plan("completed", "in_progress"), 100.0)), _told((_plan("completed", "completed", "pending"), 100.0)), Progress()]
+    assert progress_line(leader, subs, None) == "1/2 · sub-agents 3/5"
+    assert progress_line(Progress(), subs, None) == "sub-agents 3/5"

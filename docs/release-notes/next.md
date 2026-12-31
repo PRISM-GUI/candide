@@ -16,6 +16,9 @@ Not released yet.
   Settings. ([#5](https://github.com/PRISM-GUI/candide/issues/5))
 - **An agent's shell commands stand out**: each is a coloured block under what it is for, and what it printed is below it on grey, folded
   under "▸ Output" when it is long.
+- **How far an agent is, in its tab**: "3/6 · Run the tests · 4 min" from the plan the agent keeps, with the steps of
+  its sub-agents; the manager's list says it of each project and worker.
+
 ## With several projects
 
 - **Each chat in a tab of its own**, in `candide --manager`: the manager's, each project's, each of their workers', side by

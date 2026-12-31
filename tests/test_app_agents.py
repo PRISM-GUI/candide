@@ -15,7 +15,7 @@ import types
 import prism
 import pytest
 
-from candide.agents.events import Led, MessageChunk, Prompted, PromptImage, ThoughtChunk, ToolCall, TurnEnded
+from candide.agents.events import Led, MessageChunk, Plan, Prompted, PromptImage, ThoughtChunk, ToolCall, TurnEnded
 from candide.app import build_window
 from candide.core.agents import AgentSpec
 from candide.core.core import open_workspace
@@ -442,6 +442,18 @@ def test_the_tab_and_the_line_under_the_chat_say_what_the_agent_does(window):
         tell(TurnEnded("end_turn"))
         app.wait_until(lambda: window.ag_activity.value.startswith("Done in ") and not window.ag_busy.value, 5)
         assert _shown_tone(window) is None
+
+
+def test_a_tab_says_how_far_its_agent_is_in_its_plan_with_its_sub_agents(window):
+    with prism.headless(window, timeout=30) as app:
+        leader, sub = _start_session(window, app), _start_session(window, app)
+        tell = lambda id, event: _on_logic_thread(window, app, lambda: window._agents._event(id, event))
+        tell(sub.id, Led(leader.id, "Fake"))
+        tell(leader.id, Plan((("Read the code", "completed"), ("Run the tests", "in_progress"), ("Fix", "pending"))))
+        tell(sub.id, Plan((("Write a test", "completed"), ("Check it", "pending"))))
+        app.wait_until(lambda: "1/3 · Run the tests" in window._agents.shown_titles()[0], 5)
+        assert "sub-agents 1/2" in window._agents.shown_titles()[0]
+        assert "1/2" in window._agents.shown_titles()[1]
 
 
 def test_a_question_of_the_agent_is_said_under_the_chat(window):

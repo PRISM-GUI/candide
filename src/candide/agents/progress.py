@@ -95,3 +95,32 @@ class Progress:
         for step in self.steps:
             if step.status == "in_progress":
                 step.status, step.ended = "stopped", now
+
+
+_MOST_SAID = 40
+
+
+def progress_line(progress: Progress, subs: list[Progress], now: float | None) -> str:
+    """"3/6 · Run the tests · 4 min": the steps done, the one that runs and its minutes, then the steps of the sub-agents
+    it leads, all together; "" without a plan. `now`: None leaves the minutes out."""
+    said = [f"{progress.done}/{progress.total}"] if progress.total else []
+    if (step := progress.current) is not None:
+        said.append(_short(step.text))
+        if now is not None and step.began is not None:
+            said.append(minutes(now - step.began))
+    planned = [each for each in subs if each.total]
+    if planned:
+        said.append(f"sub-agents {sum(each.done for each in planned)}/{sum(each.total for each in planned)}")
+    return " · ".join(said)
+
+
+def minutes(seconds: float) -> str:
+    whole = int(seconds // 60)
+    if whole < 1:
+        return "<1 min"
+    return f"{whole} min" if whole < 60 else f"{whole // 60} h {whole % 60:02d}"
+
+
+def _short(text: str) -> str:
+    line = " ".join(text.split())
+    return line if len(line) <= _MOST_SAID else line[: _MOST_SAID - 1] + "…"

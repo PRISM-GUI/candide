@@ -23,6 +23,7 @@ from prism import icons
 
 from candide.agents.events import Option, OptionsChanged, Prompted, SessionEnded, TurnEnded
 from candide.agents.history import History, Past
+from candide.agents.progress import Progress, progress_line
 from candide.core.agents import AgentSpec, load_agents
 from candide.core.last_word import LastWord
 from candide.core.recent import RecentFolders
@@ -227,6 +228,13 @@ def _worker_how(view) -> str:
     if view.activity.working:
         return "working"
     return "ended" if view.activity.ended else "idle"
+
+
+def _with_progress(note: str, view, subs: list) -> str:
+    """How far an agent is in its plan, with the sub-agents it leads, before the row's note. No minutes: a row is drawn
+    again on news only."""
+    line = progress_line(view.progress if view is not None else Progress(), [each.progress for each in subs], None)
+    return "  ".join(part for part in (line, note) if part)
 
 
 def _worker_key(project: _Followed, session: int) -> str:
@@ -592,15 +600,17 @@ class ManagerWindow(prism.Model):
         manager = self.manager
         rows.append(Row(manager.folder, "Manager", manager.link.picture.how, self._note(manager), icon=icons.organization, lead=True))
         for each in self._followed.values():
-            rows.append(Row(each.folder, each.project.name, each.link.picture.how, self._note(each), manager.folder))
             workers = each.talk.others(each.link.picture.session)
+            note = _with_progress(self._note(each), each.talk.view, [view for _id, view, _asked in workers])
+            rows.append(Row(each.folder, each.project.name, each.link.picture.how, note, manager.folder))
             ids = {id for id, _view, _asked in workers}
             led = collections.Counter(view.leader for _id, view, _asked in workers)
             for id, view, asked in workers:
                 task = _one_line(asked)[:_MOST_ASKED]
                 under = _worker_key(each, view.leader) if view.leader in ids else each.folder
                 label = f"Worker {id}" + (f" · {view.base}" if view.base else "") + (f" · leads {led[id]}" if led[id] else "")
-                rows.append(Row(_worker_key(each, id), label, _worker_how(view), task, under, icons.hubot))
+                led_by = [other for other_id, other, _asked in workers if other.leader == id]
+                rows.append(Row(_worker_key(each, id), label, _worker_how(view), _with_progress(task, view, led_by), under, icons.hubot))
         return rows
 
     @staticmethod

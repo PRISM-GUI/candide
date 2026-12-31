@@ -15,7 +15,7 @@ Each session has a tab, whose dot says what its agent does: blue while it works,
 red when its turn failed, grey once it ended, green on another tab for an answer you have not read. (With PRISM
 0.1.19 or older, words after the title say it: "⋯", "● asks", "· failed", "· ended", "●".) The line under the chat says what
 the shown agent does and since when ("Running meson compile… (32 s)", "Thinking…"), then how its turn ended ("Done in
-1 min 4 s"). When you are in another program, the desktop tells you that an agent asks or is done. Drag a tab to put it elsewhere. Closing a tab closes its session, after a question when its agent is
+1 min 4 s"). When you are in another program, the desktop tells you that an agent asks or is done. Drag a tab to put it elsewhere. An agent that keeps a plan (Claude Code's to-do list) says how far it is in its tab: "3/6 · Run the tests · 4 min", the steps done, the one it is on and for how long, then the steps of the sub-agents it leads ("sub-agents 2/5"). The manager's list says the same before each project and worker, without the minutes. Closing a tab closes its session, after a question when its agent is
 still working; a worktree it leaves stays in the list.
 
 What goes with your next message shows above the prompt, each a chip with a cross that takes it out, and a picture

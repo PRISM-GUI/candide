@@ -10,7 +10,7 @@ from concurrent.futures import Future
 import prism
 import pytest
 
-from candide.agents.events import Diff, Led, MessageChunk, Option, OptionsChanged, OptionValue, Prompted, SessionEnded, ToolCall, TurnEnded, UserMessage
+from candide.agents.events import Diff, Led, MessageChunk, Option, OptionsChanged, OptionValue, Plan, Prompted, SessionEnded, ToolCall, TurnEnded, UserMessage
 from candide.agents.history import History, Past
 from candide.core.agents import AgentSpec
 from candide.core.recent import RecentFolders
@@ -344,6 +344,17 @@ def test_a_sub_agent_is_under_the_worker_that_started_it(rig):
     assert rows.label(worker) == "Worker 2 · leads 1"
     (sub,) = [rows.child_at(worker, index) for index in range(rows.child_count(worker))]
     assert (rows.label(sub), rows.note(sub)) == ("Worker 3 · from main", "write the tests")
+
+
+def test_a_workers_row_says_how_far_it_is_in_its_plan_and_its_projects_row_rolls_it_up(rig):
+    app = rig("prism")
+    app.join("prism", how="working")
+    app.links["prism"].says(Prompted("write the tests"), Plan((("Read", "completed"), ("Write", "in_progress"))), session=2)
+    rows = app.window.rows_source
+    project = rows.child_at(rows.root_at(1), 0)
+    (worker,) = [rows.child_at(project, index) for index in range(rows.child_count(project))]
+    assert rows.note(worker) == "1/2 · Write  write the tests"
+    assert rows.note(project).startswith("sub-agents 1/2")
 
 
 def test_the_chats_are_tabs_of_the_dock(rig):
