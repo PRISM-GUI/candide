@@ -769,6 +769,7 @@ def test_leftover_worktrees_are_one_line_whatever_their_number(window):
         _on_logic_thread(window, app, window._agents.start)
         app.wait_until(lambda: window.ag_left_many.value, 10)
         assert window.ag_left_text.value == "Leftovers (3)"
+        assert window._agents.leftover_tip("Merge {} into your branch") == f"Merge {first.branch} into your branch"
         if places := _places_in_panel(window, app, [window.ag_left_text]):
             assert places[0][3] < 40, places
         assert window.ag_left_pick.options == [wt.branch for wt in [first, *others]]

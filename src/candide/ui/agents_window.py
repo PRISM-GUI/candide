@@ -1439,6 +1439,13 @@ class AgentsSide:
         w.ag_left_merge.observe(lambda _clicks: self._on_leftover(lambda wt: self._leftover(self.sessions.merge_leftover, wt)))
         w.ag_left_discard.observe(lambda _clicks: self._on_leftover(self.ask_discard_leftover))
         w.ag_left_review.observe(lambda _clicks: self._on_leftover(w._review.start))
+        if prism_has("live_tooltips"):  # with PRISM 0.1.19, each says what it does without naming the branch
+            for button, said in ((w.ag_left_merge, "Merge {} into your branch"), (w.ag_left_discard, "Delete {} and its worktree"), (w.ag_left_review, "Review the changes of {}")):
+                w.set_tooltip(button, lambda said=said: self.leftover_tip(said))
+
+    def leftover_tip(self, said: str) -> str | None:
+        wt = self.leftover_shown()
+        return said.format(wt.branch) if wt is not None else None
 
     def _show_leftovers(self, worktrees: list) -> None:
         w = self.w
