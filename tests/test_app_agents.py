@@ -743,6 +743,15 @@ def test_closing_a_worktree_session_leaves_its_worktree_listed(window):
         assert window.ag_left_text.value.endswith(running.worktree.branch)
 
 
+def _places_in_panel(window, app, handles):
+    """Where each is in the Agents panel, brought out of its side bar; [] with a PRISM that cannot say."""
+    if not hasattr(app, "rect"):
+        return []
+    _on_logic_thread(window, app, lambda: window._reveal_panel("agents"))
+    app.wait_until(lambda: all(app.rect(handle) for handle in handles), 5)
+    return [app.rect(handle) for handle in handles]
+
+
 def test_leftover_worktrees_are_one_line_whatever_their_number(window):
     """A list there took 40% of the panel for one row: a line with a choice when there are several, none without."""
     from candide.agents import worktree
@@ -760,6 +769,8 @@ def test_leftover_worktrees_are_one_line_whatever_their_number(window):
         _on_logic_thread(window, app, window._agents.start)
         app.wait_until(lambda: window.ag_left_many.value, 10)
         assert window.ag_left_text.value == "Leftovers (3)"
+        if places := _places_in_panel(window, app, [window.ag_left_text]):
+            assert places[0][3] < 40, places
         assert window.ag_left_pick.options == [wt.branch for wt in [first, *others]]
         _on_logic_thread(window, app, lambda: setattr(window.ag_left_pick, "value", others[1].branch))
         _click(window, app, window.ag_left_discard)
@@ -1002,6 +1013,8 @@ def test_matches_are_lines_under_the_prompt_the_keys_move_the_one_enter_takes(wi
         _on_logic_thread(window, app, lambda: completion._key("Down"))
         assert [line.startswith("> ") for line in completion.shown()] == [False, True]
         assert [line.note for line in completion._lines[:2]] == ["", "Enter"]
+        if places := _places_in_panel(window, app, completion._lines[:2]):  # two rows, one under the other
+            assert all(place[3] < 40 for place in places) and places[1][1] - places[0][1] < 50, places
 
 
 def test_a_symbol_is_offered_but_enter_still_sends(window, monkeypatch):
