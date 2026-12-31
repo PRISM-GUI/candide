@@ -65,8 +65,19 @@ class StartTab:
 
     def show_files(self, opened: list[str]) -> None:
         """Those opened last; in a project where none was yet, the ones to begin with."""
-        paths = opened or first_files(self.w.core.workspace.root)
-        self.files.title.value = "Recent files" if opened else "Files to begin with"
+        if opened:
+            self._list("Recent files", opened)
+            return
+        self.w._runner.submit(first_files, self.w.core.workspace.root).add_done_callback(
+            lambda done: self.w._post(lambda: self._show_first(done.result())) if not done.cancelled() else None
+        )
+
+    def _show_first(self, paths: list[str]) -> None:
+        if not self.w._recent:  # none was opened while they were looked for
+            self._list("Files to begin with", paths)
+
+    def _list(self, title: str, paths: list[str]) -> None:
+        self.files.title.value = title
 
         def line(path: str) -> Line:
             folder, _, name = displayable(path).rpartition("/")

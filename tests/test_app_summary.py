@@ -1,6 +1,7 @@
 """What the Start tab says of the project."""
 
 import subprocess
+import threading
 
 import prism
 import pytest
@@ -134,12 +135,24 @@ def test_a_project_nobody_opened_yet_names_the_files_to_begin_with(tmp_path, mis
     try:
         with prism.headless(window, timeout=20) as app:
             files = window._start.files
-            assert (files.title.value, [line.text for line in files.lines]) == ("Files to begin with", ["README.md", "main.py"])
+            app.wait_until(lambda: (files.title.value, [line.text for line in files.lines]) == ("Files to begin with", ["README.md", "main.py"]), 10)
             files._links[1].value += 1
             app.wait_until(lambda: window.current_file.value == "main.py", 10)
             app.wait_until(lambda: (files.title.value, [line.text for line in files.lines]) == ("Recent files", ["main.py"]), 10)
     finally:
         window.close()
+
+
+def test_the_files_to_begin_with_are_not_read_on_the_windows_thread(tmp_path, missing, monkeypatch):
+    read = []
+    monkeypatch.setattr("candide.ui.start_tab.first_files", lambda _root: (read.append(threading.current_thread().name), ["main.py"])[1])
+    window = _open(tmp_path)
+    try:
+        with prism.headless(window, timeout=20) as app:
+            app.wait_until(lambda: [line.text for line in window._start.files.lines] == ["main.py"], 10)
+    finally:
+        window.close()
+    assert read and all(name.startswith("candide-command") for name in read)
 
 
 def test_the_lines_follow_what_there_is(tmp_path, missing):

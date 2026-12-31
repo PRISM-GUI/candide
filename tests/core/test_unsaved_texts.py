@@ -1,7 +1,8 @@
 import hashlib
 import os
+import pathlib
 
-from candide.core import unsaved_texts
+from candide.core import files, unsaved_texts
 from candide.core.unsaved_texts import Kept, UnsavedTexts, digest_of
 
 
@@ -20,6 +21,23 @@ def test_what_is_kept_is_there_for_the_next_one_until_forgotten(tmp_path):
     other = tmp_path / "other"
     other.mkdir()
     assert UnsavedTexts(other).all() == []
+
+
+def test_a_text_that_another_program_reads_is_forgotten_once_it_is_read(tmp_path, monkeypatch):
+    """Windows refuses to remove a file that is open."""
+    texts, refused, unlink = UnsavedTexts(tmp_path), [], pathlib.Path.unlink
+    texts.keep(Kept("a.py", b"x", ""))
+
+    def in_use_at_first(self, missing_ok=False):
+        if not refused:
+            refused.append(self)
+            raise PermissionError(13, "in use")
+        unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(files, "_READ_SECONDS", 5)
+    monkeypatch.setattr(pathlib.Path, "unlink", in_use_at_first)
+    texts.forget("a.py")
+    assert refused and texts.all() == []
 
 
 def test_only_its_user_reads_it(tmp_path):

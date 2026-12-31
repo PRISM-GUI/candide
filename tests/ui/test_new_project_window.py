@@ -584,3 +584,73 @@ def test_a_trusted_repository_on_disk_is_asked_about_its_release_as_copier_uses_
         window._new_project.choose(template)
         app.wait_until(lambda: window.np_form_popup.open, 5)
         assert [f.q.name for f in window._new_project._fields] == ["of_the_release"]
+
+
+def _closing(window, begun, gate):
+    """Closes the window on a thread, once the worker is at its work; the thread, and whether it still waits a moment later."""
+    assert begun.wait(10)
+    closing = threading.Thread(target=window._new_project.stop)
+    closing.start()
+    closing.join(0.5)
+    waits = closing.is_alive()
+    gate.set()
+    closing.join(10)
+    return waits
+
+
+def test_closing_does_not_wait_for_a_template_being_read(window, monkeypatch):
+    begun, gate = threading.Event(), threading.Event()
+
+    def slow(_source, _preset):
+        begun.set()
+        gate.wait(20)
+
+    monkeypatch.setattr(module, "fetch_questions", slow)
+    with prism.headless(window, timeout=30):
+        window._new_project.choose(Template("Far", "https://example.org/far.git", {}, False, False))
+        assert not _closing(window, begun, gate)
+
+
+def test_a_project_being_made_as_the_window_closes_is_made_and_among_the_recent_ones(window, tmp_path, monkeypatch):
+    begun, gate = threading.Event(), threading.Event()
+
+    def slow(_template, dest, _answers, **_how):
+        begun.set()
+        gate.wait(20)
+        dest.mkdir()
+        return Generated(dest, "")
+
+    monkeypatch.setattr(module, "generate", slow)
+    with prism.headless(window, timeout=30) as app:
+        window._new_project.choose(_fake_template(tmp_path))
+        app.wait_until(lambda: window.np_form_popup.open, 5)
+        window.np_dest.value = str(tmp_path / "made")
+        window.np_create.value += 1
+        assert _closing(window, begun, gate)
+    assert tmp_path / "made" in RecentFolders().folders()
+
+
+def test_the_folder_picked_is_for_that_form_only(window, tmp_path, monkeypatch):
+    (tmp_path / "picked").mkdir()
+    side = window._new_project
+    with prism.headless(window, timeout=10) as app:
+        side.choose(_fake_template(tmp_path))
+        app.wait_until(lambda: window.np_form_popup.open, 5)
+        side._parent_picked([str(tmp_path / "picked")], "")
+        app.wait_until(lambda: window.np_dest.value == str(tmp_path / "picked/demo"), 5)
+        window.np_form_popup.open = False
+        side.choose(_fake_template(tmp_path))
+        app.wait_until(lambda: window.np_dest.value == str(pathlib.Path.home() / "demo"), 5)
+
+
+def test_typing_reads_the_recent_folders_once_a_form(window, tmp_path, monkeypatch):
+    side, asked = window._new_project, []
+    usual = side._recent.usual_parent
+    monkeypatch.setattr(side._recent, "usual_parent", lambda: (asked.append(1), usual())[1])
+    with prism.headless(window, timeout=10) as app:
+        side.choose(_fake_template(tmp_path))
+        app.wait_until(lambda: window.np_form_popup.open, 5)
+        for name in ("a", "ab", "abc"):
+            side._fields[0].handle.value = name
+            app.wait_until(lambda: window.np_dest.value.endswith(f"/{name}") or window.np_dest.value.endswith(f"\\{name}"), 5)
+    assert len(asked) == 1

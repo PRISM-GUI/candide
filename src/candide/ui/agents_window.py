@@ -366,7 +366,7 @@ class AgentsSide:
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
         self._attachments = Attachments(w, self._image_refusal)
-        # simplify: PRISM 0.1.19 tells only the window of a drop, and pastes copied files as their names' text; a later
+        # simplify: PRISM 0.1.18 tells only the window of a drop, and pastes copied files as their names' text; a later
         # one tells the prompt of both. Before it, only pictures dropped on the window go with the prompt.
         if (hook := getattr(w.ag_prompt, "on_files_dropped", None)) is not None:
             hook(self._attachments.dropped_on_prompt)
@@ -467,7 +467,7 @@ class AgentsSide:
         try:
             vb.widget(w.ag_prompt, drop=self._files_dragged, accepts=DraggedFiles)
         except TypeError:
-            # simplify: a PRISM without drags between widgets (0.1.19 and before) takes none: the tree's menu attaches.
+            # simplify: a PRISM without drags between widgets (0.1.18 and before) takes none: the tree's menu attaches.
             vb.widget(w.ag_prompt)
 
     def _files_dragged(self, dragged: DraggedFiles, _x: float, _y: float) -> None:
@@ -481,7 +481,7 @@ class AgentsSide:
             vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page, title=self._title_of_item)
             self._keyed = True
         except TypeError:
-            # simplify: with a PRISM whose tabs take no title (0.1.19 and before), the items are the titles, and each
+            # simplify: with a PRISM whose tabs take no title (0.1.18 and before), the items are the titles, and each
             # change of one builds the page again; drop this once the least PRISM Candide takes has `title=`.
             vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page)
 
@@ -681,7 +681,7 @@ class AgentsSide:
         named = view.label + lead_note(view, leads) + self._progress_note(view)
         if self._marked:
             return named
-        # simplify: words in the title with a PRISM without tab marks (0.1.19 and before); drop them once the least
+        # simplify: words in the title with a PRISM without tab marks (0.1.18 and before); drop them once the least
         # PRISM Candide takes has `tabs.marks`.
         return named + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
 
@@ -1211,7 +1211,7 @@ class AgentsSide:
         return active + [(pathlib.Path(path), "") for path in named if path not in shown]
 
     def _draw_chat(self, view: SessionView | None) -> None:
-        """The chat drawn again only when it changed. With PRISM 0.1.19, not while the user selects in it: drawing
+        """The chat drawn again only when it changed. With PRISM 0.1.18, not while the user selects in it: drawing
         replaces the whole text, which takes the selection away. Held, it is drawn once the selection is gone."""
         w = self.w
         shown = (view.id if view else None, view.transcript.markdown(chat_tones(w.core.settings.current)) if view else "")
@@ -1220,7 +1220,9 @@ class AgentsSide:
         if shown[0] == self._drawn[0] and self._selecting():
             if not self._held:
                 self._held = True
-                threading.Timer(_HOLD_SECONDS, lambda: w._post(self._draw_held)).start()
+                held = threading.Timer(_HOLD_SECONDS, lambda: w._post(self._draw_held))
+                held.daemon = True
+                held.start()
             return
         self._drawn = shown
         w.ag_transcript.set_text(shown[1], markdown=prism.has_markdown)
@@ -1233,7 +1235,7 @@ class AgentsSide:
     def _selecting(self) -> bool:
         """Whether drawing waits: never with a PRISM whose set_text keeps the selection (observe_selection came with it).
 
-        simplify: the hold is for PRISM 0.1.19 and before; drop it with them."""
+        simplify: the hold is for PRISM 0.1.18 and before; drop it with them."""
         document = self.w.ag_transcript
         return not hasattr(document, "observe_selection") and document.selection[0] != document.selection[1]
 
@@ -1439,7 +1441,7 @@ class AgentsSide:
         w.ag_left_merge.observe(lambda _clicks: self._on_leftover(lambda wt: self._leftover(self.sessions.merge_leftover, wt)))
         w.ag_left_discard.observe(lambda _clicks: self._on_leftover(self.ask_discard_leftover))
         w.ag_left_review.observe(lambda _clicks: self._on_leftover(w._review.start))
-        if prism_has("live_tooltips"):  # with PRISM 0.1.19, each says what it does without naming the branch
+        if prism_has("live_tooltips"):  # with PRISM 0.1.18, each says what it does without naming the branch
             for button, said in ((w.ag_left_merge, "Merge {} into your branch"), (w.ag_left_discard, "Delete {} and its worktree"), (w.ag_left_review, "Review the changes of {}")):
                 w.set_tooltip(button, lambda said=said: self.leftover_tip(said))
 

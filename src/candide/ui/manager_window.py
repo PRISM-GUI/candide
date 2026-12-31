@@ -220,7 +220,7 @@ class _Page:
 def _selecting(document) -> bool:
     """Whether drawing waits: never with a PRISM whose set_text keeps the selection (observe_selection came with it).
 
-    simplify: the hold is for PRISM 0.1.19 and before; drop it with them."""
+    simplify: the hold is for PRISM 0.1.18 and before; drop it with them."""
     return not hasattr(document, "observe_selection") and document.selection[0] != document.selection[1]
 
 
@@ -693,7 +693,7 @@ class ManagerWindow(prism.Model):
         title, _icon, how = self._tab_of(key)
         if self._tabs_toned:
             return title
-        # simplify: with a PRISM whose dock tabs have no icon nor tone (0.1.19 and before), a glyph before the manager's
+        # simplify: with a PRISM whose dock tabs have no icon nor tone (0.1.18 and before), a glyph before the manager's
         # title and words after a busy one; a change of title builds the page again. Drop it once the least PRISM has
         # dock_layout.set_tab.
         return (f"{_MANAGER_GLYPH} " if title == "Manager" else "") + title + _MARKS.get(how, "")
@@ -1011,7 +1011,7 @@ class ManagerWindow(prism.Model):
         text = self._text(key)
         if text == page.text:
             return
-        if page.text and _selecting(page.document):  # with 0.1.19, drawing replaces the whole text and the selection
+        if page.text and _selecting(page.document):  # with 0.1.18, drawing replaces the whole text and the selection
             self._hold(page)
             return
         if page.text and key not in self.layout.shown:
@@ -1046,7 +1046,7 @@ class ManagerWindow(prism.Model):
         if project is None:
             return chat_markdown(self._chat.entries(), about) or (_NOTHING_YET if self._followed else _NO_PROJECT)
         if session is not None:
-            return project.talk.session(session).transcript.markdown()
+            return project.talk.session(session).transcript.markdown(self._tones)
         if project.talk.view is not None:
             return project.talk.view.transcript.markdown(self._tones)
         return chat_markdown(self._chat.of(project.folder), about) or "*Nothing said here yet: write below.*"

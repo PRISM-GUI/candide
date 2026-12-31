@@ -246,7 +246,7 @@ def test_a_test_of_the_build_is_profiled_as_the_build_tool_runs_it(core, target)
 
 def test_the_threads_of_a_program_are_watched_while_perf_runs_it(core, target):
     build = core.workspace.root / "build"
-    sleeping = "import threading, time\nthreading.Thread(target=time.sleep, args=(0.6,)).start()\ntime.sleep(0.6)\nraise SystemExit(0)\n"
+    sleeping = "import threading, time\nthreading.Thread(target=time.sleep, args=(2,)).start()\ntime.sleep(2)\nraise SystemExit(0)\n"
     write_program(build, "prog", sleeping)
     assert core.commands.run("run.profile_target", target="prog") == "exited with code 0. Profiled: 2.0 ms, 2 functions"
     threads = core.profiler.latest.threads

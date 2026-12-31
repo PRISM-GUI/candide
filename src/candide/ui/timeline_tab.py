@@ -14,7 +14,7 @@ TIMELINE_KEY = "timeline:"  # its tab among the files; no file in the workspace 
 _COLUMNS = (("Step", 0.0), ("Began", 64.0), ("Took", 80.0))
 _LABEL_COLORS = {"now": 2, "stopped": 4, "running": 2, "failed": 4, "blocked": 4, "asks you": 3, "waits for an agent": 3}  # of the theme's wire colours: they are not tones
 _LABEL_TONES = {"now": "info", "running": "info", "stopped": "warning", "failed": "error", "blocked": "error", "asks you": "warning", "waits for an agent": "info"}
-# simplify: with PRISM 0.1.19 and before, wire colours for the states, no pulse, and a step's tool calls are rows put
+# simplify: with PRISM 0.1.18 and before, wire colours for the states, no pulse, and a step's tool calls are rows put
 # in and taken out at a click; drop it then.
 TONED, PULSING, FOLDING = prism_has("graph_tones"), prism_has("graph_pulse"), prism_has("folding_rows")
 _TOOL = "⚙"
@@ -99,7 +99,7 @@ class TimelineTable:
 
 
 def _label(label: str) -> tuple:
-    """A state on its tone, or with PRISM 0.1.19 a wire colour; a commit's hash on the second wire colour."""
+    """A state on its tone, or with PRISM 0.1.18 a wire colour; a commit's hash on the second wire colour."""
     if TONED and label in _LABEL_TONES:
         return (label, 1, _LABEL_TONES[label])
     return (label, _LABEL_COLORS.get(label, 1))
@@ -180,7 +180,7 @@ class TimelineSide:
         return said + (f"; {said_estimate(left)}" if left is not None and left[1] > 0 else "")
 
     def _clicked(self, rows) -> None:
-        """With PRISM 0.1.19: a click opens a step, or closes it. A table that folds has its arrow, and Left and Right."""
+        """With PRISM 0.1.18: a click opens a step, or closes it. A table that folds has its arrow, and Left and Right."""
         table = self.w.tl_table.rows
         if FOLDING or not rows or rows[0] >= len(table) or not table[rows[0]].acts:
             return

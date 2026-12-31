@@ -20,7 +20,7 @@ PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".
 MOST_PICTURE_BYTES = 20_000_000
 _TAKE_OUT = "unattach:"
 _SAME_DROP_SECONDS = 2.0  # the prompt, then the window, hear of one drop at once
-# simplify: with PRISM 0.1.19 and before, a line of names and crosses; drop it then.
+# simplify: with PRISM 0.1.18 and before, a line of names and crosses; drop it then.
 CHIPPED = prism_has("each_in_flow")
 FLOW_HEIGHT = 100  # three lines of chips; past them, the flow scrolls
 
@@ -81,7 +81,7 @@ class Attachments:
         return self._chips[: len(self._attached)]
 
     def build(self, vb) -> None:
-        """Side by side, onto the next line when one does not fit, and scrolled past three lines; with PRISM 0.1.19, a
+        """Side by side, onto the next line when one does not fit, and scrolled past three lines; with PRISM 0.1.18, a
         line of names and crosses."""
         if not CHIPPED:
             vb.text_view(self.w.ag_attached, rows=1)

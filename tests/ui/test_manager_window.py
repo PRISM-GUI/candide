@@ -20,6 +20,7 @@ from candide.manager.link import Picture
 from candide.manager.news import BY_MANAGER, said_by_user
 from candide.manager.kept import Kept
 from candide.manager.project_list import ManagerChoice, ProjectList
+from candide.ui.agent_transcript import ChatTones
 from candide.ui.manager_window import ITS_AGENT, manager_window
 
 _SPECS = [AgentSpec("claude", "Claude Code", ("claude",)), AgentSpec("vibe", "Vibe", ("vibe",))]
@@ -331,6 +332,14 @@ def test_the_workers_of_a_project_are_under_it_with_their_own_chat(rig):
     # the list changes: the tab stays, and says why it is empty
     app.window._list_changed()
     assert "no longer tells of this agent" in _shown(app)
+
+
+def test_a_workers_chat_has_the_look_the_user_chose_as_the_others(rig):
+    app = rig("prism")
+    app.join("prism", how="working")
+    app.window._tones = ChatTones(you="warning", bubbles=True)
+    app.links["prism"].says(Prompted("write the tests"), MessageChunk("on it"), session=2)
+    assert '<div data-tone="warning" data-bubble="right"' in app.window._text(f"{app.window.named('prism').folder} · 2")
 
 
 def test_a_sub_agent_is_under_the_worker_that_started_it(rig):

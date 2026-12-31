@@ -1,5 +1,9 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
+from candide.core import trust as trust_module
 from candide.core.trust import Trust, user_settings
 
 
@@ -77,3 +81,14 @@ def test_the_folders_below_that_need_an_answer_of_their_own(tmp_path):
     assert not trust.needs_its_own(root)("clone/sub")
     (tmp_path / "settings" / "ask.json").write_text("[broken")
     assert trust.needs_its_own(root)("mine")
+
+
+def test_no_answer_is_lost_when_several_come_at_once(tmp_path, monkeypatch):
+    """One lost would leave a folder that came from elsewhere with the trust of the one holding it."""
+    monkeypatch.setattr(trust_module, "_write", lambda *args, write=trust_module._write: (time.sleep(0.005), write(*args)))
+    trust = Trust(tmp_path / "trusted.json")
+    trust.trust(tmp_path)
+    folders = [tmp_path / f"new{number}" for number in range(12)]
+    with ThreadPoolExecutor(12) as together:
+        list(together.map(trust.ask_about, folders))
+    assert not any(map(trust.trusts, folders))

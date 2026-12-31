@@ -404,3 +404,24 @@ def test_a_bubble_with_no_tone_and_a_time_that_is_no_time():
     transcript = Transcript()
     transcript.add(Prompted("hi", at='1" onclick="x'))
     assert transcript.markdown(ChatTones("", "", "", bubbles=True)) == '<div data-bubble="right">\n\nhi\n\n</div>'
+
+
+@pytest.mark.parametrize("written, kept", [
+    ("a ` then </div>", "a ` then \\</div>"),
+    ("`` a ` </b> `` </div>", "`` a ` </b> `` \\</div>"),
+    ("kept already \\</div>", "kept already \\</div>"),
+    ("a backslash \\\\</div>", "a backslash \\\\\\</div>"),
+    ("```not a block``` </div>\n</div>", "```not a block``` \\</div>  \n\\</div>"),
+    ("````\n```\n</div>\n````\n</div>", "````  \n```  \n</div>  \n````  \n\\</div>"),
+    ("```\nleft open", "```  \nleft open\n```"),
+])
+def test_whatever_a_prompt_holds_its_box_ends_after_it(written, kept):
+    transcript = Transcript()
+    transcript.add(Prompted(written))
+    assert transcript.markdown(ChatTones(bubbles=True)).endswith(f"{kept}\n\n</div>")
+
+
+def test_a_status_cannot_add_markup():
+    transcript = Transcript()
+    transcript.add(ToolCall("call-1", "make", "execute", "*done* </div>", (), (), "make", "Build", ""))
+    assert "\\*done\\* \\<\\/div\\>" in transcript.markdown()

@@ -122,8 +122,7 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
              copy=_copy, run=subprocess.run, version: str | None = None) -> Generated:
     if why := taken(dest):
         raise NewProjectError(why)
-    if not (template.shipped or unsafe):
-        _ask_about(dest)
+    asked = not (template.shipped or unsafe) and _ask_about(dest)
     from copier.errors import UnsafeTemplateError
 
     existed = dest.exists()
@@ -136,23 +135,34 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
         _refuse_dot_git(dest)
         note = _record_source(dest, template, version)
     except UnsafeTemplateError as error:
-        _clean(dest, existed)
+        _undo(dest, existed, asked)
         raise NeedsTrust(template.source) from error
     except NewProjectError:
-        _clean(dest, existed)
+        _undo(dest, existed, asked)
         raise
     except Exception as error:
-        _clean(dest, existed)
+        _undo(dest, existed, asked)
         raise NewProjectError(f"Could not generate from {template.source}: {error}") from error
     return Generated(dest, " ".join(filter(None, [note, _first_commit(dest, template.title, run)])))
 
 
-def _ask_about(dest: Path) -> None:
-    """Even inside a trusted folder: what the template puts there comes from elsewhere."""
+def _ask_about(dest: Path) -> bool:
+    """Even inside a trusted folder: what the template puts there comes from elsewhere. Before it is there, so that
+    a generation cut short leaves nothing trusted. False when it was to be asked about already."""
     try:
+        if Trust().asks_about(dest):
+            return False
         Trust().ask_about(dest)
     except (ValueError, OSError) as error:
         raise NewProjectError(str(error)) from error
+    return True
+
+
+def _undo(dest: Path, existed: bool, asked: bool) -> None:
+    _clean(dest, existed)
+    if asked and not taken(dest):
+        with contextlib.suppress(ValueError, OSError):  # asked about once too often, then
+            Trust().nothing_came(dest)
 
 
 def _record_source(dest: Path, template: Template, version: str | None) -> str:

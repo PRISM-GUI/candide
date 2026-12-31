@@ -1,3 +1,4 @@
+import re
 import string
 from dataclasses import dataclass, replace
 
@@ -129,7 +130,7 @@ def _said_markdown(said: Said, tones: ChatTones, again: bool = False) -> str:
     """Who wrote it above it, on the right on its tone, its time under it; without a tone, set apart by the bar of a
     quote. `again`: the one before is theirs too, so neither line nor name parts them.
 
-    With a PRISM that draws bubbles, a bubble (`_bubble`). simplify: with PRISM 0.1.19, on a tone, a box as wide as the
+    With a PRISM that draws bubbles, a bubble (`_bubble`). simplify: with PRISM 0.1.18, on a tone, a box as wide as the
     chat, and two in a row are one box; drop this with it."""
     tone = tones.candide if said.who == "Candide" else tones.you
     if tones.bubbles:
@@ -163,16 +164,39 @@ def _timed(text: str, at: str) -> str:
     return f"{text}\n\n*{at}*" if fenced else f"{text}\u2003*{at}*"
 
 
+_FENCE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})")  # begins a block of code, or ends it
+_CODE = re.compile(r"(?<![`\\])(`+)(?!`).+?(?<!`)\1(?!`)")  # in a line, between two runs of as many backticks
+_BEFORE_TAG = re.compile(r"(\\*)<")
+
+
 def _tags_kept(text: str) -> str:
-    """A `<` written outside code shows as it is: a `</div>` in a prompt does not end its box."""
-    kept, fenced = [], False
+    """A `<` written outside code shows as it is: a `</div>` in a prompt does not end its box, and a block of code left
+    open does not go on after it."""
+    kept, fence = [], ""
     for line in text.split("\n"):
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-        elif not fenced:
-            line = "`".join(part.replace("<", "\\<") if index % 2 == 0 else part for index, part in enumerate(line.split("`")))
+        mark = _FENCE.match(line)
+        if fence:
+            if mark and mark[1].startswith(fence) and not line.strip().strip(fence[0]):
+                fence = ""
+        elif mark:
+            fence = mark[1]
+        else:
+            line = _tags_kept_in_line(line)
         kept.append(line)
-    return "\n".join(kept)
+    return "\n".join([*kept, fence] if fence else kept)
+
+
+def _tags_kept_in_line(line: str) -> str:
+    kept, at = [], 0
+    for code in _CODE.finditer(line):
+        kept += [_no_tag(line[at:code.start()]), code[0]]
+        at = code.end()
+    return "".join([*kept, _no_tag(line[at:])])
+
+
+def _no_tag(text: str) -> str:
+    """One written `\\<` is kept already: another backslash would undo it."""
+    return _BEFORE_TAG.sub(lambda found: found[0] if len(found[1]) % 2 else f"{found[1]}\\<", text)
 
 
 def _fenced(text: str, language: str) -> str:
@@ -189,14 +213,14 @@ def _shell_markdown(card: Card, is_open: bool) -> list[str]:
     """What it is for over the command, in a block that PRISM colours as a shell's; then what it printed, apart, on a
     muted tone, folded when long."""
     said = " ".join((card.description or "Shell command").split()).translate(_MARKUP)
-    status = f" — {card.status}" if card.status else ""
+    status = f" — {card.status.translate(_MARKUP)}" if card.status else ""
     link = f" [Δ diff](<diff:{card.key}>)" if "diff" in card.actions else ""
     blocks = [f"*{TOOL} {said}{status}*{link}", _fenced(card.command, "bash")]
     lines = card.output.rstrip("\n").split("\n") if card.output.strip() else []
     if not lines:
         return blocks
     printed = _output_markdown("\n".join(lines))
-    # simplify: a line always parts the two blocks, which a PRISM of 0.1.19 and before draws as one; drop "Output"
+    # simplify: a line always parts the two blocks, which a PRISM of 0.1.18 and before draws as one; drop "Output"
     # once the least PRISM Candide takes frames each block.
     if len(lines) <= SHORT_OUTPUT:
         return [*blocks, "*Output*", printed]

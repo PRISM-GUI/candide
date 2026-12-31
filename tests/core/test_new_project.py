@@ -528,3 +528,26 @@ def test_without_a_way_to_ask_about_it_no_project_is_made(tmp_path, monkeypatch)
     with pytest.raises(NewProjectError, match="ask.json"):
         generate(Template("Elsewhere", str(source), {}, False, False), tmp_path / "made", {})
     assert not (tmp_path / "made").exists()
+
+
+def test_a_template_refused_leaves_no_question_about_the_folder(tmp_path):
+    from copier.errors import UnsafeTemplateError
+
+    source = tmp_path / "elsewhere"
+    source.mkdir()
+    (source / "copier.yml").write_text("name:\n  type: str\n")
+    (tmp_path / "code").mkdir()
+    Trust().trust(tmp_path / "code")
+    template = Template("Elsewhere", str(source), {}, False, False)
+
+    def refuse(_source, _dest, **_how):
+        raise UnsafeTemplateError(["tasks"])
+
+    with pytest.raises(NeedsTrust):
+        generate(template, tmp_path / "code/made", {}, copy=refuse)
+    assert Trust().trusts(tmp_path / "code/made")  # as before: nothing came from elsewhere
+    (tmp_path / "code/cloned").mkdir()
+    Trust().ask_about(tmp_path / "code/cloned")
+    with pytest.raises(NeedsTrust):
+        generate(template, tmp_path / "code/cloned", {}, copy=refuse)
+    assert not Trust().trusts(tmp_path / "code/cloned")  # asked about before that

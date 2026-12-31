@@ -9,7 +9,7 @@ import logging
 import pathlib
 from typing import NamedTuple
 
-from candide.core.files import read_regular, write_bytes_atomic
+from candide.core.files import read_regular, when_not_read, write_bytes_atomic
 from candide.core.registry import beside
 from candide.core.workspace import names_a_project_file
 
@@ -52,7 +52,7 @@ class UnsavedTexts:
         write_bytes_atomic(self._file(kept.path), _written(kept), 0o600)
 
     def forget(self, path: str) -> None:
-        self._file(path).unlink(missing_ok=True)
+        when_not_read(lambda: self._file(path).unlink(missing_ok=True))
 
     def all(self) -> list[Kept]:
         found = [_read(file) for file in sorted(self._folder.glob("*.text"))]

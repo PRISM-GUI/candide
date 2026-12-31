@@ -295,3 +295,27 @@ def test_the_commits_of_an_agent_are_those_of_its_branch_since_its_base(repo):
     found = commits(repo, wt)
     assert [subject for _sha, subject, _time in found] == ["Add c", "Add b"]
     assert all(len(sha) == 40 and when > 0 for sha, _subject, when in found)
+
+
+def test_a_commit_whose_subject_holds_the_separator_is_listed(repo):
+    from candide.agents.worktree import commits
+
+    wt = create(repo, "claude")
+    (wt.path / "b.txt").write_text("b\n")
+    _git(wt.path, "add", "-A")
+    _git(wt.path, "commit", "-m", "Add \x1f b")
+    assert [subject for _sha, subject, _time in commits(repo, wt)] == ["Add \x1f b"]
+
+
+def test_several_agents_start_at_once_from_the_same_work(repo):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from candide.agents.worktree import start_at_work
+
+    for index in range(200):
+        (repo / f"new{index}.txt").write_text("new\n")
+    with ThreadPoolExecutor(6) as pool:
+        starts = list(pool.map(start_at_work, [repo] * 12))
+    trees = {_git(repo, "rev-parse", f"{start.carried}^{{tree}}").stdout for start in starts}
+    assert len(trees) == 1 and all(len(start.files) >= 200 for start in starts)
+    assert not list((repo / ".git").glob("candide-carried-index*"))

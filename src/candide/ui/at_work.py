@@ -86,7 +86,7 @@ class AtWorkLines:
         self._stoppable.append(self._make(prism.field(False), f"at_work_stoppable_{at}"))
 
     def _stop_tip(self, at: int):
-        """Read as the pointer rests: a line shows another project after a change. A PRISM 0.1.19 tooltip is fixed."""
+        """Read as the pointer rests: a line shows another project after a change. A PRISM 0.1.18 tooltip is fixed."""
         if not prism_has("live_tooltips"):
             return _STOP_TIP
         return lambda: self.stop_tip(at)

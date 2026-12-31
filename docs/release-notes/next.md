@@ -11,7 +11,7 @@ Not released yet.
 ## In the Agents panel
 
 - **Who said what is plain in the chat**: your prompt is a bubble on the right, as wide as its text, with the time it went in its
-  corner, as in a messenger (with PRISM 0.1.19, a box on the right with a line between the turns), the agent's name above
+  corner, as in a messenger, the agent's name above
   its answer, what it ran in italics after a ⚙, and what it thought in italics on grey under "▸ Thinking". The tones are chosen in
   Settings. ([#5](https://github.com/PRISM-GUI/candide/issues/5))
 - **An agent's shell commands stand out**: each is a coloured block under what it is for, and what it printed is below it on grey, folded
@@ -52,10 +52,10 @@ Not released yet.
 ## Bugs
 
 - **Short lists take only their rows**: the projects at work on the start window leave the room to Recent folders, and the
-  matches under an agent's prompt and the Debug panel's exception filters no longer take half of their column. With a
-  PRISM after 0.1.19, the module map's list of uses and the symbol graph's list are as tall as their rows, up to 12.
+  matches under an agent's prompt and the Debug panel's exception filters no longer take half of their column. The
+  module map's list of uses and the symbol graph's list are as tall as their rows, up to 12.
 - **A button says what it acts on**: Stop on the start window names its project, and Merge, Discard and Review in the
-  Agents panel name the leftover branch (with a PRISM after 0.1.19).
+  Agents panel name the leftover branch.
 - **A subproject of Meson whose patch files were not copied is named, and one click copies them.** When Meson says that a subproject "has no
   meson.build file" and its wrap has a `patch_directory` that was not copied into its folder, the Build panel names it. The Wraps tab of the Meson
   panel has Copy Patch Files (`meson subprojects packagefiles --apply`) for the selected wrap. ([#1](https://github.com/PRISM-GUI/candide/issues/1))
@@ -67,8 +67,7 @@ Not released yet.
   for as long as the turn lasted. It is now under the conversation, apart. A right-click on a project, **Show Its Chat
   Again**, draws its conversation anew from the start.
 - **A selection in an agent's chat stays while the agent writes.** The chat was drawn again for each of its words, which took
-  the selection away. New words now show while you select, in the Agents panel and in `candide --manager`; with PRISM
-  0.1.19, the chat waits until you click elsewhere.
+  the selection away. New words now show while you select, in the Agents panel and in `candide --manager`.
 - **The worktrees left by agents that ended take one line** at the top of the Agents panel, with Merge, Discard and Review buttons,
   in place of a list that took close to half of the panel for one row and named each action twice.
 - **An agent that stops says why again.** In a fresh installation of 0.0.14, the window told "Agent exited (code 1)" and nothing of what the

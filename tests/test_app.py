@@ -4480,6 +4480,7 @@ def test_show_diagram_uses_the_block_under_the_caret(tmp_path):
             window.core.diagrams.show_file = lambda *args: (asked.append(args), real(*args))[1]
             _caret_in_markdown(window, app, 10)
             window._go_chosen("Show diagram")
+            app.wait_until(lambda: asked, 5)
             assert asked == [("n.md", 1)]
     finally:
         window.close()
@@ -4552,6 +4553,7 @@ def test_a_failure_while_showing_facts_does_not_stop_the_rest(tmp_path, monkeypa
         monkeypatch.setattr(window._marks, "show_problems", lambda: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             window._marks.apply_facts_changes()
-        assert len(posted) == 2 and list(window._facts_waiting) == ["b.py"]
+        again = [call for call in posted if call == window._marks.apply_facts_changes]
+        assert len(again) == 2 and list(window._facts_waiting) == ["b.py"]
     finally:
         window.close()

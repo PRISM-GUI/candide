@@ -7,7 +7,7 @@ import pytest
 from agents.test_sessions import FAKE_SPEC, _git, _repo, wait_for
 
 from candide.agents import review
-from candide.agents.events import Led, Prompted
+from candide.agents.events import Led, MessageChunk, Prompted, Reported
 from candide.agents.sessions import Sessions
 from candide.agents.workers import Workers
 from candide.core.commands import CALLER
@@ -350,3 +350,30 @@ def test_progress_said_wrong_is_refused_with_why(team, arguments, why):
 def test_only_an_agent_reports_its_progress(team):
     with pytest.raises(ValueError, match="an agent"):
         team.run("agents.report_progress", step=1, total=2)
+
+
+def test_a_long_answer_is_read_whole_and_a_long_activity_is_cut(team):
+    id = _id(team.run("agents.start", task="say hello"))
+    team.run("agents.wait", ids=[id])
+    team.workers._event(id, MessageChunk("first words " + "x" * 5000))
+    assert "first words" in team.run("agents.read", id=id)
+    team.run_as(id, "agents.report_progress", step=1, total=2, activity="y" * 500)
+    assert len(next(event for _id, event in team.events if isinstance(event, Reported)).activity) == 200
+
+
+@pytest.mark.parametrize("ends", ["stop", "forget"])
+def test_a_sub_agent_whose_leader_ended_while_it_started_ends_too(team, monkeypatch, ends):
+    leader = _id(team.run("agents.start", task="lead"))
+    team.run("agents.wait", ids=[leader])
+    usual = team.sessions.open
+
+    def open_slowly(*args, **more):
+        id = usual(*args, **more)
+        getattr(team.sessions, ends)(leader)
+        wait_for(lambda: leader in team.workers._ends)
+        return id
+
+    monkeypatch.setattr(team.sessions, "open", open_slowly)
+    said = team.run_as(leader, "agents.start", task="help")
+    assert "did not start" in said
+    assert all(running.ended for running in team.sessions.running())

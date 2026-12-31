@@ -1,6 +1,7 @@
 import hashlib
 import itertools
 import os
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,7 +57,7 @@ def start_at_work(path: Path) -> Start:
     code, folder, err = git._run(["git", "rev-parse", "--absolute-git-dir"])
     if code != 0:
         raise RuntimeError(_message(folder, err) or "the leader's worktree has no git folder")
-    index = Path(folder.strip()) / "candide-carried-index"  # its own: the leader's index stays as it is
+    index = Path(folder.strip()) / f"candide-carried-index-{uuid.uuid4().hex}"  # its own: the leader's index stays as it is, two may start at once
     try:
         own = {"GIT_INDEX_FILE": str(index)}
         for argv in (["git", "read-tree", head], ["git", "add", "-A", "--", ":/"]):
@@ -92,7 +93,7 @@ def commits(root: Path, wt: AgentWorktree) -> list[tuple[str, str, int]]:
     code, out, _ = Git(Path(root).resolve())._run(["git", "log", "-z", "--format=%H%x1f%ct%x1f%s", f"{base}..{wt.branch}", "--"])
     if code != 0:
         return []
-    found = [record.split("\x1f") for record in out.split("\0") if record.strip()]
+    found = [record.split("\x1f", 2) for record in out.split("\0") if record.strip()]
     return [(sha.strip(), subject, int(when)) for sha, when, subject in found]
 
 

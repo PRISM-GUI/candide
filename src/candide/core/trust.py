@@ -9,9 +9,12 @@ import json
 import os
 import pathlib
 import sys
+import threading
 from collections.abc import Callable
 
 from candide.core.files import write_atomic
+
+_ANSWERING = threading.Lock()  # around reading the folders and writing them with one more or less
 
 
 def user_settings() -> pathlib.Path:
@@ -61,17 +64,28 @@ class Trust:
         return lambda folder: _nearest(top / folder, asked) > _nearest(top / folder, trusted)
 
     def trust(self, folder: pathlib.Path) -> None:
-        _write(self.file, [*self._trusted(), pathlib.Path(folder).resolve()])
+        with _ANSWERING:
+            _write(self.file, [*self._trusted(), pathlib.Path(folder).resolve()])
 
     def ask_about(self, folder: pathlib.Path) -> None:
         """What is about to be in `folder` comes from elsewhere: only a new `trust(folder)` trusts it,
         not an older one, nor that of a folder holding it. ValueError when that cannot be kept."""
         new = pathlib.Path(folder).resolve()
-        _write(self._asked_file, [*_read(self._asked_file), new])
-        trusted = self._trusted()
-        kept = [path for path in trusted if not path.is_relative_to(new)]
-        if kept != trusted:
-            _write(self.file, kept)
+        with _ANSWERING:
+            _write(self._asked_file, [*_read(self._asked_file), new])
+            trusted = self._trusted()
+            kept = [path for path in trusted if not path.is_relative_to(new)]
+            if kept != trusted:
+                _write(self.file, kept)
+
+    def asks_about(self, folder: pathlib.Path) -> bool:
+        return pathlib.Path(folder).resolve() in _read(self._asked_file)
+
+    def nothing_came(self, folder: pathlib.Path) -> None:
+        """Takes `ask_about(folder)` back: what was to be put there was not."""
+        gone = pathlib.Path(folder).resolve()
+        with _ANSWERING:
+            _write(self._asked_file, [path for path in _read(self._asked_file) if path != gone])
 
     def distrust(self, folder: pathlib.Path) -> None:
         """Neither `folder` nor what is in it: a folder there needs an answer of its own."""
@@ -91,8 +105,8 @@ def _nearest(folder: pathlib.Path, listed: list[pathlib.Path]) -> int:
 
 
 def _write(file: pathlib.Path, folders: list[pathlib.Path]) -> None:
-    # simplify: no lock, so two windows answering in the same instant can lose one answer; it is
-    # asked again. A lock file when more than a click writes here.
+    # simplify: no lock between two Candides, which can lose one of two answers given in the same instant.
+    # A lock file when more than a click writes here.
     file.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(file, json.dumps(sorted({str(path) for path in folders}), indent=1))
 

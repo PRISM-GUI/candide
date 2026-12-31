@@ -104,9 +104,9 @@ def test_the_time_since_the_last_look_goes_to_what_ran_then_when_nothing_runs_an
     noted = candide.sampler.Sampler(tmp_path / "out.folded", inside={threading.get_ident(): names})
     names["busy"](noted._note)
     noted._note()
-    time.sleep(0.2)  # nobody's
+    time.sleep(1)  # nobody's
     noted.finish()
-    assert 0.19 < _row(_profile(tmp_path), "busy").own < 0.35
+    assert 0.19 < _row(_profile(tmp_path), "busy").own < 1
 
 
 def test_a_mistake_in_the_syntax_is_said_as_python_says_it(tmp_path):

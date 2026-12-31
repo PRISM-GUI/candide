@@ -98,22 +98,22 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Agent sessions
 
-- A chat's tab: with PRISM 0.1.19 and before, when another tab opens or closes, or its title changes, the chat is built
+- A chat's tab: with PRISM 0.1.18 and before, when another tab opens or closes, or its title changes, the chat is built
   again, losing its scroll and selection; a later PRISM keeps it (`document_tabs(title=)`).
 - Attachments: files copied in a file manager and pasted, files dropped on the prompt or dragged from the file tree, and
-  chips with thumbnails need a PRISM after 0.1.19 (`on_paste_files`, `on_files_dropped`, `chip`, a tree's `drag`); before,
+  chips with thumbnails need a PRISM after 0.1.18 (`on_paste_files`, `on_files_dropped`, `chip`, a tree's `drag`); before,
   a pasted file is its path as text, only pictures dropped on the window go with the message, the file tree's menu
   attaches, and above the prompt they are names with a cross. The manager's window takes none.
-- An agent's chat, with PRISM 0.1.19 and before: drawn whole at each change, so while you select in it, it waits, and
+- An agent's chat, with PRISM 0.1.18 and before: drawn whole at each change, so while you select in it, it waits, and
   shows nothing new until the selection is gone. A later PRISM keeps the selection and the scroll across `set_text`.
-- The timeline: the manager's window has none yet. With PRISM 0.1.19, "now" and "stopped" are words on a wire colour,
+- The timeline: the manager's window has none yet. With PRISM 0.1.18, "now" and "stopped" are words on a wire colour,
   not a pulsing or toned dot, and a step's tool calls open by a click, as rows put in below it. With a later PRISM,
   a folded step at the bottom has its line drawn on to the table's end when there are sub-agents, and a tool call's
   label is not indented with its text (both asked of PRISM). It follows the agent shown in the Agents panel only. Only an agent in a worktree has its
   commits shown; a commit's time is in whole seconds, so one made in the same second as a step may be drawn under it.
-- The chat's messages: a table in a bubble makes it as wide as the chat (PRISM). With PRISM 0.1.19, a tone is a box as
+- The chat's messages: a table in a bubble makes it as wide as the chat (PRISM). With PRISM 0.1.18, a tone is a box as
   wide as the chat, two in a row are one box, and the time is in italics.
-- Lists of a few rows: with PRISM 0.1.19 and before, a list or tree takes its share of a column whatever its rows, so the
+- Lists of a few rows: with PRISM 0.1.18 and before, a list or tree takes its share of a column whatever its rows, so the
   module map's list of uses and the symbol graph's list take half the diagram's column, even for a row; a later PRISM
   fits them to their rows, up to 12. The projects at work on the start window, the matches under an agent's prompt, the
   exception filters of the Debug panel and the leftover worktrees stay lines, as each row holds a button, a note or a
@@ -127,7 +127,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Pasted pictures: never tried on a Mac.
 - The user's own Claude Code given to the adapter (`CLAUDE_CODE_EXECUTABLE`, when newer than the adapter's): tried with a fake agent only,
   not with a real session. The version is asked once per update of the program, and its `--version` is trusted to say it.
-- An agent's shell commands in the chat: with PRISM 0.1.19 and before, its shell colours are its keywords and strings only, not
+- An agent's shell commands in the chat: with PRISM 0.1.18 and before, its shell colours are its keywords and strings only, not
   flags, variables, pipes or redirections, and the command and its output have the same background; an "Output" line parts
   them, since that PRISM draws two blocks in a row as one. An output keeps its last 20,000 letters. Tried with
   the Claude adapter's way of sending them (`rawInput.command`, a fenced output) only, not with opencode's or Vibe's.

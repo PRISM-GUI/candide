@@ -4,17 +4,13 @@ The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each 
 process.
 
 In the chat, what you wrote is a bubble on the right, on blue, as wide as its text, with the time it went in its
-corner. What Candide sent for you is a bubble on another tone, with "Candide" in it. With PRISM 0.1.19, a line
-separates each prompt from the answer before it, and a prompt is a box with "You" above it and its time at the end of
-its last line. The agent's name is above its first
+corner. What Candide sent for you is a bubble on another tone, with "Candide" in it. The agent's name is above its first
 words of each turn, which have no background. What it ran is in italics after a ⚙, with a link to the diff of a file
 it changed. A shell command is a block of its own, coloured, under what the agent said it is for; what it printed is
 below it, apart, on grey, and "▸ Output" opens it when it is longer than six lines. "▸ Thinking" opens what it thought, in italics on grey, and closes it again. Settings > "Your messages
-to agents" and the two choices under it set each tone, or none: a message without one is set apart by the bar of a quote. With PRISM 0.1.19 and before there is
-no background, and your messages are only on the right.
+to agents" and the two choices under it set each tone, or none: a message without one is set apart by the bar of a quote.
 Each session has a tab, whose dot says what its agent does: blue while it works, orange when it waits for your answer,
-red when its turn failed, grey once it ended, green on another tab for an answer you have not read. (With PRISM
-0.1.19 or older, words after the title say it: "⋯", "● asks", "· failed", "· ended", "●".) The line under the chat says what
+red when its turn failed, grey once it ended, green on another tab for an answer you have not read. The line under the chat says what
 the shown agent does and since when ("Running meson compile… (32 s)", "Thinking…"), then how its turn ended ("Done in
 1 min 4 s"). When you are in another program, the desktop tells you that an agent asks or is done. Drag a tab to put it elsewhere. An agent that keeps a plan (Claude Code's to-do list) says how far it is in its tab: "3/6 · Run the tests · 4 min", the steps done, the one it is on and for how long, then the steps of the sub-agents it leads ("sub-agents 2/5"). The manager's list says the same before each project and worker, without the minutes. An agent that keeps no plan is asked to say where it is with `agents.report_progress` (step, total, what it does, and whether it works, waits for you, for another agent, or is blocked): its steps show the same way. ⋯ > Timeline opens a tab with the agent shown: its steps drawn as a git log draws commits, the newest on top, those to come hollow, the one it is on marked "now" with a dot that pulses, a stopped or blocked one on the tone of a warning or an error, when each began and how long it took; the arrow before a step, or Right and Left, unfold and fold the tool calls it made. Each sub-agent it leads is a branch of its own, off its line where it was started and back into it where it returned; what it committed on its branch is a node with its hash. Above it, how many steps are done and since when, then the time left: an estimate that Candide makes, never the agent, as a range ("about 5–15 min left") from how long its steps done took, the middle half of them; a step whose words say it runs the tests or the build takes at least as long as they last took here. It shows once two steps were timed. Closing a tab closes its session, after a question when its agent is
 still working; a worktree it leaves stays in the list.
@@ -170,14 +166,12 @@ A folder is open in one Candide at a time: a second one says so.
 - Its model and its effort are chosen under the prompt, before its first message too once that agent has run in any window of Candide. A right click on it, **Its agent, its conversation…**, takes another
   agent, or goes on with one of its past conversations.
 - Write `@project` first to speak to that project's agent yourself. It starts in the background with its first message.
-- The list is a tree: *All projects*, then the **Manager**, in bold and in the accent colour (with PRISM 0.1.19 or
-  older, its tab has ◆ before its name), and its projects under it. Under a
+- The list is a tree: *All projects*, then the **Manager**, in bold and in the accent colour, and its projects under it. Under a
   project are its other agents, its workers, with what each was given to do. Each row says how its agent is: working,
   asks you, idle, not answering.
 - Each chat has a tab of its own. *All projects* shows what you said and what each agent answered in the end. A click on
   a row opens its whole conversation in a new tab, or shows the tab it has. Drag a tab beside another to see both; a
-  tab's icon and colour say how its agent is, as its row does (with PRISM 0.1.19 or older, "⋯" while it works and
-  "● asks"), and a dot marks one with words you have not seen.
+  tab's icon and colour say how its agent is, as its row does, and a dot marks one with words you have not seen.
 - What you write goes to the agent of the chat shown, without the `@`: the line under the prompt says which. In *All
   projects*, and in the manager's tab, it is the manager; in a worker's tab, its project's agent.
 - A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**), or *not

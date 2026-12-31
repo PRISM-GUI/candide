@@ -29,7 +29,7 @@ _MOST_DIFF = 60_000
 _MOST_NEW_FILES = 50
 _STATES = ("working", "waiting_user", "waiting_agent", "blocked")
 _STATE = "working; waiting_user: you wait for the user's answer; waiting_agent: for another agent; blocked: you cannot go on."
-_MOST_STEPS, _MOST_SAID = 100, 200
+_MOST_STEPS, _MOST_ACTIVITY = 100, 200
 _BASE = (
     'Where the worktree begins. "project": the project\'s branch, for a task of its own (the default). "leader": your own '
     "work as it is now, commits and uncommitted changes, to go on with it or split it. Else a branch, tag or commit of the "
@@ -87,7 +87,7 @@ class Workers:
             raise ValueError(f"step is from 1 to the total, and the total at most {_MOST_STEPS}")
         if state not in _STATES:
             raise ValueError(f"state is one of {', '.join(_STATES)}")
-        self._sessions.tell(caller, Reported(step, total, " ".join(activity.split())[:_MOST_SAID], state))
+        self._sessions.tell(caller, Reported(step, total, " ".join(activity.split())[:_MOST_ACTIVITY], state))
         return f"Told: step {step} of {total}."
 
     def choices(self) -> dict[str, list[str]]:
@@ -135,7 +135,15 @@ class Workers:
             with self._changed:
                 self._starting -= 1
         if parent is not None:
-            self._sessions.lead(id, parent, start.said)
+            try:
+                self._sessions.lead(id, parent, start.said)
+                with self._changed:
+                    orphan = parent in self._ends
+            except KeyError:  # the user closed it
+                orphan = True
+            if orphan:  # it ended while this one started, too early for `_event` to stop it
+                self._sessions.stop(id)
+                return f"{id}: did not start: the agent that asked for it ended"
         if self._sessions.get(id).session is None:
             return f"{id}: did not start: {self._ends.get(id, 'the user stopped it')}"
         self._sessions.prompt(id, task)

@@ -171,10 +171,13 @@ class NewProjectSide:
         choose_files: Callable | None = None,
         recent: RecentFolders | None = None,
     ):
-        self.w, self._post, self._status, self._open_folder = window, post, status, open_folder
+        self.w, self._status, self._open_folder = window, status, open_folder
+        self._stopped = False
+        self._post = lambda act: post(lambda: None if self._stopped else act())  # an answer after the end changes nothing
         self._choose_files = choose_files or prism.choose_files
         self._recent = recent or RecentFolders()
-        self._parent: pathlib.Path | None = None  # the folder picked to make it in
+        self._parent = pathlib.Path()  # the folder the form proposes to make it in
+        self._making: concurrent.futures.Future | None = None
         self.store = store or TemplateStore()
         self._worker = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="candide-new-project")
         self._templates: list[Template] = []
@@ -202,7 +205,14 @@ class NewProjectSide:
         window.np_trust_no.observe(lambda _clicks: setattr(window.np_trust_popup, "open", False))
 
     def stop(self) -> None:
-        self._worker.shutdown(wait=True, cancel_futures=True)
+        """Waits only for a project being made, which would be left half done; nothing opens it then, so it is among the
+        recent folders."""
+        making, self._stopped = self._making, True
+        self._worker.shutdown(wait=False, cancel_futures=True)
+        if making is None or making.cancelled():
+            return
+        if making.exception() is None:
+            self._recent.add(making.result().folder)
 
     def launch(self, folder: pathlib.Path, *, trust: bool = False) -> None:
         """Trusted only when the template was: a template the user never trusted could have put
@@ -376,6 +386,7 @@ class NewProjectSide:
             field.show(_initial(field.q, self._answers(), self._live(), self._author))
             self._seen[field.q.name] = field.value()
         self._refreshing = False
+        self._parent = _start_folder(self.store, self._recent)
         self.w.np_dest.value = self._default_destination()
         self.refresh()
 
@@ -386,7 +397,7 @@ class NewProjectSide:
     def _default_destination(self) -> str:
         answers = self._answers()
         name = next((str(answers[n]) for n in _NAME_QUESTIONS if answers.get(n)), "project")
-        return str((self._parent or _start_folder(self.store, self._recent)) / folder_name(name))
+        return str(self._parent / folder_name(name))
 
     def _ask_parent(self) -> None:
         self._choose_files(self._parent_picked, kind="folder", title="Make the project in")
@@ -473,12 +484,15 @@ class NewProjectSide:
         self._status.value = "Generating…"
         token = self._token
         future = self._worker.submit(generate, template, dest, answers, unsafe=unsafe, version=_version())
+        self._making = future
         future.add_done_callback(
             lambda done: self._post(lambda: self._generated(done, template, dest, answers, token))
         )
 
     def _generated(self, done, template: Template, dest: pathlib.Path, answers: dict, token: int) -> None:
         w = self.w
+        if self._making is done:
+            self._making = None
         if token != self._token:
             self._finished_elsewhere(done, template)
             return
