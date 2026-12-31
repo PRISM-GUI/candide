@@ -57,7 +57,7 @@ def test_an_item_chosen_in_a_menu_is_done(window, menu, text, seen):
         app.wait_until(lambda: seen(window), 5)
 
 
-_BUTTONS_ONLY = {"ag_left_source"}  # its rows do nothing themselves
+_BUTTONS_ONLY: set[str] = set()  # sources whose rows do nothing themselves
 _NOT_THERE = {"gh_rows_source", "vs_rows_source", "vs_history_source"}  # their panels: no GitHub remote, no version control but git
 
 

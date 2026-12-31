@@ -108,6 +108,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   new until the selection is gone; a chat followed at its end may also go back to its top when drawn while you read above
   (not seen in a test). Asked of PRISM: adding at the end of a Markdown document, or keeping the selection and the
   scroll across `set_text`.
+- Leftover worktrees: in a narrow panel, the line's words and the chosen branch are cut. A PRISM list or tree has no height
+  that follows its rows (asked of PRISM), which would let them be rows again.
 - An agent on another machine (ssh): never run with a real machine nor a real agent, only with a fake `ssh`. The other machine needs `sh` (no Windows).
   Git's filters, hooks and merge drivers do not run for its files, there or here, since the files of the other machine could name what runs. So
   Git LFS does not work for them: the agent and the review see pointers, Keep and Merge write pointers into the user's folder (`git lfs pull`

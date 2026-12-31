@@ -546,8 +546,8 @@ def test_a_leftover_worktree_is_listed_and_discarded(window):
     with prism.headless(window, timeout=30) as app:
         _on_logic_thread(window, app, window._agents.start)
         app.wait_until(lambda: window.ag_has_left.value, 10)
-        assert wt.branch in window.ag_left_source.label(0)
-        _on_logic_thread(window, app, lambda: window.ag_left_source.run_action(0, 1))
+        assert window.ag_left_text.value.endswith(wt.branch)
+        _click(window, app, window.ag_left_discard)
         app.wait_until(lambda: window.ag_discard_popup.open, 10)
         assert wt.path.exists()
         assert wt.branch in window.ag_discard_text.value
@@ -681,7 +681,31 @@ def test_closing_a_worktree_session_leaves_its_worktree_listed(window):
         running = _start_session(window, app, "worktree")
         _choose(window, app, "Close")
         app.wait_until(lambda: window.ag_has_left.value, 15)
-        assert running.worktree.branch in window.ag_left_source.label(0)
+        assert window.ag_left_text.value.endswith(running.worktree.branch)
+
+
+def test_leftover_worktrees_are_one_line_whatever_their_number(window):
+    """A list there took 40% of the panel for one row: a line with a choice when there are several, none without."""
+    from candide.agents import worktree
+
+    root = window.core.workspace.root
+    with prism.headless(window, timeout=30) as app:
+        _on_logic_thread(window, app, window._agents.start)
+        _on_logic_thread(window, app, lambda: None)
+        assert not window.ag_has_left.value  # none: nothing shown
+        first = worktree.create(root, "fake")
+        _on_logic_thread(window, app, window._agents.start)
+        app.wait_until(lambda: window.ag_has_left.value, 10)
+        assert not window.ag_left_many.value and window._agents.leftover_shown() == first
+        others = [worktree.create(root, "fake") for _ in range(2)]
+        _on_logic_thread(window, app, window._agents.start)
+        app.wait_until(lambda: window.ag_left_many.value, 10)
+        assert window.ag_left_text.value == "Leftovers (3)"
+        assert window.ag_left_pick.options == [wt.branch for wt in [first, *others]]
+        _on_logic_thread(window, app, lambda: setattr(window.ag_left_pick, "value", others[1].branch))
+        _click(window, app, window.ag_left_discard)
+        app.wait_until(lambda: window.ag_discard_popup.open, 10)
+        assert others[1].branch in window.ag_discard_text.value
 
 
 def test_a_folder_session_reads_the_unsaved_text_of_an_open_file(window):

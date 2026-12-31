@@ -258,8 +258,7 @@ def test_a_leftover_worktree_can_be_reviewed(window):
     with prism.headless(window, timeout=30) as app:
         _on_logic_thread(window, app, window._agents.start)
         app.wait_until(lambda: window.ag_has_left.value, 10)
-        assert window.ag_left_source.actions(0)[-1] == "R"
-        _on_logic_thread(window, app, lambda: window.ag_left_source.run_action(0, 2))
+        _click(window, app, window.ag_left_review)
         app.wait_until(lambda: key in window.open_files.to_list(), 15)
         _on_logic_thread(window, app, lambda: window._review.header_clicked(key, 0, "Keep"))
         app.wait_until(lambda: when_not_read((root / "a.txt").read_text) == "one\nTWO\n", 15)

@@ -30,8 +30,8 @@ them. A command that changes something asks you first, unless auto mode is on.
 
 A session works in the open folder ("This folder") or on "Its own copy": a git worktree on a new branch, from your last commit. Merge
 commits whatever the agent left and merges its branch into yours. Discard removes the worktree and
-its branch. Leftover worktrees stay on disk when you close Candide; the panel lists them so you
-can merge or discard them later.
+its branch. Leftover worktrees stay on disk when you close Candide; one line at the top of the panel, "Leftover:", names
+them, with Merge, Discard and Review; with several, choose one there first.
 
 ## Review
 
