@@ -340,10 +340,12 @@ class AgentsSide:
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
         self._attachments = Attachments(w, self._image_refusal)
-        # simplify: PRISM 0.1.19 tells only the window of a drop; a later one tells the prompt too. Before it, only
-        # pictures dropped on the window go with the prompt.
+        # simplify: PRISM 0.1.19 tells only the window of a drop, and pastes copied files as their names' text; a later
+        # one tells the prompt of both. Before it, only pictures dropped on the window go with the prompt.
         if (hook := getattr(w.ag_prompt, "on_files_dropped", None)) is not None:
             hook(self._attachments.dropped_on_prompt)
+        if (hook := getattr(w.ag_prompt, "on_paste_files", None)) is not None:
+            hook(lambda paths: self.attach([pathlib.Path(path) for path in paths]))
         w.ag_prompt.on_submit(self._prompt_entered)
         for name, (menu, _show) in self._menus.items():
             menu.on_choice(lambda label, name=name: self._option_chosen(name, label))

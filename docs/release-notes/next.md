@@ -4,7 +4,7 @@ Not released yet.
 
 ## In the Agents panel
 
-- **Files and pictures go with a message**, shown above the prompt with a cross: paste a screenshot, drop a file on the
+- **Files and pictures go with a message**, shown above the prompt with a cross: paste a screenshot or files copied in your file manager, drop a file on the
   prompt, or choose Attach to Agent Prompt in the file tree's right-click menu. Pictures go as pictures, other files as
   their paths. A pasted picture no longer puts "[Image #1]" in the text.
 

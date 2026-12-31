@@ -11,7 +11,7 @@ the shown agent does and since when ("Running meson compile… (32 s)", "Thinkin
 still working; a worktree it leaves stays in the list.
 
 What goes with your next message shows above the prompt, each with a cross that takes it out: a picture you paste (a
-screenshot), a picture file dropped on the window, a file dropped on the prompt, or one of the file tree whose
+screenshot), files copied in your file manager and pasted, a picture file dropped on the window, a file dropped on the prompt, or one of the file tree whose
 right-click menu says **Attach to Agent Prompt**. A picture goes as a picture, unless the agent takes none or it weighs
 more than 20 MB; any other file goes as its path, which the agent reads itself, so a large file or one that is not
 text does not fill the message. They go even with nothing written.
