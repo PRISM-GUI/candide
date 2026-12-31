@@ -74,7 +74,7 @@ class AtWorkLines:
         if at < len(self._links):
             return
         link = self._make(prism.command_link("", icon=FOLDER), f"at_work_line_{at}")
-        stop = self._make(prism.button(panel_icons.STOP, primary=False, flat=True, tooltip="Stop it"), f"at_work_stop_{at}")
+        stop = self._make(prism.button("Stop", primary=False, tooltip="Stop this project and its agents: you are asked first"), f"at_work_stop_{at}")
         link.observe(lambda _clicks: self._chosen(at, self.open))
         stop.observe(lambda _clicks: self._chosen(at, self.stop))
         self._links.append(link)
@@ -86,9 +86,10 @@ class AtWorkLines:
             act(self.projects[at])
 
     def build(self, vb) -> None:
-        vb.each(self._places, lambda part, at: part.hstack(
-            lambda: (part.widget(self._links[int(at)]), part.widget(self._stops[int(at)], visible=self._stoppable[int(at)]), part.spacer())
-        ))
+        vb.each(self._places, lambda part, at: part.hstack(lambda: (
+            part.card(lambda: part.hstack(lambda: (part.widget(self._links[int(at)]), part.widget(self._stops[int(at)], visible=self._stoppable[int(at)])))),
+            part.spacer(),
+        )))
 
 
 class AtWorkList:

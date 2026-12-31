@@ -154,7 +154,7 @@ talk to it. The folder must be one you already trust in Candide.
 
 - `candide FOLDER` then shows its window, with the conversation going on.
 - Closing that window asks whether to close the window only, or to stop the project too.
-- The start window lists the projects at work: working, asks you, or idle. A click opens one, the button on its row stops it.
+- The start window lists the projects at work: working, asks you, or idle. A click opens one, and Stop at the end of its row stops it, after a question.
 
 A folder is open in one Candide at a time: a second one says so.
 
