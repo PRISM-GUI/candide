@@ -59,14 +59,10 @@ def chat_tones(settings) -> "ChatTones":
 
 
 def has_bubbles() -> bool:
-    """Whether PRISM draws `<div data-bubble>` as a chat's bubble. No flag says it: bubbles came after vb.flow, which
-    0.1.19 has not.
+    """Whether PRISM draws `<div data-bubble>` as a chat's bubble."""
+    from candide.ui.prism_features import prism_has  # imports PRISM, which this module does not need otherwise
 
-    simplify: a PRISM between the two (an unreleased build) draws the bubbles as boxes as wide as the chat, without
-    their time; a flag of PRISM's for bubbles is the way out."""
-    import prism
-
-    return hasattr(getattr(prism, "ViewBuilder", None), "flow")
+    return prism_has("bubbles")
 
 
 @dataclass(frozen=True)

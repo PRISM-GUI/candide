@@ -113,8 +113,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   it, not folded in place. It follows the agent shown in the Agents panel only. Only an agent in a worktree has its
   commits shown; a commit's time is in whole seconds, so one made in the same second as a step may be drawn under it.
 - The chat's messages: a table in a bubble makes it as wide as the chat (PRISM). With PRISM 0.1.19, a tone is a box as
-  wide as the chat, two in a row are one box, and the time is in italics. Bubbles are found by `vb.flow`, which came
-  just before them: a flag of PRISM's for them is asked.
+  wide as the chat, two in a row are one box, and the time is in italics.
 - Lists of a few rows: with PRISM 0.1.19 and before, a list or tree takes its share of a column whatever its rows, so the
   module map's list of uses and the symbol graph's list take half the diagram's column, even for a row; a later PRISM
   fits them to their rows, up to 12. The projects at work on the start window, the matches under an agent's prompt, the
