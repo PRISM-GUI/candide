@@ -322,7 +322,7 @@ def test_a_shell_command_is_a_block_of_its_own_under_what_it_is_for():
         "*⚙ Find the files — completed*",
         '```bash\ngrep -E "a|b" *.py > out.txt\n```',
         "*Output*",
-        "```console\na.py\nb.py\n```",
+        '<div data-tone="muted">', "```console\na.py\nb.py\n```", "</div>",  # apart from the command, on a tone
         "*⚙ Read b\\.py — completed*",
     ])
 
@@ -335,7 +335,7 @@ def test_a_long_output_is_folded_until_it_is_opened():
     assert "*⚙ Shell command — completed*" in folded
     assert folded.endswith("[*▸ Output · 40 lines*](<output:call-1>)") and "39" not in folded
     transcript.toggle_output("call-1")
-    assert transcript.markdown().endswith("[*▾ Output · 40 lines*](<output:call-1>)\n\n```console\n" + "\n".join(map(str, range(40))) + "\n```")
+    assert transcript.markdown().endswith("[*▾ Output · 40 lines*](<output:call-1>)\n\n<div data-tone=\"muted\">\n\n```console\n" + "\n".join(map(str, range(40))) + "\n```\n\n</div>")
 
 
 def test_backticks_in_a_command_cannot_end_its_block():

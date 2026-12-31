@@ -146,8 +146,8 @@ def _fenced(text: str, language: str) -> str:
 
 
 def _shell_markdown(card: Card, is_open: bool) -> list[str]:
-    """What it is for over the command, in a block that PRISM colours as a shell's; then what it printed, apart, folded when long.
-    A line always parts two blocks: PRISM draws two blocks in a row as one."""
+    """What it is for over the command, in a block that PRISM colours as a shell's; then what it printed, apart, on a
+    muted tone, folded when long."""
     said = " ".join((card.description or "Shell command").split()).translate(_MARKUP)
     status = f" — {card.status}" if card.status else ""
     link = f" [Δ diff](<diff:{card.key}>)" if "diff" in card.actions else ""
@@ -155,10 +155,18 @@ def _shell_markdown(card: Card, is_open: bool) -> list[str]:
     lines = card.output.rstrip("\n").split("\n") if card.output.strip() else []
     if not lines:
         return blocks
+    printed = _output_markdown("\n".join(lines))
+    # simplify: a line always parts the two blocks, which a PRISM of 0.1.19 and before draws as one; drop "Output"
+    # once the least PRISM Candide takes frames each block.
     if len(lines) <= SHORT_OUTPUT:
-        return [*blocks, "*Output*", _fenced("\n".join(lines), "console")]
+        return [*blocks, "*Output*", printed]
     head = f"[*{'▾' if is_open else '▸'} Output · {len(lines)} lines*](<{OUTPUT_LINK}{card.key}>)"
-    return [*blocks, head, *([_fenced("\n".join(lines), "console")] if is_open else [])]
+    return [*blocks, head, *([printed] if is_open else [])]
+
+
+def _output_markdown(text: str) -> str:
+    """On a tone of its own, apart from the command; a PRISM without tones shows it plain."""
+    return f'<div data-tone="muted">\n\n{_fenced(text, "console")}\n\n</div>'
 
 
 def _blocks_markdown(

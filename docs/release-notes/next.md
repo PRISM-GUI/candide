@@ -7,7 +7,7 @@ Not released yet.
 - **Who said what is plain in the chat**: a line between the turns, your prompt on the right on its own tone, the agent's name above
   its answer, what it ran in italics after a ⚙, and what it thought in italics on grey under "▸ Thinking". The tones are chosen in
   Settings. ([#5](https://github.com/PRISM-GUI/candide/issues/5))
-- **An agent's shell commands stand out**: each is a coloured block under what it is for, and what it printed is below it, folded
+- **An agent's shell commands stand out**: each is a coloured block under what it is for, and what it printed is below it on grey, folded
   under "▸ Output" when it is long.
 
 ## Bugs
