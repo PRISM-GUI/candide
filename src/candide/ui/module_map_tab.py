@@ -11,6 +11,7 @@ from candide.core.core import NoWindow
 from candide.core.location import Location, Position, Range
 from candide.core.module_map import FolderView, Node, dependency_order, normalize_folder, way_in, without_outside
 from candide.core.module_uses import Use, most_named
+from candide.ui.fitted_lists import fitted_tree
 from candide.ui.search import Hit
 from candide.ui.symbol_graph_panel import Card, Plan, paint, register_family_colors
 
@@ -19,6 +20,7 @@ MATRIX = "Matrix"
 _DIRECTIONS = {"Left to right": "left_to_right", "Top to bottom": "top_to_bottom"}
 VIEWS = [*_DIRECTIONS, MATRIX]
 _MOST_NAMED = 6
+_MOST_USES = 12  # rows of the list of uses: the diagram keeps the rest of the column
 _MOST_UNFOLDED = 200  # lines: with more, the files alone are easier to look through
 _FINE, _CIRCLE, _ITSELF = "#4f8fd6", "#e05555", "#80808050"
 
@@ -396,7 +398,7 @@ class ModuleMapSide:
         vb.vstack(
             lambda: (
                 vb.hstack(lambda: (vb.widget(w.mm_uses_said), vb.widget(w.mm_uses_close))),
-                vb.tree(w.mm_uses, detail=False, filter=True),
+                fitted_tree(vb, w.mm_uses, _MOST_USES, detail=False, filter=True),
             )
         )
 

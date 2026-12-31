@@ -51,7 +51,8 @@ Not released yet.
 ## Bugs
 
 - **Short lists take only their rows**: the projects at work on the start window leave the room to Recent folders, and the
-  matches under an agent's prompt and the Debug panel's exception filters no longer take half of their column.
+  matches under an agent's prompt and the Debug panel's exception filters no longer take half of their column. With a
+  PRISM after 0.1.19, the module map's list of uses and the symbol graph's list are as tall as their rows, up to 12.
 - **A subproject of Meson whose patch files were not copied is named, and one click copies them.** When Meson says that a subproject "has no
   meson.build file" and its wrap has a `patch_directory` that was not copied into its folder, the Build panel names it. The Wraps tab of the Meson
   panel has Copy Patch Files (`meson subprojects packagefiles --apply`) for the selected wrap. ([#1](https://github.com/PRISM-GUI/candide/issues/1))

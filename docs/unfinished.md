@@ -114,11 +114,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   commits shown; a commit's time is in whole seconds, so one made in the same second as a step may be drawn under it.
 - The chat's messages: a PRISM tone is a box as wide as the chat with square corners, two in a row are one box, and a
   block of code inside one breaks it; the time is in italics, not dim. Bubbles that fit their text are asked of PRISM.
-- Lists of a few rows: a PRISM list or tree takes its share of a column whatever its rows (a height that follows its rows is
-  asked of PRISM). The projects at work on the start window, the matches under an agent's prompt, the exception filters
-  of the Debug panel and the leftover worktrees are lines instead, which do not scroll; in a narrow panel, a leftover's
-  words and its branch are cut. The module map's list of uses and the symbol graph's list can be long, so they stay
-  lists and take half the diagram's column, even for a row.
+- Lists of a few rows: with PRISM 0.1.19 and before, a list or tree takes its share of a column whatever its rows, so the
+  module map's list of uses and the symbol graph's list take half the diagram's column, even for a row; a later PRISM
+  fits them to their rows, up to 12. The projects at work on the start window, the matches under an agent's prompt, the
+  exception filters of the Debug panel and the leftover worktrees stay lines, as each row holds a button, a note or a
+  check box that a list's row cannot: they do not scroll, and in a narrow panel, a leftover's words and its branch are
+  cut.
 - An agent on another machine (ssh): never run with a real machine nor a real agent, only with a fake `ssh`. The other machine needs `sh` (no Windows).
   Git's filters, hooks and merge drivers do not run for its files, there or here, since the files of the other machine could name what runs. So
   Git LFS does not work for them: the agent and the review see pointers, Keep and Merge write pointers into the user's folder (`git lfs pull`

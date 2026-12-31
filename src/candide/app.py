@@ -102,6 +102,7 @@ from candide.ui.file_pages import FilePages, is_page_key
 from candide.ui.files import FileTree
 from candide.ui.files_window import FilesSide
 from candide.ui.find_errors_window import FindErrorsSide
+from candide.ui.fitted_lists import fitted_tree
 from candide.ui.fitting_panels import FittingPanels
 from candide.ui.folded_code import FoldedCode
 from candide.ui.folder_offer import FolderOffer
@@ -204,6 +205,7 @@ _LOGGER = logging.getLogger(__name__)
 _PLACE = re.compile(r"^(.*):(\d+):(\d+)$")
 NEWS_SECONDS = 20.0  # what a language server had to say stays in the status bar
 _STOP_SECONDS = 5  # for a busy window to say whether it would lose something
+_MOST_MORE_SYMBOLS = 12  # rows of the symbol graph's list: the diagram keeps the rest of the column
 _CHOOSE_SERVER = "language.choose_server"
 _INSTALL_SERVER = "language.install_server"
 _UPDATE_SERVERS = "language.update_servers"
@@ -1220,7 +1222,7 @@ class _Window(prism.Model):
                 vb.context_menu(self._symbol_menu.menu),
                 vb.visible_if(
                     self.symbol_list_shown,
-                    lambda: vb.tree(self.symbol_more, detail=False, filter=True),
+                    lambda: fitted_tree(vb, self.symbol_more, _MOST_MORE_SYMBOLS, detail=False, filter=True),
                 ),
             )
         )
