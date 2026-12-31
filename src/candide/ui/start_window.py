@@ -15,7 +15,7 @@ from candide.core.registry import Entry, entries, open_elsewhere, the_folder
 from candide.core.settings import SettingsStore, user_only
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
-from candide.ui.at_work import AtWorkList, AtWorkRows
+from candide.ui.at_work import AtWorkList
 from candide.ui.clone_form import CloneForm
 from candide.ui.file_icons import FOLDER
 from candide.ui.first_steps import FirstSteps
@@ -36,8 +36,6 @@ def start_window(recent: RecentFolders, **how) -> StartWindow:
     """A window with its own list of folders: PRISM's trees are declared on the class. `how`: StartWindow's."""
 
     class Window(StartWindow):
-        at_work_rows = AtWorkRows()
-        at_work = prism.tree_field(at_work_rows)
         recent_rows = Rows()
         recent = prism.tree_field(recent_rows)
 
@@ -45,7 +43,7 @@ def start_window(recent: RecentFolders, **how) -> StartWindow:
 
 
 class StartWindow(prism.Model):
-    """Made by `start_window`, which adds `recent`, `recent_rows`, `at_work` and `at_work_rows`."""
+    """Made by `start_window`, which adds `recent` and `recent_rows`."""
 
     heading = prism.label("Candide", heading=True)
     open_button = prism.command_link("Open Folder…", "a project on this computer", icon=FOLDER)
@@ -135,7 +133,7 @@ class StartWindow(prism.Model):
         self._first.build(vb)
         vb.visible_if(
             self.has_at_work,
-            lambda: vb.vstack(lambda: (vb.widget(self.at_work_title), vb.tree(self.at_work, detail=False))),
+            lambda: vb.vstack(lambda: (vb.widget(self.at_work_title), self._at_work.lines.build(vb))),
         )
         vb.visible_if(
             self.has_recent,

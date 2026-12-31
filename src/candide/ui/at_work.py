@@ -8,12 +8,13 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import prism
+
 from candide.agents.door import Client, DoorError, Gone
 from candide.agents.project_calls import how_it_is
 from candide.core.registry import Entry
 from candide.ui import panel_icons
 from candide.ui.file_icons import FOLDER
-from candide.ui.meson_panel import Rows
 
 _LOGGER = logging.getLogger(__name__)
 _ANSWER_SECONDS = 2.0  # one that is stuck
@@ -29,26 +30,65 @@ class AtWork:
     how: str
 
 
-class AtWorkRows(Rows):
-    """`Rows` whose button stops the project."""
+class AtWorkLines:
+    """A line for each project: its link opens it, its button stops it. Lines, not a tree: a tree takes its share of
+    the window whatever its rows, and these are few.
 
-    def __init__(self) -> None:
-        super().__init__()
-        self._projects: list[AtWork] = []
+    simplify: the lines do not scroll; many projects at work push Recent folders down. A PRISM list whose height follows
+    its rows (asked of PRISM) is the way out."""
+
+    def __init__(self, window) -> None:
+        self._make = window.new_field
+        self._places = self._make(prism.list_field([]), "at_work_places")
+        self._links: list = []
+        self._stops: list = []
+        self._stoppable: list = []
+        self.projects: list[AtWork] = []
+        self.open: Callable[[AtWork], None] = lambda project: None
         self.stop: Callable[[AtWork], None] = lambda project: None
 
-    def show_projects(self, projects: list[AtWork], open_: Callable, place: Callable) -> None:
-        self._projects = projects
-        self.show_noted(
-            [(each.entry.folder.name, f"{each.how}  {place(each.entry.folder.parent)}", FOLDER) for each in projects],
-            [lambda folder=each.entry.folder: open_(folder) for each in projects],
-        )
+    def show(self, projects: list[AtWork], place: Callable) -> None:
+        self.projects = list(projects)
+        for at, each in enumerate(self.projects):
+            self._line(at)
+            self._links[at].text = each.entry.folder.name
+            self._links[at].note = f"{each.how}  {place(each.entry.folder.parent)}"
+            self._stoppable[at].value = each.how != _SILENT
+        if len(self._places.to_list()) != len(self.projects):
+            self._places.replace_all([str(at) for at in range(len(self.projects))])
 
-    def actions(self, node: int) -> list[str]:
-        return [] if self._projects[node].how == _SILENT else [panel_icons.STOP]
+    def shown(self) -> list[tuple[str, str]]:
+        """Each line's project and how it is."""
+        return [(self._links[at].text, self._links[at].note.partition("  ")[0]) for at in range(len(self.projects))]
 
-    def run_action(self, node: int, _index: int) -> None:
-        self.stop(self._projects[node])
+    def link(self, at: int):
+        return self._links[at]
+
+    def stop_button(self, at: int):
+        return self._stops[at]
+
+    def can_stop(self, at: int) -> bool:
+        return self._stoppable[at].value
+
+    def _line(self, at: int) -> None:
+        if at < len(self._links):
+            return
+        link = self._make(prism.command_link("", icon=FOLDER), f"at_work_line_{at}")
+        stop = self._make(prism.button(panel_icons.STOP, primary=False, flat=True, tooltip="Stop it"), f"at_work_stop_{at}")
+        link.observe(lambda _clicks: self._chosen(at, self.open))
+        stop.observe(lambda _clicks: self._chosen(at, self.stop))
+        self._links.append(link)
+        self._stops.append(stop)
+        self._stoppable.append(self._make(prism.field(False), f"at_work_stoppable_{at}"))
+
+    def _chosen(self, at: int, act: Callable[[AtWork], None]) -> None:
+        if at < len(self.projects):
+            act(self.projects[at])
+
+    def build(self, vb) -> None:
+        vb.each(self._places, lambda part, at: part.hstack(
+            lambda: (part.widget(self._links[int(at)]), part.widget(self._stops[int(at)], visible=self._stoppable[int(at)]), part.spacer())
+        ))
 
 
 class AtWorkList:
@@ -61,8 +101,9 @@ class AtWorkList:
         self._asked: AtWork | None = None  # to stop, once the user confirms
         self._again = threading.Event()
         self._closed = False
-        window.at_work_rows.stop = self._ask_stop
-        window.at_work.observe_selection(lambda rows: rows and window.at_work_rows.activate(rows[0]))
+        self.lines = AtWorkLines(window)
+        self.lines.open = lambda project: window.open(project.entry.folder)
+        self.lines.stop = self._ask_stop
         window.stop_go.observe(lambda _clicks: self._stop())
         window.stop_cancel.observe(lambda _clicks: self._answered())
         threading.Thread(target=self._look, name="candide-at-work", daemon=True).start()
@@ -99,8 +140,7 @@ class AtWorkList:
         if found == self._shown:
             return
         self._shown = found
-        self.w.at_work_rows.show_projects(found, self.w.open, self.w.shown)
-        self.w.at_work.refresh()
+        self.lines.show(found, self.w.shown)
         self.w.has_at_work.value = bool(found)
 
     def _ask_stop(self, project: AtWork) -> None:

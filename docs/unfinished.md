@@ -110,8 +110,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   new until the selection is gone; a chat followed at its end may also go back to its top when drawn while you read above
   (not seen in a test). Asked of PRISM: adding at the end of a Markdown document, or keeping the selection and the
   scroll across `set_text`.
-- Leftover worktrees: in a narrow panel, the line's words and the chosen branch are cut. A PRISM list or tree has no height
-  that follows its rows (asked of PRISM), which would let them be rows again.
+- Lists of a few rows: a PRISM list or tree takes its share of a column whatever its rows (a height that follows its rows is
+  asked of PRISM). The projects at work on the start window, the matches under an agent's prompt, the exception filters
+  of the Debug panel and the leftover worktrees are lines instead, which do not scroll; in a narrow panel, a leftover's
+  words and its branch are cut. The module map's list of uses and the symbol graph's list can be long, so they stay
+  lists and take half the diagram's column, even for a row.
 - An agent on another machine (ssh): never run with a real machine nor a real agent, only with a fake `ssh`. The other machine needs `sh` (no Windows).
   Git's filters, hooks and merge drivers do not run for its files, there or here, since the files of the other machine could name what runs. So
   Git LFS does not work for them: the agent and the review see pointers, Keep and Merge write pointers into the user's folder (`git lfs pull`

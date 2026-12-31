@@ -8,6 +8,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import prism
+
 from candide.agents.events import Command
 from candide.core.code_model import Symbol
 from candide.ui.quick_open import moved, rank
@@ -84,7 +86,8 @@ def mentioned(prompt: str, files: list[str]) -> list[str]:
 
 
 class PromptCompletion:
-    """Held by the Agents panel; the window `w` has the prompt and the list under it."""
+    """Held by the Agents panel; the window `w` has the prompt, and the matches are lines under it: a list would take
+    its share of the panel for a match or two. The keys move the one Enter takes, marked so."""
 
     def __init__(
         self, window, commands: Callable[[], tuple[Command, ...]], issues: Callable[[], dict[int, str]]
@@ -93,15 +96,17 @@ class PromptCompletion:
         self.w = window
         self._commands, self._issues = commands, issues
         self._matches: list[Match] = []
+        self._selected: int | None = None
+        self._places = window.new_field(prism.list_field([]), "ag_match_places")
+        self._lines: list = []
         self._caret = ("", 0)  # the text it was last told for, and where it is in it
         window.ag_prompt.on_caret(lambda text, caret: setattr(self, "_caret", (text, caret)))
         window.ag_prompt.observe(self._typed)
         window.ag_prompt.on_key(self._key)
-        window.ag_matches.observe_click(self._fill)
 
     def accept(self) -> bool:
         """Enter: completes with the selected match; False when there is none to complete with."""
-        index = self.w.ag_matches.selected
+        index = self._selected
         if not self._matches or index is None:
             return False
         return self._fill(index)
@@ -158,14 +163,35 @@ class PromptCompletion:
     def _show(self, matches: list[Match], *, first: bool = False) -> None:
         self._matches = matches
         self.w.ag_matches_show.value = bool(matches)
-        self.w.ag_matches.replace_all([match.label for match in matches])
-        if matches and first:
-            self.w.ag_matches.selected = 0
+        for at, match in enumerate(matches):
+            self._line(at).text = match.label
+        if len(self._places.to_list()) != len(matches):
+            self._places.replace_all([str(at) for at in range(len(matches))])
+        self._select(0 if matches and first else None)
+
+    def shown(self) -> list[str]:
+        """The matches offered, the one Enter takes marked with "> "."""
+        return [("> " if at == self._selected else "") + match.label for at, match in enumerate(self._matches)]
+
+    def build(self, vb) -> None:
+        vb.each(self._places, lambda part, at: part.widget(self._lines[int(at)]))
+
+    def _line(self, at: int):
+        if at == len(self._lines):
+            line = self.w.new_field(prism.command_link(""), f"ag_match_{at}")
+            line.observe(lambda _clicks: self._fill(at))
+            self._lines.append(line)
+        return self._lines[at]
+
+    def _select(self, row: int | None) -> None:
+        self._selected = row
+        for at, line in enumerate(self._lines):
+            line.note = "Enter" if at == row else ""
 
     def _key(self, key: str) -> bool:
-        row = moved(self.w.ag_matches.selected, key, len(self._matches))
+        row = moved(self._selected, key, len(self._matches))
         if row is not None:
-            self.w.ag_matches.selected = row
+            self._select(row)
         return row is not None
 
     def _fill(self, index: int) -> bool:

@@ -1851,12 +1851,7 @@ def test_stepping_after_picking_a_thread_that_runs_acts_on_the_stopped_one(long_
 
 
 def _filters_of(window):
-    source = window.debug_exceptions_source
-    return [
-        (source.label(row), source.checked(row))
-        for section in (source.root_at(each) for each in range(source.root_count()))
-        for row in (source.child_at(section, each) for each in range(source.child_count(section)))
-    ]
+    return window._debug.exception_filters.shown()
 
 
 def test_the_debug_panel_lists_the_adapters_exception_filters_and_ticking_one_sends_it(long_project, monkeypatch, log):
@@ -1870,7 +1865,7 @@ def test_the_debug_panel_lists_the_adapters_exception_filters_and_ticking_one_se
             _paused(window, app)
 
             app.wait_until(lambda: _filters_of(window) == [("Raised Exceptions", False), ("Uncaught Exceptions", True)], 5)
-            window.debug_exceptions_source.set_checked(window.debug_exceptions_source.child_at(0, 0), True)
+            window._debug.exception_filters.set_on("Raised Exceptions", True)
             app.wait_until(
                 lambda: [r["arguments"]["filters"] for r in log() if r["command"] == "setExceptionBreakpoints"][-1:]
                 == [["raised", "uncaught"]],
@@ -1887,7 +1882,7 @@ def test_an_adapter_without_filters_leaves_the_section_out(long_project):
             window._debug.debug_file()
             _paused(window, app)
 
-            assert window.debug_exceptions_source.root_count() == 0
+            assert _filters_of(window) == []
             assert window.has_exception_filters.value is False
     finally:
         window.close()

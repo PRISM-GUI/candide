@@ -563,12 +563,17 @@ def test_a_click_on_a_thread_that_runs_on_opens_nothing():
     assert not clicked.opened(2)
 
 
-def _exception_source(filters):
-    from candide.ui.debug_panel import ExceptionFiltersSource
+class _Window(prism.Model):
+    has_exception_filters = prism.field(False)
+    debug_exceptions_title = prism.label("Break on exceptions")
 
-    source = ExceptionFiltersSource(filters, lambda: None)
-    source.update()
-    return source
+
+def _exception_lines(filters):
+    from candide.ui.debug_panel import ExceptionFilterLines
+
+    lines = ExceptionFilterLines(_Window(), filters)
+    lines.update()
+    return lines
 
 
 def _offered(*pairs):
@@ -582,46 +587,35 @@ def _offered(*pairs):
 def test_no_exception_filters_show_no_section():
     from candide.core.exception_filters import ExceptionFilters
 
-    assert _exception_source(ExceptionFilters()).root_count() == 0
+    lines = _exception_lines(ExceptionFilters())
+    assert lines.shown() == [] and not lines.w.has_exception_filters.value
 
 
-def test_the_exception_filters_are_one_section_of_checkable_rows():
-    filters = _offered(("raised", "Raised Exceptions", False), ("uncaught", "Uncaught Exceptions", True))
-    source = _exception_source(filters)
+def test_the_exception_filters_are_a_check_box_each():
+    lines = _exception_lines(_offered(("raised", "Raised Exceptions", False), ("uncaught", "Uncaught Exceptions", True)))
 
-    [section] = [source.root_at(each) for each in range(source.root_count())]
-    rows = [source.child_at(section, each) for each in range(source.child_count(section))]
-
-    assert source.label(section) == "Break on exceptions"
-    assert source.checked(section) is None
-    assert [(source.label(each), source.checked(each)) for each in rows] == [
-        ("Raised Exceptions", False),
-        ("Uncaught Exceptions", True),
-    ]
+    assert lines.w.has_exception_filters.value
+    assert lines.shown() == [("Raised Exceptions", False), ("Uncaught Exceptions", True)]
 
 
-def test_rows_of_filters_that_just_went_do_not_fail_before_the_tree_reads_the_source_again():
+def test_filters_that_went_leave_no_box():
     filters = _offered(("raised", "Raised Exceptions", False))
-    source = _exception_source(filters)
-    row = source.child_at(source.root_at(0), 0)
+    lines = _exception_lines(filters)
 
     filters.offer([])
+    lines.update()
 
-    assert (source.label(row), source.checked(row)) == ("Raised Exceptions", False)
-    source.update()
-    assert source.root_count() == 0
+    assert lines.shown() == [] and not lines.w.has_exception_filters.value
 
 
-def test_ticking_a_row_turns_its_filter_on_and_unticking_turns_it_off():
+def test_ticking_a_box_turns_its_filter_on_and_unticking_turns_it_off():
     filters = _offered(("raised", "Raised Exceptions", False))
-    source = _exception_source(filters)
-    section = source.root_at(0)
-    row = source.child_at(section, 0)
+    lines = _exception_lines(filters)
 
-    source.set_checked(row, True)
+    lines.set_on("Raised Exceptions", True)
     assert filters.enabled() == ["raised"]
 
-    source.set_checked(row, False)
+    lines.set_on("Raised Exceptions", False)
     assert filters.enabled() == []
 
 

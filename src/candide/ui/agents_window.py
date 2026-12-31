@@ -450,7 +450,7 @@ class AgentsSide:
                         vb.visible_if(w.ag_busy, lambda: vb.widget(w.ag_cancel)),
                     )
                 ),
-                vb.visible_if(w.ag_matches_show, lambda: vb.list(w.ag_matches, selectable=True)),
+                vb.visible_if(w.ag_matches_show, lambda: self._completion.build(vb)),
                 vb.hstack(lambda: self._build_options(vb)),
                 vb.visible_if(w.ag_usage_show, lambda: vb.widget(w.ag_usage)),
             )

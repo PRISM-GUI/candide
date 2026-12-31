@@ -937,6 +937,19 @@ def test_a_file_completes_in_the_middle_of_the_prompt(window):
         assert not window.ag_matches_show.value
 
 
+def test_matches_are_lines_under_the_prompt_the_keys_move_the_one_enter_takes(window):
+    (window.core.workspace.root / "a.toml").write_text("")
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        completion = window._agents._completion
+        _type(window, app, "@a.")
+        app.wait_until(lambda: len(completion.shown()) == 2, 10)
+        assert completion.shown()[0].startswith("> ")
+        _on_logic_thread(window, app, lambda: completion._key("Down"))
+        assert [line.startswith("> ") for line in completion.shown()] == [False, True]
+        assert [line.note for line in completion._lines[:2]] == ["", "Enter"]
+
+
 def test_a_symbol_is_offered_but_enter_still_sends(window, monkeypatch):
     from candide.core.code_model import Symbol
     from candide.core.location import Location, Position, Range

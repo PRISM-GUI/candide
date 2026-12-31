@@ -305,8 +305,11 @@ def at_work(folders, tmp_path):
 
 
 def _at_work(window):
-    rows = window.at_work_rows
-    return [(rows.label(n), rows.note(n).partition("  ")[0]) for n in range(rows.root_count())]
+    return window._at_work.lines.shown()
+
+
+def _stop(window, at):
+    window._at_work.lines.stop_button(at).value += 1
 
 
 def test_projects_at_work_are_listed(at_work):
@@ -317,7 +320,7 @@ def test_projects_at_work_are_listed(at_work):
         assert window.has_at_work.value
         projects[1].agent["busy"] = True
         app.wait_until(lambda: _at_work(window)[1] == ("idle", "working"), 10)  # looked at again
-        window.at_work.selected = 1
+        window._at_work.lines.link(1).value += 1
         app.wait_until(lambda: fakes.quits == 1, 5)
     assert window.chosen == projects[1].entry.folder
 
@@ -327,7 +330,7 @@ def test_stopping_one_asks_then_takes_it_off_the_list(at_work):
     window, fakes = make()
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: len(_at_work(window)) == 3, 5)
-        window.at_work_rows.run_action(2, 0)
+        _stop(window, 2)
         app.wait_until(lambda: window.stop_popup.open, 5)
         assert "works" in window.stop_text.value and not projects[2].stopped
         window.stop_go.value += 1
@@ -341,7 +344,7 @@ def test_one_that_would_lose_something_is_not_stopped_from_here(at_work):
     window, _ = make()
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: len(_at_work(window)) == 3, 5)
-        window.at_work_rows.run_action(1, 0)
+        _stop(window, 1)
         window.stop_go.value += 1
         app.wait_until(lambda: "in its window" in window.message.value, 5)
         assert len(_at_work(window)) == 3
@@ -353,7 +356,7 @@ def test_one_that_does_not_answer_does_not_hold_the_window(at_work):
     window, _ = make()
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: [note for _, note in _at_work(window)] == ["not answering", "idle", "working"], 5)
-        assert window.at_work_rows.actions(0) == [] and window.at_work_rows.actions(1) != []
+        assert not window._at_work.lines.can_stop(0) and window._at_work.lines.can_stop(1)
 
 
 def test_with_none_at_work_there_is_no_list(folders):
@@ -408,7 +411,7 @@ def test_a_busy_project_has_the_time_to_stop(at_work):
     window, _ = make()
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: len(_at_work(window)) == 3, 5)
-        window.at_work_rows.run_action(1, 0)
+        _stop(window, 1)
         window.stop_go.value += 1
         app.wait_until(lambda: len(_at_work(window)) == 2, 5)
         assert window.message.value == ""
@@ -427,7 +430,7 @@ def test_stopping_a_project_is_given_the_time_it_takes_to_be_reached(folders, tm
     window = start_window(folders[0], choose_files=fakes.choose_files, quit=fakes.quit, entries=lambda: [project.entry], client=client)
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: _at_work(window), 5)
-        window.at_work_rows.run_action(0, 0)
+        _stop(window, 0)
         window.stop_go.value += 1
         app.wait_until(lambda: project.stopped, 5)
     window.close()
@@ -443,6 +446,6 @@ def test_a_project_too_busy_to_stop_says_so_and_one_that_ended_did_stop(at_work,
     window, _ = make()
     with prism.headless(window, timeout=20) as app:
         app.wait_until(lambda: len(_at_work(window)) == 3, 5)
-        window.at_work_rows.run_action(1, 0)
+        _stop(window, 1)
         window.stop_go.value += 1
         app.wait_until(lambda: window.message.value == said and len(_at_work(window)) == left, 5)

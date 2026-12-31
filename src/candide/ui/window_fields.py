@@ -25,7 +25,6 @@ from candide.ui.chip_tab import part_rows, step_rows, use_rows
 from candide.ui.context_menus import editor_items, notebook_items, output_items
 from candide.ui.debug_panel import (
     CallStackSource,
-    ExceptionFiltersSource,
     VariablesSource,
     WatchesSource,
 )
@@ -88,7 +87,6 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
     stack = CallStackSource(core.debugger, core.post, lambda: None)
     variables = VariablesSource(core.debugger, core.post, lambda: None)
     watches = WatchesSource(core.debugger, core.post, lambda: None)
-    exceptions = ExceptionFiltersSource(core.exception_filters, lambda: None)
     more_source = MoreSource()
     outline_source = OutlineSource()
     window_source = WidgetSource()
@@ -237,8 +235,7 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         debug_vars = prism.tree_field(variables)
         debug_watches_source = watches
         debug_watches = prism.tree_field(watches)
-        debug_exceptions_source = exceptions
-        debug_exceptions = prism.tree_field(exceptions)
+        debug_exceptions_title = prism.label("Break on exceptions")
         has_exception_filters = prism.field(False)
         watch_input = prism.text_field("", placeholder="Add watch")
         debug_vars_menu = prism.context_menu([])
@@ -751,7 +748,6 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         ag_chip_show_5 = prism.field(False)
         ag_chips_more = prism.label("")
         ag_cancel = prism.button("Cancel", primary=False)
-        ag_matches = prism.list_field([])
         ag_matches_show = prism.field(False)
         ag_model = prism.menu("Model", [], tooltip="The model that answers")
         ag_model_show = prism.field(False)

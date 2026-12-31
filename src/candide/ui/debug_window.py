@@ -19,7 +19,7 @@ from candide.ui import hints, menus, panel_icons
 from candide.ui.clipboard import copy_text
 from candide.ui.context_menus import selected_text
 from candide.ui.crashes_window import show_crashes
-from candide.ui.debug_panel import open_thread
+from candide.ui.debug_panel import ExceptionFilterLines, open_thread
 from candide.ui.debug_values import ValueHover, function_start, inline_notes, name_at, read_locals, with_exception, with_note
 from candide.ui.editor_lsp import line_of
 from candide.ui.menus import DO_NOT_STOP, SHOW_MEMORY, STOP_ON_CHANGE
@@ -106,7 +106,7 @@ class DebugSide:
         window.debug_vars_source.changed = window.debug_vars.refresh
         window.debug_vars_source.on_scopes = self._scopes_shown
         window.debug_watches_source.changed = window.debug_watches.refresh
-        window.debug_exceptions_source.changed = window.debug_exceptions.refresh
+        self.exception_filters = ExceptionFilterLines(window, window.core.exception_filters)
         window.debug_stack.observe_selection(self._frame_chosen)
         window.breakpoint_text.on_submit(self._breakpoint_submitted)
         window.value_text.on_submit(self._value_submitted)
@@ -161,7 +161,7 @@ class DebugSide:
                 vb.widget(self.w.watch_input),
                 vb.tree(self.w.debug_watches, detail=False),
                 vb.context_menu(self.w.watches_menu),
-                vb.visible_if(self.w.has_exception_filters, lambda: vb.tree(self.w.debug_exceptions, detail=False)),
+                vb.visible_if(self.w.has_exception_filters, lambda: self.exception_filters.build(vb)),
             )
         )
 
@@ -364,11 +364,7 @@ class DebugSide:
         )
 
     def _exception_filters_changed(self) -> None:
-        source = self.w.debug_exceptions_source
-        source.update()
-        self.w.has_exception_filters.value = source.root_count() > 0
-        if source.root_count():
-            self.w.debug_exceptions.expand(source.root_at(0))
+        self.exception_filters.update()
 
     def _apply(self, state) -> None:
         same_stop = state.status == "paused" and state.stop == self._shown_stop
