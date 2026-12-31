@@ -128,7 +128,9 @@ command = ["my-agent", "--acp"]
 install = "run `npm install -g my-agent`"
 ```
 
-It is then in the list of New agent, with the same tools and the same review as the others.
+It is then in the list of New agent, with the same tools and the same review as the others. An adapter that runs another program,
+which says the models, can be given the user's own when it is newer than its copy: `cli = ["VARIABLE", "program"]` names the variable the
+adapter reads and the program, and `cli_version = ["npm package", "key"]` where the package.json of the adapter's copy says its version.
 
 ## A plugin in Python
 

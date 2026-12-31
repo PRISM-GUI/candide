@@ -121,6 +121,14 @@ def test_prompt_streams_the_reply_and_ends_the_turn(rig):
     assert "echo: hello" in rig.text()
 
 
+def test_the_agent_runs_with_the_program_its_adapter_is_given(make_rig, monkeypatch):
+    monkeypatch.setattr("candide.agents.session.cli_environment", lambda spec, outside: {"CLAUDE_CODE_EXECUTABLE": "/their/claude"})
+    rig = make_rig()
+    rig.session.prompt("which cli")
+    rig.wait_for(TurnEnded)
+    assert "cli: /their/claude" in rig.text()
+
+
 def test_noisy_stderr_does_not_hang_the_turn(rig):
     rig.session.prompt("noisy")
     rig.wait_for(TurnEnded)

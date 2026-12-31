@@ -7,3 +7,6 @@ login = "claude auth login"
 login_status = ["claude", "auth", "status"]
 credentials = ["$CLAUDE_CONFIG_DIR/.credentials.json", "~/.claude/.credentials.json"]
 login_variables = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
+# The Claude Code the adapter runs says which models there are: the user's own when it is newer than the adapter's.
+cli = ["CLAUDE_CODE_EXECUTABLE", "claude"]
+cli_version = ["@anthropic-ai/claude-agent-sdk", "claudeCodeVersion"]

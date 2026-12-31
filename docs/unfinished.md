@@ -91,6 +91,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   makes the files), and a real file the agent adds comes as it is. The chat and Merge say which files have a filter. Large files it makes and git does not ignore are copied here after each turn, whatever their size.
 - File writes through the client (`fs/write_text_file`): never tried with a real agent.
 - Pasted pictures: never tried on a Mac.
+- The user's own Claude Code given to the adapter (`CLAUDE_CODE_EXECUTABLE`, when newer than the adapter's): tried with a fake agent only,
+  not with a real session. The version is asked once per update of the program, and its `--version` is trusted to say it.
 
 ## PDF files and LaTeX
 

@@ -196,6 +196,8 @@ class FakeAgent:
             sys.stderr.flush()
         if "fail" in keyword:
             raise RequestError(-32000, "prompt failed")
+        if "which cli" in keyword:
+            await self._chunk(session_id, f"cli: {os.environ.get('CLAUDE_CODE_EXECUTABLE', '')}\n")
         await self._chunk(session_id, f"echo: {text}\n")
         for picture in _pictures(prompt):
             await self._chunk(session_id, f"picture: {picture.mime_type} {picture.data}\n")

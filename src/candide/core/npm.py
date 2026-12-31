@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import json
 import os
 import pathlib
@@ -157,11 +159,33 @@ def command() -> list[str]:
     return [node(), str(pathlib.Path(_nodejs.ROOT_DIR) / "lib" / "node_modules" / "npm" / "bin" / "npm-cli.js")]
 
 
+_EXACT = re.compile(r"[0-9]+(?:\.[0-9]+)*")  # a version, not a range nor a tag
+
+
+def as_asked(package: str) -> bool:
+    """Whether the installed one is the version `package` names; one that names none, or a range or a tag ("latest"), whatever
+    is installed: npm alone knows what those are now, and asking it each time would install each time."""
+    _name, at, asked = package[1:].partition("@")
+    return not at or not _EXACT.fullmatch(asked) or _version(package) == asked
+
+
+def value_of(package: str, key: str, within: str = "") -> str:
+    """What the installed `package`'s package.json says for `key`: the copy of `within` first, where npm puts a version it needs alone."""
+    own = _folder(within) / "node_modules" / package_name(package) if within else None
+    said = _manifest_at(own) if own is not None and own.is_dir() else _manifest(package)
+    return str(said.get(key, ""))
+
+
 def _manifest(package: str) -> dict:
+    return _manifest_at(_folder(package))
+
+
+def _manifest_at(folder: pathlib.Path) -> dict:
     try:
-        return json.loads((_folder(package) / "package.json").read_text(encoding="utf-8"))
+        said = json.loads((folder / "package.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return said if isinstance(said, dict) else {}
 
 
 def _folder(package: str) -> pathlib.Path:

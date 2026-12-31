@@ -840,6 +840,52 @@ def test_a_failed_install_ends_the_session_with_its_message(window, monkeypatch)
     assert install_notices[-1] == "Fake's adapter did not install"
 
 
+def _installed_of_another_version(monkeypatch):
+    """The adapter is there, of a version Candide no longer asks for, until the installer runs."""
+    state, install = _installable(monkeypatch)
+    state.installed = True
+    state.updated = False
+
+    def update(spec):
+        install(spec)
+        state.updated = True
+
+    monkeypatch.setattr("candide.core.npm.as_asked", lambda package: state.updated)
+    return state, update
+
+
+def test_an_adapter_of_another_version_than_candide_asks_for_is_installed_again(window, monkeypatch):
+    state, update = _installed_of_another_version(monkeypatch)
+    rig = window["make"](agents=[NPM_SPEC], installer=update)
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+    running.session.prompt("hello")
+    rig.wait_event(session_id, TurnEnded)
+
+    assert state.calls == 1 and not running.ended
+
+
+def test_an_adapter_that_does_not_update_runs_as_it_is(window, monkeypatch):
+    _installed_of_another_version(monkeypatch)
+
+    def offline(spec):
+        raise InstallError("npm is offline")
+
+    rig = window["make"](agents=[NPM_SPEC], installer=offline)
+    session_id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(session_id)
+    running.session.prompt("hello")
+    rig.wait_event(session_id, TurnEnded)
+
+    install_notices = [e.text for sid, e in rig.events if isinstance(e, Notice) and e.key == "install"]
+    assert install_notices[-1] == "Fake's adapter did not update: the one installed runs"
+    assert not running.ended
+    second = rig.sessions.open("fake", "folder", False)
+    rig.sessions.get(second).session.prompt("again")
+    rig.wait_event(second, TurnEnded)
+    assert [sid for sid, e in rig.events if isinstance(e, Notice) and e.key == "install"].count(second) == 0  # not tried again
+
+
 def test_two_sessions_never_install_at_once(window, monkeypatch):
     state, install = _installable(monkeypatch)
     rig = window["make"](agents=[NPM_SPEC], installer=install)

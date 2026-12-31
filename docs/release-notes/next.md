@@ -7,6 +7,9 @@ Not released yet.
 - **A subproject of Meson whose patch files were not copied is named, and one click copies them.** When Meson says that a subproject "has no
   meson.build file" and its wrap has a `patch_directory` that was not copied into its folder, the Build panel names it. The Wraps tab of the Meson
   panel has Copy Patch Files (`meson subprojects packagefiles --apply`) for the selected wrap. ([#1](https://github.com/PRISM-GUI/candide/issues/1))
+- **Claude's newest models are in the Model menu.** The adapter of Claude Code ran the copy of Claude Code it brings, older than yours, so a
+  model of your update was not offered. Your own `claude` runs when it is newer. An adapter of another version than Candide asks for is
+  installed again, and the old one runs when that fails.
 - **An agent that stops says why again.** In a fresh installation of 0.0.14, the window told "Agent exited (code 1)" and nothing of what the
   agent had said, that it is not logged in for example, or that it is not installed on the other machine.
 - **A project with a Makefile and a `justfile`** was taken for one of just in an installation of 0.0.14, so its programs and tests were not

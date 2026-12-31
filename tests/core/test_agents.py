@@ -160,3 +160,74 @@ def test_an_agents_own_command_says_whether_it_is_logged_in(nobody, monkeypatch)
     assert logged_in(_agent_named("claude"), nobody / "p", run=hangs) is None
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert logged_in(_agent_named("claude"), nobody / "p", run=ends_with(1)) is True
+
+
+@pytest.fixture
+def adapter_of(nobody, monkeypatch):
+    """The Claude adapter installed, its own Claude Code of version `ours`; the user's `claude` says `theirs`."""
+    monkeypatch.delenv("CLAUDE_CODE_EXECUTABLE", raising=False)
+    agents._version_said.cache_clear()
+
+    def install(ours):
+        sdk = tools_dir() / "npm" / "node_modules" / "@anthropic-ai" / "claude-agent-sdk"
+        sdk.mkdir(parents=True, exist_ok=True)
+        (sdk / "package.json").write_text(f'{{"claudeCodeVersion": "{ours}"}}')
+
+    return install
+
+
+def _says(version, asked=None):
+    def run(argv, **how):
+        if asked is not None:
+            asked.append((argv, how["cwd"]))
+        return _result(0, f"{version} (Claude Code)\n")
+
+    return run
+
+
+def _users_claude(nobody, monkeypatch):
+    program = nobody / "bin" / "claude"
+    program.parent.mkdir()
+    program.write_text("")
+    monkeypatch.setattr(agents, "find_program", lambda name, outside: outside == [nobody / "p"] and name == "claude" and str(program))
+    return str(program)
+
+
+def test_the_users_claude_code_runs_when_it_is_newer_than_the_adapters(adapter_of, nobody, monkeypatch):
+    adapter_of("2.1.347")
+    program = _users_claude(nobody, monkeypatch)
+    asked = []
+
+    assert agents.cli_environment(_agent_named("claude"), [nobody / "p"], _says("2.1.358", asked)) == {"CLAUDE_CODE_EXECUTABLE": program}
+    assert asked == [([program, "--version"], nobody)]  # not from the project's folder, whose settings it would read
+
+
+@pytest.mark.parametrize("ours, theirs", [("2.1", "2.1.0"), ("2.1.0", "2.1")])
+def test_the_same_version_written_shorter_is_not_newer(adapter_of, nobody, monkeypatch, ours, theirs):
+    adapter_of(ours)
+    _users_claude(nobody, monkeypatch)
+
+    assert agents.cli_environment(_agent_named("claude"), [nobody / "p"], _says(theirs)) == {}
+
+
+@pytest.mark.parametrize("theirs", ["2.1.347", "2.1.99", "2.0.400", "not a version"])
+def test_the_adapters_own_claude_code_runs_when_the_users_is_not_newer(adapter_of, nobody, monkeypatch, theirs):
+    adapter_of("2.1.347")
+    _users_claude(nobody, monkeypatch)
+
+    assert agents.cli_environment(_agent_named("claude"), [nobody / "p"], _says(theirs)) == {}
+
+
+def test_nothing_is_asked_without_the_adapters_version_nor_when_the_user_names_one(adapter_of, nobody, monkeypatch):
+    _users_claude(nobody, monkeypatch)
+    asked = []
+    assert agents.cli_environment(_agent_named("claude"), [nobody / "p"], _says("9.9.9", asked)) == {}
+    adapter_of("2.1.347")
+    monkeypatch.setenv("CLAUDE_CODE_EXECUTABLE", "/their/own/claude")
+    assert agents.cli_environment(_agent_named("claude"), [nobody / "p"], _says("9.9.9", asked)) == {}
+    assert asked == []
+
+
+def test_without_a_claude_of_the_user_the_adapters_runs(adapter_of, nobody):
+    adapter_of("2.1.347")
+    assert agents.cli_environment(_agent_named("claude"), [nobody / "p"], _says("9.9.9")) == {}
