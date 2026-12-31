@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from candide.agents.events import Prompted
 from candide.manager.chat import Turns, Words, unseen
 from candide.ui.agents_window import SessionView
+
 
 @dataclass
 class _Session:
@@ -57,7 +59,7 @@ class Talk:
 
     def add(self, id: int, event: object, past: bool) -> None:
         session = self._sessions.setdefault(id, _Session(SessionView(id, "", "folder", ""), Turns(self._read)))
-        session.view.apply(event)
+        session.view.apply(event, None if past else time.time())
         words = session.turns.add(event)
         if isinstance(event, Prompted):
             session.asked = session.asked or event.text

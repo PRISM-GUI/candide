@@ -46,6 +46,7 @@ from candide.core.herdr import Terminal
 from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
+from candide.agents.progress import Progress
 from candide.ui.agent_activity import Activity, status_line, tab_mark, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_attachments import Attachments, images_of, paths_of
@@ -208,6 +209,7 @@ class SessionView:
     usage: Usage | None = None
     unread: bool = False  # it ended a turn while another one was shown
     activity: Activity = field(default_factory=Activity)
+    progress: Progress = field(default_factory=Progress)
     doing: str = ""  # a worker's task, in a few words
     project: str = ""  # the name of the other project it works in; "" for this one
     machine: str = ""  # the other computer it works on
@@ -223,7 +225,9 @@ class SessionView:
         doing = f" · {self.doing}" if self.doing else ""
         return f"{self.id}: {self.title}{doing}"
 
-    def apply(self, event: object) -> None:
+    def apply(self, event: object, now: float | None = None) -> None:
+        """`now`: by time.time(), of an event that happens now; None for one read again."""
+        self.progress.apply(event, now)
         if isinstance(event, Led):
             self.leader, self.base = event.by, event.base
             self.transcript.add(event)
@@ -574,11 +578,11 @@ class AgentsSide:
             self._show_choices()
         return view
 
-    def _told(self, session_id: int, event: object) -> SessionView | None:
+    def _told(self, session_id: int, event: object, now: float | None = None) -> SessionView | None:
         view = self._view(session_id)
         if view is None:
             return None
-        view.apply(event)
+        view.apply(event, now)
         if isinstance(event, Quota):
             self._quotas[view.title] = event
         elif isinstance(event, Led):
@@ -588,7 +592,7 @@ class AgentsSide:
         return view
 
     def _event(self, session_id: int, event: object) -> None:
-        view = self._told(session_id, event)
+        view = self._told(session_id, event, time.time())
         if view is None:
             return
         view.activity.timed(event, time.monotonic())

@@ -1,0 +1,64 @@
+from candide.agents.events import MessageChunk, Plan, Prompted, ToolCall, TurnEnded, UserMessage
+from candide.agents.progress import Progress
+
+
+def _plan(*statuses):
+    return Plan(tuple((f"step {at + 1}", status) for at, status in enumerate(statuses)))
+
+
+def _tool(id, status, title="Run tests"):
+    return ToolCall(id, title, "execute", status, (), ())
+
+
+def _told(*timed):
+    progress = Progress()
+    for event, now in timed:
+        progress.apply(event, now)
+    return progress
+
+
+def test_the_plan_gives_the_steps_and_when_each_began_and_ended():
+    progress = _told(
+        (Prompted("go"), 100.0),
+        (_plan("in_progress", "pending", "pending"), 101.0),
+        (_plan("completed", "in_progress", "pending"), 130.0),
+    )
+    assert [(step.text, step.status) for step in progress.steps] == [
+        ("step 1", "completed"), ("step 2", "in_progress"), ("step 3", "pending"),
+    ]
+    assert [(step.began, step.ended) for step in progress.steps] == [(101.0, 130.0), (130.0, None), (None, None)]
+    assert (progress.done, progress.current.text, progress.began) == (1, "step 2", 100.0)
+
+
+def test_tool_calls_go_under_the_step_that_runs_with_their_times():
+    progress = _told(
+        (_tool("t0", "in_progress", "Read the plan"), 99.0),
+        (_plan("in_progress", "pending"), 100.0),
+        (_tool("t1", "in_progress"), 102.0),
+        (_tool("t1", "completed", ""), 110.0),  # an update need not say its title again
+        (_tool("t2", "failed", "Build"), 111.0),
+    )
+    [before] = progress.loose
+    assert (before.title, before.began) == ("Read the plan", 99.0)
+    acts = progress.steps[0].acts
+    assert [(act.title, act.status, act.began, act.ended) for act in acts] == [
+        ("Run tests", "completed", 102.0, 110.0), ("Build", "failed", 111.0, 111.0),
+    ]
+
+
+def test_a_step_that_runs_when_the_turn_fails_is_stopped_there():
+    progress = _told((_plan("completed", "in_progress"), 100.0), (TurnEnded("error"), 120.0))
+    assert [(step.status, step.ended) for step in progress.steps] == [("completed", 100.0), ("stopped", 120.0)]
+    assert progress.current is None
+
+
+def test_a_step_keeps_its_times_when_the_plan_is_told_again_and_one_is_added():
+    progress = _told((_plan("in_progress"), 100.0), (Plan((("step 1", "in_progress"), ("a new one", "pending"))), 105.0))
+    assert [(step.text, step.began) for step in progress.steps] == [("step 1", 100.0), ("a new one", None)]
+    assert progress.total == 2
+
+
+def test_a_conversation_read_again_has_its_steps_but_no_times():
+    progress = _told((UserMessage("go"), None), (_plan("completed", "in_progress"), None), (MessageChunk("hm"), None))
+    assert [(step.status, step.began, step.ended) for step in progress.steps] == [("completed", None, None), ("in_progress", None, None)]
+    assert progress.began is None
