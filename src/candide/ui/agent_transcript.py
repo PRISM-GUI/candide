@@ -148,7 +148,7 @@ def _bubble(said: Said, tone: str) -> str:
     """On the right, as wide as its text, its time in its corner; named only when Candide sent it. Bubbles need
     neither the line between turns nor the name of the user: a change of side parts them."""
     tone = f' data-tone="{tone}"' if tone else ""
-    at = f' data-meta="{said.at}"' if _is_time(said.at) else ""
+    at = f' data-time="{said.at}"' if _is_time(said.at) else ""
     named = f"{_said_by(said.who)}\n\n" if said.who != _YOU else ""
     lines = said.text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
     return f'<div{tone} data-bubble="right"{at}>\n\n{named}{_tags_kept(lines)}\n\n</div>'

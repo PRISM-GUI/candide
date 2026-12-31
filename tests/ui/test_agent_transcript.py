@@ -385,10 +385,10 @@ def test_with_bubbles_a_prompt_is_a_bubble_on_the_right_its_time_in_its_corner()
     transcript.add(MessageChunk("because"))
     transcript.add(Prompted(f"{FROM_CANDIDE} a build failed", at="14:05"))
     assert transcript.markdown(BUBBLES) == "\n\n".join([
-        '<div data-tone="info" data-bubble="right" data-meta="14:02">', "why?", "</div>",
-        '<div data-tone="info" data-bubble="right" data-meta="14:03">', "and how?  \nsay", "</div>",
+        '<div data-tone="info" data-bubble="right" data-time="14:02">', "why?", "</div>",
+        '<div data-tone="info" data-bubble="right" data-time="14:03">', "and how?  \nsay", "</div>",
         "**Agent**", "because",
-        '<div data-tone="warning" data-bubble="right" data-meta="14:05">', "**Candide**", f"{FROM_CANDIDE} a build failed", "</div>",
+        '<div data-tone="warning" data-bubble="right" data-time="14:05">', "**Candide**", f"{FROM_CANDIDE} a build failed", "</div>",
     ])
 
 
