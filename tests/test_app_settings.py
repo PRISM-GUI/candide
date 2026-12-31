@@ -10,7 +10,7 @@ from candide.core.core import open_workspace
 from candide.core.location import Position, Range
 from candide.core.code_model import TextEdit
 from candide.core.trust import user_settings
-from candide.ui.agent_transcript import ChatTones, chat_tones
+from candide.ui.agent_transcript import ChatTones, chat_tones, has_bubbles
 from candide.ui.settings_window import key_rows, zoomed
 from candide.ui import menus
 
@@ -585,4 +585,4 @@ def test_the_tone_of_each_kind_of_message_in_an_agents_chat_is_chosen(make):
         window.st_chat_you_tone.value = "None"
         window.st_chat_candide_tone.value = "Warning"
         app.wait_until(lambda: _saved() == {"chat_you_tone": "none", "chat_candide_tone": "warning"}, 5)
-        assert chat_tones(window.core.settings.current) == ChatTones("", "warning", "muted")
+        assert chat_tones(window.core.settings.current) == ChatTones("", "warning", "muted", bubbles=has_bubbles())
