@@ -66,6 +66,19 @@ def tab_mark(activity: Activity, asks: bool, unread: bool) -> str:
     return " ●" if unread else ""
 
 
+def tab_tone(activity: Activity, asks: bool, unread: bool) -> str | None:
+    """The tone of the dot before the tab's title, in the same order as `tab_mark`; None: no dot."""
+    if asks:
+        return "warning"
+    if activity.working:
+        return "info"
+    if activity.ended:
+        return "muted"
+    if activity.failed:
+        return "error"
+    return "added" if unread else None
+
+
 def status_line(activity: Activity, asks: bool, now: float) -> str:
     """The line under the chat; "" before the first prompt."""
     if asks:

@@ -45,7 +45,7 @@ from candide.core.herdr import Terminal
 from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
-from candide.ui.agent_activity import Activity, status_line, tab_mark
+from candide.ui.agent_activity import Activity, status_line, tab_mark, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_images import PastedImages
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
@@ -561,12 +561,30 @@ class AgentsSide:
         return self._views.get(self._current) if self._current is not None else None
 
     def _tab_titles(self) -> dict[str, int]:
-        """The tabs' titles, in their order, each with what its session does; one that is not shown gets a dot for an answer not read yet."""
+        """The tabs' titles, in their order. What each session does is a dot before it (`_tab_tones`); with a PRISM
+        without, words after it."""
 
         def title(view: SessionView) -> str:
+            if self._marked:
+                return view.label
+            # simplify: words in the title, which build the page again at each change, with a PRISM without tab marks
+            # (0.1.19 and before); drop them once the least PRISM Candide takes has `tabs.marks`.
             return view.label + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
 
         return {title(view): view.id for view in self._views.values()}
+
+    def _tab_tones(self, titles: dict[str, int]) -> dict[str, str]:
+        """By title: working, asks, failed, ended, or an answer not read yet on a tab not shown."""
+        tones = {}
+        for title, id in titles.items():
+            view = self._views[id]
+            if tone := tab_tone(view.activity, bool(view.pending), view.unread and id != self._current):
+                tones[title] = tone
+        return tones
+
+    @property
+    def _marked(self) -> bool:
+        return hasattr(self.w.ag_shown, "marks")
 
     def _show_choices(self) -> None:
         if (shown := self._current_view()) is not None:
@@ -577,6 +595,8 @@ class AgentsSide:
         try:
             if w.ag_tabs.to_list() != list(titles):  # each change builds the page again
                 w.ag_tabs.replace_all(list(titles))
+            if self._marked and w.ag_shown.marks != (tones := self._tab_tones(titles)):
+                w.ag_shown.marks = tones
             self._tabbed = set(titles.values())
             ids = list(titles.values())
             if self._current in ids and w.ag_shown.value != ids.index(self._current):

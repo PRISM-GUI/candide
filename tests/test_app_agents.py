@@ -73,6 +73,20 @@ def _fill_and_start(window, place):
     window.ag_start.value += 1
 
 
+_SUFFIXES = ((" \u25cf asks", "warning"), (" \u22ef", "info"), (" \u00b7 ended", "muted"), (" \u00b7 failed", "error"), (" \u25cf", "added"))
+
+
+def _tab_tone(window, title):
+    """The dot before a tab's title; with a PRISM without tab marks, the words after it, read as the same tone."""
+    if hasattr(window.ag_shown, "marks"):
+        return window.ag_shown.marks.get(title)
+    return next((tone for suffix, tone in _SUFFIXES if title.endswith(suffix)), None)
+
+
+def _shown_tone(window):
+    return _tab_tone(window, _shown_tab(window))
+
+
 def _shown_tab(window) -> str | None:
     """The title of the shown session's tab."""
     titles, index = window.ag_tabs.to_list(), window.ag_shown.value
@@ -353,7 +367,7 @@ def test_a_tab_dragged_takes_its_session_along(window):
         _on_logic_thread(window, app, lambda: window.ag_tabs.move(1, 0))
         app.wait_until(lambda: list(window._agents._views) == [second.id, first.id], 5)
         _on_logic_thread(window, app, lambda: window._agents._event(first.id, TurnEnded("end_turn")))  # its title changes: the order stays
-        app.wait_until(lambda: window._agents._ids_in_tabs() == [second.id, first.id] and "\u25cf" in window.ag_tabs.to_list()[1], 5)
+        app.wait_until(lambda: window._agents._ids_in_tabs() == [second.id, first.id] and _tab_tone(window, window.ag_tabs.to_list()[1]) == "added", 5)
         assert not first.ended and not second.ended
 
 
@@ -363,12 +377,12 @@ def test_the_tab_and_the_line_under_the_chat_say_what_the_agent_does(window):
         tell = lambda event: _on_logic_thread(window, app, lambda: window._agents._event(running.id, event))
         tell(Prompted("build it"))
         app.wait_until(lambda: window.ag_busy.value and window.ag_activity.value.startswith("Working\u2026 ("), 5)
-        assert _shown_tab(window).endswith(" \u22ef") and window.ag_activity_show.value
+        assert _shown_tone(window) == "info" and window.ag_activity_show.value
         tell(ToolCall("t1", "meson compile", "execute", "in_progress", (), ()))
         app.wait_until(lambda: window.ag_activity.value.startswith("Running meson compile\u2026"), 5)
         tell(TurnEnded("end_turn"))
         app.wait_until(lambda: window.ag_activity.value.startswith("Done in ") and not window.ag_busy.value, 5)
-        assert not _shown_tab(window).endswith(" \u22ef")
+        assert _shown_tone(window) is None
 
 
 def test_a_question_of_the_agent_is_said_under_the_chat(window):
@@ -376,7 +390,7 @@ def test_a_question_of_the_agent_is_said_under_the_chat(window):
         _start_session(window, app)
         _send(window, app, "edit")
         app.wait_until(lambda: window.ag_activity.value == "Waiting for your answer", 10)
-        assert _shown_tab(window).endswith(" \u25cf asks")
+        assert _shown_tone(window) == "warning"
         _click(window, app, window.ag_ask_0)
         app.wait_until(lambda: window.ag_activity.value.startswith("Done in "), 10)
 
@@ -497,7 +511,7 @@ def test_switching_sessions_keeps_a_pending_ask_and_marks_the_other_one(window):
         second = _start_session(window, app)
         assert not window.ag_ask_has.value
         marked = [label for label in window.ag_tabs.to_list() if label.startswith(f"{first.id}:")]
-        assert marked and marked[0].endswith(" \u25cf asks")
+        assert marked and _tab_tone(window, marked[0]) == "warning"
         window.ag_shown.value = window.ag_tabs.to_list().index(marked[0])
         app.wait_until(lambda: window.ag_ask_has.value, 10)
         assert window.ag_ask_text.value == "Edit a.txt"
@@ -505,7 +519,7 @@ def test_switching_sessions_keeps_a_pending_ask_and_marks_the_other_one(window):
 
 
 def test_an_answer_not_read_has_a_dot_in_the_list_until_its_session_is_shown(window):
-    dotted = lambda: [label for label in window.ag_tabs.to_list() if "\u25cf" in label]
+    dotted = lambda: [label for label in window.ag_tabs.to_list() if _tab_tone(window, label) == "added"]
     with prism.headless(window, timeout=30) as app:
         first, second = _start_session(window, app), _start_session(window, app)
         end = lambda session, reason: _on_logic_thread(window, app, lambda: window._agents._event(session.id, TurnEnded(reason)))

@@ -3,8 +3,9 @@
 The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each session is a separate agent
 process.
 
-Each session has a tab, which says what its agent does: "⋯" while it works, "● asks" when it waits for your answer,
-"· failed" or "· ended", and a dot on another tab for an answer you have not read. The line under the chat says what
+Each session has a tab, whose dot says what its agent does: blue while it works, orange when it waits for your answer,
+red when its turn failed, grey once it ended, green on another tab for an answer you have not read. (With PRISM
+0.1.19 or older, words after the title say it: "⋯", "● asks", "· failed", "· ended", "●".) The line under the chat says what
 the shown agent does and since when ("Running meson compile… (32 s)", "Thinking…"), then how its turn ended ("Done in
 1 min 4 s"). When you are in another program, the desktop tells you that an agent asks or is done. Drag a tab to put it elsewhere. Closing a tab closes its session, after a question when its agent is
 still working; a worktree it leaves stays in the list.

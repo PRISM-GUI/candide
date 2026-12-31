@@ -3,7 +3,7 @@
 import pytest
 
 from candide.agents.events import MessageChunk, Prompted, SessionEnded, ThoughtChunk, ToolCall, TurnEnded
-from candide.ui.agent_activity import Activity, duration, status_line, tab_mark
+from candide.ui.agent_activity import Activity, duration, status_line, tab_mark, tab_tone
 
 
 def _tool(title, status):
@@ -64,3 +64,12 @@ def test_a_long_title_is_cut():
     activity = _told(Prompted("go"), _tool("x" * 200 + "\nsecond line", "pending"))
     assert status_line(activity, False, 0.0) == f"Running {'x' * 79}……"
     assert duration(59.9) == "59 s" and duration(-1) == "0 s"
+
+
+def test_the_dot_of_a_tab_says_the_same_as_its_words():
+    working, ended, failed = Activity(), Activity(), Activity()
+    working.apply(Prompted("go"))
+    ended.apply(SessionEnded("bye"))
+    failed.apply(TurnEnded("error"))
+    assert [tab_tone(working, True, True), tab_tone(working, False, False), tab_tone(ended, False, False)] == ["warning", "info", "muted"]
+    assert [tab_tone(failed, False, False), tab_tone(Activity(), False, True), tab_tone(Activity(), False, False)] == ["error", "added", None]
