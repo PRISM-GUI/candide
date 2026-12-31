@@ -6,12 +6,13 @@ from __future__ import annotations
 import time
 
 from candide.agents.progress import minutes
-from candide.agents.timeline import TimelineRow, timeline_rows
+from candide.agents.timeline import Branch, Commit, TimelineRow, timeline_rows
 
 TIMELINE_KEY = "timeline:"  # its tab among the files; no file in the workspace is named so
 _COLUMNS = (("Step", 0.0), ("Began", 64.0), ("Took", 80.0))
 _LABEL_COLORS = {"now": 2, "stopped": 4, "running": 2, "failed": 4}  # of the theme's wire colours: they are not tones
 _TOOL = "⚙"
+_COMMITS_AGAIN = 5.0  # seconds: the commits are read again no sooner
 
 
 class TimelineTable:
@@ -53,8 +54,11 @@ class TimelineTable:
             "dot": each.lane if each.dot else -1,
             "color": each.lane,
             "hollow": each.hollow,
-            "lines": [(each.lane, each.lane, span, each.lane) for span in each.spans],
-            "labels": [(label, _LABEL_COLORS[label]) for label in each.labels],
+            "lines": [
+                *((each.lane, each.lane, span, each.lane) for span in each.spans),
+                *((start, end, span, max(start, end)) for start, end, span in each.joins),
+            ],
+            "labels": [(label, _LABEL_COLORS.get(label, 1)) for label in each.labels],  # else a commit's hash
         }
 
 
@@ -75,6 +79,8 @@ class TimelineSide:
         self.w = window
         self._opened: set[str] = set()
         self._shown: int | None = None
+        self._commits: list[Commit] = []
+        self._reading, self._read_at = False, 0.0
         window.tl_rows.observe_selection(self._clicked)
 
     def show(self) -> None:
@@ -82,17 +88,35 @@ class TimelineSide:
         self.changed()
 
     def changed(self) -> None:
-        """The agent shown in the Agents panel, or what it did."""
+        """The agent shown in the Agents panel, or what it or its sub-agents did."""
         if TIMELINE_KEY not in self.w.open_files.to_list():
             return
         view = self.w._agents.current_view()
         if view is None or view.id != self._shown:
             self._opened.clear()
+            self._commits, self._read_at = [], 0.0
             self._shown = view.id if view is not None else None
-        self.w.tl_title.value = f"Timeline of {view.label}" if view is not None else "No agent is shown in the Agents panel"
-        self.w.tl_table.rows = timeline_rows(view.progress, self._opened) if view is not None else []
-        self.w.tl_said.value = self._said(view)
-        self.w.tl_rows.refresh()
+        self._draw(view)
+        if view is not None and not self._reading and time.monotonic() - self._read_at > _COMMITS_AGAIN:
+            self._reading, self._read_at = True, time.monotonic()
+            self.w._agents.read_commits(view, lambda found, id=view.id: self._read(id, found))
+
+    def _read(self, id: int, found: list[tuple[str, str, int]]) -> None:
+        self._reading = False
+        if id == self._shown:
+            self._commits = [Commit(sha, subject, float(when)) for sha, subject, when in found]
+            self._draw(self.w._agents.current_view())
+
+    def _draw(self, view) -> None:
+        w = self.w
+        w.tl_title.value = f"Timeline of {view.label}" if view is not None else "No agent is shown in the Agents panel"
+        if view is None:
+            w.tl_table.rows = []
+        else:
+            branches = [Branch(f"Sub-agent {each.id}", each.progress) for each in w._agents.sub_agents(view)]
+            w.tl_table.rows = timeline_rows(view.progress, self._opened, branches, self._commits)
+        w.tl_said.value = self._said(view)
+        w.tl_rows.refresh()
 
     def _said(self, view) -> str:
         if view is None:
@@ -108,7 +132,7 @@ class TimelineSide:
             return
         self._opened ^= {table[rows[0]].key}
         self.w.tl_rows.selection = []  # to be clicked again
-        self.changed()
+        self._draw(self.w._agents.current_view())
 
     def build(self, vb) -> None:
         w = self.w

@@ -475,6 +475,24 @@ def test_the_timeline_tab_shows_the_plan_of_the_agent_shown_and_a_step_clicked_i
         app.wait_until(lambda: window.tl_said.value.startswith("1 of 2"), 5)
 
 
+def test_the_timeline_has_a_branch_for_each_sub_agent_and_a_node_for_each_commit(window):
+    with prism.headless(window, timeout=30) as app:
+        sub = _start_session(window, app)
+        leader = _start_session(window, app, "worktree")
+        tell = lambda id, event: _on_logic_thread(window, app, lambda: window._agents._event(id, event))
+        tell(leader.id, Plan((("Split the work", "in_progress"),)))
+        tell(sub.id, Led(leader.id, "Fake"))
+        tell(sub.id, Plan((("Write a test", "in_progress"),)))
+        (leader.worktree.path / "b.txt").write_text("b\n")
+        _git(leader.worktree.path, "add", "-A")
+        _git(leader.worktree.path, "commit", "-m", "Add b")
+        _on_logic_thread(window, app, lambda: window._agents._more_chosen("Timeline"))
+        rows = lambda: [(row.text, row.lane) for row in window.tl_table.rows]
+        app.wait_until(lambda: ("Add b", 0) in rows(), 10)
+        others = [row for row in rows() if row != ("Add b", 0)]  # a commit's time is in whole seconds: its place may vary here
+        assert others == [("Write a test", 1), (f"Sub-agent {sub.id} started", 1), ("Split the work", 0)]
+
+
 def test_a_question_of_the_agent_is_said_under_the_chat(window):
     with prism.headless(window, timeout=30) as app:
         _start_session(window, app)

@@ -84,6 +84,18 @@ def base_of(root: Path, wt: AgentWorktree) -> str:
     return out.strip() if code == 0 else ""
 
 
+def commits(root: Path, wt: AgentWorktree) -> list[tuple[str, str, int]]:
+    """What the agent committed on its branch since its base, the newest first: (sha, subject, time)."""
+    base = base_of(root, wt)
+    if not base:
+        return []
+    code, out, _ = Git(Path(root).resolve())._run(["git", "log", "-z", "--format=%H%x1f%ct%x1f%s", f"{base}..{wt.branch}", "--"])
+    if code != 0:
+        return []
+    found = [record.split("\x1f") for record in out.split("\0") if record.strip()]
+    return [(sha.strip(), subject, int(when)) for sha, when, subject in found]
+
+
 def create(root: Path, agent: str, elsewhere: bool = False, start: Start = Start()) -> AgentWorktree:
     """`elsewhere`: its files will be those of another machine, whose programs git must not run. `start`: where it
     begins; anywhere but the project's HEAD, it is kept as its base."""

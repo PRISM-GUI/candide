@@ -19,7 +19,7 @@ Not released yet.
 - **How far an agent is, in its tab**: "3/6 · Run the tests · 4 min" from the plan the agent keeps, with the steps of
   its sub-agents; the manager's list says it of each project and worker.
 - **An agent's timeline**: ⋯ > Timeline shows its plan as a git log graph, with when each step began, how long it took,
-  and the tool calls under each.
+  and the tool calls under each; its sub-agents are branches, its commits nodes.
 
 ## With several projects
 

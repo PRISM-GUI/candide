@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from candide.agents.events import Plan, Prompted, SessionEnded, ToolCall, TurnEnded
+from candide.agents.events import Led, Plan, Prompted, SessionEnded, ToolCall, TurnEnded
 
 RUNNING = ("pending", "in_progress")  # a tool call's status before it ends
 
@@ -42,6 +42,8 @@ class Progress:
         self.steps: list[Step] = []
         self.loose: list[Act] = []  # tool calls while no step runs
         self.began: float | None = None  # the first prompt that happened now
+        self.led: float | None = None  # when another agent started it
+        self.rested: float | None = None  # when its last turn ended; None while it works
         self._acts: dict[str, Act] = {}
 
     @property
@@ -57,8 +59,11 @@ class Progress:
         return next((step for step in self.steps if step.status == "in_progress"), None)
 
     def apply(self, event: object, now: float | None = None) -> None:
-        if isinstance(event, Prompted) and self.began is None:
-            self.began = now
+        if isinstance(event, Prompted):
+            self.began = self.began if self.began is not None else now
+            self.rested = None
+        elif isinstance(event, Led):
+            self.led = now
         elif isinstance(event, Plan):
             self._plan(event, now)
         elif isinstance(event, ToolCall):
@@ -90,6 +95,7 @@ class Progress:
             act.ended = now
 
     def _turn_ended(self, event: TurnEnded | SessionEnded, now: float | None) -> None:
+        self.rested = now
         if isinstance(event, TurnEnded) and event.went_well:
             return  # the agent goes on with its plan at the next prompt
         for step in self.steps:

@@ -633,6 +633,8 @@ class AgentsSide:
         self._show_choices()  # its tab says what it does
         if session_id == self._current:
             self._render()
+        else:
+            self.w._timeline.changed()  # one of its sub-agents, maybe
 
     def _current_view(self) -> SessionView | None:
         return self._views.get(self._current) if self._current is not None else None
@@ -640,6 +642,24 @@ class AgentsSide:
     def current_view(self) -> SessionView | None:
         """The session shown."""
         return self._current_view()
+
+    def sub_agents(self, view: SessionView) -> list[SessionView]:
+        """Those it started, and those they started."""
+        return [each for each in self._views.values() if self._led_by(each.id, view.id)]
+
+    def read_commits(self, view: SessionView, then) -> None:
+        """What it committed on its branch since its base, on a worker; `then(commits)` on the window's thread.
+
+        simplify: an agent without a worktree has none, though it may commit in the project: which of the project's
+        commits are its own is not known."""
+        try:
+            running = self.sessions.get(view.id)
+        except KeyError:
+            return then([])
+        if running.worktree is None:
+            return then([])
+        root = running.root or self.w.core.workspace.root
+        self._submit(worktree.commits, root, running.worktree, then=then, failed=lambda _error: then([]), worker=self._opener)
 
     def _put_under_leader(self, view: SessionView) -> None:
         """Its tab after those of its leader and of the leader's other sub-agents; the user may move it then."""

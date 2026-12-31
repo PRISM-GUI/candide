@@ -279,3 +279,19 @@ def test_unpublished_has_the_commits_new_to_the_remote_and_what_is_not_committed
     assert unpublished(wt, ["origin"]) == before
     (wt.path / "new.txt").write_text("two\n")
     assert unpublished(wt, ["origin"]).files == before.files and unpublished(wt, ["origin"]) != before
+
+
+def test_the_commits_of_an_agent_are_those_of_its_branch_since_its_base(repo):
+    from candide.agents.worktree import commits
+
+    wt = create(repo, "claude")
+    assert commits(repo, wt) == []
+    (wt.path / "b.txt").write_text("b\n")
+    _git(wt.path, "add", "-A")
+    _git(wt.path, "commit", "-m", "Add b")
+    (wt.path / "c.txt").write_text("c\n")
+    _git(wt.path, "add", "-A")
+    _git(wt.path, "commit", "-m", "Add c\n\nwith a body")
+    found = commits(repo, wt)
+    assert [subject for _sha, subject, _time in found] == ["Add c", "Add b"]
+    assert all(len(sha) == 40 and when > 0 for sha, _subject, when in found)

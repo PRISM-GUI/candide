@@ -56,3 +56,39 @@ def test_the_lines_of_the_lane_join_the_rows_from_the_top_one_to_the_bottom_one(
     rows = timeline_rows(_progress((_plan("completed", "in_progress", "pending"), 100.0)), set())
     assert [row.spans for row in rows] == [("below",), ("through",), ("above",)]
     assert [row.spans for row in timeline_rows(_progress((_plan("pending"), 100.0)), set())] == [()]
+
+
+def _said_lanes(rows):
+    return [(row.text, row.lane, row.spans, row.joins) for row in rows]
+
+
+def test_a_sub_agent_is_a_branch_from_where_it_was_started_to_where_it_returned():
+    from candide.agents.events import Led
+    from candide.agents.timeline import Branch
+
+    leader = _progress((_plan("completed", "in_progress"), 100.0), (_plan("completed", "completed", "in_progress"), 300.0))
+    sub = _progress((Led(1, "Fake"), 150.0), (Plan((("write a test", "completed"),)), 160.0), (TurnEnded("end_turn"), 200.0))
+    rows = timeline_rows(leader, set(), [Branch("Sub-agent 2", sub)])
+    assert _said_lanes(rows) == [
+        ("step 3", 0, ("below",), ()),
+        ("Sub-agent 2 returned", 1, ("below",), ((0, 0, "through"), (0, 1, "above"))),
+        ("write a test", 1, ("through",), ((0, 0, "through"),)),
+        ("Sub-agent 2 started", 1, ("above",), ((0, 0, "through"), (1, 0, "below"))),
+        ("step 2", 0, ("through",), ()),
+        ("step 1", 0, ("above",), ()),
+    ]
+
+
+def test_a_sub_agent_still_at_work_has_no_return_and_the_commits_are_nodes_on_the_agents_line():
+    from candide.agents.events import Led
+    from candide.agents.timeline import Branch, Commit
+
+    leader = _progress((_plan("in_progress"), 100.0))
+    sub = _progress((Led(1, "Fake"), 150.0), (Plan((("write a test", "in_progress"),)), 160.0))
+    rows = timeline_rows(leader, set(), [Branch("Sub-agent 2", sub)], [Commit("abcdef1234", "Pin fmt", 170.0)])
+    assert [(row.text, row.lane, row.labels) for row in rows] == [
+        ("Pin fmt", 0, ("abcdef1",)),
+        ("write a test", 1, ("now",)),
+        ("Sub-agent 2 started", 1, ()),
+        ("step 1", 0, ("now",)),
+    ]

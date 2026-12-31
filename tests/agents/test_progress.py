@@ -81,3 +81,12 @@ def test_sub_agents_roll_up_into_their_leaders_line():
     subs = [_told((_plan("completed", "in_progress"), 100.0)), _told((_plan("completed", "completed", "pending"), 100.0)), Progress()]
     assert progress_line(leader, subs, None) == "1/2 · sub-agents 3/5"
     assert progress_line(Progress(), subs, None) == "sub-agents 3/5"
+
+
+def test_when_it_was_started_by_another_agent_and_when_its_last_turn_ended():
+    from candide.agents.events import Led
+
+    progress = _told((Led(1, "Fake"), 50.0), (Prompted("go"), 51.0), (TurnEnded("end_turn"), 90.0))
+    assert (progress.led, progress.rested) == (50.0, 90.0)
+    progress.apply(Prompted("more"), 100.0)
+    assert progress.rested is None

@@ -1,62 +1,141 @@
 """An agent's progress as the rows of a timeline drawn like `git log --graph`: the newest on top, each step of its plan a
-dot on its line (hollow for one to come), and under a step opened, the tool calls it made. Pure: rows out of a Progress."""
+dot on its line (hollow for one to come), and under a step opened, the tool calls it made. The sub-agents it leads are
+branches: off its line where they were started, back into it where they returned. Its commits are nodes on its line.
+Pure: rows out of Progress."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from candide.agents.progress import RUNNING, Act, Progress, Step
 
 
 @dataclass(frozen=True)
+class Branch:
+    """A sub-agent, as its leader's timeline shows it."""
+
+    name: str  # "Sub-agent 3"
+    progress: Progress
+
+
+@dataclass(frozen=True)
+class Commit:
+    sha: str
+    subject: str
+    time: float
+
+
+@dataclass(frozen=True)
 class TimelineRow:
-    key: str  # "step:2", "act:<id>"
+    key: str  # "step:2", "act:<id>", "commit:<sha>"
     text: str
-    lane: int = 0
-    dot: bool = True  # a step's; a tool call has none
+    lane: int = 0  # the agent's own, then one for each sub-agent
+    dot: bool = True  # none for a tool call
     hollow: bool = False  # a step to come
     labels: tuple[str, ...] = ()
     began: float | None = None
     took: float | None = None
     acts: int = 0  # the tool calls under a step, shown or not
     spans: tuple[str, ...] = ()  # of its lane across the row: "through", "above" or "below" its dot
+    joins: tuple[tuple[int, int, str], ...] = ()  # the other lanes across it, then the bends of a branch: (from, to, span)
 
 
-def timeline_rows(progress: Progress, opened: set[str]) -> list[TimelineRow]:
+@dataclass(frozen=True)
+class _Group:
+    """Rows that stay together, where their time puts them: a step and its tool calls."""
+
+    when: tuple  # sorted from the newest: (rank, time, order)
+    rows: list[TimelineRow]
+
+
+_TO_COME, _TIMED, _UNTIMED, _LAST = 3, 2, 1, 0  # ranks, from the top
+
+
+def timeline_rows(
+    progress: Progress, opened: set[str], branches: list[Branch] = (), commits: list[Commit] = ()
+) -> list[TimelineRow]:
     """`opened`: the keys of the steps whose tool calls show."""
-    rows: list[TimelineRow] = []
-    for at, step in _newest_first(progress.steps):
-        row = _step_row(at, step)
-        rows.append(row)
-        if row.key in opened:
-            rows += [_act_row(act) for act in reversed(step.acts)]
-    rows += [_act_row(act) for act in reversed(progress.loose)]
-    return _joined(rows)
+    groups = _steps(progress, 0, opened, to_come=True)
+    groups += [_Group((_TIMED, each.time, 0), [_commit_row(each)]) for each in commits]
+    for lane, branch in enumerate(branches, start=1):
+        groups += _branch(branch, lane, opened)
+    groups.append(_Group((_LAST, 0, 0), [_act_row(act, 0) for act in reversed(progress.loose)]))
+    ordered = [row for group in sorted(groups, key=lambda group: group.when, reverse=True) for row in group.rows]
+    return _drawn(ordered)
 
 
-def _newest_first(steps: list[Step]) -> list[tuple[int, Step]]:
-    """Those to come, the last on top, then the one that runs, then those done or stopped, the last done first."""
-    numbered = list(enumerate(steps))
-    to_come = [each for each in numbered if each[1].status == "pending"]
-    begun = [each for each in numbered if each[1].status != "pending"]
-    return [*reversed(to_come), *sorted(begun, key=lambda each: (each[1].status != "in_progress", -each[0]))]
+def _steps(progress: Progress, lane: int, opened: set[str], to_come: bool) -> list[_Group]:
+    groups = []
+    for at, step in enumerate(progress.steps):
+        if step.status == "pending" and not to_come:
+            continue
+        row = _step_row(at, step, lane)
+        rows = [row, *([_act_row(act, lane) for act in reversed(step.acts)] if row.key in opened else [])]
+        groups.append(_Group(_when(step, at), rows))
+    return groups
 
 
-def _step_row(at: int, step: Step) -> TimelineRow:
+def _when(step: Step, at: int) -> tuple:
+    if step.status == "pending":
+        return (_TO_COME, 0, at)
+    if step.began is None:
+        return (_UNTIMED, 0, at)  # a conversation read again: in the plan's order
+    return (_TIMED, step.began, at)
+
+
+def _branch(branch: Branch, lane: int, opened: set[str]) -> list[_Group]:
+    progress = branch.progress
+    started = TimelineRow(f"started:{lane}", f"{branch.name} started", lane, began=progress.led)
+    groups = [_Group(_at(progress.led, -1), [started]), *_steps(progress, lane, opened, to_come=False)]
+    if progress.rested is not None:
+        returned = TimelineRow(f"returned:{lane}", f"{branch.name} returned", lane, began=progress.rested)
+        groups.append(_Group(_at(progress.rested, 1 << 20), [returned]))
+    return groups
+
+
+def _at(time: float | None, order: int) -> tuple:
+    return (_TIMED, time, order) if time is not None else (_UNTIMED, 0, order)
+
+
+def _step_row(at: int, step: Step, lane: int) -> TimelineRow:
     labels = {"in_progress": ("now",), "stopped": ("stopped",)}.get(step.status, ())
-    return TimelineRow(
-        f"step:{at}", step.text, hollow=step.status == "pending", labels=labels, began=step.began, took=step.took, acts=len(step.acts),
-    )
+    key = f"step:{at}" if lane == 0 else f"step{lane}:{at}"
+    return TimelineRow(key, step.text, lane, hollow=step.status == "pending", labels=labels, began=step.began, took=step.took, acts=len(step.acts))
 
 
-def _act_row(act: Act) -> TimelineRow:
+def _act_row(act: Act, lane: int) -> TimelineRow:
     labels = ("running",) if act.status in RUNNING else ("failed",) if act.status == "failed" else ()
     took = act.ended - act.began if act.began is not None and act.ended is not None else None
-    return TimelineRow(f"act:{act.id}", act.title, dot=False, labels=labels, began=act.began, took=took)
+    return TimelineRow(f"act:{act.id}", act.title, lane, dot=False, labels=labels, began=act.began, took=took)
 
 
-def _joined(rows: list[TimelineRow]) -> list[TimelineRow]:
-    """The lane's line from the top row's dot to the bottom row's."""
-    last = len(rows) - 1
-    spans = lambda at: () if last == 0 else ("below",) if at == 0 else ("above",) if at == last else ("through",)  # noqa: E731
-    return [TimelineRow(**{**row.__dict__, "spans": spans(at)}) for at, row in enumerate(rows)]
+def _commit_row(commit: Commit) -> TimelineRow:
+    return TimelineRow(f"commit:{commit.sha}", commit.subject, labels=(commit.sha[:7],), began=commit.time)
+
+
+def _drawn(rows: list[TimelineRow]) -> list[TimelineRow]:
+    """Each lane's line from its top row to its bottom one; a branch bends off the agent's line where it started, and
+    back into it where it returned, when that line is there."""
+    lanes = sorted({row.lane for row in rows})
+    edges = {lane: _edges([at for at, row in enumerate(rows) if row.lane == lane]) for lane in lanes}  # edge e: rows e, e+1
+    mine = [at for at, row in enumerate(rows) if row.lane == 0]
+    bends: dict[int, tuple[int, int, str]] = {}
+    for at, row in enumerate(rows):
+        if row.key.startswith("started:") and (below := [each for each in mine if each > at]):
+            edges[0] |= set(range(at, below[0]))
+            bends[at] = (row.lane, 0, "below")
+        elif row.key.startswith("returned:") and (above := [each for each in mine if each < at]):
+            edges[0] |= set(range(above[-1], at))
+            bends[at] = (0, row.lane, "above")
+    return [_lines(at, row, edges, bends.get(at)) for at, row in enumerate(rows)]
+
+
+def _edges(rows: list[int]) -> set[int]:
+    return set(range(rows[0], rows[-1])) if rows else set()
+
+
+def _lines(at: int, row: TimelineRow, edges: dict[int, set[int]], bend: tuple[int, int, str] | None) -> TimelineRow:
+    up, down = at - 1 in edges[row.lane], at in edges[row.lane]
+    spans = ("through",) if up and down else (*(("above",) if up else ()), *(("below",) if down else ()))
+    through = tuple((lane, lane, "through") for lane in sorted(edges) if lane != row.lane and at - 1 in edges[lane] and at in edges[lane])
+    return replace(row, spans=spans, joins=through + ((bend,) if bend else ()))
