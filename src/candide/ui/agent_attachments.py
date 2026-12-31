@@ -14,15 +14,14 @@ import prism
 from candide.agents.conversation import Attached
 from candide.agents.events import PromptImage
 from candide.core.files import read_regular
+from candide.ui.prism_features import prism_has
 
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 MOST_PICTURE_BYTES = 20_000_000
 _TAKE_OUT = "unattach:"
 _SAME_DROP_SECONDS = 2.0  # the prompt, then the window, hear of one drop at once
-# simplify: a pool of chips made at start, as PRISM's `each` places its parts one above another even in a flow; past
-# them, how many more. A flow of `each` (asked of PRISM) makes one chip an attachment, with no pool.
-CHIPS = 24
-CHIPPED = hasattr(prism, "chip")  # simplify: with PRISM 0.1.19 and before, a line of names and crosses; drop it then
+# simplify: with PRISM 0.1.19 and before, a line of names and crosses; drop it then.
+CHIPPED = prism_has("each_in_flow")
 FLOW_HEIGHT = 100  # three lines of chips; past them, the flow scrolls
 
 
@@ -47,25 +46,11 @@ def chips_line(attached: list[Attached]) -> tuple[str, list[tuple]]:
     return text, spans
 
 
-def place_chips(vb, chips: list[tuple], more) -> None:
-    """Side by side, onto the next line when one does not fit, and scrolled past three lines."""
-    if not hasattr(vb, "flow"):
-        # simplify: a PRISM with chips but no flow puts them on one line, which a few fill.
-        vb.hstack(lambda: (*(vb.visible_if(show, lambda chip=chip: vb.widget(chip)) for chip, show in chips), vb.widget(more), vb.spacer()))
-        return
-    vb.flow(lambda: [*(vb.widget(chip, visible=show) for chip, show in chips), vb.widget(more)], max_height=FLOW_HEIGHT)
-
-
 def _size(path: pathlib.Path) -> int:
     try:
         return path.stat().st_size
     except OSError:
         return 0
-
-
-def _new_chip(window, index: int) -> tuple:
-    chip = window.new_field(prism.chip("", tooltip="Goes with your next message: its x takes it out"), f"ag_chip_{index}")
-    return chip, window.new_field(prism.field(False), f"ag_chip_show_{index}")
 
 
 class Attachments:
@@ -80,22 +65,28 @@ class Attachments:
         self._dropped: tuple[list[str], float] = ([], 0.0)  # on the prompt, and when
         window.ag_prompt.on_paste_image(self.add_image)
         window.ag_attached.set_link_click(self._clicked)
-        self._chips = [_new_chip(window, index) for index in range(CHIPS)] if CHIPPED else []
-        self._on_chips: list[Attached | None] = [None] * len(self._chips)  # what each shows, its thumbnail set
-        for index, (chip, _show) in enumerate(self._chips):
-            chip.on_close(lambda _closes, index=index: self._take_out(index))
+        self._chips: list = []  # made as more are attached, never fewer: the n-th shows the n-th attachment
+        self._on_chips: list[Attached | None] = []  # what each shows, its thumbnail set
+        self._places = window.new_field(prism.list_field([]), "ag_chip_places")
 
     def shown(self) -> str:
         """What the user reads above the prompt."""
-        if not self._chips:
+        if not CHIPPED:
             return self.w.ag_attached.text
-        names = [chip.text for chip, show in self._chips if show.value]
-        return "  ".join([*names, *([self.w.ag_chips_more.value] if self.w.ag_chips_more.value else [])])
+        return "  ".join(chip.text for chip in self._chips[: len(self._attached)])
 
     @property
     def chips(self) -> list:
-        """The chips and the fields that show them, with a PRISM that has chips."""
-        return list(self._chips)
+        """The chips shown, with a PRISM that has chips in a flow."""
+        return self._chips[: len(self._attached)]
+
+    def build(self, vb) -> None:
+        """Side by side, onto the next line when one does not fit, and scrolled past three lines; with PRISM 0.1.19, a
+        line of names and crosses."""
+        if not CHIPPED:
+            vb.text_view(self.w.ag_attached, rows=1)
+            return
+        vb.flow(lambda: vb.each(self._places, lambda part, at: part.widget(self._chips[int(at)])), max_height=FLOW_HEIGHT)
 
     @property
     def attached(self) -> list[Attached]:
@@ -188,7 +179,7 @@ class Attachments:
 
     def _show(self) -> None:
         self.w.ag_attached_show.value = bool(self._attached)
-        if self._chips:
+        if CHIPPED:
             self._show_chips()
             return
         self.w.ag_attached.clear()
@@ -196,16 +187,23 @@ class Attachments:
             self.w.ag_attached.append([chips_line(self._attached)])
 
     def _show_chips(self) -> None:
-        for index, (chip, show) in enumerate(self._chips):
-            each = self._attached[index] if index < len(self._attached) else None
-            show.value = each is not None
-            if each is None or each is self._on_chips[index]:
+        for at, each in enumerate(self._attached):
+            if at == len(self._chips):
+                self._new_chip(at)
+            if each is self._on_chips[at]:
                 continue
-            self._on_chips[index] = each
+            self._on_chips[at] = each
+            chip = self._chips[at]
             chip.text = each.name
             try:
                 chip.set_thumbnail(each.image.data if each.image is not None else None)
             except ValueError:  # a picture PRISM cannot draw: its name says it
                 chip.set_thumbnail(None)
-        more = len(self._attached) - len(self._chips)
-        self.w.ag_chips_more.value = f"+{more} more" if more > 0 else ""
+        if len(self._places.to_list()) != len(self._attached):
+            self._places.replace_all([str(at) for at in range(len(self._attached))])
+
+    def _new_chip(self, at: int) -> None:
+        chip = self.w.new_field(prism.chip("", tooltip="Goes with your next message: its x takes it out"), f"ag_chip_{at}")
+        chip.on_close(lambda _closes: self._take_out(at))
+        self._chips.append(chip)
+        self._on_chips.append(None)

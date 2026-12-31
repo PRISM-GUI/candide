@@ -22,7 +22,7 @@ still working; a worktree it leaves stays in the list.
 What goes with your next message shows above the prompt, each a chip with a cross that takes it out, and a picture
 with its thumbnail: a picture you paste (a screenshot), files copied in your file manager and pasted, a picture file
 dropped on the window, a file dropped on the prompt, a file dragged from the file tree onto the prompt, or one whose
-right-click menu says **Attach to Agent Prompt**. They wrap onto lines, which scroll past three; past 24, the others are counted ("+2 more"). A picture goes as a picture, unless the agent takes none or it weighs
+right-click menu says **Attach to Agent Prompt**. They wrap onto lines, which scroll past three. A picture goes as a picture, unless the agent takes none or it weighs
 more than 20 MB; any other file goes as its path, which the agent reads itself, so a large file or one that is not
 text does not fill the message. They go even with nothing written.
 

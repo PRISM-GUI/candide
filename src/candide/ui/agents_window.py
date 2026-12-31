@@ -49,7 +49,8 @@ from candide.ui import panel_icons
 from candide.agents.progress import Progress, progress_line
 from candide.ui.agent_activity import Activity, status_line, tab_mark, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
-from candide.ui.agent_attachments import Attachments, images_of, paths_of, place_chips
+from candide.ui.agent_attachments import Attachments, images_of, paths_of
+from candide.ui.prism_features import prism_has
 from candide.ui.files import DraggedFiles
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, Transcript, approval_line, chat_tones
@@ -447,7 +448,7 @@ class AgentsSide:
                 vb.visible_if(
                     w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
                 ),
-                vb.visible_if(w.ag_attached_show, lambda: self._build_attached(vb)),
+                vb.visible_if(w.ag_attached_show, lambda: self._attachments.build(vb)),
                 vb.hstack(
                     lambda: (
                         self._place_prompt(vb),
@@ -459,14 +460,6 @@ class AgentsSide:
                 vb.visible_if(w.ag_usage_show, lambda: vb.widget(w.ag_usage)),
             )
         )
-
-    def _build_attached(self, vb) -> None:
-        """What goes with the next message: a chip each, or with a PRISM without chips, a line of names and crosses."""
-        w = self.w
-        if not (chips := self._attachments.chips):
-            vb.text_view(w.ag_attached, rows=1)
-            return
-        place_chips(vb, chips, w.ag_chips_more)
 
     def _place_prompt(self, vb) -> None:
         """A file dragged from the file tree onto it goes with the next message."""
