@@ -8,7 +8,7 @@ import shutil
 
 from candide.core.project_changes import is_ours
 from candide.ui.clipboard import copy_text
-from candide.ui.files import menu_items
+from candide.ui.files import ATTACH, menu_items
 
 
 _TOP = "(the project's folder)"
@@ -84,6 +84,9 @@ class FilesSide:
             copy_text(str(self.w.core.workspace.root / path))
         elif label == "Copy relative path":
             copy_text(path)
+        elif label == ATTACH:
+            self.w._reveal_panel("agents")
+            self.w._agents.attach([self.w.core.workspace.root / path])
         elif label == "Find in this folder\u2026":
             self.w._search.show(where=f"./{path}")
         elif label == "Show in module map":

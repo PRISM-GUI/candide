@@ -449,6 +449,15 @@ def test_a_question_of_the_agent_is_said_under_the_chat(window):
         app.wait_until(lambda: window.ag_activity.value.startswith("Done in "), 10)
 
 
+def test_a_tick_that_comes_after_the_end_starts_no_other(window):
+    with prism.headless(window, timeout=30) as app:
+        _start_session(window, app)
+        _send(window, app, "edit")
+        app.wait_until(lambda: window._agents._ticking is not None, 10)
+        _on_logic_thread(window, app, lambda: (window._agents.stop(), window._agents._ticked()))
+        assert window._agents._ticking is None
+
+
 def test_cancelling_a_turn_clears_the_permission_box(window):
     with prism.headless(window, timeout=20) as app:
         running = _start_session(window, app)
@@ -483,17 +492,18 @@ def test_messages_written_meanwhile_go_one_after_the_other(window):
 def test_a_waiting_message_is_taken_back_with_its_picture(window):
     with prism.headless(window, timeout=30) as app:
         _busy(window, app)
-        images = window._agents._images
-        _on_logic_thread(window, app, lambda: images.restore([PromptImage("image/png", b"one")]))
-        _send(window, app, "see [Image #1]")
-        assert images.named("[Image #1]") == []
+        attachments = window._agents._attachments
+        _on_logic_thread(window, app, lambda: attachments.add_image("image/png", b"one"))
+        _send(window, app, "see this")
+        assert attachments.attached == [] and not window.ag_attached_show.value
         _set(window, app, window.ag_prompt, "something else")
         _click(window, app, window.ag_next_back)
         assert window.ag_prompt.value == "something else" and window.ag_next_show.value  # nothing typed is lost
         _set(window, app, window.ag_prompt, "")
         _click(window, app, window.ag_next_back)
-        assert window.ag_prompt.value == "see [Image #1]" and not window.ag_next_show.value
-        assert images.named("[Image #1]") == [PromptImage("image/png", b"one")]
+        assert window.ag_prompt.value == "see this" and not window.ag_next_show.value
+        assert [each.image for each in attachments.attached] == [PromptImage("image/png", b"one")]
+        assert window.ag_attached_show.value and "Picture 1" in window.ag_attached.text
 
 
 def test_a_message_waiting_when_the_user_stops_the_agent_is_not_sent(window):
@@ -952,15 +962,91 @@ def test_a_prompt_of_several_lines_with_a_pasted_picture(window):
         _focus_prompt(window, app)
         _type_in_prompt(window, app, "first line\nsee")
         _paste_picture(app, b"one")
-        app.wait_until(lambda: window.ag_prompt.value == "first line\nsee [Image #1] ", 5)
+        app.wait_until(lambda: "Picture 1" in window.ag_attached.text, 5)
         _paste_picture(app, b"two")
-        app.wait_until(lambda: window.ag_prompt.value.endswith("[Image #2] "), 5)
-        _set(window, app, window.ag_prompt, "first line\nsee [Image #2]")  # the first tag deleted
+        app.wait_until(lambda: "Picture 2" in window.ag_attached.text, 5)
+        assert window.ag_prompt.value == "first line\nsee"  # the text is left as it is
+        _take_out(window, app, 0)  # its cross
+        assert "Picture 1" not in window.ag_attached.text and "Picture 2" in window.ag_attached.text
         app.press_keys(["Enter"])
         app.wait_until(lambda: "picture: image/png" in window.ag_transcript.text, 10)
         assert "picture: image/png dHdv" in window.ag_transcript.text  # "two", and not "one"
         assert "b25l" not in window.ag_transcript.text
-        assert window.ag_prompt.value == "" and window._agents._images.named("[Image #2]") == []
+        assert window.ag_prompt.value == "" and not window.ag_attached_show.value
+
+
+def _take_out(window, app, index):
+    _on_logic_thread(window, app, lambda: window._agents._attachments._clicked(f"unattach:{index}"))
+
+
+def test_files_go_with_the_prompt_as_their_paths_and_pictures_as_pictures(window, tmp_path):
+    (tmp_path / "notes.txt").write_text("far\n")
+    (tmp_path / "shot.png").write_bytes(b"one")
+    (tmp_path / "data.bin").write_bytes(bytes(range(256)) * 1000)
+    with prism.headless(window, timeout=30) as app:
+        _start(window, app)
+        app.wait_until(lambda: window._agents._commands(), 10)
+        paths = [tmp_path / name for name in ("notes.txt", "shot.png", "data.bin", "notes.txt")]
+        _on_logic_thread(window, app, lambda: window._agents.attach([*paths, tmp_path]))
+        app.wait_until(lambda: "shot.png" in window.ag_attached.text, 5)  # read aside
+        assert window.ag_attached.text.count("notes.txt") == 1 and "is a folder" in window.status.value
+        _send(window, app, "")  # attachments alone go too
+        app.wait_until(lambda: "file: data.bin" in window.ag_transcript.text, 10)
+        text = window.ag_transcript.text
+        assert "file: notes.txt" in text and "picture: image/png b25l" in text and "file: shot.png" not in text
+
+
+def test_nothing_goes_while_a_picture_is_being_read(window, tmp_path):
+    with prism.headless(window, timeout=30) as app:
+        _start(window, app)
+        app.wait_until(lambda: window._agents._commands(), 10)
+        attachments = window._agents._attachments
+        _on_logic_thread(window, app, lambda: attachments._reading.add(tmp_path / "slow.png"))
+        _on_logic_thread(window, app, lambda: window._agents.submit("look"))
+        assert "still being read" in window.status.value and window.ag_prompt.value == ""
+        assert not window.ag_next_show.value and "echo: look" not in window.ag_transcript.text
+
+
+def test_a_file_named_and_attached_goes_once(window, tmp_path):
+    with prism.headless(window, timeout=30) as app:
+        _start(window, app)
+        app.wait_until(lambda: window._agents._commands(), 10)
+        _on_logic_thread(window, app, lambda: window._agents.attach([tmp_path / "a.txt"]))
+        _send(window, app, "read @a.txt")
+        app.wait_until(lambda: "file: a.txt" in window.ag_transcript.text and not window.ag_busy.value, 10)
+        assert window.ag_transcript.text.count("file: a.txt") == 1
+
+
+def test_a_picture_for_an_agent_that_takes_none_goes_as_its_path(window, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_NO_IMAGE", "1")
+    (tmp_path / "shot.png").write_bytes(b"one")
+    with prism.headless(window, timeout=30) as app:
+        _start(window, app)
+        app.wait_until(lambda: window._agents._commands(), 10)
+        _on_logic_thread(window, app, lambda: window._agents.attach([tmp_path / "shot.png"]))
+        assert "takes no pictures: the path of shot.png goes" in window.status.value
+        assert window._agents._attachments.attached[0].path == tmp_path / "shot.png"
+
+
+def test_a_picture_too_large_goes_as_its_path(window, tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.ui.agent_attachments.MOST_PICTURE_BYTES", 2)
+    (tmp_path / "big.png").write_bytes(b"three")
+    with prism.headless(window, timeout=30) as app:
+        _start(window, app)
+        app.wait_until(lambda: window._agents._commands(), 10)
+        _on_logic_thread(window, app, lambda: window._agents.attach([tmp_path / "big.png"]))
+        app.wait_until(lambda: "big.png" in window.ag_attached.text, 5)
+        assert "too large" in window.status.value
+        assert window._agents._attachments.attached[0].image is None
+
+
+def test_a_file_of_the_tree_is_attached_from_its_menu(window, tmp_path):
+    with prism.headless(window, timeout=30) as app:
+        app.wait_until(lambda: window.tree_source.id_of("a.txt") is not None, 10)
+        _on_logic_thread(window, app, lambda: setattr(window.files, "selected", window.tree_source.id_of("a.txt")))
+        assert "Attach to Agent Prompt" in window._files.menu_items()
+        _on_logic_thread(window, app, lambda: window._files.menu_choice("Attach to Agent Prompt"))
+        assert "a.txt" in window.ag_attached.text and window._agents._attachments.attached[0].path == tmp_path / "a.txt"
 
 
 def test_a_picture_is_refused_when_the_agent_takes_none(window, monkeypatch):
@@ -968,8 +1054,8 @@ def test_a_picture_is_refused_when_the_agent_takes_none(window, monkeypatch):
     with prism.headless(window, timeout=20) as app:
         _start(window, app)
         app.wait_until(lambda: window._agents._commands(), 10)
-        _on_logic_thread(window, app, lambda: window._agents._images.add("image/png", b"one"))
-        assert window.ag_prompt.value == ""
+        _on_logic_thread(window, app, lambda: window._agents._attachments.add_image("image/png", b"one"))
+        assert not window.ag_attached_show.value
         assert window.status.value == "This agent takes no pictures"
 
 

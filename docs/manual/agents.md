@@ -17,6 +17,12 @@ the shown agent does and since when ("Running meson compile… (32 s)", "Thinkin
 1 min 4 s"). When you are in another program, the desktop tells you that an agent asks or is done. Drag a tab to put it elsewhere. Closing a tab closes its session, after a question when its agent is
 still working; a worktree it leaves stays in the list.
 
+What goes with your next message shows above the prompt, each with a cross that takes it out: a picture you paste (a
+screenshot), files copied in your file manager and pasted, a picture file dropped on the window, a file dropped on the prompt, or one of the file tree whose
+right-click menu says **Attach to Agent Prompt**. A picture goes as a picture, unless the agent takes none or it weighs
+more than 20 MB; any other file goes as its path, which the agent reads itself, so a large file or one that is not
+text does not fill the message. They go even with nothing written.
+
 Candide gives each session its own tools over MCP: build, test, finding and renaming names, the symbol
 graph, the debugger, diagrams, git, GitHub's issues and failed runs, what a data file or a PDF holds, what you are looking at in the window,
 and every other Candide command. A preamble tells the agent what they are for and when to use
