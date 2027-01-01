@@ -307,10 +307,23 @@ def test_a_commit_whose_subject_holds_the_separator_is_listed(repo):
     assert [subject for _sha, subject, _time in commits(repo, wt)] == ["Add \x1f b"]
 
 
-def test_several_agents_start_at_once_from_the_same_work(repo):
+def test_several_agents_start_at_once_from_the_same_work(repo, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
+    from candide.agents import worktree
     from candide.agents.worktree import start_at_work
+
+    write, writing, most = worktree._written, [], []
+
+    def watched(git, head):
+        writing.append(head)
+        most.append(len(writing))
+        try:
+            return write(git, head)
+        finally:
+            writing.pop()
+
+    monkeypatch.setattr(worktree, "_written", watched)
 
     for index in range(200):
         (repo / f"new{index}.txt").write_text("new\n")
@@ -319,3 +332,4 @@ def test_several_agents_start_at_once_from_the_same_work(repo):
     trees = {_git(repo, "rev-parse", f"{start.carried}^{{tree}}").stdout for start in starts}
     assert len(trees) == 1 and all(len(start.files) >= 200 for start in starts)
     assert not list((repo / ".git").glob("candide-carried-index*"))
+    assert max(most) == 1  # Windows refuses the same object to two gits at once

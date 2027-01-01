@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from candide.core.files import when_not_read
 from candide.core.trust import Trust
 from candide.plugins import fpga, hdl_check
 from candide.plugins.hdl_check import SOURCE
@@ -51,6 +52,7 @@ def core(folder):
     Trust().trust(folder)
     core = new_core(folder)
     stop = fpga.activate(core)
+    _until(lambda: LATCH in _facts(core))  # the check made as the project opens is over: it reads the files, which tests remove
     yield core
     stop()
 
@@ -124,9 +126,23 @@ def test_an_untrusted_folder_starts_nothing(folder):
         stop()
 
 
+def _remove(core, *names):
+    for name in names:
+        when_not_read((core.workspace.root / name).unlink)
+    core.workspace._tell([(str(core.workspace.root / name), "removed") for name in names])
+
+
+def test_what_was_wrong_in_a_file_goes_with_it(core):
+    _save(core, "other.v", "module other (input clk);\nendmodule\nMISTAKE\n")
+    _until(lambda: (SOURCE, "other.v", "error", "expected ';'") in _facts(core))
+    _remove(core, "other.v")
+    _until(lambda: _facts(core) == [LATCH])
+    _remove(core, "blinky.v", "blinky_tb.v")
+    _until(lambda: _facts(core) == [])
+
+
 def test_vhdl_is_read_by_ghdl(core):
-    for name in ("blinky.v", "blinky_tb.v"):
-        (core.workspace.root / name).unlink()
+    _remove(core, "blinky.v", "blinky_tb.v")
     _save(core, "counter.vhd", "entity counter is\n  port (clk : in bit);\nend entity;\n-- MISTAKE\n")
     _until(lambda: _facts(core) == [(SOURCE, "counter.vhd", "error", "expected ';'")])
 
@@ -162,7 +178,7 @@ def test_a_test_bench_is_written_for_the_shown_module(core):
 
 def test_a_file_out_of_the_project_is_not_read(core, tmp_path):
     (tmp_path / "secret.v").write_text("module secret(input clk);\nendmodule\n")
-    (core.workspace.root / "blinky_tb.v").unlink()
+    when_not_read((core.workspace.root / "blinky_tb.v").unlink)
     assert core.commands.run("fpga.new_bench", path="../secret.v") == "blinky_tb.v"
 
 

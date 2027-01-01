@@ -74,10 +74,11 @@ class HdlCheck:
             changed, self._changed = self._changed, set()
         if not self._allowed():
             return
-        found: dict[str, list[Fact]] = {}
+        gone = {path for path in changed if not (self._root / path).exists()}
+        found: dict[str, list[Fact]] = {path: [] for path in gone}
         said: dict[str, None] = {}  # once, though several groups have the file
         for group in self._groups():
-            if not changed.isdisjoint(group.files) and (lines := self._said_of(group)) is not None:
+            if (gone or not changed.isdisjoint(group.files)) and (lines := self._said_of(group)) is not None:
                 found |= {path: [] for path in group.files}
                 said |= dict.fromkeys(lines)
         for fact in without_consequences(read_messages(said, self._root).facts):

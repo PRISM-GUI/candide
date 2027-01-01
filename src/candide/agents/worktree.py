@@ -1,6 +1,7 @@
 import hashlib
 import itertools
 import os
+import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,7 @@ class AgentWorktree:
 
 
 BASES = "refs/candide/base/"  # by worktree name: where a worktree's work began, when not where its branch meets HEAD
+_CARRYING = threading.Lock()  # one at a time: agents given the same work have git write the same objects, which Windows refuses to two at once
 _REF_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-@^~")
 
 
@@ -54,6 +56,13 @@ def start_at_work(path: Path) -> Start:
     files = sorted(_uncommitted(git))
     if not files:
         return Start(head, said=f"from the leader's work ({head[:7]})")
+    with _CARRYING:
+        carried = _written(git, head)
+    return Start(head, carried, f"from the leader's work ({head[:7]}) and its uncommitted changes", tuple(files))
+
+
+def _written(git: Git, head: str) -> str:
+    """The commit object of what is not committed, on top of `head`."""
     code, folder, err = git._run(["git", "rev-parse", "--absolute-git-dir"])
     if code != 0:
         raise RuntimeError(_message(folder, err) or "the leader's worktree has no git folder")
@@ -72,7 +81,7 @@ def start_at_work(path: Path) -> Start:
     code, carried, err = git._run(["git", "commit-tree", tree.strip(), "-p", head, "-m", "the leader's uncommitted work"])
     if code != 0:
         raise RuntimeError(_message(carried, err) or "the leader's changes could not be read")
-    return Start(head, carried.strip(), f"from the leader's work ({head[:7]}) and its uncommitted changes", tuple(files))
+    return carried.strip()
 
 
 def base_of(root: Path, wt: AgentWorktree) -> str:
