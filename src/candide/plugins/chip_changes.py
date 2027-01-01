@@ -6,6 +6,7 @@ import os
 import pathlib
 from collections import Counter
 
+from candide.core.files import when_not_read
 from candide.plugins.chip_layout import Layout
 
 _MOST_PARTS = 20  # told to an agent
@@ -19,7 +20,7 @@ def before_of(path: str) -> str:
 def keep(root: pathlib.Path, path: str) -> None:
     """Sets a file of the last build aside. Without one, that of an earlier build stays."""
     if (root / path).is_file():
-        os.replace(root / path, root / before_of(path))
+        when_not_read(lambda: os.replace(root / path, root / before_of(path)))
 
 
 def part_changes(now: Layout, before: Layout | None) -> dict[str, int]:

@@ -16,7 +16,7 @@ from itertools import chain
 
 from candide.core import fpga_tools
 from candide.core.board import Board as ProjectsBoard
-from candide.core.files import is_own_file, read_own_text, write_atomic
+from candide.core.files import is_own_file, read_own_text, when_not_read, write_atomic
 from candide.core.programs import find
 from candide.core.project_changes import is_ours
 from candide.core.python_env import read_project as read_python_project
@@ -832,12 +832,12 @@ class FpgaPlugin(BuildPlugin):
         waves, aside, earlier = (self._root / path for path in (plan.waves, _aside(plan), plan.earlier))
         if finished.cancelled or not waves.is_file():
             if aside.is_file():
-                os.replace(aside, waves)
+                when_not_read(lambda: os.replace(aside, waves))
             return
         if plan.own is not None:
             set_aside(waves, plan.own)
         if aside.is_file():
-            os.replace(aside, earlier)
+            when_not_read(lambda: os.replace(aside, earlier))
             before = self._simulated.get(bench.name) or Simulated(bench.name, earlier, True, None, "", 0, "")
             self._earlier[bench.name] = replace(before, waves=earlier, title=f"{bench.name}, the run before")
         self._runs += 1
@@ -889,7 +889,7 @@ class FpgaPlugin(BuildPlugin):
         if whole:
             shutil.rmtree(self._root / plan.each, ignore_errors=True)
             if (self._root / plan.waves).is_file():
-                os.replace(self._root / plan.waves, self._root / _aside(plan))
+                when_not_read(lambda: os.replace(self._root / plan.waves, self._root / _aside(plan)))
         for path, text in plan.writes:
             (self._root / path).write_text(text, encoding="utf-8")
 

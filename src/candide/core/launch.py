@@ -19,9 +19,10 @@ def candide_command(*args: object) -> list[str]:
     return [sys.executable, "-P", "-m", "candide", *map(str, args)]  # -P: no module from the folder it starts in
 
 
-def become(target: pathlib.Path | str) -> None:
-    """Another Candide takes the place of this one, which has nothing left to do."""
-    command = candide_command(target)
+def become(target: pathlib.Path | str, note: str = "") -> None:
+    """Another Candide takes the place of this one, which has nothing left to do. `note`: what its window says in its
+    status bar, once it opens."""
+    command = candide_command(target, *(["--note", note] if note else []))
     if os.name == "nt":  # its `execv` is a new process too, and cuts a folder's name at its spaces
         subprocess.Popen(command)
     else:

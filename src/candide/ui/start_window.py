@@ -98,6 +98,7 @@ class StartWindow(NewProjectFields):
     ):
         super().__init__()
         self.chosen: pathlib.Path | None = None
+        self.note = ""  # what the window that opens says, in its status bar
         self.wants_manager = False
         self.entries = entries
         self._folders = recent.folders()
@@ -120,7 +121,8 @@ class StartWindow(NewProjectFields):
         self._first = FirstSteps(self, settings, first)
         self.post(lambda: apply_look(settings.current, compact=False))
         self.post(lambda: CodeFont().show(settings.current.font))
-        self._clone = CloneForm(self, recent.usual_parent(), github)
+        self._clone = CloneForm(self, github)
+        self._clone.ask_parent(recent.usual_parent)
         self._new_project = NewProjectSide(
             self, self.post, self.message, open_folder=self.open, choose_files=self.choose_files, recent=recent,
         )
@@ -203,12 +205,12 @@ class StartWindow(NewProjectFields):
         self.recent.selected = None  # to be clicked again
         self.recent_rows.activate(row)
 
-    def open(self, path: pathlib.Path) -> None:
-        """A project's folder, or one file: in its folder then."""
+    def open(self, path: pathlib.Path, note: str = "") -> None:
+        """A project's folder, or one file: in its folder then. `note`: what the window that opens says in its status bar."""
         folder = folder_of(path)
         name = the_folder(folder)
         if any(entry.folder == name and not (entry.background or entry.starting) for entry in self.entries()):  # one in the background shows its window
             self.message.value = f"{open_elsewhere(folder.name)}: go on there, or close it first"
             return
-        self.chosen = path
+        self.chosen, self.note = path, note
         self._quit()

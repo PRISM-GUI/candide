@@ -153,8 +153,8 @@ class NewProjectFields(prism.Model):
     np_trust_no = prism.button("Cancel", primary=False)
 
 
-def _open_window(folder: pathlib.Path) -> None:
-    subprocess.Popen(candide_command(folder))
+def _open_window(folder: pathlib.Path, note: str = "") -> None:
+    subprocess.Popen(candide_command(folder, *(["--note", note] if note else [])))
 
 
 class NewProjectSide:
@@ -214,12 +214,13 @@ class NewProjectSide:
         if making.exception() is None:
             self._recent.add(making.result().folder)
 
-    def launch(self, folder: pathlib.Path, *, trust: bool = False) -> None:
+    def launch(self, folder: pathlib.Path, *, trust: bool = False, note: str = "") -> None:
         """Trusted only when the template was: a template the user never trusted could have put
-        files there that Candide runs once the folder is trusted; the new window asks instead."""
+        files there that Candide runs once the folder is trusted; the new window asks instead.
+        `note`: what it says in its status bar, once it opens."""
         if trust:
             Trust().trust(folder)
-        self._open_folder(folder)
+        self._open_folder(folder, note)
 
     def command(self, template: str, destination: str, answers: dict | None = None) -> str:
         """Makes a project from a template (its title or source) in a folder, with these answers
@@ -386,9 +387,22 @@ class NewProjectSide:
             field.show(_initial(field.q, self._answers(), self._live(), self._author))
             self._seen[field.q.name] = field.value()
         self._refreshing = False
-        self._parent = _start_folder(self.store, self._recent)
+        self._read_start_folder()
         self.w.np_dest.value = self._default_destination()
         self.refresh()
+
+    def _read_start_folder(self) -> None:
+        """On the worker: which folder to make it in is read from folders on a disk that may not answer."""
+        token, self._parent = self._token, pathlib.Path()
+        self._worker.submit(_start_folder, self.store, self._recent).add_done_callback(
+            lambda done: self._post(lambda: self._start_folder_read(token, done.result())) if not done.cancelled() else None
+        )
+
+    def _start_folder_read(self, token: int, parent: pathlib.Path) -> None:
+        if token != self._token or self._parent != pathlib.Path():
+            return  # another form, or another folder, was chosen meanwhile
+        self._parent = parent
+        self.refresh()  # the field follows, unless the user typed something meanwhile
 
     def _answers(self) -> dict:
         shown = {field.q.name: field.value() for field in self._fields}
@@ -536,7 +550,7 @@ class NewProjectSide:
         if not template.shipped:
             self.store.remember(template.source)
         try:
-            self.launch(made.folder, trust=self._trusts(template))
+            self.launch(made.folder, trust=self._trusts(template), note=made.note)
         except OSError as error:
             self._status.value = f"Created {made.folder}, but could not open a window: {error}"
             return

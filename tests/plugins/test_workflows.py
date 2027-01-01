@@ -131,7 +131,7 @@ def test_a_folder_of_workflows_that_is_a_link_is_not_followed(project, tmp_path_
 
 def test_a_program_that_says_something_else_is_told_once(project, monkeypatch, caplog):
     root, _record, _program = project
-    monkeypatch.setattr(workflow_checks, "read", lambda _output, _text: None[0])
+    monkeypatch.setattr(workflow_checks, "read", lambda _output, _text: [][0])
     core = open_workspace(root)
     try:
         assert _until(lambda: "did not read a workflow" in caplog.text)
@@ -180,6 +180,38 @@ def test_the_command_says_the_place_and_the_words_of_every_mistake(project):
         assert core.commands.run("workflows.check") == []
     finally:
         core.close()
+
+
+def test_a_workflow_over_a_megabyte_is_said_at_its_first_line_to_be_too_long(project):
+    root, _record, _program = project
+    (root / ".github" / "workflows" / "big.yml").write_text("name: big\n# " + "x" * (1 << 20) + "\n")
+    core = open_workspace(root)
+    try:
+        assert _until(lambda: any(fact[0] == ".github/workflows/big.yml" for fact in _facts(core)))
+        assert [fact for fact in _facts(core) if fact[0] == ".github/workflows/big.yml"] == [
+            (".github/workflows/big.yml", 0, 0, 0, "warning", workflows._TOO_LONG)
+        ]
+    finally:
+        core.close()
+
+
+def test_more_workflows_than_are_read_is_said_once(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(workflow_checks, "program", lambda _root: None)  # the folder alone is read
+    folder = tmp_path / ".github" / "workflows"
+    folder.mkdir(parents=True)
+    left_out = 3
+    for number in range(workflows._MOST_FILES + left_out):
+        (folder / f"ci{number:03}.yml").write_text("name: ci\n")
+    core = open_workspace(tmp_path)
+    try:
+        assert len(core.workflows._paths()) == workflows._MOST_FILES
+        assert _until(lambda: f"{left_out} are left out" in caplog.text)
+        core.workflows._paths()
+        core.workflows.check_all()
+        core.workflows._worker.submit(lambda: None).result(10)
+    finally:
+        core.close()
+    assert caplog.text.count("are left out") == 1
 
 
 def test_it_is_worth_installing_only_for_a_project_with_a_workflow(project, monkeypatch):

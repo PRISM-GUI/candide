@@ -9,6 +9,7 @@ import pytest
 
 from candide.agents.door import DoorError, Gone
 from candide.core.recent import RecentFolders
+from candide.core.new_project import Generated
 from candide.core.first_start import is_first
 from candide.core.registry import Entry, the_folder
 from candide.core.settings import user_only
@@ -164,12 +165,54 @@ def test_a_project_made_here_opens_in_place_of_this_window(folders, tmp_path):
         titles = window.np_list.to_list()
         window.np_list.selected = titles.index("Python package")
         app.wait_until(lambda: window.np_form_popup.open, 5)
-        assert pathlib.Path(window.np_dest.value).parent == one.parent  # where the last folder is
+        app.wait_until(lambda: pathlib.Path(window.np_dest.value).parent == one.parent, 5)  # where the last folder is
         window.np_dest.value = str(tmp_path / "made")
         window.np_create.value += 1
         app.wait_until(lambda: fakes.quits == 1, 20)
     assert window.chosen == tmp_path / "made" and (window.chosen / "pyproject.toml").exists()
     assert Trust().trusts(window.chosen)  # its template is Candide's own
+    window.close()
+
+
+def test_a_project_made_here_takes_its_note_to_the_window_that_opens(folders, tmp_path, monkeypatch):
+    recent, _ = folders
+    window, fakes = _window(recent)
+
+    def generate(template, dest, answers, *, unsafe=False, version=None):
+        dest.mkdir(parents=True)
+        return Generated(dest, "git failed: no first commit")
+
+    monkeypatch.setattr("candide.ui.new_project.generate", generate)
+    with prism.headless(window, timeout=30) as app:
+        window.new_button.value += 1
+        app.wait_until(lambda: window.np_list_popup.open, 5)
+        window.np_list.selected = window.np_list.to_list().index("Python package")
+        app.wait_until(lambda: window.np_form_popup.open, 5)
+        window.np_dest.value = str(tmp_path / "made")
+        window.np_create.value += 1
+        app.wait_until(lambda: fakes.quits == 1, 20)
+    assert (window.chosen, window.note) == (tmp_path / "made", "git failed: no first commit")
+    window.close()
+
+
+def test_the_folder_a_clone_goes_in_is_read_off_the_windows_thread(folders, monkeypatch):
+    recent, (one, _two) = folders
+    fakes, gate, read_on = Fakes(), threading.Event(), []
+    usual = recent.usual_parent
+
+    def slow():
+        read_on.append(threading.current_thread().name)
+        gate.wait(10)
+        return usual()
+
+    monkeypatch.setattr(recent, "usual_parent", slow)
+    window = start_window(recent, choose_files=fakes.choose_files, quit=fakes.quit, entries=lambda: [])
+    with prism.headless(window, timeout=20) as app:
+        assert window.chosen is None  # the window is there, the folder unread
+        app.wait_until(lambda: read_on, 5)
+        assert all(name.startswith("candide-clone") for name in read_on)
+        gate.set()
+        app.wait_until(lambda: window.cl_parent.value == f"Into {shown(one.parent)}", 10)
     window.close()
 
 
