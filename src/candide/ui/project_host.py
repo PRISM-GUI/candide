@@ -11,7 +11,7 @@ import prism
 
 from candide.app import build_window
 from candide.core.core import Core
-from candide.ui import window_place
+from candide.ui import mac_dock, window_place
 from candide.ui.window_commands import register_window_commands
 
 _LOGGER = logging.getLogger(__name__)
@@ -90,12 +90,14 @@ class ProjectHost:
                     window._post(prism.quit)
             prism.on_close_request(window.may_close)
             prism.on_file_drop(window.files_dropped)
+            mac_dock.enter()
             prism.run(window, title=f"Candide - {self._core.workspace.root.name}", **window_place.of_project())
         finally:
             with self._changed:
                 self._window = None
             prism.on_close_request(None)
             prism.on_file_drop(None)
+            mac_dock.leave()  # first: what follows may take a moment
             window.close(leave=True)
 
     def _take(self) -> None:
