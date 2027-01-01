@@ -1,0 +1,11 @@
+title = "nginx, Apache (access)"
+lines = ["{client:word} {ident:word} {user:word} [{time:web} {zone:word}] {message:quoted} {level:status} {bytes:word} {referer:quoted} {agent:quoted}", "{client:word} {ident:word} {user:word} [{time:web} {zone:word}] {message:quoted} {level:status} {bytes:word}"]
+examples = [
+    '10.0.0.3 - - [01/Jan/2027:16:03:21 +0100] "GET /a HTTP/1.1" 404 153 "-" "curl/8.9"',
+    '10.0.0.3 - root [01/Jan/2027:16:03:21 +0100] "GET /a HTTP/1.1" 200 153',
+]
+
+[levels]
+error = ["5.."]
+warning = ["4.."]
+info = ["[123].."]

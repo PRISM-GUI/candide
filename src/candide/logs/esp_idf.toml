@@ -1,0 +1,3 @@
+title = "ESP-IDF"
+lines = ["{level:letter} ({time:milliseconds}) {source:short}: {message}"]
+examples = ["W (1204) wifi: no answer from the access point"]

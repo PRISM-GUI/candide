@@ -1,0 +1,7 @@
+title = "Android (logcat)"
+lines = ["{time:month_day} {pid:number} {thread:number} {level:letter} {source:short}: {message}"]
+examples = ["01-01 16:03:21.512   812   830 E ActivityManager: no answer"]
+
+[parts.month_day]
+pattern = '\d\d-\d\d \d\d:\d\d:\d\d\.\d+'
+time = "%m-%d %H:%M:%S.%f"

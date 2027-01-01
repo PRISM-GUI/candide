@@ -1,0 +1,3 @@
+title = "Time, level, message"
+lines = ["{time:iso} [{level}] {message}", "[{time:iso}] [{level}] {message}", "[{time:iso}] {level}: {message}", "{time:iso} {level} {message}"]
+examples = ["2027-01-01T16:03:21.5Z [error] no answer", "[2027-01-01 16:03:21.512] [info] ready", "2027-01-01T16:03:21Z INFO ready"]

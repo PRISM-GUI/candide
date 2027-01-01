@@ -1,0 +1,3 @@
+title = "Containers (CRI)"
+lines = ["{time:iso} {source:word} {part:letter} {message}"]
+examples = ["2027-01-01T16:03:21.512345678Z stderr F no answer"]

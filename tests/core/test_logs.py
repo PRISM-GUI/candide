@@ -1,0 +1,98 @@
+"""Logs of any format: each of ours reads its examples and is the one found for them; then entries, bars, patterns."""
+
+import datetime
+
+import pytest
+
+from candide.core.extensions import read_all
+from candide.core.log_file import LogError, LogFile
+from candide.core.log_format import LogFormat, make
+
+FORMATS, _ = read_all("logs", make)
+AT = datetime.datetime(2027, 1, 1, 16, 3, 21)
+
+
+def read(tmp_path, *lines, formats=FORMATS, ending="\n"):
+    path = tmp_path / "a.log"
+    path.write_bytes(ending.join([*lines, ""]).encode())
+    return LogFile(path, formats)
+
+
+@pytest.mark.parametrize("name", sorted(FORMATS))
+def test_a_format_is_found_by_its_examples_and_reads_all_of_them(tmp_path, name):
+    log = read(tmp_path, *FORMATS[name].examples)
+    assert log.format == name
+    rows = log.rows(0, 10)
+    assert len(rows) == len(FORMATS[name].examples)
+    assert all(row.message for row in rows)
+    assert any(row.at for row in rows), rows
+
+
+@pytest.mark.parametrize(("name", "at", "level", "source", "message"), [
+    ("python", AT.replace(microsecond=512000), "warning", "net.link", "connection to 10.0.0.3 lost after 120 ms"),
+    ("kubernetes", AT.replace(microsecond=512345), "error", "reflector.go", "watch closed"),
+    ("web", AT, "warning", "", '"GET /a HTTP/1.1"'),
+    ("json", AT, "error", "net", "no answer"),
+    ("logfmt", AT, "warning", "tsdb", "no answer"),
+    ("zephyr", datetime.datetime(1970, 1, 1, 0, 0, 1, 204511), "warning", "bt_hci", "no answer"),
+    ("esp_idf", datetime.datetime(1970, 1, 1, 0, 0, 1, 204000), "warning", "wifi", "no answer from the access point"),
+])
+def test_what_an_example_says(tmp_path, name, at, level, source, message):
+    row = read(tmp_path, FORMATS[name].examples[0]).rows(0, 1)[0]
+    if name == "kubernetes":  # no year in it: the file's
+        at = at.replace(year=datetime.date.today().year)
+    assert row == (1, at, level, source, message)
+
+
+def test_a_traceback_belongs_to_the_entry_above_and_lines_keep_their_number(tmp_path):
+    log = read(tmp_path, "2027-01-01 16:03:21 ERROR a: broke", "Traceback:", "", '  File "x, y"', "2027-01-01 16:03:22 INFO a: on", ending="\r\n")
+    assert [(row.line, row.message) for row in log.rows(0, 9)] == [(1, "broke"), (5, "on")]
+    assert log.text(1).splitlines()[1:] == ["Traceback:", "", '  File "x, y"']
+    assert (log.lines, log.entries) == (5, 2)
+
+
+def test_bars_patterns_and_a_filter(tmp_path):
+    lines = [f"2027-01-01 16:{n:02}:00 {'ERROR' if n % 10 == 0 else 'INFO'} net: 10.0.0.{n} lost after {n}.5 ms" for n in range(40)]
+    log = read(tmp_path, *lines, "2027-01-01 16:40:00 WARNING net: bye")
+    step, bars = log.bars(most=5)
+    assert step == 900 and sum(bar.count for bar in bars) == 41
+    assert [bar.count for bar in bars if bar.level == "error"] == [2, 1, 1]
+    assert [(p.text, p.count, p.level, p.first) for p in log.patterns()] == [("<ip> lost after <n> ms", 40, "error", 1), ("bye", 1, "warning", 41)]
+    assert log.count("LOST after 3\\d") == 10
+    assert log.count("after (") == 0 and log.count("10.5 ms") == 1
+
+
+def test_colours_other_letters_and_no_known_format(tmp_path):
+    assert read(tmp_path, "\x1b[31m2027-01-01 16:03:21 ERROR a: red\x1b[0m").rows(0, 1)[0].message == "red"
+    path = tmp_path / "b.log"
+    path.write_bytes("2027-01-01 16:03:21 ERROR a: caf\xe9\n".encode("latin-1"))
+    assert LogFile(path, FORMATS).rows(0, 1)[0].message == "café"
+    log = read(tmp_path, "hello", "world 12")
+    assert log.format == "" and [row.message for row in log.rows(0, 9)] == ["hello", "world 12"] and log.bars() == (0.0, [])
+    (tmp_path / "empty.log").write_bytes(b"")
+    assert LogFile(tmp_path / "empty.log", FORMATS).entries == 0
+    with pytest.raises(LogError):
+        LogFile(tmp_path / "none.log", FORMATS)
+
+
+def test_a_format_of_ones_own_in_four_lines(tmp_path):
+    mine = make("mine", {
+        "title": "Mine", "lines": ["{time:iso}|{level:sign}|{message}"], "examples": ["2027-01-01 16:03:21|!|hot"],
+        "parts": {"sign": "[!?]"}, "levels": {"error": ["!"]},
+    })
+    assert read(tmp_path, "2027-01-01 16:03:21|!|hot", formats={"mine": mine}).rows(0, 1)[0].level == "error"
+
+
+@pytest.mark.parametrize(("said", "why"), [
+    ({"lines": ["{time:iso} {message}"], "examples": ["hello"]}, "does not read its example 'hello'"),
+    ({"lines": ["{time:noon} {message}"], "examples": ["x"]}, "no part is named 'noon'"),
+    ({"lines": ["{time:word} {message}"], "examples": ["x"]}, "'word' is not a time"),
+    ({"lines": ["{level}"], "examples": ["x"]}, "no {message}"),
+    ({"lines": ["{message}"], "examples": []}, "needs an example"),
+    ({"lines": ["{message:x}"], "examples": ["x"], "parts": {"x": "(a)"}}, "(?:...)"),
+    ({"examples": ["x"]}, "`lines` is for"),
+])
+def test_a_wrong_format_says_why(said, why):
+    with pytest.raises(ValueError) as error:
+        LogFormat.model_validate({"title": "Wrong", **said})
+    assert why in str(error.value)

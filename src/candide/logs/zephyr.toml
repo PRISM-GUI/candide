@@ -1,0 +1,7 @@
+title = "Zephyr"
+lines = ["[{time:uptime}] <{level}> {source:name}: {message}"]
+examples = ["[00:00:01.204,511] <wrn> bt_hci: no answer"]
+
+[parts.uptime]
+pattern = '\d\d:\d\d:\d\d\.\d{3},\d{3}'
+time = "elapsed_clock"

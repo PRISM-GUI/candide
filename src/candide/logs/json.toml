@@ -1,0 +1,9 @@
+title = "JSON lines"
+kind = "json"
+examples = ['{"time": "2027-01-01T16:03:21Z", "level": "error", "logger": "net", "msg": "no answer", "ms": 12}', '{"ts": 1798815801.5, "severity": "INFO", "message": "ready"}']
+
+[keys]
+time = ["time", "timestamp", "ts", "@timestamp", "t", "date", "datetime"]
+level = ["level", "severity", "lvl", "levelname", "log.level"]
+source = ["logger", "name", "module", "component", "service", "caller"]
+message = ["message", "msg", "event", "text"]

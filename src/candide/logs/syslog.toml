@@ -1,0 +1,3 @@
+title = "syslog, journalctl"
+lines = ["{time:syslog} {host:word} {source:name}[{pid:number}]: {message}", "{time:syslog} {host:word} {source:name}: {message}"]
+examples = ["Jan  1 16:03:21 kaa sshd[812]: Accepted publickey for root from 10.0.0.3 port 22", "Jan 11 16:03:21 kaa kernel: usb 1-1: new device"]

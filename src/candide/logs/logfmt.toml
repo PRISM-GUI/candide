@@ -1,0 +1,9 @@
+title = "logfmt (key=value)"
+kind = "logfmt"
+examples = ['time=2027-01-01T16:03:21Z level=warn component=tsdb msg="no answer" ms=12']
+
+[keys]
+time = ["time", "ts", "t", "timestamp"]
+level = ["level", "lvl", "severity"]
+source = ["component", "logger", "caller", "module"]
+message = ["msg", "message", "err", "error"]

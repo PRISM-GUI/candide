@@ -1,0 +1,7 @@
+title = "Python logging"
+lines = ["{time:iso} {level} {source:name}: {message}", "{time:iso} - {source:name} - {level} - {message}", "{level}:{source:name}:{message}"]
+examples = [
+    "2027-01-01 16:03:21,512 WARNING net.link: connection to 10.0.0.3 lost after 120 ms",
+    "2027-01-01 16:03:21,512 - net.link - ERROR - no answer",
+    "INFO:root:ready",
+]
