@@ -92,6 +92,18 @@ def test_an_empty_chart_says_how_to_fill_it(make):
         assert not window.tr_has_plot.value
 
 
+def test_one_run_is_no_plot_and_the_note_says_what_it_needs(make):
+    window = make()
+    window.core.facts.record("pytest", [_compile("a.c", 1.0)], seconds=1.0)
+    with prism.headless(window, timeout=20) as app:
+        window.core.commands.run("trends.show", name="Time of whole test runs")
+        app.wait_until(lambda: "needs two" in window.tr_note.value, 5)
+        assert not window.tr_has_plot.value and window.tr_plot.series_count() == 0
+        window.core.facts.record("pytest", [_compile("a.c", 3.0)], seconds=3.0)
+        app.wait_until(lambda: window.tr_has_plot.value, 5)
+        assert "needs two" not in window.tr_note.value
+
+
 def test_the_tab_opens_on_the_first_chart_that_has_something(make, tmp_path):
     (tmp_path / "meson.build").write_text("project('a', 'c')\n")
     window = make()

@@ -92,6 +92,7 @@ class PermissionAsk:
     options: tuple[tuple[str, str, str], ...]
     auto: bool
     chosen: str | None = None
+    tool: str = ""  # the call it is asked for: one line in the chat, which says what it does now
 
 
 @dataclass(frozen=True)

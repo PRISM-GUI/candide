@@ -276,7 +276,7 @@ class Transcript:
         elif isinstance(event, Plan):
             self._show_plan(event)
         elif isinstance(event, PermissionAsk):
-            self._put(self._permission_card(event))
+            self._put_ask(event)
         elif isinstance(event, ApprovalAsk):
             self._put(Card(approval_key(event.id), approval_line(event), ("Allow", "Deny")))
         elif isinstance(event, TurnEnded):
@@ -365,8 +365,15 @@ class Transcript:
         else:
             self._entries[index] = card
 
+    def _put_ask(self, event: PermissionAsk) -> None:
+        """A question is about a call that already has its line: it changes that line, and the answer to the
+        question finds it too. A call not told yet has a line of its own."""
+        card = self._permission_card(event)
+        self._put(card)
+        self._index[permission_key(event.id)] = self._index[card.key]
+
     def _permission_card(self, event: PermissionAsk) -> Card:
-        key = permission_key(event.id)
+        key = event.tool or permission_key(event.id)
         if event.auto:
             chosen = event.chosen
             name = next(

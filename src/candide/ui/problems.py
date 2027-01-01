@@ -68,6 +68,38 @@ def _notes(fact: Fact | None) -> list[str]:
     return (fact.data or {}).get("notes") or [] if fact else []
 
 
+def _where_and_what(path: str, line: int, said: str) -> str:
+    """A note by where it is, from 1, and what it says: not its column, which a compiler and a server count
+    from another one."""
+    return f"{path}:{line + 1}: {_one_line(said).removeprefix('note: ')}"
+
+
+def _named_by_their_error(facts: list[Fact]) -> set[str]:
+    """What the errors of these facts say of a note of theirs, as `_where_and_what` gives it."""
+    named = set()
+    for fact in facts:
+        for said in _notes(fact):
+            place = _NOTE.match(said)
+            if place is not None:
+                named.add(_where_and_what(place["path"], int(place["line"]) - 1, place["said"]))
+    return named
+
+
+def _is_note(fact: Fact) -> bool:
+    return severity(fact) not in ("error", "warning")
+
+
+def _without_notes(facts: list[Fact], named: set[str]) -> list[Fact]:
+    """A note that an error names in its data is a row under it: it is no row of its own, unless no error says
+    it (a hint of a server, for one). `named`: what the errors of all files say, a note being often in a header."""
+    return [
+        fact
+        for fact in facts
+        if not _is_note(fact)
+        or _where_and_what(fact.location.path, fact.location.range.start.line, fact.message) not in named
+    ]
+
+
 class ProblemsTree:
     """A PRISM TreeSource: a row per file, its problems under it. A row keeps its id while the
     panel changes, so what the user folded stays folded."""
@@ -75,7 +107,9 @@ class ProblemsTree:
     def __init__(self) -> None:
         self.open: Callable[[Fact], None] = lambda fact: None
         self.open_place: Callable[[str, int], None] = lambda path, line: None  # of a note, the line from 0
-        self._facts: dict[str, list[Fact]] = {}
+        self._told: dict[str, list[Fact]] = {}  # of each file, each once
+        self._named: dict[str, set[str]] = {}  # the notes its errors tell
+        self._facts: dict[str, list[Fact]] = {}  # the rows
         self._totals: dict[str, int] = {}  # of each file, shown or not
         self._order: list[str] = []
         self._others: list[str] = []  # the libraries' files, with warnings only
@@ -84,22 +118,34 @@ class ProblemsTree:
         self._keys: list[tuple[str, int, int]] = []  # id -> (path, the problem's index; -1: the file, its note's; -1: itself)
 
     def set_all(self, facts: list[Fact]) -> None:
-        self._facts = {}
+        by_path: dict[str, list[Fact]] = {}
         for fact in facts:
-            self._facts.setdefault(fact.location.path, []).append(fact)
-        for path in self._facts:
-            self._facts[path] = self._sorted(path, self._facts[path])
-        self._sort()
+            by_path.setdefault(fact.location.path, []).append(fact)
+        self.set_files({**{path: [] for path in self._told}, **by_path})
 
     def set_file(self, path: str, facts: list[Fact]) -> None:
         self.set_files({path: facts})
 
     def set_files(self, facts_by_path: dict[str, list[Fact]]) -> None:
+        before = self._all_named()
         for path, facts in facts_by_path.items():
-            self._facts.pop(path, None)
+            for kept in (self._told, self._named, self._facts):
+                kept.pop(path, None)
             if facts:
-                self._facts[path] = self._sorted(path, facts)
+                self._told[path] = told_once(facts)
+                self._named[path] = _named_by_their_error(self._told[path])
+        named = self._all_named()
+        changed = set(facts_by_path)
+        if named != before:
+            changed |= {path for path, facts in self._told.items() if any(map(_is_note, facts))}
+        for path in changed & self._told.keys():
+            self._facts.pop(path, None)
+            if rows := self._sorted(path, _without_notes(self._told[path], named)):
+                self._facts[path] = rows
         self._sort()
+
+    def _all_named(self) -> set[str]:
+        return set().union(*self._named.values())
 
     def errors(self, paths: list[str]) -> dict[str, int]:
         """How many each of `paths` has."""
@@ -141,7 +187,6 @@ class ProblemsTree:
         def place(fact: Fact) -> tuple[int, int, int]:
             return cell_of(fact) or 0, fact.location.range.start.line, fact.location.range.start.character
 
-        facts = told_once(facts)
         self._totals[path] = len(facts)
         if len(facts) > _PER_FILE:
             facts = sorted(facts, key=lambda fact: (severity(fact) != "error", place(fact)))[:_PER_FILE]

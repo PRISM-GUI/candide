@@ -192,9 +192,16 @@ class FailureSide:
         for panel in {_PANELS[channel], "tests" if what == "The tests failed" else _PANELS[channel]}:
             self._channel[panel] = channel
             getattr(self.w, f"fl_{panel}_text").value = self._no_tool(channel, lines) or self._why(panel, channel, start.title, lines) or self._said(what, lines)
-            getattr(self.w, f"fl_{panel}").value = failed
+            getattr(self.w, f"fl_{panel}").value = failed and not (panel == "run" and what == "The tests failed" and self._tests_are_docked())
         if _PANELS[channel] == "run":
             self.w.fl_run_program.value = channel == RUN_CHANNEL and self.w._runs.can_debug and not self._starts_it
+
+    def _tests_are_docked(self) -> bool:
+        """The Tests panel stays in sight, whatever slides over the files: the Run panel would say the same beside it."""
+        layout = self.w.layout
+        if self.w._tests is None or "tests" in {*layout.closed, *self.w.core.panels.held_back}:
+            return False
+        return all(entry["name"] != "tests" for entry in layout.auto_hidden)
 
     def _no_tool(self, channel: str, lines: list[str]) -> str:
         """Candide found no program to start. The autotools come from the package manager alone; others, as cargo, in several ways: Set Up Tools tells them."""

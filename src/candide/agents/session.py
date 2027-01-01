@@ -182,6 +182,7 @@ class AgentSession:
         self._pending: dict[int, asyncio.Future] = {}
         self._pending_allow_once: dict[int, str | None] = {}
         self._pending_info: dict[int, tuple[str, tuple[tuple[str, str, str], ...]]] = {}
+        self._pending_tool: dict[int, str] = {}  # the call each permission is asked for
         self._asks = 0
         self._tool_calls: dict[str, dict[str, Any]] = {}
         self._preamble_sent = conversation is not None
@@ -509,6 +510,7 @@ class AgentSession:
         pending, self._pending = self._pending, {}
         self._pending_allow_once.clear()
         self._pending_info.clear()
+        self._pending_tool.clear()
         for future in pending.values():
             if not future.done():
                 future.set_result(option_id)
@@ -519,7 +521,7 @@ class AgentSession:
             if allow is not None and not future.done():
                 info = self._pending_info.get(ask_id)
                 if info is not None:
-                    self._emit(PermissionAsk(ask_id, info[0], info[1], True, allow))
+                    self._emit(PermissionAsk(ask_id, info[0], info[1], True, allow, self._pending_tool.get(ask_id, "")))
                 future.set_result(allow)
 
     def _clear_turn(self) -> None:
@@ -652,6 +654,7 @@ class AgentSession:
         future = self._pending.pop(ask_id, None)
         self._pending_allow_once.pop(ask_id, None)
         self._pending_info.pop(ask_id, None)
+        self._pending_tool.pop(ask_id, None)
         if future is not None and not future.done():
             future.set_result(option_id)
 
@@ -798,7 +801,7 @@ class AgentSession:
             None,
         )
         if self._auto and allow_once is not None:
-            self._emit(PermissionAsk(ask_id, title, offered, True, allow_once))
+            self._emit(PermissionAsk(ask_id, title, offered, True, allow_once, tool_call.tool_call_id))
             return RequestPermissionResponse(
                 outcome=AllowedOutcome(outcome="selected", option_id=allow_once)
             )
@@ -806,13 +809,15 @@ class AgentSession:
         self._pending[ask_id] = future
         self._pending_allow_once[ask_id] = allow_once
         self._pending_info[ask_id] = (title, offered)
-        self._emit(PermissionAsk(ask_id, title, offered, False, None))
+        self._pending_tool[ask_id] = tool_call.tool_call_id
+        self._emit(PermissionAsk(ask_id, title, offered, False, None, tool_call.tool_call_id))
         try:
             chosen = await future
         finally:
             self._pending.pop(ask_id, None)
             self._pending_allow_once.pop(ask_id, None)
             self._pending_info.pop(ask_id, None)
+            self._pending_tool.pop(ask_id, None)
         if chosen is None:
             return RequestPermissionResponse(
                 outcome=DeniedOutcome(outcome="cancelled")

@@ -357,9 +357,10 @@ def agents(project: pathlib.Path | None = None, *, trusted: bool = False) -> lis
 def _agent(spec: AgentSpec, outside: list[pathlib.Path]) -> Check:
     command = resolve_command(spec, outside=outside)
     if not isinstance(command, AgentMissing):
-        return Check(spec.title, "An agent", command[0])
+        # Of an adapter, the file npm made: its node runs it, so the user's own program is not needed.
+        return Check(spec.title, "An agent", command[1] if spec.by_npm else command[0])
     if spec.npm:
-        return Check(spec.title, "An agent", "installed when first used")
+        return Check(spec.title, "An agent", problem=f"Candide installs it the first time it uses it (npm package {spec.npm})")
     return Check(spec.title, "An agent", fix=_said(spec.install))
 
 

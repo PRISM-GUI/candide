@@ -32,5 +32,13 @@ def test_what_a_compiler_and_its_server_say_of_a_warning_line_is_one():
     assert len(said) == 1
 
 
+def test_the_shapes_of_the_quotes_do_not_make_two_of_one_mistake():
+    """GCC gives a name the quotes of a book; clangd, those of a terminal."""
+    compiler = problem("\u2018count\u2019 was not declared in this scope [-Werror]", source="meson.build")
+    server = problem("'count' was not declared in this scope", source="lsp:cpp")
+    (said,) = told_once([compiler, server])
+    assert said.message == compiler.message and times(said) == 1  # the same mistake, not two alike
+
+
 def test_a_long_line_of_quotes_is_read_at_once():
     assert len(told_once([problem("'a<" * 50_000)])) == 1

@@ -197,8 +197,8 @@ def test_tool_calls_show_in_the_chat_as_plain_text(window):
         _start(window, app)
         _send(window, app, "edit")
         app.wait_until(lambda: window.ag_ask_has.value, 10)
-        app.wait_until(lambda: "Edit a.txt \u2014 " in window.ag_transcript.text, 10)
-        assert "[" not in window.ag_transcript.text.split("Edit a.txt")[1].splitlines()[0]
+        app.wait_until(lambda: "Edit a.txt" in window.ag_transcript.text, 10)
+        assert "[" not in window.ag_transcript.text.split("Edit a.txt")[1].partition("\n")[0]
 
 
 def test_the_diff_link_of_a_tool_call_opens_its_diff(window):
@@ -899,6 +899,30 @@ def test_a_long_replay_is_drawn_a_few_times_not_once_per_event(window):
 
 
 # --- the agent's options, usage and completion -------------------------------------------------
+
+
+def test_an_edit_asks_once_and_is_counted_once_it_is_written(window):
+    """The question, and then the answer, change the line of the call: the header waits for the write."""
+    from candide.agents.events import Diff, PermissionAsk, ToolCall
+
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        side, session_id = window._agents, window._agents._current
+        diff = Diff("a.py", "one = 1\n", "one = 2\n")
+
+        def ask():
+            side._event_from_thread(session_id, ToolCall("c1", "Edit a.py", "edit", "pending", ("a.py",), (diff,)))
+            side._event_from_thread(
+                session_id, PermissionAsk(1, "Edit a.py", (("allow", "Allow", "allow_once"),), False, None, tool="c1")
+            )
+
+        _on_logic_thread(window, app, ask)
+        app.wait_until(lambda: _rows(window) == ["Edit a.py"], 10)
+        assert "file changed" not in window.ag_header.value
+
+        _on_logic_thread(window, app, lambda: side._event_from_thread(session_id, ToolCall("c1", "Edit a.py", "edit", "completed", ("a.py",), (diff,))))
+        app.wait_until(lambda: window.ag_header.value.endswith("1 file changed"), 10)
+        assert _rows(window) == ["Edit a.py \u2014 completed"]
 
 
 def _set(window, app, handle, value):

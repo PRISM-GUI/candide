@@ -33,6 +33,11 @@ class AgentSpec:
     cli: tuple[str, ...] = ()
     cli_version: tuple[str, ...] = ()  # (npm package, key of its package.json): the version of the adapter's own
 
+    @property
+    def by_npm(self) -> bool:
+        """Candide's own npm brings it, with the node it brings too: the user need not have its program, as `claude`."""
+        return self.command[0] == "{npm-bin}"
+
 
 class AgentMissing(str):
     """A message saying what to install."""
@@ -106,7 +111,7 @@ def find_program(name: str, outside: Collection[pathlib.Path] = ()) -> str | Non
 
 def resolve_command(spec: AgentSpec, which=None, *, outside: Collection[pathlib.Path] = ()) -> list[str] | AgentMissing:
     """`outside`: the project's folders, whose programs are not the agent."""
-    if spec.command[0] == "{npm-bin}":
+    if spec.by_npm:
         return _resolve_npm_bin(spec)
     found = (which or partial(find_program, outside=outside))(spec.command[0])
     if found is None:

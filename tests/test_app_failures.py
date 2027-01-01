@@ -150,6 +150,27 @@ def test_a_failure_offers_an_agent_until_the_next_run(window):  # noqa: F811
         assert window.fl_tests.value  # the tests still fail
 
 
+def test_the_tests_failure_is_said_once_beside_a_docked_tests_panel(tmp_path):
+    (tmp_path / "test_a.py").write_text("def test_a():\n    assert False\n")
+    Trust().trust(tmp_path)
+    window = build_window(open_workspace(tmp_path))  # noqa: F811
+
+    def dock():
+        window._reveal_panel("tests")
+        window.layout.auto_hidden = [each for each in window.layout.auto_hidden if each["name"] != "tests"]
+
+    try:
+        with prism.headless(window, timeout=30) as app:
+            _run(window, "python -m pytest", "tests", "error")
+            app.wait_until(lambda: window.fl_run.value and window.fl_tests.value, 5)  # one of them slides over the files
+            _on_logic_thread(window, app, dock)
+            _run(window, "python -m pytest", "tests", "error")
+            app.wait_until(lambda: not window.fl_run.value, 5)
+            assert window.fl_tests.value
+    finally:
+        window.close()
+
+
 def test_a_program_that_failed_is_debugged_to_the_place(tmp_path):
     pytest.importorskip("debugpy")
     (tmp_path / "bad.py").write_text("def half(count):\n    return 10 / count\n\n\nhalf(0)\n")

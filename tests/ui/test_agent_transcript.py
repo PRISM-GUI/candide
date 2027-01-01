@@ -112,6 +112,26 @@ def test_ask_answered_later_by_auto_replaces_the_card_by_key():
     assert "auto" in cards[0].line
 
 
+def test_a_permission_ask_is_the_line_of_the_call_it_is_for():
+    """One line for a call, which says what it does now: pending, then the question, then what came of it."""
+    transcript = Transcript()
+    diff = Diff("a.txt", "one", "two")
+    options = (("allow", "Allow once", "allow_once"), ("reject", "Reject once", "reject_once"))
+    transcript.add(ToolCall("call-1", "Edit a.txt", "edit", "pending", ("a.txt",), (diff,)))
+    transcript.add(PermissionAsk(7, "Edit a.txt", options, False, None, tool="call-1"))
+
+    (card,) = transcript.cards()
+    assert card.key == "call-1" and card.line == "Edit a.txt"
+    assert card.actions == ("Allow once", "Reject once")
+
+    transcript.add(Answered("permission-7", "chose Allow once"))
+    (card,) = transcript.cards()
+    assert card.line == "Edit a.txt \u2014 chose Allow once" and card.actions == ()
+
+    transcript.add(ToolCall("call-1", "Edit a.txt", "edit", "completed", ("a.txt",), (diff,)))
+    assert transcript.cards() == [Card("call-1", "Edit a.txt \u2014 completed", ("diff",))]
+
+
 def test_notice_and_session_ended_are_cards():
     transcript = Transcript()
     transcript.add(Notice("auto-approved demo.delete"))

@@ -124,6 +124,22 @@ def test_an_agent_is_not_asked_about_its_login_in_a_folder_not_trusted(machine, 
     assert _found(project=pathlib.Path("/p"))["Vibe"].note == "cannot tell whether it is logged in"
 
 
+def test_an_agent_candide_installs_through_npm_is_ticked_once_its_adapter_is_there(machine, monkeypatch):
+    """Its adapter runs on Candide's own node: `claude` need not be on the computer, and until the adapter is
+    installed there is nothing to tick."""
+    claude = AgentSpec("claude", "Claude Code", ("{npm-bin}", "claude-agent-acp"), npm="@agentclientprotocol/claude-agent-acp@1")
+    monkeypatch.setattr(setup, "load_agents", lambda: [claude])
+    monkeypatch.setattr(setup, "logged_in", lambda spec, project: None)
+    told = iter([setup.AgentMissing("claude is not installed"), ["/bin/node", "/t/npm/.bin/claude-agent-acp"]])
+    monkeypatch.setattr(setup, "resolve_command", lambda spec, outside: next(told))
+    missing = _found(project=pathlib.Path("/p"), trusted=True)["Claude Code"]
+    assert missing.missing and "@agentclientprotocol/claude-agent-acp@1" in missing.problem
+    assert missing.note == ""  # no login is asked of what is not there
+    there = _found(project=pathlib.Path("/p"), trusted=True)["Claude Code"]
+    assert not there.missing and there.found == "/t/npm/.bin/claude-agent-acp"
+    assert there.note == "cannot tell whether it is logged in"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="its PATH is whole")
 def test_a_short_path_gets_the_usual_folders_at_its_end(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
