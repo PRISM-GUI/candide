@@ -5,6 +5,7 @@ import contextlib
 import os
 import shutil
 import subprocess
+from types import SimpleNamespace
 
 import prism
 import pytest
@@ -318,6 +319,29 @@ def test_trusting_the_folder_turns_git_on_and_is_remembered(repo):
     finally:
         window.close()
     assert Trust().trusts(repo)
+
+
+def test_git_init_offers_the_panel_and_ends_no_agent(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    Trust().trust(root)
+    window = build_window(open_workspace(root))
+    window.may_reopen = True
+    try:
+        with prism.headless(window, timeout=10) as app:
+            subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+            app.wait_until(lambda: window.of_there.value and "git repository now" in window.of_text.value, 10)
+            monkeypatch.setattr(window.core.agents, "running", lambda: [SimpleNamespace(ended=False)])
+            window.of_yes.value += 1
+            app.wait_until(lambda: "first" in window.status.value, 5)
+            assert not window.reopening
+            monkeypatch.undo()
+            window.of_yes.value += 1
+            with pytest.raises(RuntimeError, match="app quit"):
+                app.wait_until(lambda: False, 5)
+    finally:
+        window.close()
+    assert window.reopening
 
 
 def test_trusting_opens_the_folder_again_when_nothing_would_be_lost(repo):

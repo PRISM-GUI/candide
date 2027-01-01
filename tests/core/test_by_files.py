@@ -1,5 +1,6 @@
 """The plugins a project has by its files come and go while it is open: nobody opens it again."""
 
+import subprocess
 import time
 
 import pytest
@@ -137,3 +138,31 @@ def test_a_plugin_that_cannot_start_leaves_the_others(core, monkeypatch):
 
     wait(lambda: has(core, "fpga.simulate"))
     assert ("meson", "division by zero") in core.plugin_failures
+
+
+def _git(core, *what):
+    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b", *what], cwd=core.workspace.root, check=True, capture_output=True)
+
+
+def test_git_init_brings_the_commands_of_git(core):
+    """An agent in a new folder runs it, and commits next."""
+    write(core, ".gitignore", "build/\n")
+    write(core, "build/a.c", "int a;\n")
+    wait(lambda: "build/a.c" in core.own_files())
+    assert not has(core, "git.commit")
+
+    _git(core, "init")
+
+    wait(lambda: has(core, "git.commit") and has(core, "git.status"))
+    wait(lambda: "build/a.c" not in core.own_files())
+    assert core.change_review is not None
+    assert [change.path for change in core.commands.run("git.status").files] == [".gitignore"]
+
+
+def test_git_goes_with_its_folder_and_comes_back(core):
+    for _again in range(2):
+        _git(core, "init")
+        wait(lambda: has(core, "git.commit"))
+        (core.workspace.root / ".git").rename(core.workspace.root.parent / f"gone{_again}")
+        wait(lambda: not has(core, "git.commit"))
+    assert not core.plugin_failures

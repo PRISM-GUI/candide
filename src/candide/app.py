@@ -1620,7 +1620,8 @@ class _Window(NewProjectFields):
         """Closes the window to open the folder again: agents, plugins and GitHub start with the
         folder. False, and nothing happens, when that would lose edits or end a program."""
         debugging = self.core.debugger.state.status not in ("idle", "ended")
-        busy = self._modified or self.core.output.running or debugging or self._consoles.kernel_started or self._terminals.busy or self._notebooks.busy or bool(self._scripts.running())
+        talking = self.core.agents is not None and any(not each.ended for each in self.core.agents.running())
+        busy = talking or self._modified or self.core.output.running or debugging or self._consoles.kernel_started or self._terminals.busy or self._notebooks.busy or bool(self._scripts.running())
         if busy or not self.may_reopen:
             return False
         self.reopening = True

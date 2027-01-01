@@ -5,6 +5,7 @@ import pathlib
 import subprocess
 import sys
 import textwrap
+import warnings
 
 import pytest
 
@@ -144,7 +145,7 @@ def test_quitting_with_no_window(tmp_path):
 @pytest.mark.skipif(sys.platform != "darwin", reason="a Mac takes a closed window off the screen only when the program listens")
 def test_a_closed_window_leaves_the_screen_of_a_mac(tmp_path, monkeypatch):
     monkeypatch.setenv("SDL_VIDEODRIVER", "cocoa")
-    print(_run(tmp_path, """
+    said = _run(tmp_path, """
         import ctypes, ctypes.util
         graphics = ctypes.CDLL(ctypes.util.find_library("CoreGraphics"))
         values = ctypes.CDLL(ctypes.util.find_library("CoreFoundation"))
@@ -169,6 +170,15 @@ def test_a_closed_window_leaves_the_screen_of_a_mac(tmp_path, monkeypatch):
             return mine
 
         import os
+        from candide.ui import mac_dock
+        leave = mac_dock.leave
+
+        def look_then_leave():
+            time.sleep(1)
+            print("on screen before the Mac is listened to:", on_screen(), flush=True)
+            leave()
+
+        mac_dock.leave = look_then_leave
 
         def story():
             for _ in range(2):
@@ -178,7 +188,8 @@ def test_a_closed_window_leaves_the_screen_of_a_mac(tmp_path, monkeypatch):
                 until(lambda: window.qt_popup.open)
                 post(window, lambda: setattr(window.qt_quit, "value", window.qt_quit.value + 1))
                 until(lambda: core.window is None and host._window is None)
-                time.sleep(2)
+                time.sleep(3)
                 print("on screen after closing:", on_screen(), flush=True)
                 assert on_screen() == 0, "the window is still on the screen"
-    """))
+    """)
+    warnings.warn("; ".join(line for line in said.splitlines() if line.startswith("on screen")), stacklevel=1)  # shown also when it passes

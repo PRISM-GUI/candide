@@ -31,6 +31,7 @@ class OwnFiles:
         self._ignored: frozenset[str] = frozenset()  # from the project's folder; a whole folder is one, ending in "/"
         self._known: set[str] = set()
         self._first: threading.Thread | None = None
+        workspace.observe_repository(self._repository_came)
 
     def start(self) -> None:
         """As the folder opens, so that git looks while the files are listed. It runs in a trusted folder only."""
@@ -40,6 +41,13 @@ class OwnFiles:
         self._first = threading.Thread(target=self._ask, name="candide-own-files", daemon=True)
         self._first.start()
         self._workspace.observe(self._changed)  # before all others, who ask for the files when they are told
+
+    def _repository_came(self) -> None:
+        """Or went, or another did below."""
+        if self._first is None:
+            self.start()
+        else:
+            self._ask()
 
     def __call__(self) -> list[str]:
         if self._first is not None:

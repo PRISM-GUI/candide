@@ -58,6 +58,7 @@ class ProjectTools:
         w._menu_bar.files_changed()
         w._start.project.refresh()
         w._setup.start()
+        w._git.tools_changed()
 
     def _used(self) -> list[str]:
         system = self.w._meson.system

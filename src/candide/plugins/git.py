@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from collections.abc import Collection
 
+from candide.core.by_files import ByFiles
 from candide.core.changed_symbols import Hunk, parse_hunks
 from candide.core.code_model import Unavailable
 from candide.core.files import read_regular
@@ -458,14 +459,14 @@ def _reviews_in_use(core) -> set[str]:
     return {getattr(each.purpose, "key", "") for each in sessions if not each.ended}
 
 
-def activate(core):
-    # simplify: a folder trusted after opening gets these commands at the next start.
+def _wanted(core) -> bool | None:
+    # simplify: trusting a folder tells nobody; its window opens it again.
     root = core.workspace.root
-    if not inside_repository(root) or not Trust().trusts(root):
-        return None
-    git = Git(root)
-    if not git.available():
-        return None
+    return True if inside_repository(root) and Trust().trusts(root) and Git(root).available() else None
+
+
+def _start(core, _wanted: bool):
+    git = Git(core.workspace.root)
     from candide.plugins.change_review import ChangeReview, add_commands  # they run git through this module
     from candide.plugins.git_committing import Committing
     from candide.plugins.git_facts import GitFacts
@@ -484,3 +485,6 @@ def activate(core):
     core.change_review = ChangeReview(user_settings() / "review_talks", functools.partial(_review_of, core), functools.partial(_reviews_in_use, core))
     add_commands(core.commands, core.change_review)
     return GitPlugin(core, git).stop
+
+
+activate = ByFiles(_wanted, _start, ())

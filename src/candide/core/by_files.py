@@ -103,7 +103,8 @@ class PluginsByFiles:
 
     def watch(self) -> None:
         self._there = set(self._core.workspace.files())
-        self._unwatch = self._core.workspace.observe(self._files_changed)
+        unwatch = (self._core.workspace.observe(self._files_changed), self._core.workspace.observe_repository(self._look_soon))
+        self._unwatch = lambda: [stop() for stop in unwatch]
 
     def observe(self, changed: Callable[[], None]) -> Stop:
         """`changed` is called on a worker once some came or went."""

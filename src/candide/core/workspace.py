@@ -220,6 +220,7 @@ class Workspace:
         self._observers: list[Callable[[set[str]], None]] = []
         self._build_observers: list[Callable[[BuildFolder | None], None]] = []
         self._model_observers: list[Callable[[], None]] = []
+        self._repository_observers: list[Callable[[], None]] = []
         self._stop = threading.Event()
         self._told: queue.SimpleQueue[list[Change]] = queue.SimpleQueue()
         self._told_at = 0.0
@@ -280,6 +281,10 @@ class Workspace:
     ) -> Callable[[], None]:
         return self._observe(self._build_observers, callback)
 
+    def observe_repository(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """A `.git` came or went in the folder or below, as `git init` makes one: no file of the project did."""
+        return self._observe(self._repository_observers, callback)
+
     def _observe(self, listeners: list, callback: Callable[..., None]) -> Callable[[], None]:
         listeners.append(callback)
 
@@ -306,6 +311,8 @@ class Workspace:
             watcher.stop()
 
     def _tell(self, changes: list[Change]) -> None:
+        if any(os.path.basename(path) == ".git" for path, _kind in changes):
+            _call_each(self._repository_observers)
         named = {self._relative(path): kind for path, kind in changes if os.path.basename(path) not in _SKIPPED}
         with self._walking:
             before = self._listed
@@ -320,11 +327,7 @@ class Workspace:
         self._told_at = time.time()
         if not paths:
             return
-        for callback in list(self._observers):
-            try:
-                callback(paths)
-            except Exception:
-                _LOGGER.exception("workspace observer failed")
+        _call_each(self._observers, paths)
 
     def _relative(self, path: str) -> str:
         return path[len(str(self.root)) :].strip(os.sep).replace(os.sep, "/")
@@ -333,6 +336,14 @@ class Workspace:
         """Those written since the last changes were told: for a folder whose changes the system lost."""
         moment = self._told_at - 2 * _MOST_SECONDS
         return {path for path in files if written_at(self.root / path) >= moment}
+
+
+def _call_each(observers: list[Callable[..., None]], *told) -> None:
+    for callback in list(observers):
+        try:
+            callback(*told)
+        except Exception:
+            _LOGGER.exception("workspace observer failed")
 
 
 def written_at(path: pathlib.Path) -> float:

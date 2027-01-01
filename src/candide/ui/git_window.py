@@ -185,6 +185,7 @@ class GitSide:
         self._target: PrTarget | None = (
             None  # where the pull request being written opens
         )
+        self._offered = False  # to open the folder again, for the panel
         self.diffs: dict[str, object] = {}  # diff tab key -> its read-only document
         self._heads: dict[str, str | None] = {}
         self._letters: dict[str, str] = {}
@@ -245,6 +246,12 @@ class GitSide:
             self._rows = [Row(_OFF, None)]
             self.w.git_rows_source.show([Row(_OFF, None)], [self.ask_trust])
             self.ask_trust()
+
+    def tools_changed(self) -> None:
+        """`git init` while the window is open: agents have its commands at once, the panel comes with a window."""
+        if not self.repository and not self._offered and "git.status" in self.w.core.commands:
+            self._offered = True
+            self.w.offer_reopen("This folder is a git repository now: the Git panel comes when it opens again.")
 
     def build_trust(self, vb) -> None:
         w = self.w
