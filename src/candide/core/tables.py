@@ -38,6 +38,11 @@ class TablesError(ValueError):
     """The message says why the file cannot be read."""
 
 
+def only(path: pathlib.Path) -> str:
+    """For DuckDB's readers, to which a name with * or [ is a pattern of names: this file and no other."""
+    return re.sub(r"[*?\[]", r"[\g<0>]", str(path))
+
+
 def may_be_text(path: pathlib.Path) -> bool:
     """A .db file is often no database: a list of a laboratory's records, a zone of a name server..."""
     if path.suffix.lower() not in _SAID_OF_ANYTHING:

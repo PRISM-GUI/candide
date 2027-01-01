@@ -1,4 +1,5 @@
 import math
+import os
 import time
 
 import duckdb
@@ -49,6 +50,17 @@ def test_the_points_of_a_plot(speeds, monkeypatch):
     assert speeds.points(None, ['a "b"']) == Points([0, 2], [[1, 3]], 3)
     speeds.where("speed > 9000")
     assert speeds.points(None, ["speed"]) == Points([], [[]], 1)
+
+
+@pytest.mark.parametrize("name", ["data[1].csv", "data[12].csv", "data*.csv", "data?.csv"])
+def test_a_name_is_never_a_pattern_of_names(tmp_path, name):
+    if os.name == "nt" and set(name) & set("*?"):
+        pytest.skip("no such name on Windows")
+    (tmp_path / "data1.csv").write_text("a\n1\n")
+    (tmp_path / name).write_text("a\n2\n")
+    data = DataFile(tmp_path / name)
+    assert data.rows(0, 9) == [("2",)]
+    data.close()
 
 
 def test_what_is_typed_reads_no_other_file(speeds, tmp_path):

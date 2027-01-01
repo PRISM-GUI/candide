@@ -81,7 +81,7 @@ class DataFile:
                 tables.copy(path, self.table, self._database, MOST_ROWS + 1)
             elif path.suffix.lower() in _READERS:
                 read = f"select * from {_READERS[path.suffix.lower()]} limit {MOST_ROWS + 1}"
-                self._database.execute(f"create table data as {read}", [str(path)])
+                self._database.execute(f"create table data as {read}", [tables.only(path)])
             else:
                 raise tables.TablesError(f"{path.name} has no table")
         except (duckdb.Error, tables.TablesError, OSError, sqlite3.Error, zipfile.BadZipFile, ElementTree.ParseError) as error:
