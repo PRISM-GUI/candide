@@ -1091,14 +1091,20 @@ class _Window(NewProjectFields):
     def _move_talk(self) -> None:
         if self._pulls is not None:
             self._pulls.move_talk()
+        else:
+            self.status.value = "Not in a git repository you trust"
 
     def _step_talk(self, forward: bool) -> None:
         if self._pulls is not None:
             self._pulls.step_talk(forward)
+        else:
+            self.status.value = "Not in a git repository you trust"
 
     def _next_review_file(self) -> None:
         if self._pulls is not None:
             self._pulls.next_file()
+        else:
+            self.status.value = "Not in a git repository you trust"
 
     def _review_own(self, what: str) -> None:
         if self._pulls is not None:

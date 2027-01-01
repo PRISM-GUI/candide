@@ -22,7 +22,7 @@ from candide.core.programs import find
 from candide.core.project_changes import is_ours
 from candide.core.python_env import read_project as read_python_project
 from candide.core.python_packages import asked_by, packages_of
-from candide.core.setup import Check, FpgaTools, Page, install, package_manager
+from candide.core.setup import Check, fpga_tool, install, package_manager
 from candide.core.soc import soc_text
 from candide.core.trust import Trust
 from candide.core.vcd import Waves, WavesError, read_vcd
@@ -77,7 +77,6 @@ _BUILT_BY_OTHERS = (
     "meson.build", "CMakeLists.txt", "Cargo.toml", "go.mod", "go.work", "package.json", "pyproject.toml", "setup.py", "sketch.yaml", "platformio.ini",
 )
 _TOOLS_PYTHON = "tabbypy3"  # the FPGA tools' own, with cocotb
-_GHDL_PAGE = "https://github.com/ghdl/ghdl/releases"
 
 
 def _is_project(core) -> bool:
@@ -190,7 +189,7 @@ def _own_source(root: pathlib.Path, path: str) -> str:
 
 def _converter_checks(core) -> list[Check]:
     example = next((path for path in core.workspace.files() if path.lower().endswith(".fst")), None)
-    return [_check(CONVERTER, CONVERTER, f"Reads the waves of {example}", core.workspace.root, needed=False)] if example else []
+    return [fpga_tool(CONVERTER, CONVERTER, f"Reads the waves of {example}", core.workspace.root, needed=False)] if example else []
 
 
 def _waves_of(root: pathlib.Path, file: str) -> Waves:
@@ -245,24 +244,24 @@ class FpgaPlugin(BuildPlugin):
         found = self._benches()
         used = {bench.language for bench in found if not bench.proof}
         used |= {language_of(path) for bench in found if bench.cocotb for path in files_of(self._root, self._hardware_of(self._read_project(), bench))}
-        simulators = [_check(*program, self._root) for language, program in _SIMULATORS.items() if language in used]
+        simulators = [fpga_tool(*program, self._root) for language, program in _SIMULATORS.items() if language in used]
         if any(bench.cocotb for bench in found):
             simulators.append(self._cocotb_check())
         simulators += self._python_checks() + _converter_checks(self._core)
         if any(bench.proof for bench in found):
-            simulators.append(_check("sby", "SymbiYosys", "Proves the assertions of the design", self._root, needed=False))
+            simulators.append(fpga_tool("sby", "SymbiYosys", "Proves the assertions of the design", self._root, needed=False))
         board = self._board_or_none()
         if board is None:
-            return [*simulators, _check("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
+            return [*simulators, fpga_tool("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
         why = f"Builds for the {board.title} and loads it"
-        return simulators + [_check(name, "Yosys" if name == "yosys" else name, why, self._root) for name in board_programs(board)]
+        return simulators + [fpga_tool(name, "Yosys" if name == "yosys" else name, why, self._root) for name in board_programs(board)]
 
     def _cocotb_check(self) -> Check:
         try:
             found = self._python_with_cocotb()
         except _ToolMissing:
             found = ""
-        return replace(_check(_TOOLS_PYTHON, "cocotb", "Runs the test benches in Python", self._root), found=found)
+        return replace(fpga_tool(_TOOLS_PYTHON, "cocotb", "Runs the test benches in Python", self._root), found=found)
 
     def _hardware_of(self, project: Project, bench: Bench) -> tuple[str, ...]:
         return project.needs.get(bench.path) or (*project.sources, *project.tests)
@@ -942,14 +941,6 @@ class FpgaPlugin(BuildPlugin):
         errors = said.count("error") + len(said.placeless)
         result = result_of(_joined(runs), command=self.title, errors=errors, warnings=said.count("warning"))
         return replace(result, exit_code=result.exit_code or int(errors > 0))
-
-
-def _check(name: str, title: str, why: str, root: pathlib.Path, needed: bool = True) -> Check:
-    if name == "ghdl" and sys.platform == "win32":  # the suite has none for Windows
-        fix = Page(_GHDL_PAGE)
-    else:
-        fix = FpgaTools() if fpga_tools.has_release() else Page(fpga_tools.PAGE)
-    return Check(title, why, fpga_tools.program(name, root) or "", needed=needed, fix=fix)
 
 
 def _has(python: pathlib.Path, library: str) -> bool:

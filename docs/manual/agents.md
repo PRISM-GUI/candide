@@ -112,6 +112,13 @@ command. A text at the beginning tells the agent what they are for and when to u
 
 A command that changes something asks you first, unless auto mode is on.
 
+The tools follow the project. When an `fpga.toml`, a `CMakeLists.txt` or a `Cargo.toml` appears, the tools for it come at once, and the next
+message you send says so to the agent. It needs no new session. For work the project has no file of yet, the agent asks `project.tools` with
+`need="fpga"`, say.
+
+Before it downloads the FPGA tools, an agent calls `fpga.install_tools`: you say yes or no, and there is one copy for all your projects. Its
+shell finds that copy, as Candide's Terminal panel does, after the programs you installed yourself.
+
 ## Review
 
 Read what an agent changed in its own copy, and take only what you like.

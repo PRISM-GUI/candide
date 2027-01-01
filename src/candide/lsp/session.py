@@ -202,6 +202,8 @@ class LspSession:
         self._hierarchy_timeout = _HIERARCHY_TIMEOUT
         self._started = threading.Event()
         self._connected = threading.Event()
+        self._decided = threading.Event()  # it is connected, or will not be
+        self.refusal = ""  # why it will not be
         self._started_at = 0.0  # when the running server was started
         self._open_tokens: set[str] = set()  # the work it reports that is not done yet
         self._primed = False  # rust-analyzer has read the project: its cachePriming ended
@@ -223,7 +225,9 @@ class LspSession:
         self._start_connect()
 
     def wait_connected(self, timeout: float) -> bool:
-        return self._connected.wait(timeout)
+        """False at once for one that cannot start."""
+        self._decided.wait(timeout)
+        return self._connected.is_set()
 
     @property
     def indexing(self) -> bool:
@@ -239,6 +243,7 @@ class LspSession:
     def stop(self) -> None:
         self._stopping = True
         self._connected.clear()
+        self._decided.set()
         self._open_tokens.clear()
         self._primed = False
         loop = self._loop
@@ -953,6 +958,8 @@ class LspSession:
     def _begin_connect(self) -> None:
         if self._stopping or self._client is not None or self._connecting is not None:
             return
+        self._decided.clear()
+        self.refusal = ""
         self._generation += 1
         self._capabilities = None
         self._open_tokens.clear()
@@ -1009,6 +1016,7 @@ class LspSession:
         self._status_reported = False
         self._send_every_open(client)
         self._connected.set()
+        self._decided.set()
 
     def _remember(self, path: str, language: str, text: str, version: int) -> None:
         with self._documents_lock:
@@ -1224,6 +1232,7 @@ class LspSession:
         self._open_tokens.clear()
         self._primed = False
         self._connected.clear()
+        self._decided.clear()
         self._resolve_pending()
         if crashed and self._on_crash is not None:
             self._status_reported = True
@@ -1236,6 +1245,8 @@ class LspSession:
             return
         self._status_reported = True
         message = f"{self._language} language server unavailable: {reason}"
+        self.refusal = message
+        self._decided.set()
         try:
             self._on_status(message)
         except Exception:

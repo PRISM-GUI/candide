@@ -5,6 +5,7 @@ import pytest
 
 from candide.app import build_window
 from candide.core.build_system import build_systems
+from candide.core.commands import CALLER
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from conftest import menu_items
@@ -90,3 +91,21 @@ def test_the_panel_of_another_build_system_does_not_come_back_with_the_kept_layo
         assert "meson" not in _panels(window) and "meson" not in window.layout.shown
     finally:
         window.close()
+
+
+def test_an_agent_reads_what_a_window_command_did_or_why_not(window):
+    def asked(name):
+        caller = CALLER.set(1)
+        try:
+            return window.core.commands.run(name)
+        finally:
+            CALLER.reset(caller)
+
+    with prism.headless(window, timeout=60) as app:
+        app.wait_until(lambda: window._logic_thread is not None, 20)
+        assert asked("window.simulate").startswith("Nothing to simulate: no file here")
+        assert asked("window.prove").startswith("Nothing to prove: no file here")
+        assert asked("window.chip") == asked("window.blocks") == "This is no FPGA project"
+        assert not asked("window.waves").startswith("Asked")
+        assert asked("window.settings").startswith("Asked of the user's window")
+        assert window.core.commands.run("window.settings") is None

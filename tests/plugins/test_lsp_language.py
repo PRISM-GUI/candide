@@ -527,6 +527,7 @@ def test_a_missing_default_says_how_to_install(tmp_path):
         core.documents.open("a.fake")
 
         assert statuses[-1] == "missing not found \u2014 run Install Language Server"
+        assert not plugin.wait_ready(30) and plugin.refusal.startswith('missing is not installed: call language.install_server(language="fake", ')
     finally:
         plugin.stop()
 

@@ -155,5 +155,5 @@ def test_a_session_hears_of_new_tools_once():
     news = Gained(commands, "folder")
     assert news() == ""
     commands.command("fpga.simulate")(lambda: None)
-    assert "## fpga\nsimulate\n" in news()
+    assert "## fpga\nsimulate" in news()
     assert news() == ""

@@ -9,7 +9,7 @@ import tarfile
 import pytest
 from conftest import write_program
 
-from candide.core import download, tools
+from candide.core import download, fpga_tools, tools
 from candide.core.fpga_tools import DownloadError, Release, environment, install, latest, program, suite_dir
 
 URL = "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-12-24/oss-cad-suite-linux-x64-20261224.tgz"
@@ -172,3 +172,7 @@ def test_with_a_space_in_the_home_folder_too_the_tools_stay_in_the_usual_place(a
 def test_the_folder_the_user_named_is_taken_as_it_is(tmp_path, monkeypatch):
     monkeypatch.setenv("CANDIDE_DATA_DIR", str(tmp_path / "a b"))
     assert suite_dir() == tmp_path / "a b" / "oss-cad-suite"
+
+
+def test_the_tools_folder_comes_last_on_a_path_even_before_it_is_there():
+    assert fpga_tools.after("/usr/bin").split(os.pathsep) == ["/usr/bin", str(fpga_tools.suite_dir() / "bin")]

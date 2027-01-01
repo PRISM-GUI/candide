@@ -185,7 +185,8 @@ def test_an_agent_reads_the_waves_as_text(project):
     assert count.split()[1] == "5" and "│0" in count and "│5" in count
     part = core.commands.run("fpga.waves", signals=["state"], first="4 ns", last="6 ns")
     assert "From 4 ns to 6 ns of 80 ns." in part and "idle" in part and "clk " not in part
-    for wrong in ({"signals": ["nope"]}, {"first": "soon"}):
+    assert "From 4 ns to 80 ns of 80 ns." in core.commands.run("fpga.waves", first="4 ns", last="200 ns")
+    for wrong in ({"signals": ["nope"]}, {"first": "soon"}, {"first": "90 ns"}, {"first": "6 ns", "last": "4 ns"}):
         with pytest.raises(ValueError):
             core.commands.run("fpga.waves", **wrong)
 

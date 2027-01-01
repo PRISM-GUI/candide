@@ -105,6 +105,14 @@ def _first_file(files: Collection[str], languages: Languages, name: str) -> str 
     return min(of_it, key=lambda path: (path.count("/"), path), default=None)
 
 
+# The languages a project of theirs is about, however few of its files are in them.
+_ABOUT = {"fpga": ("verilog", "vhdl")}
+
+
+def languages_it_is_about(core) -> frozenset[str]:
+    return frozenset(language for name in build_systems(core) for language in _ABOUT.get(name, ()))
+
+
 NO_BUILD = "Candide knows no way to build this project: none of its build systems has a file here"
 NOTHING_TO_BUILD = "There is nothing to build in this project"  # the same, for the status bar
 NO_BUILD_FOLDER = "No build folder: set one up first"

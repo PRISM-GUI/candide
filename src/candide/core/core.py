@@ -233,6 +233,10 @@ class Core:
         self.run_each((*(f"{system}.cancel" for system in build_system.names()), *_STOPS))
         self.builder.shutdown(wait=True, cancel_futures=True)
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def close(self) -> None:
         if self._closed:
             return

@@ -193,3 +193,10 @@ def test_a_server_that_rests_is_woken_for_a_search_by_name(project):
     first = core.commands.run("code.symbols", query="f")
     assert first.startswith("a.py:1 function f\n") and "was just started" in first
     assert core.commands.run("code.symbols", query="f") == "a.py:1 function f"
+
+
+def test_a_server_that_is_not_there_is_said_at_once_with_how_to_get_it(project):
+    core, server, _root = project
+    server.refusal, server.wait_ready, server.symbols = "verible is not installed: call it", lambda _timeout: False, []
+    assert core.commands.run("code.definition", path="a.py", line=4, symbol="f") == "unavailable: verible is not installed: call it"
+    assert core.commands.run("code.symbols", query="f") == "unavailable: verible is not installed: call it"

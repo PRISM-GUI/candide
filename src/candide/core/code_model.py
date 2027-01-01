@@ -366,6 +366,10 @@ class CodeModel:
             provider.wake()
         return any([provider.wait_ready(seconds) for provider in asleep])
 
+    def refusals(self) -> list[str]:
+        """Why some servers that were asked for do not run."""
+        return [why for provider in self.providers() if (why := getattr(provider, "refusal", ""))]
+
     def workspace_symbols_async(
         self, query: str
     ) -> concurrent.futures.Future[list[Symbol]]:

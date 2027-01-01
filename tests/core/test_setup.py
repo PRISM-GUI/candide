@@ -57,7 +57,10 @@ def test_a_debugger_is_installed_by_candide(machine, monkeypatch):
 
 def test_how_to_get_a_tool_in_words():
     assert setup.how(setup.Typed("brew install gh")) == "brew install gh"
-    assert setup.how(setup.ServerInstall("cpp", "clangd")) == "File > Set Up Tools installs it"
+    assert setup.how(setup.ServerInstall("cpp", "clangd")) == (
+        'call language.install_server(language="cpp", server="clangd"), which asks the user; they can do it in File > Set Up Tools'
+    )
+    assert setup.how(setup.FpgaTools()).startswith("call fpga.install_tools(), ")
     assert setup.how(None) == ""
 
 
@@ -210,3 +213,8 @@ def test_a_rust_without_its_sources_is_told(machine, monkeypatch, tmp_path, tool
     assert _found([rust], "cargo", project=tmp_path)[setup.RUST_SOURCES].needed and folders[-1] == "home"
     (sysroot / "lib/rustlib/src/rust/library").mkdir(parents=True)
     assert not _found([rust], "cargo")[setup.RUST_SOURCES].missing
+
+
+def test_what_fpga_work_takes_is_known_before_the_project_has_a_file_of_it(machine, tmp_path):
+    asked = {check.title: check for check in setup.for_fpga(tmp_path)}
+    assert {"Yosys", "nextpnr", "Icarus Verilog", "openFPGALoader"} <= set(asked) and asked["Yosys"].fix == setup.FpgaTools()

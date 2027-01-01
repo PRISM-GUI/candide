@@ -48,6 +48,8 @@ class CodeTools:
         woken = self._core.code_model.wake(WAIT_SECONDS)
         found = _answer(self._core.code_model.workspace_symbols_async(query))
         inside = [symbol for symbol in found if self._in_project(symbol.location.path)]
+        if not inside and (refusals := self._core.code_model.refusals()):
+            raise Unavailable("; ".join(refusals))
         listed = _listed([_symbol_line(symbol, symbol.location.path) for symbol in inside], limit, "No symbol")
         return listed + ("\n(the language server was just started: ask again if something is missing)" if woken else "")
 

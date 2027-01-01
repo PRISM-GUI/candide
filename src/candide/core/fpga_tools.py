@@ -68,6 +68,11 @@ def environment(windows: bool = os.name == "nt") -> dict[str, str]:
     return {"PATH": os.pathsep.join([os.environ.get("PATH", ""), str(suite_dir() / "bin"), str(suite_dir() / "lib")])}
 
 
+def after(path: str) -> str:
+    """The PATH `path`, then the tools' folder, there already or not: what the user has comes first, and what is installed later is found."""
+    return os.pathsep.join(filter(None, [path, str(suite_dir() / "bin")]))
+
+
 def has_release(system: str = sys.platform, machine: str = "") -> bool:
     return (system, (machine or platform.machine()).lower()) in _SYSTEMS
 

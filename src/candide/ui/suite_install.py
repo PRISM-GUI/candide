@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from candide.core import fpga_tools
 from candide.core.fpga_tools import Release, megabytes, suite_dir
+from candide.plugins import fpga_suite
 
 
 class SuiteInstall:
@@ -35,19 +36,7 @@ class SuiteInstall:
         future.add_done_callback(lambda done: self.w._post(lambda: self._ended(done)))
 
     def _install(self, release: Release) -> None:  # the installer's thread
-        output = self.w.core.output
-        run = output.start(f"Download {release.url}", "build", suite_dir().parent)
-
-        def said(text: str) -> None:
-            output.write(run, [text])
-            self.w._post(lambda: setattr(self.w.status, "value", f"FPGA tools: {text}"))
-
-        try:
-            fpga_tools.install(release, said, lambda: self.w._closed)
-        except Exception as error:
-            output.finish(run, str(error), "error")
-            raise
-        output.finish(run, "done", "muted")
+        fpga_suite.install(self.w.core, release, lambda: self.w._closed)
 
     def _ended(self, done) -> None:
         self.w.status.value = "The FPGA tools are installed" if done.exception() is None else str(done.exception())

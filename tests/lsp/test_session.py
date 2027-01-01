@@ -612,6 +612,8 @@ def test_the_status_names_the_sessions_language(project):
         server.start()
         assert _wait(lambda: statuses), statuses
         assert statuses[0].startswith("ruby language server unavailable:")
+        began = time.monotonic()
+        assert not server.wait_connected(30) and time.monotonic() - began < 5 and server.refusal == statuses[0]
     finally:
         server.stop()
 

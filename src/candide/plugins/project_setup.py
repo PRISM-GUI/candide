@@ -8,7 +8,7 @@ import pathlib
 from collections import Counter
 
 from candide.core import project_update, setup
-from candide.core.build_system import build_system
+from candide.core.build_system import build_system, languages_it_is_about
 from candide.core.core import Core
 from candide.core.new_project import NeedsTrust, NewProjectError
 from candide.core.python_env import read_project
@@ -41,7 +41,7 @@ def project_checks(core: Core) -> list[setup.Check]:
     written_in = languages_of(core)
     found = setup.checks(
         [core.languages.get(name) for name in sorted(written_in)],
-        few={name for name, files in written_in.items() if files < _A_PART * written_in.total()},
+        few={name for name, files in written_in.items() if files < _A_PART * written_in.total()} - languages_it_is_about(core),
         build=build_system(core),
         python=read_project(python_folder(root)) is not None,
         on_github=trusted and GitHub(root).on_github(),
@@ -51,6 +51,23 @@ def project_checks(core: Core) -> list[setup.Check]:
     if core.settings.current.neovim:
         found.append(setup.neovim(root))
     return setup.in_order([*found, *(check for looks in core.tool_checks for check in _of_plugin(looks))])
+
+
+_NEEDS = {"fpga": setup.for_fpga, "microcontroller": setup.for_microcontrollers, "mcu": setup.for_microcontrollers}
+_BUILDS = {"cmake": "cmake", "make": "make", "rust": "cargo", "cargo": "cargo", "go": "go"}
+_LANGUAGES = {"cmake": "cpp", "make": "cpp", "cargo": "rust", "c": "cpp", "c++": "cpp"}
+
+
+def checks_for(core: Core, need: str) -> list[setup.Check]:
+    """What such work takes, whatever the project holds today. Runs programs, as `project_checks`."""
+    asked, root = need.strip().lower(), core.workspace.root
+    if asked in _NEEDS:
+        return setup.in_order(_NEEDS[asked](root))
+    language = core.languages.get(_LANGUAGES.get(asked, asked))
+    if language is None:
+        known = sorted({*_NEEDS, *_BUILDS, *_LANGUAGES, *(each.name for each in core.languages.all() if not each.aside)})
+        raise ValueError(f"{need!r} is not known; ask for one of: {', '.join(known)}")
+    return setup.in_order(setup.for_work([language], build=_BUILDS.get(asked), python=language.name == "python", project=root))
 
 
 def _of_plugin(looks) -> list[setup.Check]:
@@ -63,9 +80,10 @@ def _of_plugin(looks) -> list[setup.Check]:
 
 def add_command(core: Core) -> None:
     @core.commands.command("project.tools")
-    def tools() -> list[dict]:
-        """What this project needs on this computer: whether each tool is there, and how the user gets one that is not."""
-        return [_told(check) for check in project_checks(core)]
+    def tools(need: str = "") -> list[dict]:
+        """What this project needs on this computer: whether each tool is there, and how to get one that is not. Ask it before you download or
+        install a tool. `need`: work the project has no file of yet, as "fpga", "microcontroller", "cmake", "python", "rust"."""
+        return [_told(check) for check in (checks_for(core, need) if need.strip() else project_checks(core))]
 
 
 def add_update_command(core: Core) -> None:

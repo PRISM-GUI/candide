@@ -7,6 +7,9 @@ Designs in VHDL, Verilog, Amaranth, Migen or LiteX.
 Open a folder with VHDL or Verilog files: that is enough. Candide finds the test benches (the modules without a port), the top module (the
 one no other uses), and the files each of them needs.
 
+A project that is also built by something else, as a firmware with Meson or CMake, needs an `fpga.toml`, even an empty one. Both then work
+side by side. A firmware may have its `meson.build` or `CMakeLists.txt` in a folder below. What git ignores is not read.
+
 - "Run > Simulate" (F5) runs the test bench. When there is none yet, one line offers to write it; "Run > New Test Bench" does it for the
   module of the shown file: its clock, its reset, all its ports, and where to say what you expect.
 - "Build > Board…" asks which board the design is for. It writes the file that says which pin is which port, by the ports' names: `clk`,

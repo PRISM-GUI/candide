@@ -62,6 +62,7 @@ from candide.agents.preamble import GAINED
 from candide.agents.preferences import KEPT
 from candide.agents.remote import Machine
 from candide.agents.updates import options_of, quota_of, status_event, with_mode
+from candide.core import fpga_tools
 from candide.core.agents import AgentMissing, AgentSpec, cli_environment, resolve_command
 from candide.core.files import save_text
 from candide.core.workspace import is_network_path
@@ -271,7 +272,7 @@ class AgentSession:
                 _Client(self),
                 command[0],
                 *command[1:],
-                env={**os.environ, **await asyncio.to_thread(self._own_cli)},
+                env={**os.environ, **await asyncio.to_thread(self._own_environment)},
                 cwd=str(self._cwd),
                 transport_kwargs={"stderr": asyncio.subprocess.PIPE},  # acp 1.2 leaves it to the window's own
                 observers=[self._on_message],
@@ -310,9 +311,11 @@ class AgentSession:
             self._set_ready()
             self._end_session("Session ended")
 
-    def _own_cli(self) -> dict[str, str]:
-        """It asks the user's program its version: on another machine, theirs is what runs."""
-        return {} if self._machine is not None else cli_environment(self._spec, outside=self._projects)
+    def _own_environment(self) -> dict[str, str]:
+        """The tools Candide keeps are found in its shell too. It asks the user's program its version: on another machine, theirs is what runs."""
+        if self._machine is not None:
+            return {}
+        return {"PATH": fpga_tools.after(os.environ.get("PATH", "")), **cli_environment(self._spec, outside=self._projects)}
 
     def _command(self) -> list[str] | AgentMissing:
         if self._machine is not None:
