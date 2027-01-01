@@ -3,9 +3,15 @@ time. DuckDB's regular expressions (RE2) take a time in proportion to the text, 
 
 from __future__ import annotations
 
+import contextlib
 import datetime
+import gzip
 import pathlib
-from collections.abc import Mapping, Sequence
+import re
+import stat
+import tempfile
+import zlib
+from collections.abc import Iterator, Mapping, Sequence
 from typing import NamedTuple
 
 import duckdb
@@ -14,6 +20,8 @@ from candide.core.log_format import FIELDS, LEVELS, Line, LogFormat
 
 MOST_BYTES = 2 << 30
 _MEMORY = "4GB"
+_ON_DISK = "8GB"  # what a question may put aside there
+_PIECE = 1 << 20
 _TRIED = 500  # lines that say which format it is
 _ENOUGH = 0.2  # of them read: tracebacks may be most of a log
 _COLOURS = r"\x1b\[[0-9;?]*[A-Za-z]"
@@ -55,14 +63,18 @@ class Pattern(NamedTuple):
 class LogFile:
     def __init__(self, path: pathlib.Path, formats: Mapping[str, LogFormat], format: str = ""):
         try:
-            stat = path.stat()
-            if stat.st_size > MOST_BYTES:
-                raise LogError(f"{path.name} has more than {MOST_BYTES >> 30} GB")
-            self._db = duckdb.connect(config={"memory_limit": _MEMORY, "autoinstall_known_extensions": False})
-            self._read_lines(path)
+            found = path.stat()
+            if not stat.S_ISREG(found.st_mode):
+                raise LogError(f"{path.name} is not a file")
+            self._db = duckdb.connect(config={
+                "memory_limit": _MEMORY, "max_temp_directory_size": _ON_DISK, "autoinstall_known_extensions": False})
+            with _unpacked(path) as plain:
+                if plain.stat().st_size > MOST_BYTES:
+                    raise _too_large(path)
+                self._read_lines(plain)
             self.format = format or self._found(formats)
-            self._take_apart(formats.get(self.format), datetime.datetime.fromtimestamp(stat.st_mtime).year)
-        except (OSError, duckdb.Error) as error:
+            self._take_apart(formats.get(self.format), datetime.datetime.fromtimestamp(found.st_mtime).year)
+        except (OSError, EOFError, zlib.error, duckdb.Error) as error:
             raise LogError(str(error).strip().split("\n")[0]) from error
         self.lines = self._one("SELECT count(*) FROM log")
         self.entries = self._one("SELECT count(*) FROM log WHERE line = entry")
@@ -118,7 +130,7 @@ class LogFile:
                     "CREATE OR REPLACE TABLE raw AS SELECT row_number() OVER () AS line,"
                     f" regexp_replace(coalesce(text, ''), {_quoted(_COLOURS)}, '', 'g') AS text"
                     " FROM read_csv(?, columns = {'text': 'VARCHAR'}, delim = '\x01', quote = '', escape = '', header = false, auto_detect = false,"
-                    " null_padding = true, strict_mode = false, encoding = ?)", [str(path), encoding])
+                    " null_padding = true, strict_mode = false, compression = 'none', encoding = ?)", [_only(path), encoding])
                 return
             except duckdb.InvalidInputException:
                 if encoding == "latin-1":
@@ -146,6 +158,33 @@ class LogFile:
                 coalesce(CASE WHEN fits THEN source END, '') AS source, coalesce(CASE WHEN fits THEN message END, text) AS message
             FROM taken ORDER BY line""")
         self._db.execute("DROP TABLE raw")
+
+
+def _too_large(path: pathlib.Path) -> LogError:
+    return LogError(f"{path.name} has more than {MOST_BYTES >> 30} GB")
+
+
+@contextlib.contextmanager
+def _unpacked(path: pathlib.Path) -> Iterator[pathlib.Path]:
+    """`path`, or for a .gz what is in it: unpacked here and not by DuckDB, which would not stop, a small file holding any amount."""
+    if path.suffix.lower() != ".gz":
+        yield path
+        return
+    with tempfile.TemporaryDirectory(prefix="candide-log-") as folder:
+        plain = pathlib.Path(folder) / "log"
+        left = MOST_BYTES
+        with gzip.open(path) as packed, plain.open("wb") as out:
+            while piece := packed.read(_PIECE):
+                left -= len(piece)
+                if left < 0:
+                    raise _too_large(path)
+                out.write(piece)
+        yield plain
+
+
+def _only(path: pathlib.Path) -> str:
+    """For DuckDB, to which a name with * or [ is a pattern of names."""
+    return re.sub(r"[*?\[]", r"[\g<0>]", str(path))
 
 
 def _quoted(text: str) -> str:

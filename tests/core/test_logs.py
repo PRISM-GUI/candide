@@ -1,9 +1,12 @@
 """Logs of any format: each of ours reads its examples and is the one found for them; then entries, bars, patterns."""
 
 import datetime
+import gzip
+import os
 
 import pytest
 
+from candide.core import log_file
 from candide.core.extensions import read_all
 from candide.core.log_file import LogError, LogFile
 from candide.core.log_format import LogFormat, make
@@ -73,6 +76,36 @@ def test_colours_other_letters_and_no_known_format(tmp_path):
     assert LogFile(tmp_path / "empty.log", FORMATS).entries == 0
     with pytest.raises(LogError):
         LogFile(tmp_path / "none.log", FORMATS)
+
+
+def test_a_packed_log_is_read_up_to_the_most_a_log_may_have(tmp_path, monkeypatch):
+    path = tmp_path / "a.log.gz"
+    path.write_bytes(gzip.compress(b"2027-01-01 16:03:21 ERROR a: broke\n" * 1000))
+    assert LogFile(path, FORMATS).entries == 1000
+    monkeypatch.setattr(log_file, "MOST_BYTES", 10_000)
+    assert path.stat().st_size < 10_000
+    with pytest.raises(LogError, match="more than"):
+        LogFile(path, FORMATS)
+    (tmp_path / "b.log.gz").write_bytes(b"not packed")
+    with pytest.raises(LogError):
+        LogFile(tmp_path / "b.log.gz", FORMATS)
+
+
+@pytest.mark.parametrize("name", ["a[12].log", "a*.log", "a?.log", "{a1,a2}.log"])
+def test_a_name_is_never_a_pattern_of_names(tmp_path, name):
+    if os.name == "nt" and set(name) & set("*?"):
+        pytest.skip("no such name on Windows")
+    for other in ("a1.log", "a2.log"):
+        (tmp_path / other).write_text("another file\n")
+    (tmp_path / name).write_text("this one\n")
+    assert [row.message for row in LogFile(tmp_path / name, FORMATS).rows(0, 9)] == ["this one"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no such file here")
+def test_what_is_not_a_file_is_refused(tmp_path):
+    os.mkfifo(tmp_path / "a.log")
+    with pytest.raises(LogError, match="not a file"):
+        LogFile(tmp_path / "a.log", FORMATS)
 
 
 def test_a_format_of_ones_own_in_four_lines(tmp_path):
