@@ -204,7 +204,7 @@ class Milestone:
 
     text: str
     failed: bool = False
-    is_commit: bool = False  # the timeline reads those from git
+    is_commit: bool = False  # the timeline of an agent in a worktree reads those from git
 
 
 @dataclass(frozen=True)

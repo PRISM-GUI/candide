@@ -3,7 +3,7 @@
 from candide.agents.events import Milestone, Plan, Prompted, Reported, ToolCall, TurnEnded
 from candide.agents.milestones import Quiet, commit_of, follow_runs
 from candide.agents.progress import Progress, progress_line
-from candide.agents.timeline import timeline_rows
+from candide.agents.timeline import Commit, timeline_rows
 from candide.core.commands import CALLER
 from candide.core.output import Output
 
@@ -38,7 +38,10 @@ def test_an_agent_without_a_word_still_moves():
     for event, at in ((Prompted("go"), 0.0), (Reported(1, 5, "writes", "working"), 1.0), (Milestone("pytest: failed", True), 200.0), (Milestone("Commit: fix", is_commit=True), 300.0)):
         progress.apply(event, at)
     assert progress_line(progress, [], 300.0) == "0/5 · writes · 4 min · Commit: fix"
-    (row,) = [row for row in timeline_rows(progress, set()) if row.key.startswith("done:")]  # git tells the commits
+    commit, row = [row for row in timeline_rows(progress, set()) if row.key.startswith("done:")]
+    assert commit.text == "Commit: fix"
+    from_git = timeline_rows(progress, set(), commits=[Commit("abcdef0", "fix", 300.0)])  # as for an agent in a worktree
+    assert [each.text for each in from_git if "fix" in each.text] == ["fix"]
     assert (row.text, row.labels, row.began) == ("pytest: failed", ("failed",), 200.0)
     progress.apply(TurnEnded("end_turn"), 400.0)
     assert "Commit" not in progress_line(progress, [], 400.0)

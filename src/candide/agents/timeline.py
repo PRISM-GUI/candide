@@ -61,7 +61,7 @@ def timeline_rows(
     calls are unfolded, for the lines drawn beside them."""
     groups = _steps(progress, 0, to_come=True)
     groups += [_Group((_TIMED, each.time, 0), [_commit_row(each)]) for each in commits]
-    groups += [_Group((_TIMED, each.time, 0), [_done_row(each)]) for each in progress.milestones if not each.what.is_commit]
+    groups += [_Group((_TIMED, each.time, 0), [_done_row(each)]) for each in progress.milestones if not (each.what.is_commit and commits)]
     for lane, branch in enumerate(branches, start=1):
         groups += _branch(branch, lane)
     groups.append(_Group((_LAST, 0, 0), [_act_row(act, 0) for act in reversed(progress.loose)]))

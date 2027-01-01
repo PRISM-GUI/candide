@@ -8,6 +8,7 @@ from candide.plugins.git import Git
 from candide.plugins.git_answers import CONFLICTS, IN_THE_WAY, plain
 from candide.plugins.git_branches import MERGE, REBASE, GitBranches, WentApart
 from candide.plugins.git_log import GitLog
+from candide.plugins.git_staging import Staging
 from candide.plugins.git_tools import GitTools
 from git_help import commit, configured, git, made, without_settings, write
 
@@ -112,7 +113,7 @@ def test_an_agent_is_told_to_ask(apart):
         class commands:
             command = staticmethod(lambda name, **_how: lambda function: function)
 
-    tools = GitTools(Core, Git(apart))
+    tools = GitTools(Core, Git(apart), Staging(Core, Git(apart)))
     ok, said = tools.pull()
     assert not ok and 'call git.pull with how="merge" or how="rebase"' in said
     with pytest.raises(ValueError):

@@ -290,6 +290,7 @@ _SAID = [
     events.OptionsChanged((events.Option("m", "Fast", "", True, (events.OptionValue(False, "Off"),)),)),
     events.Quota((events.Limit("5h", 3.0, None),)), events.Commands((events.Command("a", "b"),)), events.Plan((("a", "pending"),)),
     events.Reported(1, 2, "a", "working"),
+    events.Milestone("ninja: done", True, False),
 ]
 
 
