@@ -86,7 +86,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## Manager window
 
-- Never run with a real manager agent, on macOS or on Windows.
+- Never run on Windows. A real manager agent runs on a Mac since 2027-01-01.
 - The open chats and their places are not kept: opened again, the window shows *All projects* alone. The manager's own
   workers, if it had any, are not in the list; a worker is not written to, its project's agent is.
 
