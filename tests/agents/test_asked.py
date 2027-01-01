@@ -2,7 +2,7 @@
 
 import pytest
 
-from candide.agents.asked import approval_line, approval_whole, hidden_in
+from candide.agents.asked import approval_line, approval_whole, hidden_in, shown_name
 
 
 def test_short_arguments_are_in_the_line_and_long_texts_under_it():
@@ -41,3 +41,12 @@ def test_what_follows_a_large_gap_could_be_missed(text):
 @pytest.mark.parametrize("text", ["Oui, \u00e9t\u00e9.\n\n\tcode()\n        deep", "e\u0301", "\u65e5\u672c\u8a9e \u0627\u0644 \u0939\u093f", "\u2764\ufe0f \U0001f600 \u2192 \u20ac"])
 def test_what_people_write_is_read_as_it_is(text):
     assert hidden_in(text) == ""
+
+
+@pytest.mark.parametrize("name, shown", [
+    ("my notes.txt", "my notes.txt"), ("\u00e9t\u00e9.txt", "\u00e9t\u00e9.txt"),
+    (f"a{' ' * 60}b", f"a{'\\x20' * 60}b"), ("a b\u3164", "a\\x20b\\u3164"), ("a\nA b", "a\\nA\\x20b"),
+    ("a\\nb", "a\\\\nb"), ("end ", "end\\x20"), (" start", "\\x20start"),
+])
+def test_a_name_shows_all_it_holds_and_has_one_reading(name, shown):
+    assert shown_name(name) == shown

@@ -248,7 +248,7 @@ def test_a_message_that_hides_something_is_not_asked_about(repo, message):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="no such names there")
-@pytest.mark.parametrize("name, said", [("x\nA safe.txt", "x\\nA safe.txt"), ("x\u202etxt", "x\\u202etxt"), ("x\u3164", "x\\u3164"), ("x\u00a0y", "x\\xa0y")])
+@pytest.mark.parametrize("name, said", [("x\nA safe.txt", "x\\nA\\x20safe.txt"), ("x\u202etxt", "x\\u202etxt"), ("x\u3164", "x\\u3164"), ("x\u00a0y", "x\\xa0y")])
 def test_a_files_name_shows_all_it_holds(repo, name, said):
     root, commands = repo
     (root / name).write_text("new\n")

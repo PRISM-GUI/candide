@@ -39,8 +39,10 @@ def hidden_in(text: str) -> str:
 
 
 def shown_name(name: str) -> str:
-    """A file's name on a line of its own, with what does not show in it written out."""
-    return name.encode("unicode_escape").decode() if "\n" in name or "\t" in name or hidden_in(name) else name
+    """A file's name on a line of its own. With something in it that does not show, all is written out, its spaces too; so is a
+    backslash, or a name that holds one could read as another's."""
+    plain = not hidden_in(name) and not any(each in name for each in "\n\t\\") and name == name.strip()
+    return name if plain else name.encode("unicode_escape").decode().replace(" ", "\\x20")
 
 
 def _draws(each: str) -> bool:
