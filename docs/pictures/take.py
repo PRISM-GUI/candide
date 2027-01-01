@@ -13,7 +13,10 @@ import argparse
 import concurrent.futures
 import os
 import pathlib
+import secrets
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -61,16 +64,19 @@ def take(name: str, scene, out: pathlib.Path) -> bool:
     with tempfile.TemporaryDirectory(prefix="demo-", ignore_cleanup_errors=True) as folder:
         home = pathlib.Path(folder)
         width, height = (side * SCALE for side in scene.size)
+        key = display_key(home)
         reading, writing = os.pipe()
         server = subprocess.Popen(
-            ["Xvfb", "-displayfd", str(writing), "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp"], pass_fds=[writing], stderr=subprocess.DEVNULL
+            ["Xvfb", "-displayfd", str(writing), "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp", "-auth", str(key)],
+            pass_fds=[writing],
+            stderr=subprocess.DEVNULL,
         )
         os.close(writing)
         try:
             with os.fdopen(reading) as said:
                 number = said.readline().strip()
             done = subprocess.run(
-                [sys.executable, __file__, name, "--inside", str(home), "--out", str(out)], env=environment(home, number), timeout=SECONDS, cwd=home
+                [sys.executable, __file__, name, "--inside", str(home), "--out", str(out)], env=environment(home, number, key), timeout=SECONDS, cwd=home
             )
             ok = done.returncode == 0
         except subprocess.TimeoutExpired:
@@ -82,13 +88,28 @@ def take(name: str, scene, out: pathlib.Path) -> bool:
     return ok
 
 
-def environment(home: pathlib.Path, display: str) -> dict[str, str]:
+def display_key(home: pathlib.Path) -> pathlib.Path:
+    """Without it, another user of the machine could type in the window. The display has no number yet: an entry without one is for any."""
+    cookie = secrets.token_bytes(16)
+    any_host = (0xFFFF, b"")
+    this_host = (256, socket.gethostname().encode())  # python-xlib does not know the first
+    file = home / "display-key"
+    with open(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as key:
+        for family, address in (any_host, this_host):
+            key.write(struct.pack(">H", family))
+            for field in (address, b"", b"MIT-MAGIC-COOKIE-1", cookie):
+                key.write(struct.pack(">H", len(field)) + field)
+    return file
+
+
+def environment(home: pathlib.Path, display: str, key: pathlib.Path) -> dict[str, str]:
     kept = {name: value for name, value in os.environ.items() if name in ("PATH", "PYTHONPATH", "LANG", "CANDIDE_DATA_DIR", "CANDIDE_CACHE_DIR")}
     real = pathlib.Path.home()
     return {
         **kept,
         "HOME": str(home),
         "DISPLAY": f":{display}",
+        "XAUTHORITY": str(key),
         "SDL_VIDEODRIVER": "x11",
         "UV_CACHE_DIR": str(real / ".cache" / "uv"),
         "CARGO_HOME": os.environ.get("CARGO_HOME", str(real / ".cargo")),
