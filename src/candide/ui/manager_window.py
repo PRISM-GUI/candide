@@ -33,7 +33,7 @@ from candide.manager.kept import Kept
 from candide.manager.link import Link
 from candide.manager.manager_agent import Manager, manager_project
 from candide.manager.news import BY_MANAGER, WAKE, said_by_user
-from candide.manager.project_commands import ProjectCommands
+from candide.manager.project_commands import ADD, ProjectCommands
 from candide.manager.project_list import MANAGER, Project, addressed
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
@@ -72,10 +72,16 @@ _MARKUP = str.maketrans({character: "\\" + character for character in string.pun
 _ALL_KEY = "all"  # the whole chat's tab; the others' are folders, which no word can be
 _START = "start"  # stands in for the chats while none is open
 _MOST_ASKED = 60  # characters of a worker's task, after its name in the list
+TRUST = "Trust this folder"
 OPEN, CHANGES, STOP_TURN, AUTO = "Open in Candide", "Changes", "Stop its turn", "Auto-approve"
 ITS_AGENT = "Its agent, its conversation…"
+ANEW = "New conversation"
+CLEAR = "Clear this chat"  # of all the projects
+_ANEW_TYPED = ("/clear", "/new")  # as in the agents' own programs
 AGAIN = "Show Its Chat Again"  # from the start, as the project tells it: for a chat that looks wrong
 STOP, REMOVE = "Stop the project", "Remove from the list"
+
+_TRUSTED = {"session": None, "kind": "trust", "id": 0}  # a question of this window, not of an agent
 
 
 @dataclass
@@ -92,6 +98,7 @@ class _Followed:
     asked: set[tuple] = field(default_factory=set)  # questions the manager agent was told of
     before: dict[int, object] = field(default_factory=dict)  # by session, its last prompt told again, or how it ended
     how: str = "not started"  # its picture's, when last looked at
+    ask_trust: bool = False  # the user wants it to work: they are asked whether they trust its folder
 
     @property
     def project(self) -> Project:
@@ -103,7 +110,8 @@ class _Followed:
         return str(self.link.project.folder)
 
     def questions(self) -> list[dict]:
-        return [each for each in self.link.picture.questions if _key(each) not in self.answered]
+        mine = [_TRUSTED] if self.ask_trust and self.link.picture.how == "not trusted" else []
+        return [*mine, *(each for each in self.link.picture.questions if _key(each) not in self.answered)]
 
 
 def _key(question: dict) -> tuple:
@@ -112,6 +120,8 @@ def _key(question: dict) -> tuple:
 
 def _choices(question: dict) -> list[tuple[str, str]]:
     """(what is answered, what the button says) each; a refusal among them when the agent offers one."""
+    if question["kind"] == "trust":
+        return [("trust", "Trust it"), ("later", "Not now")]
     if question["kind"] != "permission":
         return [("allow", "Allow"), ("refuse", "Refuse")]
     options = question["options"]
@@ -125,7 +135,21 @@ def _choices(question: dict) -> list[tuple[str, str]]:
 def _asked(question: dict) -> str:
     if question["kind"] == "permission":
         return question["title"]
+    if question["command"] == ADD:
+        new = question["arguments"]
+        made = ", a new folder," if new["made"] else ""
+        return (
+            f"Add {new['folder']}{made} to your projects, with {new['agent']}?\n"
+            "You then trust that folder: its agent works there, and building it runs the programs its files name."
+        )
     return f"Run {question['command']}" + (f" {question['arguments']}" if question["arguments"] else "")
+
+
+def _ask_trust(folder: str) -> str:
+    return (
+        f"Do you trust {folder}?\n"
+        "Its agent works there, and building it runs the programs its files name. Until you do, nothing starts there."
+    )
 
 
 def _one_line(text: str) -> str:
@@ -283,6 +307,8 @@ class ManagerWindow(prism.Model):
     model_show = prism.field(False)
     effort = prism.choice([], placeholder="Effort", tooltip="How long the manager thinks")
     effort_show = prism.field(False)
+    anew = prism.link(ANEW)
+    anew_show = prism.field(False)
     no_model = prism.label("")  # why neither can be chosen
     no_model_show = prism.field(False)
     status = prism.label("")
@@ -411,8 +437,8 @@ class ManagerWindow(prism.Model):
         self.chat_shown.observe(lambda _key: self._chat_switched())
         self.menu.on_open(self.menu_items)
         self.menu.on_choice(self.menu_choice)
-        self.chat_menu.on_open(lambda: self._shown_page().pictures.menu_items() if self._shown_page() else [])
-        self.chat_menu.on_choice(lambda item: self._shown_page() and self._shown_page().pictures.picked(item))
+        self.chat_menu.on_open(self._chat_menu_items)
+        self.chat_menu.on_choice(self._chat_menu_choice)
         self.prompt.on_submit(lambda _text: self.submit())
         self.prompt.observe(self._typed)
         self.prompt.on_key(self._key)
@@ -426,6 +452,7 @@ class ManagerWindow(prism.Model):
             button.observe(lambda _clicks, index=index: self._answer(index))
         for button, act in (
             (self.plus, self._ask_add),
+            (self.anew, self._start_over),
             (self.add_other, lambda: self._choose_files(self._folder_picked, kind="folder", title="Add a project")),
             (self.add_go, self._add),
             (self.add_cancel, lambda: setattr(self.add_popup, "open", False)),
@@ -481,6 +508,7 @@ class ManagerWindow(prism.Model):
                 vb.visible_if(self.effort_show, lambda: vb.widget(self.effort)),
                 vb.visible_if(self.no_model_show, lambda: vb.widget(self.no_model)),
                 vb.spacer(),
+                vb.visible_if(self.anew_show, lambda: vb.widget(self.anew)),
             )),
         ))
 
@@ -631,6 +659,8 @@ class ManagerWindow(prism.Model):
         key = self.rows_source.key_of(self.rows.selected)
         if key is not None:
             self._open_chat(key)
+            if (project := self._selected()) is not None:
+                self._want(project)
 
     def _open_chat(self, key: str) -> None:
         """Or shows it, when it is open."""
@@ -664,6 +694,7 @@ class ManagerWindow(prism.Model):
 
     def _chat_switched(self) -> None:
         self._show_options()
+        self._show_anew()
         self._draw_waiting()  # that of the chat shown
         to = self._current() or self.manager
         self.to_whom.value = "" if to is None else "To the manager" if to is self.manager else f"To {to.project.name}'s agent"
@@ -857,6 +888,7 @@ class ManagerWindow(prism.Model):
         project.sending.pop(id, None)
         self._not_sent(id, why)
         self._tell_lost(project, why)
+        self._want(project)
         self.status.value = f"Not sent to {project.project.name}: {why}"
 
     def _not_sent(self, id: str, why: str) -> None:
@@ -974,6 +1006,7 @@ class ManagerWindow(prism.Model):
         for key, page in list(self._pages.items()):
             self._draw_page(key, page)
         self._draw_waiting()
+        self._show_anew()
         end = time.monotonic()
         self._draw_later, self._draw_after = None, end + _pause(end - begin)
 
@@ -1075,9 +1108,9 @@ class ManagerWindow(prism.Model):
         if question is None:
             return
         more = f"  ({len(waiting) - 1} more)" if len(waiting) > 1 else ""
-        asked = _asked(question)
+        asked = _ask_trust(project.folder) if question is _TRUSTED else _asked(question)
         line = _one_line(asked)
-        self.ask_text.value = f"{project.project.name} asks: {line}{more}"
+        self.ask_text.value = f"{"" if question is _TRUSTED else f"{project.project.name} asks: "}{line}{more}"
         self.ask_whole_has.value = line != asked
         if self.ask_whole.text != asked:
             self.ask_whole.set_text(asked)
@@ -1093,6 +1126,13 @@ class ManagerWindow(prism.Model):
         project = next((each for each in self._everyone() if each.project.folder == folder), None)
         question = next((each for each in project.questions() if _key(each) == key), None) if project is not None else None
         if question is None or index >= len(_choices(question)):
+            return
+        if question is _TRUSTED:
+            project.ask_trust = False
+            if index == 0:
+                project.link.trust()
+            self._show_question()
+            self._show_rows()
             return
         project.answered.add(key)
         project.link.answer(question, _choices(question)[index][0])
@@ -1120,6 +1160,9 @@ class ManagerWindow(prism.Model):
         else:
             self.prompt.value = ""
             self.status.value = ""
+            if to is self.manager and message.strip() in _ANEW_TYPED:
+                self._start_over()
+                return
             self.desk.user_wrote(to if to is not self.manager else None, message.strip())
             self.send(to, message.strip())
 
@@ -1155,9 +1198,11 @@ class ManagerWindow(prism.Model):
         if agent is None:
             return
         self.agent_popup.open = False
-        if talk != self.agent_talk.options[0]:
+        if talk == NEW_SESSION != self.agent_talk.options[0]:
+            self._start_over(agent)
+        elif talk != self.agent_talk.options[0]:
             self.manager.talk.another()
-            self._use(agent, self._past.get(talk, ""))
+            self._use(agent, self._past[talk])
         elif agent != self._choice.agent:
             self._use(agent)
         if self._submit_after:
@@ -1168,6 +1213,24 @@ class ManagerWindow(prism.Model):
         self._choice.choose(agent)
         self.manager.link.use(agent, conversation)
         self._show_options()
+
+    def _has_talked(self) -> bool:
+        return self.manager.talk.view is not None or bool(self._chat.of(self.manager.folder))
+
+    def _start_over(self, agent: str | None = None) -> None:
+        """The manager forgets what was said, and its chat too. Its agent keeps the old conversation, to go back to."""
+        if agent is None and not self._has_agent():
+            self._ask_agent()
+            return
+        self.manager.talk.leave(self.manager.link.picture.session)
+        self._chat.clear(self.manager.folder)
+        self._use(agent or self._choice.agent, "")
+        self.status.value = f"A new conversation begins with your next message. To go back to the old one: right click the manager, {ITS_AGENT}"
+        self._show_rows()
+        self._draw_soon()
+
+    def _show_anew(self) -> None:
+        self.anew_show.value = self.manager is not None and self._current() in (None, self.manager) and self._has_talked()
 
     # Its model and effort
 
@@ -1242,15 +1305,18 @@ class ManagerWindow(prism.Model):
     def menu_items(self) -> list:
         project = self._selected()
         if project is None:
-            return []
+            return self._whole_chat_items()
         if project is self.manager:
             picture = project.link.picture
             return [
+                *([ANEW] if self._has_talked() else []),
                 *([STOP_TURN] if picture.busy else []),
                 *([{"text": AUTO, "checked": picture.auto}] if picture.session is not None else []),
                 ITS_AGENT,
             ]
         how, items = project.link.picture.how, [OPEN]
+        if how == "not trusted":
+            items.append(TRUST)
         if how in _AT_WORK:
             items.append(CHANGES)
         if how in ("working", "asks you"):
@@ -1260,7 +1326,36 @@ class ManagerWindow(prism.Model):
         items.append("-")
         return [*items, *([STOP] if how in _AT_WORK else []), REMOVE]
 
+    def _whole_chat_items(self) -> list:
+        return [CLEAR] if self.manager is not None and self._chat.entries() else []
+
+    def _chat_menu_items(self) -> list:
+        """On the words of the chat shown."""
+        page = self._shown_page()
+        if page is None:
+            return []
+        of_chat = self._whole_chat_items() if self.chat_shown.value == _ALL_KEY else []
+        if self.manager is not None and self._current() is self.manager and self._has_talked():
+            of_chat = [ANEW]
+        return [*page.pictures.menu_items(), *of_chat]
+
+    def _chat_menu_choice(self, label: str) -> None:
+        if label == CLEAR:
+            self._clear()
+        elif label == ANEW:
+            self._start_over()
+        elif (page := self._shown_page()) is not None:
+            page.pictures.picked(label)
+
+    def _clear(self) -> None:
+        """Each agent keeps its conversation, in its own chat."""
+        self._chat.clear()
+        self._draw_soon()
+
     def menu_choice(self, label: str) -> None:
+        if label in (CLEAR, ANEW):
+            self._clear() if label == CLEAR else self._start_over()
+            return
         project = self._selected()
         if project is None:
             return
@@ -1270,6 +1365,8 @@ class ManagerWindow(prism.Model):
             link.show()
         elif label == ITS_AGENT:
             self._ask_agent()
+        elif label == TRUST:
+            link.trust()
         elif label == CHANGES:
             self._show_changes(project)
         elif label == STOP_TURN:
@@ -1352,9 +1449,22 @@ class ManagerWindow(prism.Model):
         agent = next((spec.name for spec in self._agents if spec.title == self.add_agent.value), None)
         if folder is None or agent is None:
             return
-        self._projects.add(folder, agent)
         self.add_popup.open = False
+        self.add_project(folder, agent)
+
+    def add_project(self, folder: pathlib.Path, agent: str) -> None:
+        self._projects.add(folder, agent)
         self._list_changed()
+        self._want(next(each for each in self._followed.values() if each.project.folder == folder.resolve()))
+
+    def _want(self, project: _Followed) -> None:
+        """The user wants it to work: it cannot in a folder they do not trust."""
+        project.ask_trust = True
+        self._show_question()
+
+    def agents(self) -> dict[str, str]:
+        """Their titles by name, the manager's own first."""
+        return {spec.name: spec.title for spec in sorted(self._agents, key=lambda spec: spec.name != self._choice.agent)}
 
     # Leaving
 

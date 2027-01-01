@@ -29,6 +29,7 @@ class Talk:
         self._sessions: dict[int, _Session] = {}
         self._told = False  # all that was said before
         self._apart = False
+        self._left: set[int] = set()  # sessions the user has done with: they may still tell of their end
         self._agent: int | None = None  # the project agent's session: the only one the chat tells
 
     def joined(self) -> None:
@@ -38,6 +39,13 @@ class Talk:
     def another(self) -> None:
         """The conversation told next is not the chat's: what was said there stays there."""
         self._apart = True
+
+    def leave(self, agent: int | None) -> None:
+        """The project agent's conversation, in session `agent`, is no longer shown nor heard."""
+        for id in {agent, self._agent} - {None}:
+            self._left.add(id)
+            self._sessions.pop(id, None)
+        self._agent = None
 
     def followed(self) -> None:
         self._told = True
@@ -58,6 +66,8 @@ class Talk:
         return found.view if found is not None else None
 
     def add(self, id: int, event: object, past: bool) -> None:
+        if id in self._left:
+            return
         session = self._sessions.setdefault(id, _Session(SessionView(id, "", "folder", ""), Turns(self._read)))
         session.view.apply(event, None if past else time.time())
         words = session.turns.add(event)

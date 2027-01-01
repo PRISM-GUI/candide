@@ -61,9 +61,18 @@ class PeekSide:
         self.w.pk_title.value = f"{name} \u2014 {target.path}:{target.range.start.line + 1}"
         self.w.pk_popup.open = True
         self._document.focus()
-        self.w.core.code_model.colours_async(target.path).add_done_callback(
-            lambda done: self.w._post(lambda: self._coloured(target, text, done))
-        )
+        if not is_outside(target.path):
+            self._ask_colours(target, text)
+
+    def _ask_colours(self, target: Location, text: str) -> None:
+        documents = self.w.core.documents
+        documents.open(target.path, lease=True)  # a language server says nothing of a file nobody opened
+
+        def answered(done: Future) -> None:
+            documents.release(target.path)
+            self._coloured(target, text, done)
+
+        self.w.core.code_model.colours_async(target.path).add_done_callback(lambda done: self.w._post(lambda: answered(done)))
 
     def _coloured(self, target: Location, text: str, done: Future) -> None:
         if target is self._shown:

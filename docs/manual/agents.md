@@ -269,18 +269,24 @@ A folder is open in one Candide at a time: a second one says so.
 
 ![The manager window: two projects on the left; the agent of one asks whether it may edit a file, with Allow and Reject above the prompt](../pictures/agents-manager.png)
 
-1. Press **+** and choose a folder you already trust, and the agent that works there.
+1. Press **+** and choose a folder, and the agent that works there. Press **Trust it** if it asks.
 2. Write `@rainfall`, then what you want: the agent of the project "rainfall" starts and does it.
 3. Answer what it asks above the prompt.
 
 More of it:
 
-- **+** adds a project and says which agent works there. It must be a folder you already trust.
+- **+** adds a project and says which agent works there. Nothing starts in a folder you do not trust: a question above the prompt,
+  or a right click on the project and **Trust this folder**, trusts it from here.
+- Or ask the manager for one ("start a new project in ~/code/clock"): it proposes the folder, made when it is not there, and you
+  press Allow or Reject above the prompt, also with auto-approve on. Allow adds it to the list and trusts the folder.
 - Write what you want: it goes to the **manager**, an agent of its own that gives the work to the projects' agents,
   waits for them and tells you. The first message asks which agent it is. You see all it writes to them; it reaches only
   the projects of the list, cannot answer their questions, and stops after 20 rounds without a word from you.
 - Its model and its effort are chosen under the prompt, before its first message too once that agent has run in any window of Candide. A right click on it, **Its agent, its conversation…**, takes another
   agent, or goes on with one of its past conversations.
+- **New conversation**, under the prompt and in a right click on the manager, starts it over with an empty chat; so does writing
+  `/clear` or `/new` to it. The old conversation stays in its list of past ones. A right click on *All projects*, then **Clear this
+  chat**, empties that one: each agent keeps its own conversation.
 - Write `@project` first to speak to that project's agent yourself. It starts in the background with its first message.
 - The list is a tree: *All projects*, then the **Manager**, in bold and in the accent colour, and its projects under it. Under a
   project are its other agents, its workers, with what each was given to do. Each row says how its agent is: working,

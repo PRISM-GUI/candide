@@ -93,3 +93,11 @@ def test_an_unknown_name_is_said():
 def test_no_project_is_called_the_manager(listed):
     _projects, add = listed
     assert add("a/Manager") == ["a-Manager"]
+
+
+def test_a_list_that_cannot_be_read_is_kept_aside_before_another_is_written(tmp_path):
+    file = tmp_path / "projects.json"
+    file.write_text("[{broken")
+    listed = ProjectList(file)
+    listed.add(tmp_path, "claude")
+    assert (tmp_path / "projects.unread.json").read_text() == "[{broken" and len(ProjectList(file).projects()) == 1

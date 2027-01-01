@@ -1,5 +1,5 @@
-"""The projects the user put in the manager's list: only the user adds one, since being there lets
-the manager start and talk to that project's agent."""
+"""The projects in the manager's list: each was put there by the user, or proposed by the manager and accepted by
+the user, since being there lets the manager start and talk to that project's agent."""
 
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ _FILE = pydantic.TypeAdapter(list[_Kept])
 class ProjectList:
     def __init__(self, file: Path | None = None):
         self.file = file or user_state() / "manager" / "projects.json"
+        self._unread = False  # there is a file, maybe, and it could not be read
         self._kept = self._read()
         self.save: Callable[[list[_Kept]], None] = self.write  # or what hands them to another thread
 
@@ -63,12 +64,16 @@ class ProjectList:
 
     def write(self, kept: list[_Kept]) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)
+        if self._unread and self.file.exists():
+            self.file.replace(self.file.with_suffix(".unread.json"))  # the user's list may still be in it
+        self._unread = False
         write_atomic(self.file, _FILE.dump_json(kept, indent=1).decode())
 
     def _read(self) -> list[_Kept]:
         try:
-            return _FILE.validate_python(read_json(self.file, _MAX_BYTES) or [])
+            return _FILE.validate_python(read_json(self.file, _MAX_BYTES))
         except pydantic.ValidationError:
+            self._unread = True
             return []
 
 

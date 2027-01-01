@@ -17,11 +17,12 @@ class InterfacePage(FilePage):
     def __init__(self, window, since: str, number: int, worker: ThreadPoolExecutor):
         super().__init__(window, since, number, worker)
         self._text = ""
+        self.noted = self._make("noted", prism.field(False))
         self.document = window.new_document("")
         self.document.set_link_click(functools.partial(window._follow_in_page, ""))
 
     def build(self, vb) -> None:
-        vb.vstack(lambda: (self.head(vb), vb.text_view(self.document)))
+        vb.vstack(lambda: (vb.visible_if(self.noted, lambda: self.head(vb)), vb.text_view(self.document)))
 
     def chosen(self) -> None:
         """Read again each time it is shown: the files change meanwhile."""
@@ -29,17 +30,21 @@ class InterfacePage(FilePage):
 
     def read(self) -> None:
         git = self.w._git.git
-        self.note.value = f"Reading what the library offered at {self.path}\u2026"
+        self._say(f"Reading what the library offered at {self.path}\u2026")
         self.later(lambda: _read(git, self.path), self._shown)
 
     def _shown(self, done) -> None:
         if (error := done.exception()) is not None:
-            self.note.value = str(error)
+            self._say(str(error))
             return
-        self.note.value, text = "", done.result()
+        self._say("")
+        text = done.result()
         if text != self._text:  # else it stays where one reads
             self._text = text
             self.document.set_text(text, markdown=prism.has_markdown)
+
+    def _say(self, note: str) -> None:
+        self.note.value, self.noted.value = note, bool(note)
 
 
 def _read(git, since: str) -> str:

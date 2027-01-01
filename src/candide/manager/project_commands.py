@@ -1,18 +1,21 @@
-"""What the manager agent can do: the projects.* commands. The user put those projects in the list, which is
-the consent to talk to them; what a project's agent does there is still asked of the user, by that agent."""
+"""What the manager agent can do: the projects.* commands. The user put those projects in the list, or agreed to
+each one the manager proposed, which is the consent to talk to them; what a project's agent does there is still asked of the user, by that agent."""
 
 from __future__ import annotations
 
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 from candide.core.core import Core
+from candide.core.trust import Trust
 from candide.manager.link import OWN_WINDOW
 from candide.manager.news import quoted
 from candide.manager.project_list import named
 
+ADD = "projects.add"
 _LONGEST_WAIT = 50.0  # seconds: an MCP client gives up on a tool after about a minute
 _LOOK_SECONDS = 0.3
 _MOST_SAID = 20_000  # characters
@@ -42,17 +45,21 @@ class Desk(Protocol):
     def known(self, name: str) -> list[str]: ...  # what was not told yet of its turns, the last one included
     def changes(self, name: str) -> str: ...
     def stop(self, name: str) -> None: ...
+    def agents(self) -> dict[str, str]: ...  # their titles by name, the manager's own first
+    def add(self, folder: Path, agent: str) -> None: ...
 
 
 class ProjectCommands:
     def __init__(self, desk: Desk):
         self._desk = desk
         self._asked: set[tuple[str, str]] = set()  # (project, text) the user is asked about: sent only if they agree
+        self._adding: set[Path] = set()  # folders the user is asked about, as they were then
 
     def register(self, core: Core) -> None:
         for call in (self.list, self.wait, self.read, self.changes, self.stop):
             core.commands.command(f"projects.{call.__name__}")(call)
         core.commands.command("projects.send", asks=self._nobody_else_asks)(self.send)
+        core.commands.command(ADD, always_asks=self._is_new, shows=self._new_one)(self.add)
 
     def _nobody_else_asks(self, arguments: dict) -> bool:
         """An agent on auto-approve does what it is told: then the user approves what it is told."""
@@ -66,7 +73,57 @@ class ProjectCommands:
     def list(self) -> str:
         """The user's projects, and how each one's agent is."""
         lines = [f"{_line(each)} ({each.agent}, {each.folder})" for each in self._desk.run(self._desk.projects)]
-        return "\n".join(lines) or "The list is empty: only the user adds a project, with + in the window."
+        return "\n".join(lines) or "The list is empty: propose a project with projects.add, or the user adds one with + in the window."
+
+    def add(self, folder: str, agent: str = "") -> str:
+        """Propose a project for the list: the user reads which folder it is, and accepts or refuses. `folder`: its whole
+        path; the folder is made when only its parent is there. `agent`: the one that works there, the same as you when
+        not said. Then give it work with projects.send."""
+        where, which = self._wanted(folder, agent)
+        if (listed := self._at(where)) is not None:
+            return f"It is in the list: {_line(listed)}"
+        if where not in self._adding:
+            raise RuntimeError("the folder is no longer the one the user was asked about")
+        self._adding.discard(where)
+        where.mkdir(exist_ok=True)
+        Trust().trust(where)
+        self._desk.run(lambda: self._desk.add(where, which))
+        return f"Added: {_line(self._at(where))}"
+
+    def _is_new(self, arguments: dict) -> bool:
+        """What cannot be added is refused without asking the user."""
+        try:
+            where, _agent = self._wanted(**arguments)
+        except (ValueError, TypeError):
+            return False
+        new = self._at(where) is None
+        (self._adding.add if new else self._adding.discard)(where)
+        return new
+
+    def _new_one(self, arguments: dict) -> dict:
+        where, agent = self._wanted(**arguments)
+        return {"folder": str(where), "agent": self._desk.run(self._desk.agents)[agent], "made": not where.exists()}
+
+    def _wanted(self, folder: str, agent: str = "") -> tuple[Path, str]:
+        try:
+            given = Path(folder).expanduser()
+            where = given.resolve()
+        except (OSError, RuntimeError) as error:
+            raise ValueError(f"{folder}: {error}") from error
+        if not given.is_absolute():
+            raise ValueError("give the whole path of the folder")
+        if Path.home().resolve().is_relative_to(where):
+            raise ValueError(f"{where} holds all of the user's files: give the project's own folder")
+        if not (where if where.exists() else where.parent).is_dir():
+            raise ValueError(f"{where} is no folder, and cannot be made there")
+        agents = self._desk.run(self._desk.agents)
+        which = agent or next(iter(agents), "")
+        if which not in agents:
+            raise ValueError(f"no agent is called {which!r}: {', '.join(agents)}")
+        return where, which
+
+    def _at(self, folder: Path) -> Status | None:
+        return next((each for each in self._desk.run(self._desk.projects) if Path(each.folder) == folder), None)
 
     def send(self, project: str, text: str) -> str:
         """Give a project's agent something to do. It starts if it does not run, and gets this when its

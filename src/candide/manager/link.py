@@ -116,6 +116,14 @@ class Link:
                 self._client.close()
             self._client = None
 
+    def trust(self) -> None:
+        """The user trusts its folder."""
+        self._quick.submit(self._try, self._trust)
+
+    def _trust(self) -> None:
+        Trust().trust(self.project.folder)
+        self._news.set()
+
     def set_auto(self, on: bool) -> None:
         self._ask("set_auto", on=on)
 
@@ -240,7 +248,7 @@ class Link:
     def _start(self) -> None:
         folder = self.project.folder
         if not Trust().trusts(folder):
-            raise DoorError("its folder is not trusted: open it in Candide, and trust it there")
+            raise DoorError("its folder is not trusted yet")
         logs = user_state() / "manager" / "logs"
         logs.mkdir(parents=True, exist_ok=True, mode=0o700)
         which = hashlib.sha256(str(folder).encode("utf-8", "surrogateescape")).hexdigest()[:8]

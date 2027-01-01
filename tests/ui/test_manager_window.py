@@ -22,7 +22,7 @@ from candide.manager.kept import Kept
 from candide.manager.project_list import ManagerChoice, ProjectList
 from candide.ui.agent_transcript import ChatTones
 from candide.ui.manager_rows import ProjectRows, Row
-from candide.ui.manager_window import ITS_AGENT, manager_window
+from candide.ui.manager_window import ANEW, CLEAR, ITS_AGENT, manager_window
 
 _SPECS = [AgentSpec("claude", "Claude Code", ("claude",)), AgentSpec("vibe", "Vibe", ("vibe",))]
 
@@ -106,7 +106,7 @@ def rig(tmp_path, monkeypatch):
             commands(self)
             return self._link(project, tell)
 
-        def command(self, name, mutating=False, asks=None):  # what the commands are given to
+        def command(self, name, mutating=False, asks=None, always_asks=False, shows=None):  # what the commands are given to
             def run(call):
                 self.tools[name] = lambda **args: (asks and asks(args), call(**args))[1]
 
@@ -738,6 +738,52 @@ def test_adding_and_removing_a_project(rig, tmp_path):
     app.wait(lambda: "far" in (window.add_folder.value or ""))
 
 
+def test_the_manager_proposes_a_project_and_the_user_reads_which(rig, tmp_path):
+    app = rig("prism")
+    manager, folder = app.manager(), tmp_path.resolve() / "soc"
+    question = {"session": 1, "kind": "approval", "id": 3, "command": "projects.add", "arguments": {"folder": str(folder), "agent": "Vibe", "made": True}}
+    manager.seen(how="asks you", questions=(question,))
+    window = app.window
+    assert window.ask_has.value and f"Add {folder}, a new folder, to your projects, with Vibe?" in window.ask_text.value + window.ask_whole.text
+    assert "trust" in window.ask_text.value + window.ask_whole.text
+    window._answer(0)
+    assert ("answer", question, "allow") in manager.asked
+    folder.mkdir()
+    window.desk.add(folder, "vibe")
+    assert app.rows()[-1][0] == "soc" and list(window.desk.agents()) == ["claude", "vibe"]
+
+
+def _question_shown(window):
+    return window.ask_text.value + window.ask_whole.text if window.ask_has.value else ""
+
+
+@pytest.mark.parametrize("how", ["added", "chosen", "written to"])
+def test_a_folder_is_trusted_from_here(rig, tmp_path, how):
+    app = rig() if how == "added" else rig("prism")
+    window = app.window
+    if how == "added":
+        (tmp_path / "prism").mkdir()
+        window.add_project(tmp_path / "prism", "claude")
+    link = app.links["prism"]
+    link.seen(how="not trusted")
+    if how == "chosen":
+        assert _question_shown(window) == ""  # not before it matters
+        app.select(1)
+    elif how == "written to":
+        app.write("@prism go")
+        link.tell("unsent", link.asked[-1][2], "its folder is not trusted yet")
+    assert str(tmp_path / "prism") in _question_shown(window) and "trust" in _question_shown(window)
+    window._answer(1)
+    assert _question_shown(window) == "" and ("trust",) not in link.asked  # not now
+    app.select(0)
+    app.select(1)
+    window._answer(0)
+    assert link.asked[-1] == ("trust",) and _question_shown(window) == ""
+    assert "Trust this folder" in window.menu_items()
+    link.seen(how="not started")
+    assert "Trust this folder" not in window.menu_items()
+
+
 def test_the_agent_used_in_a_folder_is_proposed_once_it_is_read(rig, tmp_path, monkeypatch):
     app = rig()
     for name in ("slow", "other"):
@@ -919,6 +965,48 @@ def test_what_an_older_conversation_says_again_does_not_come_in_the_chat(rig):
     assert "an old answer" not in _shown(app)
     manager.says(Prompted("and now"), MessageChunk("a new answer"), TurnEnded("end_turn"), session=2)
     assert "a new answer" in _shown(app) and "an old answer" not in _shown(app)
+
+
+@pytest.mark.parametrize("how", ["link", "menu", "typed", "popup"])
+def test_the_manager_starts_over_with_an_empty_chat(rig, how):
+    app = rig("prism")
+    window, manager = app.window, app.manager()
+    manager.conversations = {"claude": [Past("claude", "c1", "folder", "", "fix the axis", 1.0)]}
+    manager.says(Prompted("fix the axis"), MessageChunk("the old answer"), TurnEnded("end_turn"))
+    manager.seen(session=1, how="idle")
+    window._open_chat(window.manager.folder)
+    assert "the old answer" in _shown(app) and window.anew_show.value and ANEW in window.menu_items()
+    if how == "link":
+        window.anew.value += 1
+    elif how == "menu":
+        window.menu_choice(ANEW)
+    elif how == "typed":
+        app.write("/clear")
+    else:
+        window._ask_agent()
+        window.agent_talk.value = window.agent_talk.options[-1]
+        window._agent_chosen()
+    assert manager.asked == [("use", "claude", "")]
+    manager.says(MessageChunk("late words"), SessionEnded("stopped"))  # of the one that is stopped
+    manager.seen(session=None, how="not started")
+    assert "answer" not in _shown(app) and "late words" not in _shown(app) and "fix the axis" not in _shown(app)
+    assert app.chat.entries() == [] and not window.anew_show.value
+    manager.says(Prompted("and now"), MessageChunk("a new answer"), TurnEnded("end_turn"), session=2)
+    manager.seen(session=2, how="idle")
+    assert "a new answer" in _shown(app) and "old answer" not in _shown(app)
+
+
+def test_the_chat_of_all_the_projects_is_cleared_but_not_what_is_on_its_way(rig):
+    app = rig("prism")
+    window, project = app.window, app.links["prism"]
+    app.join("prism")
+    project.says(Prompted("fix the axis"), MessageChunk("done"), TurnEnded("end_turn"))
+    project.seen(session=1, how="idle")
+    app.select(0)
+    assert "done" in _shown(app) and window.menu_items() == [CLEAR] and CLEAR in window._chat_menu_items()
+    app.write("@prism the ticks")
+    window._chat_menu_choice(CLEAR)
+    assert [(said.kind, said.text) for said in app.chat.entries()] == [("waiting", "the ticks")]
 
 
 def test_closing_asks_when_projects_are_at_work(rig):

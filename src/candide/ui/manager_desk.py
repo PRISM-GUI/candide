@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from candide.agents.events import Prompted, SessionEnded, TurnEnded
@@ -84,6 +85,12 @@ class ManagerDesk:
 
     def stop(self, name: str) -> None:
         self._window.named(name).link.stop()
+
+    def agents(self) -> dict[str, str]:
+        return self._window.agents()
+
+    def add(self, folder: Path, agent: str) -> None:
+        self._window.add_project(folder, agent)
 
     # What happens
 

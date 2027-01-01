@@ -147,6 +147,9 @@ def test_an_untrusted_folder_is_not_started(make, folder):
     rig.link.send("hello", "m1")
     _until(lambda: rig.of("unsent"))
     assert "trust" in rig.of("unsent")[0][1] and entries() == []
+    rig.link.trust()
+    _until(lambda: rig.how == "not started")
+    assert Trust().trusts(folder)
 
 
 def test_an_agent_that_is_not_there_gives_the_message_back(make):

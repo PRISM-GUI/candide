@@ -6,6 +6,7 @@ import time
 import pytest
 
 from candide.core.commands import Commands
+from candide.core.trust import Trust
 from candide.manager.project_commands import ProjectCommands, Status
 
 
@@ -47,6 +48,12 @@ class Desk:
     def stop(self, name):
         self.stopped.append(name)
 
+    def agents(self):
+        return {"claude": "Claude Code", "vibe": "Vibe"}
+
+    def add(self, folder, agent):
+        self.how[folder.name] = Status(folder.name, str(folder), agent, "not started")
+
 
 @pytest.fixture
 def make():
@@ -67,7 +74,7 @@ def test_the_list_says_how_each_is(make):
 
 def test_no_project_is_said(make):
     _desk, run, _core = make()
-    assert "only the user" in run("projects.list")
+    assert "projects.add" in run("projects.list")
 
 
 def test_it_sends_to_a_listed_one_only(make):
@@ -168,5 +175,55 @@ def test_only_what_was_asked_of_the_user_is_approved(make):
 def test_nothing_asks_the_user_and_nothing_else_is_offered(make):
     _desk, _run, core = make(prism="idle")
     infos = core.commands.list()
-    assert {info.name for info in infos} == {f"projects.{name}" for name in ("list", "send", "wait", "read", "changes", "stop")}
+    assert {info.name for info in infos} == {f"projects.{name}" for name in ("list", "send", "wait", "read", "changes", "stop", "add")}
     assert not any(info.mutating for info in infos) and all(info.doc for info in infos)
+
+
+def _asked(core, **arguments):
+    """Whether the user is asked, and what they read."""
+    info = next(each for each in core.commands.list() if each.name == "projects.add")
+    return info.shown(arguments) if info.insists(arguments) else None
+
+
+def test_a_project_is_added_once_the_user_agreed(make, tmp_path):
+    _desk, run, core = make()
+    folder = tmp_path.resolve() / "soc"
+    with pytest.raises(RuntimeError, match="asked"):
+        run("projects.add", folder=str(folder))
+    assert not folder.exists()
+    assert _asked(core, folder=str(folder), agent="vibe") == {"folder": str(folder), "agent": "Vibe", "made": True}
+    assert not folder.exists() and not Trust().trusts(folder)  # not before they agree
+    assert "soc: not started" in run("projects.add", folder=str(folder), agent="vibe")
+    assert folder.is_dir() and Trust().trusts(folder)
+    assert _asked(core, folder=str(folder)) is None and "in the list" in run("projects.add", folder=str(folder))
+
+
+def test_another_folder_than_the_one_the_user_read_is_not_added(make, tmp_path):
+    _desk, run, core = make()
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "one")
+    assert _asked(core, folder=str(link))["folder"] == str((tmp_path / "one").resolve())
+    link.unlink()
+    link.symlink_to(tmp_path / "two")
+    with pytest.raises(RuntimeError, match="asked"):
+        run("projects.add", folder=str(link))
+    assert not Trust().trusts(tmp_path / "two")
+
+
+@pytest.mark.parametrize("folder", ["soc", "~", "/", "{}/no/where", "{}/file"])
+def test_what_is_no_project_is_refused_without_asking(make, tmp_path, folder):
+    _desk, run, core = make()
+    (tmp_path / "file").write_text("")
+    folder = folder.format(tmp_path)
+    assert _asked(core, folder=folder) is None
+    with pytest.raises(ValueError):
+        run("projects.add", folder=folder)
+
+
+def test_an_unknown_agent_is_said(make, tmp_path):
+    _desk, run, core = make()
+    assert _asked(core, folder=str(tmp_path), agent="other") is None
+    with pytest.raises(ValueError, match="claude, vibe"):
+        run("projects.add", folder=str(tmp_path), agent="other")

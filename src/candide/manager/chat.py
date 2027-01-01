@@ -129,6 +129,10 @@ class Chat:
         self._keep([*self._entries[:index], *([by] if by is not None else []), *self._entries[index + 1 :]])
         return True
 
+    def clear(self, project: str | None = None) -> None:
+        """What was said in `project`, or in all of them, but the messages on their way."""
+        self._keep([said for said in self._entries if said.kind == "waiting" or project not in (None, said.project)])
+
     def _keep(self, entries: list[Said]) -> None:
         left = Counter(said.project for said in entries)
         kept = []
