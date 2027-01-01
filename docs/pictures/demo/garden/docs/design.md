@@ -4,18 +4,19 @@ Each day, the rain falls first, then the sun dries the soil. What is still thirs
 
 ```mermaid
 flowchart LR
-    weather([Day]) --> rain[add the rain]
-    rain --> sun[dry_out]
+    weather([Day]) --> sun[dry_out]
     sun --> thirsty{is_thirsty?}
     thirsty -->|yes| pour[litres_needed]
     thirsty -->|no| done([next bed])
     pour --> done
 ```
 
-## Numbers
+## The beds
 
-| Plant        | Area | Litres in a dry week |
-| ------------ | ---: | -------------------: |
-| tomatoes     |  4.0 |                   38 |
-| beans        |  3.5 |                   33 |
-| strawberries |  1.5 |                   14 |
+| Plant        | Area | Moisture at first |
+| ------------ | ---: | ----------------: |
+| tomatoes     |  4.0 |              0.62 |
+| beans        |  3.5 |              0.48 |
+| lettuce      |  2.0 |              0.71 |
+| carrots      |  2.5 |              0.55 |
+| strawberries |  1.5 |              0.39 |

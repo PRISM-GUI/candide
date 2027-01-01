@@ -266,7 +266,7 @@ def change_the_loss(stage) -> None:
     changed(stage.root, "tests/test_bed.cpp", "    assert(bed.days_dry == 1);\n", "    assert(bed.days_dry == 1);\n\n    garden::dry_out(bed, 30.0);\n\n    assert(bed.days_dry == 2);\n")
 
 
-@scene("git-history", "garden", before=[built, garden_story], size=(1100, 680))
+@scene("git-history", "garden", before=[built, garden_story], size=(1100, 860))
 def git_history(stage):
     stage.open("src/water.cpp", 19)
     stage.dock(right=("git", 620))
@@ -321,6 +321,8 @@ def diagram(stage):
     stage.rest(4)
     stage.do(lambda w: w._show_diagram_here())
     stage.rest(45)  # each arrow is checked against the code
+    stage.do(lambda w: next(iter(w._diagram_tabs._tabs.values())).diagram.fit())  # the boxes grew with what was found
+    stage.rest(1)
 
 
 @scene("building-panel", "garden", before=[built, garden_story], size=(1100, 600))
