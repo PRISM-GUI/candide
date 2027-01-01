@@ -5,7 +5,21 @@ build-backend = "hatchling.build"
 [project]
 name = "candide"
 dynamic = ["version"]
-description = "A code editor built on PRISM, where AI agents edit alongside you as peers."
+description = "An IDE and code editor for Python, C++ and more, built on PRISM, where AI agents edit alongside you as peers."
+keywords = ["ide", "code editor", "ai agents", "python", "c++", "debugger", "git", "collaborative editing", "crdt", "fpga", "prism-gui"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: X11 Applications",
+  "Environment :: MacOS X",
+  "Environment :: Win32 (MS Windows)",
+  "Intended Audience :: Developers",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Debuggers",
+  "Topic :: Text Editors :: Integrated Development Environments (IDE)",
+]
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
@@ -87,7 +101,11 @@ diagrams = "candide.plugins.diagrams:activate"
 agents = "candide.plugins.agents:activate"
 
 [project.urls]
+Homepage = "https://github.com/PRISM-GUI/candide"
 Repository = "https://github.com/PRISM-GUI/candide"
+Documentation = "https://github.com/PRISM-GUI/candide/blob/main/docs/manual/README.md"
+Changelog = "https://github.com/PRISM-GUI/candide/releases"
+Issues = "https://github.com/PRISM-GUI/candide/issues"
 
 [tool.hatch.build.targets.wheel.force-include]
 "docs/manual" = "candide/manual"

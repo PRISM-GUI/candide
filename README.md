@@ -1,7 +1,7 @@
-# Candide
+# Candide, an IDE where AI agents work beside you
 
-A code editor built on [PRISM](https://github.com/PRISM-GUI/PRISM), where AI agents edit alongside
-you as peers.
+An open source IDE for Python, C++ and more, built on [PRISM](https://github.com/PRISM-GUI/PRISM). AI agents edit
+alongside you as peers.
 
 [Install](#install) · [What it does](#what-it-does-today) · [Manual](https://github.com/PRISM-GUI/candide/blob/main/docs/manual/README.md) · [Releases](https://github.com/PRISM-GUI/candide/releases)
 
