@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from candide.core.code_model import Change, FileChange
-from candide.core.files import write_bytes_atomic
+from candide.core.files import when_not_read, write_bytes_atomic
 from candide.core.project_changes import described, is_ours, paths_of, refusal, touches_files
 from candide.ui.rename import by_file
 from candide.ui.search import put_back
@@ -157,7 +157,7 @@ class ProjectChanges:
     def _move(self, old: str, new: str) -> None:
         source, target = self._file(old), self._file(new)
         target.parent.mkdir(parents=True, exist_ok=True)
-        source.rename(target)
+        when_not_read(lambda: source.rename(target))
         self.w._moves.follow(old, new)
 
     def _delete(self, change: FileChange) -> _TakeBack | None:

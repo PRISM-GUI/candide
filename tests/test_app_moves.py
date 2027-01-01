@@ -1,7 +1,9 @@
 """Renaming a file from the Files panel: its tab, its breakpoints and what names it follow."""
 
 import concurrent.futures
+import pathlib
 import threading
+import time
 
 import prism
 import pytest
@@ -186,6 +188,44 @@ def test_a_file_that_cannot_be_renamed_keeps_its_name(project, tmp_path):
         window._post(lambda: window._moves._rename("gone.py", "n.py", {}, [_edit("b.py", 0, 7, 8, "n")], []))
         app.wait_until(lambda: window.status.value.startswith("Could not rename gone.py"), 5)
         assert (tmp_path / "b.py").read_text() == "import a\n"
+
+
+def _read_elsewhere(monkeypatch, name, times):
+    """`name` cannot be renamed at first, as on Windows while git or a virus scanner reads it. Gives what was tried."""
+    rename, tried = pathlib.Path.rename, []
+
+    def refused(path, target):
+        if path.name == name:
+            tried.append(path)
+            if len(tried) <= times:
+                raise PermissionError(13, "used by another process")
+        return rename(path, target)
+
+    monkeypatch.setattr(pathlib.Path, "rename", refused)
+    monkeypatch.setattr("candide.core.files._READ_SECONDS", 5)  # as on Windows: elsewhere nothing is tried again
+    return tried
+
+
+def test_a_file_read_by_another_program_for_an_instant_is_renamed(project, tmp_path, monkeypatch):
+    window = project({"a.txt": "one\n"})
+    tried = _read_elsewhere(monkeypatch, "a.txt", 3)
+    with prism.headless(window, timeout=30) as app:
+        _rename(app, window, "a.txt", "n.txt")
+        assert window.status.value == "Renamed to n.txt" and len(tried) == 4
+        assert (tmp_path / "n.txt").read_text() == "one\n"
+
+
+def test_a_slow_language_server_is_waited_for_once(project, monkeypatch):
+    """Its start, until it is ready, and its answer share one wait."""
+    monkeypatch.setattr("candide.ui.file_moves._WAIT_SECONDS", 1.0)
+    server, allowed = _Server(gate=threading.Event()), []
+    server.wait_ready = lambda seconds: (allowed.append(seconds), time.sleep(0.4))[0] is None
+    window = project({"a.py": "", "b.py": "import a\n"}, server)
+    opened = window.core.documents.open
+    monkeypatch.setattr(window.core.documents, "open", lambda *given, **named: (time.sleep(0.4), opened(*given, **named))[1])
+    began = time.monotonic()
+    window._moves._edits("a.py", "n.py", {})
+    assert server.asked and allowed[0] <= 0.6 and time.monotonic() - began < 1.6
 
 
 def test_a_link_out_of_the_project_is_not_written_through(project, tmp_path):

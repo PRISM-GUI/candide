@@ -93,6 +93,8 @@ Not released yet.
 - **Candide closes at once after it opened a folder of many files that git does not have.** It first put up to 2,000 of them in the local history,
   each written alone: minutes on a slow disk.
 - **On Windows, a project whose folder has a space in its name opens from the start window.**
+- **On Windows, a file is renamed though git or a virus scanner reads it at that instant.** Candide answered "Could not rename". And it waits for a slow
+  language server 8 seconds at most before it renames, not twice that.
 - **On Windows:** cargo's warnings and the results of its tests are read again, where its progress bar hid them. The Assembly tab says `g++`,
   not `g++.EXE`, and follows what is typed. Edits that were saved are no longer offered again when another program had their copy open. The
   short programs that a profiled one starts are noted. A debugger that Windows cannot start, as rustup's `rust-gdb`, is no longer offered.

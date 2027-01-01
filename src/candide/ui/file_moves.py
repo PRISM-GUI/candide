@@ -10,9 +10,10 @@ import logging
 import pathlib
 import posixpath
 import threading
+import time
 
 from candide.core.file_moves import moved, naming_edits
-from candide.core.files import project_text
+from candide.core.files import project_text, when_not_read
 from candide.core.imports import PYTHON_SUFFIXES
 from candide.core.include_folders import include_folders
 from candide.core.languages import Languages
@@ -25,7 +26,7 @@ from candide.ui.outside_moves import OutsideMoves
 from candide.ui.rename import by_file
 
 _LOGGER = logging.getLogger(__name__)
-_WAIT_SECONDS = 8.0  # for the language server; the file is renamed all the same
+_WAIT_SECONDS = 8.0  # for the language server, its start included; the file is renamed all the same
 
 
 class _Arranged:
@@ -123,14 +124,14 @@ class FileMoves:
         return asked
 
     def _asked(self, language: str, path: str, old: str, new: str) -> list:
-        core = self.w.core
+        core, give_up = self.w.core, time.monotonic() + _WAIT_SECONDS
         core.documents.open(path, lease=True)  # which starts its language server
         try:
             provider = core.code_model.provider_of(language)
             ready = getattr(provider, "wait_ready", None)
-            if ready is not None and not ready(_WAIT_SECONDS):
+            if ready is not None and not ready(max(0.0, give_up - time.monotonic())):
                 return []
-            return core.code_model.file_moved_async(language, old, new).result(_WAIT_SECONDS)
+            return core.code_model.file_moved_async(language, old, new).result(max(0.0, give_up - time.monotonic()))
         except concurrent.futures.TimeoutError:
             _LOGGER.warning("the language server of %s did not say in time what names %s", language, old)
             return []
@@ -140,7 +141,7 @@ class FileMoves:
     def _rename(self, old: str, new: str, asked_on: dict[str, str], edits: list | None, by_hand: list[str]) -> None:
         root = self.w.core.workspace.root
         try:
-            (root / old).rename(root / new)
+            when_not_read(lambda: (root / old).rename(root / new))
         except OSError as error:
             self.w.status.value = f"Could not rename {old}: {error.strerror or error}"
             return

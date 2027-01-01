@@ -52,12 +52,12 @@ def _show(app, window, line):
     app.wait_until(lambda: document.caret[0] == line, 5)
     window._post(lambda: window._go_chosen("Show Assembly"))
     first = window._assembly._columns[0]
-    app.wait_until(lambda: first.listing.text, 20)
+    app.wait_until(lambda: first.listing.text, 45)  # the first g++ on Windows takes 8 s, and more on a busy computer
     return document, first
 
 
 def test_the_function_at_the_caret_opens_beside_the_code(window):
-    with prism.headless(window, timeout=40) as app:
+    with prism.headless(window, timeout=80) as app:
         _document, first = _show(app, window, 3)
         assert first.document.text.startswith("total(int, int):") and "twice" not in first.document.text
         assert first.note.value.startswith("g++ -O2 \u00b7 ") and first.note.value.partition("\n")[0].endswith("instructions")

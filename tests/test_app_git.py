@@ -1103,7 +1103,9 @@ def test_an_open_diff_follows_a_renamed_file(trusted):
             window._post(lambda: window._git._open_diff(("file", "a.py", False)))
             app.wait_until(lambda: window.current_file.value == "diff:a.py", 5)
             window._post(lambda: window._moves.rename("a.py", "n.py"))
-            app.wait_until(lambda: window.current_file.value == "diff:n.py", 15)
+            app.wait_until(lambda: window.status.value.startswith(("Renamed to", "Could not")), 15)
+            assert window.status.value.startswith("Renamed to n.py")
+            app.wait_until(lambda: window.current_file.value == "diff:n.py", 5)
             assert "diff:a.py" not in window.open_files.to_list()
             app.wait_until(lambda: "b/n.py" in window._git.diffs["diff:n.py"].text, 5)
             assert "a/a.py" in window._git.diffs["diff:n.py"].text  # against what git knows of it
