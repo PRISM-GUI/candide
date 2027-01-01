@@ -143,7 +143,7 @@ def _run_main(monkeypatch, argv, on_run=None):
             on_run(model)
 
     monkeypatch.setattr(__main__.prism, "run", fake_run)
-    monkeypatch.setattr(__main__, "become", lambda target: execs.append(candide_command(target)))
+    monkeypatch.setattr(__main__, "become", lambda target, note="": execs.append(candide_command(target)))
     __main__.main(argv)
     for model in runs:
         if hasattr(model, "close"):
@@ -1039,7 +1039,7 @@ def test_what_the_start_window_asked_the_first_time_is_not_asked_again_in_the_pr
     from candide.core.first_start import is_first
 
     became = []
-    monkeypatch.setattr(__main__, "become", became.append)
+    monkeypatch.setattr(__main__, "become", lambda target, note="": became.append(target))
     monkeypatch.setattr(__main__.prism, "run", lambda start, **how: start.open(tmp_path))
     monkeypatch.setattr(__main__.prism, "quit", lambda: None)
     assert is_first()

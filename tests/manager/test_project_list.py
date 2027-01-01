@@ -99,5 +99,6 @@ def test_a_list_that_cannot_be_read_is_kept_aside_before_another_is_written(tmp_
     file = tmp_path / "projects.json"
     file.write_text("[{broken")
     listed = ProjectList(file)
+    assert str(file) in listed.trouble and not ProjectList(tmp_path / "none.json").trouble
     listed.add(tmp_path, "claude")
     assert (tmp_path / "projects.unread.json").read_text() == "[{broken" and len(ProjectList(file).projects()) == 1

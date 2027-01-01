@@ -53,13 +53,12 @@ class ProjectCommands:
     def __init__(self, desk: Desk):
         self._desk = desk
         self._asked: set[tuple[str, str]] = set()  # (project, text) the user is asked about: sent only if they agree
-        self._adding: set[Path] = set()  # folders the user is asked about, as they were then
 
     def register(self, core: Core) -> None:
         for call in (self.list, self.wait, self.read, self.changes, self.stop):
             core.commands.command(f"projects.{call.__name__}")(call)
         core.commands.command("projects.send", asks=self._nobody_else_asks)(self.send)
-        core.commands.command(ADD, always_asks=self._is_new, shows=self._new_one)(self.add)
+        core.commands.command(ADD, always_asks=True, shows=self._new_one)(self.add)
 
     def _nobody_else_asks(self, arguments: dict) -> bool:
         """An agent on auto-approve does what it is told: then the user approves what it is told."""
@@ -75,55 +74,43 @@ class ProjectCommands:
         lines = [f"{_line(each)} ({each.agent}, {each.folder})" for each in self._desk.run(self._desk.projects)]
         return "\n".join(lines) or "The list is empty: propose a project with projects.add, or the user adds one with + in the window."
 
-    def add(self, folder: str, agent: str = "") -> str:
+    def add(self, folder: str, agent: str, create: bool = False) -> str:
         """Propose a project for the list: the user reads which folder it is, and accepts or refuses. `folder`: its whole
-        path; the folder is made when only its parent is there. `agent`: the one that works there, the same as you when
-        not said. Then give it work with projects.send."""
-        where, which = self._wanted(folder, agent)
-        if (listed := self._at(where)) is not None:
-            return f"It is in the list: {_line(listed)}"
-        if where not in self._adding:
-            raise RuntimeError("the folder is no longer the one the user was asked about")
-        self._adding.discard(where)
-        where.mkdir(exist_ok=True)
+        path. `agent`: who works there, as claude. `create`: make that folder, which is not there yet. Then give it work
+        with projects.send."""
+        where = self._wanted(folder, agent, create)
+        if create:
+            where.mkdir()  # not one that came meanwhile: the user was told it is new
         Trust().trust(where)
-        self._desk.run(lambda: self._desk.add(where, which))
-        return f"Added: {_line(self._at(where))}"
-
-    def _is_new(self, arguments: dict) -> bool:
-        """What cannot be added is refused without asking the user."""
-        try:
-            where, _agent = self._wanted(**arguments)
-        except (ValueError, TypeError):
-            return False
-        new = self._at(where) is None
-        (self._adding.add if new else self._adding.discard)(where)
-        return new
+        self._desk.run(lambda: self._desk.add(where, agent))
+        return "Added: " + next(_line(each) for each in self._desk.run(self._desk.projects) if Path(each.folder) == where)
 
     def _new_one(self, arguments: dict) -> dict:
-        where, agent = self._wanted(**arguments)
-        return {"folder": str(where), "agent": self._desk.run(self._desk.agents)[agent], "made": not where.exists()}
+        """What the user reads before; what cannot be added is refused without asking them."""
+        where = self._wanted(**arguments)
+        return {"folder": str(where), "agent": self._desk.run(self._desk.agents)[arguments["agent"]], "made": bool(arguments.get("create"))}
 
-    def _wanted(self, folder: str, agent: str = "") -> tuple[Path, str]:
+    def _wanted(self, folder: str, agent: str, create: bool = False) -> Path:
+        """Nothing is kept between the question and the answer: the folder is given by its own path, so that the arguments
+        the user agreed to can mean no other folder later, as a link or a `..` could."""
+        given = Path(folder).expanduser()
         try:
-            given = Path(folder).expanduser()
             where = given.resolve()
         except (OSError, RuntimeError) as error:
             raise ValueError(f"{folder}: {error}") from error
-        if not given.is_absolute():
-            raise ValueError("give the whole path of the folder")
+        if given != where:
+            raise ValueError(f"give the folder's own whole path: {where}")
         if Path.home().resolve().is_relative_to(where):
             raise ValueError(f"{where} holds all of the user's files: give the project's own folder")
-        if not (where if where.exists() else where.parent).is_dir():
-            raise ValueError(f"{where} is no folder, and cannot be made there")
-        agents = self._desk.run(self._desk.agents)
-        which = agent or next(iter(agents), "")
-        if which not in agents:
-            raise ValueError(f"no agent is called {which!r}: {', '.join(agents)}")
-        return where, which
-
-    def _at(self, folder: Path) -> Status | None:
-        return next((each for each in self._desk.run(self._desk.projects) if Path(each.folder) == folder), None)
+        if create and (where.exists() or not where.parent.is_dir()):
+            raise ValueError(f"{where} is there already: leave `create` out" if where.exists() else f"{where.parent} is no folder")
+        if not create and not where.is_dir():
+            raise ValueError(f"{where} is no folder that is there: `create` makes it")
+        if agent not in (agents := self._desk.run(self._desk.agents)):
+            raise ValueError(f"no agent is called {agent!r}: {', '.join(agents)}")
+        if (listed := next((each for each in self._desk.run(self._desk.projects) if Path(each.folder) == where), None)) is not None:
+            raise ValueError(f"it is in the list: {_line(listed)}")
+        return where
 
     def send(self, project: str, text: str) -> str:
         """Give a project's agent something to do. It starts if it does not run, and gets this when its

@@ -421,6 +421,8 @@ class ManagerWindow(prism.Model):
         self.manager = _Followed(link, Talk(said_by_user))
         self._find_lost(self.manager)  # it does not run: what waited for it is not sent
         self._list_changed()
+        if kept.projects.trouble:
+            self.status.value = kept.projects.trouble
         self.rows.expand(self.rows_source.node_of(self.manager.folder))
         self._chat_switched()
 

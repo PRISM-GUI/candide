@@ -42,6 +42,7 @@ class ProjectList:
         self.file = file or user_state() / "manager" / "projects.json"
         self._unread = False  # there is a file, maybe, and it could not be read
         self._kept = self._read()
+        self.trouble = f"The list of projects could not be read: {self.file}" if self._unread and self.file.exists() else ""
         self.save: Callable[[list[_Kept]], None] = self.write  # or what hands them to another thread
 
     def projects(self) -> list[Project]:

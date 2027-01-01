@@ -1538,3 +1538,9 @@ def test_a_chat_shown_again_is_told_from_its_start(rig):
     assert app.links["prism"].asked[-1] == ("follow_again",)
     app.join("prism", Prompted("go"), MessageChunk("done it"), TurnEnded("end_turn"))  # what the link then tells
     assert _shown(app).count("done it") == 1 and _shown(app).rstrip().endswith("done it")
+
+
+def test_a_list_that_cannot_be_read_is_said(rig, tmp_path):
+    (tmp_path / "projects.json").write_text("[{broken")
+    app = rig()
+    assert str(tmp_path / "projects.json") in app.window.status.value
