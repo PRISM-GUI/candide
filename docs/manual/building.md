@@ -138,7 +138,7 @@ The Meson or CMake panel, on the right, begins with the build folder in use, ano
 - **Libraries** (Dependencies for CMake): what the build found on the computer, with versions, and what the project downloads.
 - **Wraps** for Meson: the libraries it downloads in `subprojects/`, which are out of date, and their update. When a build fails in one of them,
   the Build panel says so, and "Update It and Build" takes the newest one, configures and builds again.
-  A wrap whose `patch_directory` files differ from those in its folder says "patch files differ": Copy Patch Files copies them there again. When
+  A wrap whose `patch_directory` files differ from those in its folder says "patch files differ": Copy Patch Files copies them there again, and is offered above the files as soon as they differ. "downloaded with an older wrap": the wrap file changed since; Redownload brings what it says now. When
   Meson stops because such a subproject has no `meson.build`, the Build panel names the wrap.
 
 ### Cleaning, installing, packaging

@@ -94,3 +94,18 @@ def test_an_offer_made_later_comes_before_the_server_of_a_build_file(tmp_path, n
             app.wait_until(lambda: window.of_text.value == "Make the environment", 10)
     finally:
         window.close()
+
+
+def test_a_project_that_counts_cmake_as_code_is_offered_its_server_for_files_of_any_folder(tmp_path, nothing_installed):
+    root = _project(tmp_path, "meson.build")
+    for folder in (".candide", "cmake"):
+        (root / folder).mkdir()
+    (root / ".candide" / "settings.toml").write_text('[languages]\ncmake = "primary"\n')
+    (root / "cmake" / "options.cmake").write_text("option(A)\n")
+    window = build_window(open_workspace(root))
+    try:
+        with prism.headless(window, timeout=60) as app:
+            offered = _offered(window, app)
+            app.wait_until(lambda: offered() == ["server.cmake"], 20)
+    finally:
+        window.close()

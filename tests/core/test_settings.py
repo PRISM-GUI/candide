@@ -54,6 +54,15 @@ def test_a_project_only_sets_what_is_harmless(tmp_path):
     assert store.current == Settings(theme="light", format_on_save=True)
 
 
+def test_a_project_says_which_of_its_build_files_are_code(tmp_path):
+    assert _store(tmp_path, project='[languages]\ncmake = "primary"\n').current.languages == {"cmake": "primary"}
+
+
+def test_what_the_user_counts_as_code_stays_beside_what_a_project_does(tmp_path):
+    store = _store(tmp_path, user='[languages]\ntoml = "primary"\n', project='[languages]\ncmake = "primary"\n')
+    assert store.current.languages == {"cmake": "primary", "toml": "primary"}
+
+
 def test_a_file_that_does_not_parse_is_ignored_and_never_rewritten(tmp_path):
     store = _store(tmp_path, user="theme = light\n")
     assert store.current == Settings()

@@ -357,6 +357,8 @@ class AgentsSide:
         w.ag_shown.observe(self._tab_picked)
         for observe in (w.ag_tabs.observe_remove, w.ag_tabs.observe_insert, w.ag_tabs.observe_update):
             observe(lambda *_told: self._tabs_changed())
+        for observe in (w.ag_tabs.observe_remove, w.ag_tabs.observe_insert):
+            observe(lambda *_told: w._post(w._menu_bar.refresh))  # an item for each tab
         w.ag_auto.observe(self._auto_changed)
         w.ag_past.observe(self._past_chosen)
         w.ag_project.observe(self._project_chosen)
@@ -751,6 +753,17 @@ class AgentsSide:
         if self._showing or not 0 <= index < len(ids) or ids[index] == self._current:
             return
         self._select(ids[index])
+
+    def go_to_tab(self, index: int) -> None:
+        """Shown with its panel, ready to write to."""
+        if index >= self.tab_count():  # closed since the menu was made
+            return
+        self.w._reveal_panel("agents")
+        self.w.ag_shown.value = index
+        self.w.ag_prompt.focus()
+
+    def tab_count(self) -> int:
+        return len(self._ids_in_tabs())
 
     def _ids_in_tabs(self) -> list[int]:
         """By the number each item is or begins with: a title may change between a click and its event."""

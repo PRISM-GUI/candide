@@ -7,7 +7,7 @@ import functools
 import threading
 
 from candide.core import server_choice
-from candide.core.build_system import build_file_languages
+from candide.core.build_system import languages_to_serve
 from candide.core.languages import Language, Server
 from candide.core.trust import Trust
 from candide.ui.offers import Offer
@@ -26,7 +26,7 @@ class ServerOffer:
         self._looked: set[str] = set()  # languages looked at once: the files change often
 
     def files_changed(self) -> None:
-        found = build_file_languages(set(self.w.core.workspace.files()))
+        found = languages_to_serve(set(self.w.core.workspace.files()), self.w.core.languages)
         new = {name: path for name, path in found.items() if name not in self._looked}
         self._looked |= new.keys()
         languages = [(language, path) for name, path in new.items() if (language := self.w.core.languages.get(name)) and language.servers]

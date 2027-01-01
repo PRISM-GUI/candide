@@ -297,6 +297,7 @@ def open_workspace(root: pathlib.Path, host: Core | None = None, opening: bool =
         Commands(),
         languages,
     )
+    languages.count_as_code(core.settings.current.languages)
     core.persist_dir = persist_dir
     core.host = host
     if opening:

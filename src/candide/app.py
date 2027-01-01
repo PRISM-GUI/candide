@@ -2225,6 +2225,7 @@ class _Window(NewProjectFields):
         self._notebooks.files_changed(paths)
         self._file_pages.files_changed(paths)
         self._meson.files_changed(paths)
+        self._wraps.files_changed(paths)
         self._http.files_changed(paths)
         self._waves.files_changed(paths)
         shown = {path: document.text for path, document in self._documents.items()}

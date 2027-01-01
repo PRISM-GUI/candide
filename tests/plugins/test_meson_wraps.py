@@ -1,9 +1,12 @@
+import hashlib
+
 import pytest
 
 from candide.plugins.meson_wraps import (
     Wrap,
     fails_in,
     lost_keys,
+    made_of_another_wrap,
     parse_wrap_status,
     read_wraps,
     restore_keys,
@@ -298,3 +301,17 @@ def test_no_hint_when_the_patch_files_are_there_or_for_another_line(tmp_path):
     assert looked == []  # the disk is read for that error only
     _write(tmp_path, "subprojects/foo/meson.build", "project('foo')\n")
     assert with_the_patch_files(_NO_MESON_BUILD, lambda: tmp_path) == [_NO_MESON_BUILD]
+
+
+def test_a_folder_downloaded_before_its_wrap_changed_is_known(tmp_path):
+    _write(tmp_path, "subprojects/foo.wrap", "[wrap-git]\nrevision = 1\n")
+    _write(tmp_path, "subprojects/foo/meson.build", "")
+    asked = lambda: made_of_another_wrap(read_wraps(tmp_path)[0])  # noqa: E731
+    assert not asked()  # a folder of the user's own: Meson wrote no hash there
+    hashed = hashlib.sha256(b"[wrap-git]\nrevision = 1\n").hexdigest()
+    _write(tmp_path, "subprojects/foo/.meson-subproject-wrap-hash.txt", hashed + "\n")
+    assert not asked()
+    (tmp_path / "subprojects/foo.wrap").write_bytes(b"[wrap-git]\r\nrevision = 1\r\n")
+    assert not asked()  # as Meson reads it
+    _write(tmp_path, "subprojects/foo.wrap", "[wrap-git]\nrevision = 2\n")
+    assert asked()

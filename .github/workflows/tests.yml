@@ -55,6 +55,10 @@ jobs:
           git config --global user.name "Candide tests"
           git config --global user.email "tests@example.invalid"
           git config --global init.defaultBranch main
+      - name: The first start of g++, which the virus scanner makes last up to a minute
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo 'int main() {}' > warm.cpp && g++ -O2 warm.cpp -o warm.exe && g++ -O2 -S warm.cpp -o warm.s && rm warm.*
       # Its own limit, shorter than the job's: the log of a job that GitHub stops is lost.
       - timeout-minutes: 45
         shell: bash

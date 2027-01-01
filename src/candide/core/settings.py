@@ -23,7 +23,7 @@ from candide.core.trust import user_settings, user_state
 
 _LOGGER = logging.getLogger(__name__)
 _MAX_BYTES = 256 * 1024
-_PROJECT_MAY_SET = frozenset({"format_on_save"})
+_PROJECT_MAY_SET = frozenset({"format_on_save", "languages"})
 _FOR_ONE_PROJECT = frozenset({"build_jobs"})
 _SAVING = threading.RLock()  # a command's thread may choose a language server while the window saves a key
 _HEADER = "# Candide's settings. The Settings window rewrites this file: comments are not kept.\n"
@@ -78,6 +78,7 @@ class Settings(pydantic.BaseModel):
     agent_levels: int = pydantic.Field(2, ge=1, le=5)
     servers: dict[str, str] = {}  # a language's name -> its language server; without one, the first listed
     formatters: dict[str, str] = {}  # a language's name -> what formats it; without one, the first found
+    languages: dict[str, Literal["primary"]] = {}  # settings or build files that count as code here; read when the folder opens
     suggestion_server: dict[str, str] = {}  # url, model, key_variable, certificate: see core/suggestions.py
     keys: dict[str, str] = {}  # a menu item's id or a command's name -> its key ("" for none)
 
@@ -184,6 +185,8 @@ class SettingsStore:
         here = _valid(_load_or_nothing(self.here_file, allow_symlink=True), self.here_file)
         project = _valid(_load_or_nothing(self._project_file, allow_symlink=False), self._project_file)
         allowed = {name: value for name, value in project.items() if name in _PROJECT_MAY_SET}
+        if "languages" in allowed:
+            allowed["languages"] = {**user.get("languages", {}), **allowed["languages"]}
         kept = {name: value for name, value in here.items() if name in _FOR_ONE_PROJECT}
         return Settings(**{**user, **kept, **allowed})
 

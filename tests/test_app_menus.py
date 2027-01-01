@@ -33,7 +33,7 @@ def test_no_item_is_without_an_action():
     sources = pathlib.Path(candide.__file__).parent.rglob("*.py")
     code = "".join(path.read_text("utf-8") for path in sources if path.name != "menus.py").replace("\\u2026", "…")
     texts = {item.text.replace("&", ""): item.id for menu in menus.BAR.values() for item in menus.flat(menu)}
-    assert not [text for text, id in texts.items() if window_action(id) is None and f'"{text}"' not in code]
+    assert not [text for text, id in texts.items() if window_action(id) is None and f'"{text}"' not in code and text not in menus.AGENT_TABS]
 
 
 def test_an_item_is_done_by_its_keys(window):

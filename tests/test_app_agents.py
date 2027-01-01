@@ -416,6 +416,30 @@ def test_a_tab_dragged_takes_its_session_along(window):
         assert not first.ended and not second.ended
 
 
+def test_a_key_goes_to_the_tab_of_that_place(window):
+    with prism.headless(window, timeout=30) as app:
+        first, second = _start_session(window, app), _start_session(window, app)
+        assert window._menu_bar._keys["agents.tab_1"] == "Ctrl+1" and window._menu_bar._keys["agents.tab_9"] == "Ctrl+9"
+        _on_logic_thread(window, app, lambda: window._menu_bar._choose("view_menu", "Agent 1"))
+        app.wait_until(lambda: window._agents._current == first.id, 5)
+        _on_logic_thread(window, app, lambda: window._menu_bar._choose("view_menu", "Agent 3"))
+        assert window._agents._current == first.id
+        _on_logic_thread(window, app, lambda: window._menu_bar._choose("view_menu", "Agent 2"))
+        app.wait_until(lambda: window._agents._current == second.id, 5)
+        app.press_keys(["Ctrl+1"])
+        app.wait_until(lambda: window._agents._current == first.id, 5)
+
+
+def test_the_menu_has_an_item_for_each_tab_of_an_agent(window):
+    offered = lambda: [text for text, _act in window._menu_bar.actions() if "View: Agent " in text]  # noqa: E731
+    with prism.headless(window, timeout=30) as app:
+        assert offered() == []
+        first, _second = _start_session(window, app), _start_session(window, app)
+        app.wait_until(lambda: offered() == ["View: Agent 1  (Ctrl+1)", "View: Agent 2  (Ctrl+2)"], 5)
+        _close_tab(window, app, first.id)
+        app.wait_until(lambda: offered() == ["View: Agent 1  (Ctrl+1)"] and "agent.2" not in window._menu_bar.needs(), 10)
+
+
 def test_a_sub_agent_has_its_tab_after_its_leaders(window):
     with prism.headless(window, timeout=30) as app:
         leader, other, sub = (_start_session(window, app) for _ in range(3))

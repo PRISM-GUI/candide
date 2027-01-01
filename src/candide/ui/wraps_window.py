@@ -6,11 +6,14 @@ its patch files into it again and adding one from WrapDB. Reads run on the windo
 from __future__ import annotations
 
 import functools
+from collections.abc import Iterable
+from concurrent.futures import Future
 from concurrent.futures import Future
 
 from candide.core.build_sources import TOP, source_of
-from candide.plugins.meson_wraps import Wrap, read_wraps, stale_copies
+from candide.plugins.meson_wraps import Wrap, made_of_another_wrap, read_wraps, stale_copies
 from candide.ui.git_view import Row
+from candide.ui.offers import Offer
 from candide.ui.wraps_view import wrap_rows
 
 REDOWNLOAD_QUESTION = (
@@ -20,6 +23,14 @@ REDOWNLOAD_QUESTION = (
 
 
 OUTPUT_ROWS = 6
+
+
+_PATCH_OFFER = "meson.patch_files."  # and the wrap's name
+
+
+def _patch_text(name: str, files: list[str]) -> str:
+    which = files[0] if len(files) == 1 else f"{files[0]} and {len(files) - 1} more"
+    return f"The subproject {name} has not the patch files of subprojects/packagefiles: {which}. A copy replaces those in its folder"
 
 
 def _nothing() -> None:
@@ -42,6 +53,8 @@ class WrapsSide:
         self.w = window
         self._status: dict[str, str] = {}
         self._rows: list[Row] = []
+        self._offered: set[str] = set()  # the wraps whose patch files are offered
+        self._reading: Future | None = None  # the last reading of the wraps asked for
         self._paths: dict[str, str] = {}  # wrap name -> its .wrap file, workspace-relative
         self._asked: str | None = None  # the wrap the redownload question is about
         for button, act in (
@@ -78,7 +91,12 @@ class WrapsSide:
 
     def refresh(self) -> None:
         if self._available():  # quietly: it follows actions whose message must stay
-            self._submit(self.w._runner, self._run, then=self._show, quiet=True)
+            self._reading = self._submit(self.w._runner, self._run, then=self._show, quiet=True)
+
+    def files_changed(self, paths: Iterable[str]) -> None:
+        waits = self._reading is not None and not (self._reading.running() or self._reading.done())
+        if not waits and any("subprojects" in path.split("/") for path in paths):  # a download changes many files
+            self.refresh()
 
     def _available(self) -> bool:
         return "meson.wraps" in {info.name for info in self.w.core.commands.list()}
@@ -87,13 +105,14 @@ class WrapsSide:
         commands = self.w.core.commands
         wraps = commands.run("meson.wraps")
         stale = {wrap.name: stale_copies(wrap.path.parent.parent, wrap) for wrap in wraps}
-        return wraps, stale, commands.run("meson.wrap_lost")
+        older = {wrap.name for wrap in wraps if made_of_another_wrap(wrap)}
+        return wraps, stale, older, commands.run("meson.wrap_lost")
 
     def _show(self, read) -> None:
-        wraps, stale, lost = read
+        wraps, stale, older, lost = read
         root = self.w.core.workspace.root
         self._paths = {wrap.name: wrap.path.relative_to(root).as_posix() for wrap in wraps}
-        self._rows = wrap_rows(wraps, self._status, lost, stale)
+        self._rows = wrap_rows(wraps, self._status, lost, stale, older)
         self.w.wraps_rows_source.show(
             [row.label for row in self._rows],
             [functools.partial(self._open, row.target[1]) if row.target and row.target[0] == "wrap" else _nothing
@@ -101,6 +120,16 @@ class WrapsSide:
         )
         self.w.wraps_none.value = "The project has no wrap: Add brings a library from WrapDB"
         self.w.wraps_rows.refresh()
+        self._offer_patch_files(stale)
+
+    def _offer_patch_files(self, stale: dict[str, list[str]]) -> None:
+        """Before Meson fails on a subproject that lacks them, or builds it with the old ones."""
+        lacking = {name: files for name, files in stale.items() if files}
+        for name in self._offered - lacking.keys():  # copied, or the wrap itself is gone
+            self.w._offers.withdraw(f"{_PATCH_OFFER}{name}")
+        self._offered = set(lacking)
+        for name, files in lacking.items():
+            self.w._offers.make(Offer(f"{_PATCH_OFFER}{name}", _patch_text(name, files), "Copy Patch Files", functools.partial(self._copy, name)))
 
     def _open(self, name: str) -> None:
         if name in self._paths:
@@ -117,11 +146,12 @@ class WrapsSide:
     def _change(self, call, *args, then) -> None:
         self._submit(self.w.core.builder, call, *args, then=then)
 
-    def _submit(self, worker, call, *args, then, quiet: bool = False) -> None:
+    def _submit(self, worker, call, *args, then, quiet: bool = False) -> Future:
         if not quiet:
             self.w.status.value = "meson…"
         future = worker.submit(call, *args)
         future.add_done_callback(lambda done: self.w._post(lambda: self._done(done, then, quiet)))
+        return future
 
     def _done(self, future, then, quiet: bool) -> None:
         try:
@@ -212,6 +242,9 @@ class WrapsSide:
         if name is None:
             self.w.status.value = "Select a wrap first"
             return
+        self._copy(name)
+
+    def _copy(self, name: str) -> None:
         self._change(self._command("meson.wrap_copy_patch_files", name=name), then=self._acted)
 
     def _search(self) -> None:

@@ -102,6 +102,24 @@ def test_copy_patch_files_copies_those_of_the_selected_wrap(project):
         app.wait_until(lambda: ["subprojects", "packagefiles", "--apply", "--", "zlib"] in _calls(fake), 5)
 
 
+def test_patch_files_that_are_not_there_are_offered_before_meson_fails(project):
+    window, root, fake = project
+    (root / "subprojects/packagefiles/zlib").mkdir(parents=True)
+    (root / "subprojects/packagefiles/zlib/meson.build").write_text("project('zlib')\n")
+    (root / "subprojects/zlib.wrap").write_text("[wrap-file]\ndirectory = zlib\npatch_directory = zlib\n")
+    with prism.headless(window, timeout=20) as app:
+        (root / "subprojects/zlib").mkdir()  # downloaded while Candide is open
+        app.wait_until(lambda: "zlib has not the patch files" in window.of_text.value and "meson.build" in window.of_text.value and window.of_there.value, 10)
+        window.of_yes.value += 1
+        app.wait_until(lambda: ["subprojects", "packagefiles", "--apply", "--", "zlib"] in _calls(fake), 5)
+        (root / "subprojects/zlib/meson.build").write_text("project('zlib')\n")
+        app.wait_until(lambda: not window.of_there.value and _labels(window) == ["zlib"], 10)
+        (root / "subprojects/packagefiles/zlib/meson.build").write_text("project('zlib', version: '2')\n")
+        app.wait_until(lambda: window.of_there.value and _labels(window) == ["zlib \u00b7 patch files differ"], 10)
+        (root / "subprojects/zlib.wrap").unlink()
+        app.wait_until(lambda: "meson.patch_files.zlib" not in window._offers._waiting, 10)
+
+
 def test_a_wrap_of_a_subproject_source_has_its_patch_files_checked_there(tmp_path, monkeypatch):
     write_fake_meson(tmp_path, monkeypatch)
     root, source = tmp_path / "proj", tmp_path / "proj" / "sub"

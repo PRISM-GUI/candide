@@ -3,8 +3,12 @@ and the commands ask here. One described in a file (`plugins/declared_builds.py`
 
 from __future__ import annotations
 
+import fnmatch
+import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
+
+from candide.core.languages import Languages
 
 
 @dataclass(frozen=True)
@@ -80,6 +84,22 @@ def build_file_languages(files: Collection[str]) -> dict[str, str]:
         if name in files:
             found.setdefault(language, name)
     return found
+
+
+def languages_to_serve(files: Collection[str], languages: Languages) -> dict[str, str]:
+    """The same, and those the settings count as code, by their first file wherever it is."""
+    found = build_file_languages(files)
+    for name in languages.primary:
+        if name not in found and (path := _first_file(files, languages, name)):
+            found[name] = path
+    return found
+
+
+def _first_file(files: Collection[str], languages: Languages, name: str) -> str | None:
+    """Asked at each change of the project's files: its own patterns first, which one search of each name answers."""
+    may_be = re.compile("|".join(map(fnmatch.translate, languages.get(name).patterns)), re.IGNORECASE).match
+    of_it = (path for path in files if may_be(path.rpartition("/")[2]) and languages.for_path(path).name == name)
+    return min(of_it, key=lambda path: (path.count("/"), path), default=None)
 
 
 NO_BUILD = "Candide knows no way to build this project: none of its build systems has a file here"

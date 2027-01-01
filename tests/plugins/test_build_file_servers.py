@@ -23,7 +23,7 @@ class _Provider:
 
 
 class _Core:
-    def __init__(self, root, files, window=object()):
+    def __init__(self, root, files, window=object(), primary=()):
         self.settled = threading.Event()
         self.settled.set()
         self.window = window
@@ -31,6 +31,7 @@ class _Core:
         from candide.core.languages import Languages
 
         self.languages = Languages.load_builtin()
+        self.languages.count_as_code(primary)
 
 
 @pytest.fixture
@@ -41,8 +42,10 @@ def rig(tmp_path, monkeypatch):
     served = {name: _Provider() for name in ("cmake", "meson", "toml", "json")}
 
     def start(files, **how):
+        for provider in served.values():
+            provider.woken.clear()
         more_languages._start_build_servers(_Core(tmp_path, files, **how), served, threading.Event())
-        return {name: provider.woken for name, provider in served.items() if provider.woken}
+        return {name: provider.woken.copy() for name, provider in served.items() if provider.woken}
 
     return start, trusted
 
@@ -59,3 +62,21 @@ def test_nothing_starts_in_a_folder_not_trusted_nor_without_a_window(rig):
     assert start(["CMakeLists.txt"], window=None) == {}
     trusted.clear()
     assert start(["CMakeLists.txt"]) == {}
+
+
+def test_a_build_file_of_another_folder_starts_its_server_when_the_project_counts_it_as_code(rig):
+    start, _trusted = rig
+    files = ["meson.build", "cmake/z.cmake", "cmake/a.cmake", "deep/er/CMakeLists.txt"]
+    assert start(files) == {}
+    assert start(files, primary={"cmake": "primary"}) == {"cmake": ["cmake/a.cmake"]}
+    assert start(["CMakeLists.txt", "a/b.cmake"], primary={"cmake": "primary"}) == {"cmake": ["CMakeLists.txt"]}
+
+
+def test_what_counts_as_code_is_no_longer_beside_it():
+    from candide.core.languages import Languages
+
+    languages = Languages.load_builtin()
+    assert languages.code_for_path("CMakeLists.txt") is None
+    languages.count_as_code({"cmake": "primary", "python": "primary", "nosuch": "primary"})
+    assert languages.primary == ("cmake",) and languages.code_for_path("CMakeLists.txt").name == "cmake"
+    assert languages.code_for_path("meson.build") is None

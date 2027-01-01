@@ -2,6 +2,7 @@
 values out, no subprocess."""
 
 import configparser
+import hashlib
 import pathlib
 import re
 from collections.abc import Callable, Iterable
@@ -12,6 +13,7 @@ _NOT_COPIED = (
     "{name}: the files of its patch_directory are not in subprojects/{directory}, its meson.build among them. "
     "Select {name} in the Wraps tab of the Meson panel, then Copy Patch Files"
 )
+_HASH = ".meson-subproject-wrap-hash.txt"
 _KINDS = ("wrap-file", "wrap-git", "wrap-hg", "wrap-svn", "wrap-redirect")
 
 _PATCH_OF_WRAPDB = re.compile(r"https://wrapdb\.mesonbuild\.com/(?:v1/projects/[^/]+/([^/]+)/(\d+)/get_zip|v2/[^/]+_([^/_]+-\d+)/get_patch)$")
@@ -113,6 +115,17 @@ def stale_copies(root: pathlib.Path, wrap: Wrap) -> list[str]:
         if not copy.is_file() or copy.read_bytes() != file.read_bytes():
             stale.append(relative)
     return sorted(stale)
+
+
+def made_of_another_wrap(wrap: Wrap) -> bool:
+    """Whether the wrap file changed since its folder was downloaded: Meson then warns, and builds what is there.
+    https://github.com/mesonbuild/meson/blob/master/mesonbuild/wrap/wrap.py"""
+    try:
+        kept = (wrap.path.parent / wrap.directory / _HASH).read_text(encoding="utf-8").strip()
+        now = hashlib.sha256(wrap.path.read_text(encoding="utf-8").encode()).hexdigest()
+    except (OSError, UnicodeDecodeError):  # no such file: not downloaded, or not by Meson
+        return False
+    return kept != now
 
 
 def with_the_patch_files(line: str, root: Callable[[], pathlib.Path]) -> list[str]:

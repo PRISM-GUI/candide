@@ -161,6 +161,7 @@ class MenuBar:
             "instructions": w.core.debugger.has_instructions and w.core.debugger.state.status not in ("idle", "ended"),
             "debugging": w.core.debugger.state.status not in ("idle", "ended"),
             "debugged": w.core.debugger.state.status != "idle",
+            **{f"agent.{at}": True for at in range(1, w._agents.tab_count() + 1)},
         }
 
     def actions(self) -> list[tuple[str, object]]:
@@ -214,6 +215,8 @@ class MenuBar:
         }
         if label in actions:
             actions[label]()
+        elif label in menus.AGENT_TABS:
+            self.w._agents.go_to_tab(menus.AGENT_TABS.index(label))
         else:
             panel = self._titles[label]
             self.w._reveal_panel(panel)

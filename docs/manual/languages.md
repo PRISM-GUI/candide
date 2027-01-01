@@ -42,6 +42,18 @@ server. In a folder you trust, each of them that is installed starts with the pr
 not installed is offered once, above the files ("Install neocmakelsp for CMake completion"), after any other offer;
 "Not for this project" is remembered for that project. Meson has no server that is still maintained, so nothing is offered for it.
 
+Build and settings files are otherwise beside the code: nobody is told that their server is missing when you open one. A project whose
+build files matter as much as its sources says so in its `.candide/settings.toml`, read when the folder opens:
+
+```toml
+[languages]
+cmake = "primary"
+```
+
+The server then starts, or is offered, for such a file in any folder of the project, one that is missing is told, and the files are formatted on save as
+code is, when format on save is on. The names are `cmake`, `meson`, `toml`, `json`, `yaml`, `xml`, `shell`, `dockerfile`, `html` and `css`. In your own settings, the
+same lines count for every project.
+
 ### Formatters and language files
 
 The settings, build and data files of the last rows are formatted on save only when you chose a formatter for them.

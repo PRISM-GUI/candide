@@ -2,6 +2,7 @@ import dataclasses
 import fnmatch
 import pathlib
 import sys
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from candide.core import released
@@ -132,6 +133,11 @@ class Languages:
 
     def __init__(self, languages: list[Language]):
         self._languages = languages
+        self.primary: tuple[str, ...] = ()  # those the settings count as code, though they are beside it in most projects
+
+    def count_as_code(self, names: Collection[str]) -> None:
+        self.primary = tuple(language.name for language in self._languages if language.aside and language.name in names)
+        self._languages = [dataclasses.replace(each, aside=False) if each.name in self.primary else each for each in self._languages]
 
     @classmethod
     def load_builtin(cls) -> "Languages":

@@ -39,6 +39,7 @@ named by its line, and the project's `conf.py` is never run.
 | Open the closed tab again | Ctrl+Shift+T |
 | Put a tab beside the others, and back | Ctrl+Alt+\ |
 | Show or hide the last panel | Ctrl+J |
+| Go to the first agent's tab, the second's… | Ctrl+1 to Ctrl+9 |
 | Select more, select less | Shift+Alt+Right, Shift+Alt+Left |
 | Fold, unfold | Ctrl+-, Ctrl+= |
 | Format the selected lines (ruff, black, clang-format or the language server) | Ctrl+K Ctrl+F |

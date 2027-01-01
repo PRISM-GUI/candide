@@ -7,7 +7,7 @@ from __future__ import annotations
 import threading
 
 from candide.core import server_choice
-from candide.core.build_system import build_file_languages
+from candide.core.build_system import languages_to_serve
 from candide.core.core import Core
 from candide.core.trust import Trust
 from candide.plugins.lsp_language import LspLanguage, Spec
@@ -40,7 +40,7 @@ def _start_build_servers(core: Core, served: dict[str, LspLanguage], stopped: th
             return
     if stopped.is_set() or core.window is None or not Trust().trusts(core.workspace.root):
         return
-    for language, path in build_file_languages(set(core.workspace.files())).items():
+    for language, path in languages_to_serve(set(core.workspace.files()), core.languages).items():
         if (provider := served.get(language)) is not None and _installed(core, language):
             provider.wake(path)
 

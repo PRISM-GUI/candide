@@ -9,8 +9,9 @@ A key given to one action is taken from the other that had it. Commands without 
 too: they then show in a "My Keys" menu.
 
 The settings are one file, `settings.toml`, in Candide's settings folder (`~/.config/candide` on
-Linux). A project can turn format on save on for itself in `.candide/settings.toml`; it cannot
-change your keys, your font or your theme.
+Linux). A project can turn format on save on for itself in `.candide/settings.toml`, and say which of its
+[build files count as code](languages.md#build-files); it cannot change your keys, your font or your theme. Git ignores that folder:
+`git add -f .candide/settings.toml` shares the file with the project.
 
 ```toml
 theme = "light"
