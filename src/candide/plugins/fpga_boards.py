@@ -15,6 +15,7 @@ from candide.core.extensions import files_of
 from candide.plugins.chip_reader import PLACED, REPORT
 from candide.plugins.fpga_pins import Pins, read_pins
 from candide.plugins.hdl_design import YOSYS, Reading
+from candide.plugins.hdl_project import FREE_PINS
 
 FOLDER = "build/board"
 LOADER = "openFPGALoader"
@@ -22,6 +23,7 @@ ICEPROG = "iceprog"  # knows the boards of the iCE40 without a name, those with 
 _MOST_SAID = 5
 _OURS = {"-top": 1, "-json": 1, "-family": 1, "-device": 1, "-edif": 1, "-vlog": 1, "-vout": 1}  # of the synthesis, with how many words after it
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
+_CLOCK = re.compile(r"clock=\d{1,4}(?:\.\d{1,9})?")  # MHz
 _USB = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
 _KEYS = {"title", "family", "loader", "clock", "usb", "chips"}
 
@@ -61,17 +63,26 @@ class Plan:
 
 
 @dataclass(frozen=True)
+class Asked:
+    """What fpga.toml says of the build; the platform of a design in Python says the rest."""
+
+    clock: float = 0  # MHz; 0: not said
+    free_pins: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
 class _Job:
     """What a family makes its steps from; `made` is where they write, but for the ending."""
 
     design: Reading
-    clock: int
+    clock: float
     chip: dict[str, str]
     pins: str
     made: str
     report: str
     program: Callable[[str], str]
     options: tuple[str, ...] = ()  # of the platform, checked
+    free_pins: tuple[str, ...] = ()  # the chip's own that the design uses
 
     def yosys(self, synth: str) -> tuple[str, ...]:
         synth = " ".join([synth, *(option for option in self.options if option not in synth.split())])
@@ -79,7 +90,7 @@ class _Job:
 
     @property
     def placed(self) -> tuple[str, ...]:
-        return ("--write", f"{self.made}{PLACED}", "--freq", str(self.clock), "--report", self.report)
+        return ("--write", f"{self.made}{PLACED}", "--freq", f"{self.clock:g}", "--report", self.report)
 
 
 def _gowin_words(chip: dict[str, str]) -> tuple[str, ...]:
@@ -90,9 +101,15 @@ def _gowin(job: _Job):
     part = job.chip["part"]
     return ".fs", (
         job.yosys(f"synth_gowin{job.design.top_option} -family {job.chip['synth']}"),
-        (job.program("nextpnr-himbaechel"), "-q", *chip_words("gowin", job.chip), "--vopt", f"cst={job.pins}", "--json", f"{job.made}.json", *job.placed),
-        (job.program("gowin_pack"), "-c", "-d", part, "-o", f"{job.made}.fs", f"{job.made}{PLACED}"),
+        (job.program("nextpnr-himbaechel"), "-q", *chip_words("gowin", job.chip), "--vopt", f"cst={job.pins}", *_freed_as_placed(job), "--json", f"{job.made}.json", *job.placed),
+        (job.program("gowin_pack"), "-c", *(f"--{name}_as_gpio" for name in job.free_pins), "-d", part, "-o", f"{job.made}.fs", f"{job.made}{PLACED}"),
     )
+
+
+def _freed_as_placed(job: _Job) -> tuple[str, ...]:
+    """The GW5A alone keeps its own pins from the design as it is placed."""
+    of_the_chip = [name for name in ("sspi", "i2c") if name in job.free_pins and job.chip["part"].startswith("GW5")]
+    return tuple(word for name in of_the_chip for word in ("--vopt", f"{name}_as_gpio"))
 
 
 def _ecp5_words(chip: dict[str, str]) -> tuple[str, ...]:
@@ -196,21 +213,25 @@ def report_of(board: Board) -> str:
 
 
 def steps(
-    board: Board, chip: dict[str, str], design: Reading, pins: str, program: Callable[[str], str], read: Callable[[str], str] = lambda path: ""
+    board: Board, chip: dict[str, str], design: Reading, pins: str, program: Callable[[str], str], read: Callable[[str], str] = lambda path: "",
+    asked: Asked = Asked(),
 ) -> Plan:
     """`pins`: the project's file; the one a platform writes comes before it. `read`: the text of a file the steps before write."""
     folder, pins = folder_of(board), design.pins or pins
-    job = _Job(design, board.clock, chip, pins, f"{folder}/{design.top}", report_of(board), program)
+    job = _Job(design, asked.clock or board.clock, chip, pins, f"{folder}/{design.top}", report_of(board), program, free_pins=asked.free_pins or ())
     ending, made = _FAMILIES[board.family].steps(job)
     if design.options:
-        made = _with_options(job, _FAMILIES[board.family], lambda: read(design.options))
+        made = _with_options(job, _FAMILIES[board.family], lambda: read(design.options), asked)
     return Plan(folder, job.made + ending, job.report, pins, design.then(made), design.options, job.made + PLACED)
 
 
-def _with_options(job: _Job, family: _Family, said: Callable[[], str]) -> Iterator[tuple[str, ...]]:
+def _with_options(job: _Job, family: _Family, said: Callable[[], str], asked: Asked) -> Iterator[tuple[str, ...]]:
     """`said` is asked when the first of these steps is, once the platform has written it."""
-    taken = tuple(dict.fromkeys(word for word in said().split() if word in family.options))
-    yield from family.steps(replace(job, options=taken))[1]
+    words = said().split()
+    taken = tuple(dict.fromkeys(word for word in words if word in family.options))
+    clock = asked.clock or next((float(word[6:]) for word in words if _CLOCK.fullmatch(word)), job.clock)
+    free = tuple(name for name in FREE_PINS if f"free={name}" in words) if asked.free_pins is None else asked.free_pins
+    yield from family.steps(replace(job, options=taken, clock=clock, free_pins=free))[1]
 
 
 def options_refused(board: Board, said: str) -> str:
@@ -221,7 +242,7 @@ def options_refused(board: Board, said: str) -> str:
         if word in _OURS:
             for _ in range(_OURS[word]):
                 next(words, None)
-        elif word not in _FAMILIES[board.family].options:
+        elif word not in _FAMILIES[board.family].options and not _CLOCK.fullmatch(word) and not word.startswith("free="):
             refused.append("".join(letter if letter.isprintable() else "?" for letter in word[:40]))
     more = [f"and {len(refused) - _MOST_SAID} more"] if len(refused) > _MOST_SAID else []
     return ", ".join(refused[:_MOST_SAID] + more)

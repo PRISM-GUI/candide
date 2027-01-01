@@ -6,7 +6,7 @@ import pathlib
 import pytest
 
 from candide.core.trust import user_settings
-from candide.plugins.fpga_boards import BoardError, chip_found, load_steps, read_board, report_text, steps, usb_rights
+from candide.plugins.fpga_boards import Asked, BoardError, chip_found, load_steps, read_board, report_text, steps, usb_rights
 from candide.plugins.hdl_design import Reading
 
 LISTED = sorted(path.stem for path in (pathlib.Path(read_board.__code__.co_filename).parent.parent / "boards").glob("*.toml"))
@@ -83,6 +83,26 @@ def test_what_makes_the_design_comes_first_and_its_own_pins_are_taken():
     assert first == ("python", "it")
     assert second[-1].startswith("script it.ys; synth_ecp5 -top Top ")
     assert third[third.index("--lpf") + 1] == "made.pins" == _plan("ulx3s", design=design).pins
+
+
+def _gowin_steps(said="", **asked):
+    board = read_board("tangnano20k")
+    design = Reading("Top", "python", (("python", "it"),), "script it.ys; ", pins="made.pins", options="Top.options")
+    _python, _yosys, placer, packer = steps(board, board.chip(""), design, "", str, lambda _path: said, Asked(**asked)).steps
+    return placer[placer.index("--freq") + 1], [word for word in packer if word.endswith("_as_gpio")]
+
+
+def test_the_clock_and_the_freed_pins_are_those_asked_for_else_the_platforms_else_the_boards():
+    assert _gowin_steps() == ("27", [])
+    assert _gowin_steps("-noflatten\nclock=48.0\nfree=mspi\nfree=sspi") == ("48", ["--sspi_as_gpio", "--mspi_as_gpio"])
+    assert _gowin_steps("clock=48.0\nfree=mspi", clock=74.25, free_pins=()) == ("74.25", [])
+    assert _gowin_steps("clock=1;x\nfree=x --output=/etc/x") == ("27", [])
+
+
+def test_a_design_that_is_not_in_python_asks_for_them_too():
+    board = read_board("tangnano20k")
+    made = list(steps(board, board.chip(""), VERILOG, "p", str, asked=Asked(48, ("mspi",))).steps)
+    assert "48" in made[1] and "--mspi_as_gpio" in made[2]
 
 
 def test_loading_writes_the_memory_and_the_flash_only_when_told():

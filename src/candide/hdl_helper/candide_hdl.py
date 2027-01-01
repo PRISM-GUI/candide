@@ -6,7 +6,8 @@ simulate BENCH WAVES [--stop FEMTOSECONDS]
     fails, else the last, and each has its own file in the folder `each` beside it, with its number and its test's name.
 design SOURCE TOP FOLDER NAME [--platform MODULE:NAME] [--diagram]
     Writes FOLDER/NAME.ys, with which Yosys reads the design, and FOLDER/NAME.pins, the board's pins, when a platform gives them.
-    With a platform, FOLDER/NAME.options has the words it gives to Yosys's synth_ command, one a line: who reads them must check them.
+    With a platform, FOLDER/NAME.options has the words it gives to Yosys's synth_ command, one a line, then "clock=48.0", in MHz, and
+    "free=mspi" for each group of the chip's own pins the design uses: who reads them must check them.
     For a diagram, LiteX's modules stay apart, and a processor gets no program.
 
 --path FOLDER, before the command, is where the project's modules are looked for."""
@@ -318,20 +319,25 @@ def _write_design(asked):
     platform = _platform(asked.platform) if asked.platform else None
     os.makedirs(asked.folder, exist_ok=True)
     if "migen" in sys.modules and issubclass(top, sys.modules["migen"].Module):
-        reads, pins, script = _from_migen(top, platform, asked.folder, asked.name, asked.diagram)
+        reads, pins, options = _from_migen(top, platform, asked.folder, asked.name, asked.diagram)
     else:
-        reads, pins, script = _from_amaranth(top, platform, asked.folder, asked.name)
+        reads, pins, options = _from_amaranth(top, platform, asked.folder, asked.name)
     made = os.path.join(asked.folder, asked.name)
     pathlib.Path(made + ".ys").write_text("\n".join(reads) + "\n", encoding="utf-8")
     if pins is not None:
         pathlib.Path(made + ".pins").write_text(pins, encoding="utf-8")
-    pathlib.Path(made + ".options").write_text("\n".join(_synthesis_options(script)), encoding="utf-8")
+    pathlib.Path(made + ".options").write_text("\n".join(options), encoding="utf-8")
 
 
 def _synthesis_options(script):
     """Of the script the library wrote for Yosys."""
     found = re.search(r"^\s*synth_\w+[ \t]+(.*)$", script, re.MULTILINE)
     return found[1].split() if found else []
+
+
+def _freed(words):
+    """Of an option such as use_mspi_as_gpio: the chip's own pins that the design takes for itself."""
+    return sorted({"free=" + name for name in re.findall(r"(?:use_|--)(\w+?)_as_gpio", " ".join(words))})
 
 
 def _module_of(source, folders):
@@ -360,13 +366,15 @@ def _from_amaranth(top_class, platform, folder, name):
         named = hasattr(top, "signature")
         text = rtlil.convert(top, name=name, ports=None if named else list(_signals_of(top, Signal).values()))
         pathlib.Path(il).write_text(_with_our_places(text), encoding="utf-8")
-        return ["read_rtlil " + _quoted(il)], None, ""
+        return ["read_rtlil " + _quoted(il)], None, []
     plan = platform.build(top, name, do_build=False)
     plan.extract(folder)
     pathlib.Path(il).write_text(_with_our_places(_text(plan.files[name + ".il"])), encoding="utf-8")
     others = [os.path.join(folder, file) for file in plan.files if file.endswith((".v", ".sv")) and not file.endswith(".debug.v")]
     pins = next((text for file, text in plan.files.items() if file.endswith(PINS)), None)
-    return [*("read_verilog -sv " + _quoted(file) for file in others), "read_rtlil " + _quoted(il)], _text(pins), _text(plan.files.get(name + ".ys", ""))
+    options = _synthesis_options(_text(plan.files.get(name + ".ys", "")))
+    options += _freed(_text(text) for file, text in plan.files.items() if file.endswith(".sh"))
+    return [*("read_verilog -sv " + _quoted(file) for file in others), "read_rtlil " + _quoted(il)], _text(pins), options
 
 
 def _with_our_places(rtlil):
@@ -376,7 +384,7 @@ def _with_our_places(rtlil):
 
 def _from_migen(top_class, platform, folder, name, diagram):
     if platform is None:
-        return _module_alone(top_class, folder, name, diagram), None, ""
+        return _module_alone(top_class, folder, name, diagram), None, []
     top = top_class(platform)
     more = _kept_apart(top) if diagram else {}
     if hasattr(top, "cpu_type"):
@@ -388,10 +396,11 @@ def _from_migen(top_class, platform, folder, name, diagram):
     reads = ["read_verilog -sv%s %s" % (folders, _quoted(_shown(os.path.join(made, path)))) for path, language, *_ in platform.sources if language]
     pins = next((path for path in pathlib.Path(made).iterdir() if path.stem == name and path.suffix in PINS), None)
     script = pathlib.Path(made, name + ".ys")
-    return (
-        [*reads, *_AS_LITEX_DOES], None if pins is None else pins.read_text(encoding="utf-8"),
-        script.read_text(encoding="utf-8") if script.is_file() else "",
-    )
+    options = _synthesis_options(script.read_text(encoding="utf-8") if script.is_file() else "")
+    options += _freed(option for option, wanted in getattr(platform.toolchain, "options", {}).items() if wanted)
+    if getattr(top, "sys_clk_freq", 0):
+        options.append("clock=%s" % (top.sys_clk_freq / 1e6))
+    return [*reads, *_AS_LITEX_DOES], None if pins is None else pins.read_text(encoding="utf-8"), options
 
 
 # Yosys keeps what is marked `keep = 1`, not "true"; GateMate has no memory made of its logic.

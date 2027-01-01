@@ -190,6 +190,17 @@ chip = "12F"  # for a board sold with several
 pins = "pins/ulx3s.lpf"  # which pin is which port of the top module: a .cst, .lpf, .ccf or .pcf file, as nextpnr reads it
 ```
 
+Two more lines, when the design needs them:
+
+```toml
+clock = 48  # MHz the chip must reach; without it, the board's own clock
+free_pins = ["mspi"]  # a chip of Gowin's: pins it keeps for itself, here the SPI flash's, that the design uses
+```
+
+`free_pins` takes `jtag`, `sspi`, `mspi`, `ready`, `done`, `reconfign`, `cpu` and `i2c`. A design in LiteX needs neither line: its `sys_clk_freq` and
+its platform's options, as `use_mspi_as_gpio`, are taken. So are the pins that an Amaranth platform frees with `gowin_pack_opts`. A `.lpf` or a
+`.pcf` file may say the speed of a clock itself, and that is what is checked.
+
 When the project already has one such file for the board's family of chips, "Board…" names it and writes none.
 
 - **In Python.** The board can be described there instead, and "Board…" writes `board.py` beside the design: `platform = "board:Platform"` is

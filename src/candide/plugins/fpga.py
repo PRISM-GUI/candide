@@ -32,7 +32,7 @@ from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, Test
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.fpga_boards import (
-    Board, BoardError, Plan, chip_found, detect_step, folder_of, known_boards, load_steps, options_refused, programs as board_programs, read_board, report_of, report_text,
+    Asked, Board, BoardError, Plan, chip_found, detect_step, folder_of, known_boards, load_steps, options_refused, programs as board_programs, read_board, report_of, report_text,
     steps, usb_rights,
 )
 from candide.plugins.fpga_pins import suffix_of, wire, with_said
@@ -121,7 +121,7 @@ def _is_a_design(core) -> bool:
 
 
 def _own_files(core) -> list[str]:
-    return [path for path in core.workspace.files() if not is_vendored(path)]
+    return [path for path in core.own_files() if not is_vendored(path)]
 
 
 class FpgaError(ValueError):
@@ -168,7 +168,7 @@ def _add_waves_of_files(core) -> None:
 
 
 def _sources(core) -> list[str]:
-    return [path for path in core.workspace.files() if is_source(path) and not is_vendored(path)][:MOST_FILES]
+    return [path for path in core.own_files() if is_source(path) and not is_vendored(path)][:MOST_FILES]
 
 
 def _hardware(core, files: Iterable[str]) -> dict[str, str]:
@@ -179,7 +179,7 @@ def _hardware(core, files: Iterable[str]) -> dict[str, str]:
 
 def _headers(core) -> dict[str, str]:
     """The texts of the files that Verilog includes."""
-    files = [path for path in core.workspace.files() if is_header(path) and not is_vendored(path)][:MOST_FILES]
+    files = [path for path in core.own_files() if is_header(path) and not is_vendored(path)][:MOST_FILES]
     return {path: _own_source(core.workspace.root, path) for path in files}
 
 
@@ -298,7 +298,7 @@ class FpgaPlugin(BuildPlugin):
         found = kept[0]
         if said is None:
             return found
-        found = replace(found, stop=said.stop, board=said.board, chip=said.chip, pins=said.pins, platform=said.platform)
+        found = replace(found, stop=said.stop, board=said.board, chip=said.chip, pins=said.pins, platform=said.platform, clock=said.clock, free_pins=said.free_pins)
         return replace(found, tests=said.tests, needs={}) if said.tests else found
 
     def _board_or_none(self) -> Board | None:
@@ -467,7 +467,7 @@ class FpgaPlugin(BuildPlugin):
     def _own_pins(self, suffix: str) -> str:
         """The file of pins the project came with, when there is one only: none that Candide wrote for a board."""
         ours = {f"pins/{board.name}{suffix}" for board in known_boards()}
-        found = [path for path in self._core.workspace.files() if path.endswith(suffix) and path not in ours and is_own_file(self._root, path)]
+        found = [path for path in self._core.own_files() if path.endswith(suffix) and path not in ours and is_own_file(self._root, path)]
         return found[0] if len(found) == 1 else ""
 
     def _use_board_in_python(self, board: Board, chip: str, project: Project) -> str:
@@ -591,7 +591,10 @@ class FpgaPlugin(BuildPlugin):
         board = read_board(project.board)
         if not project.platform and not (project.pins and (self._root / project.pins).is_file()):
             raise FpgaError(f"{FILE}: pins names the file of the {board.title}'s pins{f', {project.pins} is not there' if project.pins else ''}")
-        return steps(board, board.chip(project.chip), self._reading(project, folder_of(board)), project.pins, self._program, self._written)
+        if project.free_pins and board.family != "gowin":
+            raise FpgaError(f"{FILE}: free_pins is for a chip of Gowin's: {board.title} has none")
+        asked = Asked(project.clock, project.free_pins)
+        return steps(board, board.chip(project.chip), self._reading(project, folder_of(board)), project.pins, self._program, self._written, asked)
 
     def _written(self, path: str) -> str:
         """A file a step made."""

@@ -207,3 +207,18 @@ def test_slang_and_verilator_say_what_is_wrong_and_what_to_do(tmp_path):
         ("x.v", 1, 7, "warning", "Blocking assignment '=' in sequential logic process: the lines after it already read the new value: a register is written with <="),
     ]
     assert not any(fact.data["ran"] for fact in said.facts)
+
+
+def test_the_clock_to_reach_and_the_freed_pins_are_said_in_the_file(tmp_path):
+    (tmp_path / "fpga.toml").write_text('clock = 48\nfree_pins = ["mspi"]\n')
+    project = read_project(tmp_path)
+    assert (project.clock, project.free_pins) == (48, ("mspi",))
+    (tmp_path / "fpga.toml").write_text("")
+    assert (read_project(tmp_path).clock, read_project(tmp_path).free_pins) == (0, None)
+
+
+@pytest.mark.parametrize("line", ["clock = 0", 'clock = "48 MHz"', "clock = nan", 'free_pins = ["flash"]', "free_pins = [[]]"])
+def test_a_clock_or_a_pin_that_is_none_is_refused(tmp_path, line):
+    (tmp_path / "fpga.toml").write_text(line)
+    with pytest.raises(ProjectError):
+        read_project(tmp_path)
