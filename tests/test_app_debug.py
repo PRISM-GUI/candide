@@ -1660,7 +1660,7 @@ def _flat(window):
     while True:
         try:
             return _rows_now(window)
-        except (KeyError, IndexError):  # the window replaced them while this thread read them
+        except (KeyError, IndexError, TypeError):  # the window replaced them while this thread read them: a thread whose frames are not read yet has None
             time.sleep(0.01)
 
 
