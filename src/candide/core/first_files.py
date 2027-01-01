@@ -30,11 +30,25 @@ def first_files(root: pathlib.Path) -> list[str]:
 
 
 def _files(root: pathlib.Path, place: str) -> list[str]:
-    return [f"{place}/{entry.name}" if place else entry.name for entry in _entries(root / place) if entry.is_file()]
+    return [f"{place}/{entry.name}" if place else entry.name for entry in _entries(root / place) if _is_file(entry)]
 
 
 def _folders(folder: pathlib.Path) -> list[str]:
-    return [entry.name for entry in _entries(folder) if entry.is_dir() and not entry.name.startswith((".", "__"))]
+    return [entry.name for entry in _entries(folder) if _is_dir(entry) and not entry.name.startswith((".", "__"))]
+
+
+def _is_file(entry: os.DirEntry) -> bool:
+    try:
+        return entry.is_file()
+    except OSError:  # gone meanwhile
+        return False
+
+
+def _is_dir(entry: os.DirEntry) -> bool:
+    try:
+        return entry.is_dir()
+    except OSError:  # gone meanwhile
+        return False
 
 
 def _entries(folder: pathlib.Path) -> list[os.DirEntry]:

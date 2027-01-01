@@ -20,7 +20,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import canonicalize_name
 
 from candide.core import poetry, programs, python_workspace, tools
-from candide.core.files import as_document, read_regular
+from candide.core.files import as_document, read_regular, when_not_read
 from candide.core.python_choice import folder_of, is_conda
 from candide.core.python_setup import extras_in_setup
 
@@ -542,7 +542,7 @@ class Replacing:
     def __exit__(self, *_error) -> None:
         if self.set_aside:
             shutil.rmtree(self._folder, ignore_errors=True)
-            self._before.rename(self._folder)
+            when_not_read(lambda: self._before.rename(self._folder))
 
 
 def mark_incomplete(folder: pathlib.Path) -> None:

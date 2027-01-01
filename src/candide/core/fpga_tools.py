@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 from candide.core import download
 from candide.core.download import TIMEOUT, DownloadError, Release, Said, megabytes
+from candide.core.files import when_not_read
 from candide.core.programs import find
 from candide.core.tools import tools_dir
 
@@ -49,7 +50,7 @@ def _bring_over() -> None:
         return
     try:
         now.parent.mkdir(parents=True, exist_ok=True)
-        old.rename(now)
+        when_not_read(lambda: old.rename(now))
     except OSError as error:
         _LOGGER.warning("cannot move %s to %s: %s", old, now, error)
 

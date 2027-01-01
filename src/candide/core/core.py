@@ -20,6 +20,7 @@ from candide.core.exception_filters import ExceptionFilters
 from candide.core.exception_filters import read_saved as read_saved_filters
 from candide.core.exception_filters import write_saved as write_saved_filters
 from candide.core.facts import Facts
+from candide.core.files import when_not_read
 from candide.core.languages import Languages
 from candide.core.memory_checks import MemoryChecks
 from candide.core.output import Output
@@ -368,7 +369,7 @@ def _rename_old(folder: pathlib.Path) -> None:
         kept = old.with_suffix(".kept")
         try:
             if old.is_file() and not old.is_symlink() and not kept.exists():
-                old.rename(kept)
+                when_not_read(lambda: old.rename(kept))
         except OSError:
             _LOGGER.exception("could not rename %s", old)
 

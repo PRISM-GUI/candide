@@ -1,8 +1,36 @@
+import os
+from contextlib import contextmanager
+
 import pytest
 
 from candide.core.first_files import first_files
 from candide.core.new_project import generate
 from candide.core.templates import own_templates
+
+
+class _Vanished:
+    """An entry that goes between the scan and the question of what it is."""
+
+    name = "gone.c"
+
+    def is_file(self):
+        raise OSError("gone")
+
+    def is_dir(self):
+        raise OSError("gone")
+
+
+def test_a_file_that_goes_during_the_scan_is_no_place_to_begin(tmp_path, monkeypatch):
+    root = _project(tmp_path, "README.md", "src/main.c")
+    real = os.scandir
+
+    @contextmanager
+    def scanning(folder):
+        with real(folder) as entries:
+            yield [*entries, _Vanished()]
+
+    monkeypatch.setattr(os, "scandir", scanning)
+    assert first_files(root) == ["README.md", "src/main.c"]
 
 
 def _project(root, *paths):

@@ -32,6 +32,13 @@ def test_windows_starts_another_process_and_the_others_become_it(monkeypatch, sy
     assert done == [("Popen" if system == "nt" else "execv", launch.candide_command("a b"))]
 
 
+def test_the_note_of_a_project_made_here_goes_to_the_process_that_takes_its_place(monkeypatch):
+    done = []
+    monkeypatch.setattr(launch, "os", type("Os", (), {"name": "posix", "environ": os.environ, "execv": lambda _program, argv: done.append(argv)}))
+    launch.become("made", "git failed: no first commit")
+    assert done == [launch.candide_command("made", "--note", "git failed: no first commit")]
+
+
 _STARTS_ONE = """
 import pathlib, subprocess, sys
 sys.path[:0] = {path!r}

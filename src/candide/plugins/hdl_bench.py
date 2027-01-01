@@ -11,6 +11,7 @@ import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
+from candide.core.files import when_not_read
 from candide.core.vcd import MADE_UP
 from candide.plugins.hdl_libraries import Libraries
 from candide.plugins.hdl_mixed import Entity, Step, closing, generic, to_verilog
@@ -204,7 +205,7 @@ def set_aside(waves: pathlib.Path, own: frozenset[str]) -> None:
         with tempfile.NamedTemporaryFile(dir=waves.parent, delete=False) as made:
             made.writelines([*kept, *_grouped(aside), line])
             shutil.copyfileobj(file, made)
-    os.replace(made.name, waves)
+    when_not_read(lambda: os.replace(made.name, waves))
 
 
 def _grouped(aside: Mapping[tuple[bytes, ...], list[bytes]]) -> Iterator[bytes]:

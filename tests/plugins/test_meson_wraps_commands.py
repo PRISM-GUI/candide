@@ -313,6 +313,22 @@ def test_copy_patch_files_runs_nothing_for_a_name_that_is_no_wrap(project, name)
     assert _calls(project.fake) == []
 
 
+def test_copy_patch_files_of_a_wrap_that_has_diffs_too_says_its_patches_were_there(project):
+    (project.root / "subprojects" / "foo.wrap").write_text(
+        "[wrap-file]\ndirectory = foo\npatch_directory = foo\ndiff_files = a.diff\n"
+    )
+    project.fake.outputs.write_text(
+        json.dumps({"subprojects packagefiles": {"out": "ERROR: Failed to apply diff a.diff", "code": 1}})
+    )
+    _activate(project)
+
+    ok, said = project.core.commands.run("meson.wrap_copy_patch_files", name="foo")
+
+    assert ok is True
+    assert said.splitlines()[0] == meson_module._COPIED
+    assert "Failed to apply diff a.diff" in said
+
+
 def test_a_set_up_that_lacks_a_subprojects_meson_build_says_which_patch_files_to_copy(project):
     (project.root / "subprojects" / "foo.wrap").write_text(
         "[wrap-git]\ndirectory = foo\nurl = https://x/foo\nrevision = main\npatch_directory = foo\n"

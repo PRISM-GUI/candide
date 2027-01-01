@@ -27,14 +27,15 @@ def repository_label(repository: RemoteRepository) -> str:
 
 
 class CloneForm:
-    def __init__(self, window, parent: pathlib.Path, github: GitHub | None = None):
+    def __init__(self, window, github: GitHub | None = None):
         self.w = window
         self._github = github or GitHub(pathlib.Path.home())
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-clone")
         self._repositories: list[RemoteRepository] | None = None  # None: not read yet
         self._listed: list[RemoteRepository] = []
         self._clone: Clone | None = None
-        self._choose_parent(parent)
+        self._picked_folder = False  # the user chose the folder to clone into
+        self._choose_parent(pathlib.Path.home())
         window.cl_open.observe(lambda _clicks: self.open())
         window.cl_query.observe(lambda _text: self._show_matches())
         window.cl_query.on_submit(lambda _text: self.start())
@@ -42,6 +43,10 @@ class CloneForm:
         window.cl_into.observe(lambda _clicks: self._ask_parent())
         window.cl_go.observe(lambda _clicks: self.start())
         window.cl_cancel.observe(lambda _clicks: self.cancel())
+
+    def ask_parent(self, where: Callable[[], pathlib.Path]) -> None:
+        """The folder a clone goes in, read on its worker: it is found among folders on a disk that may not answer."""
+        self._submit(where, then=self._parent_read)
 
     def build(self, vb) -> None:
         w = self.w
@@ -133,9 +138,14 @@ class CloneForm:
             if error:
                 self.w.cl_message.value = error
             elif paths:
+                self._picked_folder = True
                 self._choose_parent(pathlib.Path(paths[0]))
 
         self.w.choose_files(chosen, kind="folder", title="Clone into")
+
+    def _parent_read(self, future) -> None:
+        if not self._picked_folder:  # what the user chose there stays
+            self._choose_parent(future.result())
 
     def _choose_parent(self, folder: pathlib.Path) -> None:
         self._parent = folder

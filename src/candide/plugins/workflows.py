@@ -25,6 +25,7 @@ _REST_SECONDS = 0.5  # after the last letter
 _MOST_FILES = 200
 _MOST_LETTERS = 1 << 20  # a longer text is no workflow
 _NONE = "actionlint, which finds mistakes in GitHub workflows, is not installed: File > Set Up Tools has it"
+_TOO_LONG = "Too long to be checked: over 1 MB"
 
 
 class WorkflowsPlugin:
@@ -35,6 +36,7 @@ class WorkflowsPlugin:
         self._lock = threading.Lock()
         self._soon: dict[str, threading.Timer] = {}  # by path, the check that waits for the typing to stop
         self._told = False  # that the program fails, once
+        self._left_out_told = False  # that some workflows are not read, once
         self._stopped = False
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="candide-workflows")
         self._unsubscribe = [core.documents.observe(self._document_event), core.workspace.observe(self._files_changed)]
@@ -135,8 +137,11 @@ class WorkflowsPlugin:
         document = self._core.documents.get(path)
         version = document.version if document is not None else None
         text = document.text if document is not None else self._text_of(path)
-        if text is None or len(text) > _MOST_LETTERS:
+        if text is None:
             self._core.facts.replace(SOURCE, path, [])
+            return
+        if len(text) > _MOST_LETTERS:
+            self._core.facts.replace(SOURCE, path, [self._too_long(path)])
             return
         try:
             mistakes = self._asked(path, text)
@@ -162,6 +167,18 @@ class WorkflowsPlugin:
             version=None,
             message=mistake.message,
             data={"severity": mistake.severity, "notes": [], "column": mistake.begin},
+        )
+
+    def _too_long(self, path: str) -> Fact:
+        """At its first line: nothing of the file was read, so no mistake of it is known."""
+        start = Position(0, 0)
+        return Fact(
+            kind="diagnostic",
+            location=Location(path, Range(start, start)),
+            source=SOURCE,
+            version=None,
+            message=_TOO_LONG,
+            data={"severity": "warning", "notes": [], "column": 0},
         )
 
     def _said_once(self, error: Exception) -> None:
@@ -200,8 +217,19 @@ class WorkflowsPlugin:
             names = sorted(each.name for each in (self._core.workspace.root / _FOLDER).iterdir() if each.is_file())
         except OSError:
             return []  # this project has none
-        paths = (f"{_FOLDER}/{name}" for name in names)
-        return [path for path in paths if workflow_checks.is_workflow(path)][:_MOST_FILES]
+        paths = [path for path in (f"{_FOLDER}/{name}" for name in names) if workflow_checks.is_workflow(path)]
+        self._said_left_out(len(paths))
+        return paths[:_MOST_FILES]
+
+    def _said_left_out(self, found: int) -> None:
+        """Once, though every look at the folder would say it again."""
+        if found <= _MOST_FILES:
+            return
+        with self._lock:
+            if self._left_out_told:
+                return
+            self._left_out_told = True
+        _LOGGER.warning("%s workflows here: the first %s are read, %s are left out", found, _MOST_FILES, found - _MOST_FILES)
 
     def _text_of(self, path: str) -> str | None:
         return project_text(self._core.workspace.root, {}, path)

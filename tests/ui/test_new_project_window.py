@@ -28,14 +28,23 @@ def window(tmp_path):
     w = build_window(open_workspace(root))
     w._new_project.launched = []
     w._new_project.trusts = []
+    w._new_project.notes = []
 
-    def launch(folder, *, trust=False):
+    def launch(folder, *, trust=False, note=""):
         w._new_project.launched.append(folder)
         w._new_project.trusts.append(trust)
+        w._new_project.notes.append(note)
 
     w._new_project.launch = launch
     yield w
     w.close()
+
+
+def _choose(app, window, template):
+    """On the window's thread, as a click does."""
+    chosen = threading.Event()
+    window._post(lambda: (window._new_project.choose(template), chosen.set()))
+    app.wait_until(chosen.is_set, 5)
 
 
 def _create(app, window):
@@ -69,7 +78,7 @@ def test_choosing_the_python_app_and_creating_launches_the_new_folder(window, tm
     python_app = next(t for t in shipped_templates() if t.title == "PRISM Python app")
     dest = tmp_path / "made" / "demo"
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(python_app)
+        _choose(app, window, python_app)
         app.wait_until(lambda: window.np_form_popup.open, 5)
         window.np_dest.value = str(dest)
         _create(app, window)
@@ -115,8 +124,9 @@ def test_the_authors_name_read_late_comes_into_the_open_form_unless_it_was_typed
 
 def test_the_default_destination_is_the_last_parent_or_home_with_the_name(window, tmp_path):
     window._new_project.store.set_last_parent(tmp_path)
-    window._new_project.choose(_fake_template(tmp_path))
-    assert window.np_dest.value == str(tmp_path / "demo")
+    with prism.headless(window, timeout=10) as app:
+        _choose(app, window, _fake_template(tmp_path))
+        app.wait_until(lambda: window.np_dest.value == str(tmp_path / "demo"), 10)
 
 
 def test_the_folder_to_make_it_in_is_chosen_in_a_dialog_and_keeps_the_name(window, tmp_path, monkeypatch):
@@ -142,14 +152,35 @@ def test_the_folder_to_make_it_in_is_chosen_in_a_dialog_and_keeps_the_name(windo
 def test_without_a_last_parent_it_goes_beside_the_folder_opened_last(window, tmp_path):
     (tmp_path / "code/tool").mkdir(parents=True)
     RecentFolders().add(tmp_path / "code/tool")
-    window._new_project.choose(_fake_template(tmp_path))
-    assert window.np_dest.value == str(tmp_path / "code" / "demo")
+    with prism.headless(window, timeout=10) as app:
+        _choose(app, window, _fake_template(tmp_path))
+        app.wait_until(lambda: window.np_dest.value == str(tmp_path / "code" / "demo"), 10)
 
 
 def test_a_last_parent_that_is_not_an_existing_folder_gives_home(window, tmp_path):
     window._new_project.store.set_last_parent(tmp_path / "gone")
-    window._new_project.choose(_fake_template(tmp_path))
-    assert window.np_dest.value.startswith(str(pathlib.Path.home()))
+    with prism.headless(window, timeout=10) as app:
+        _choose(app, window, _fake_template(tmp_path))
+        app.wait_until(lambda: window.np_dest.value.startswith(str(pathlib.Path.home())), 10)
+
+
+def test_the_folder_to_make_the_project_in_is_read_off_the_windows_thread(window, tmp_path, monkeypatch):
+    side, gate, read_on = window._new_project, threading.Event(), []
+    usual = side._recent.usual_parent
+    parent = usual()
+
+    def slow():
+        read_on.append(threading.current_thread().name)
+        gate.wait(10)
+        return usual()
+
+    monkeypatch.setattr(side._recent, "usual_parent", slow)
+    with prism.headless(window, timeout=20) as app:
+        _choose(app, window, _fake_template(tmp_path))
+        app.wait_until(lambda: window.np_form_popup.open and read_on, 3)  # the form opens, the folder unread
+        assert all(name.startswith("candide-new-project") for name in read_on)
+        gate.set()
+        app.wait_until(lambda: window.np_dest.value == str(parent / "demo"), 10)
 
 
 def test_an_untrusted_template_asks_and_cancel_generates_nothing(window, tmp_path, monkeypatch):
@@ -162,7 +193,7 @@ def test_an_untrusted_template_asks_and_cancel_generates_nothing(window, tmp_pat
     monkeypatch.setattr(module, "generate", refuse)
     template = _fake_template(tmp_path)
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(template)
+        _choose(app, window, template)
         window.np_dest.value = str(tmp_path / "out")
         window.np_create.value += 1
         app.wait_until(lambda: window.np_trust_popup.open, 10)
@@ -190,7 +221,7 @@ def test_trust_generates_with_unsafe_and_remembers_the_trust(window, tmp_path, m
     template = _fake_template(tmp_path)
     dest = tmp_path / "out"
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(template)
+        _choose(app, window, template)
         window.np_dest.value = str(dest)
         window.np_create.value += 1
         app.wait_until(lambda: window.np_trust_popup.open, 10)
@@ -199,6 +230,7 @@ def test_trust_generates_with_unsafe_and_remembers_the_trust(window, tmp_path, m
     assert calls == [False, True]
     assert window._new_project.store.is_trusted(template.source)
     assert window._new_project.store.recent()[0].source == template.source
+    assert window._new_project.notes == ["git failed: no first commit"]  # for the window that opens
     assert "git failed: no first commit" in window.status.value
 
 
@@ -213,7 +245,7 @@ def test_a_trusted_template_is_generated_unsafe_at_once(window, tmp_path, monkey
     template = _fake_template(tmp_path)
     window._new_project.store.trust(template.source)
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(template)
+        _choose(app, window, template)
         window.np_dest.value = str(tmp_path / "out")
         window.np_create.value += 1
         app.wait_until(lambda: window._new_project.launched, 10)
@@ -224,7 +256,7 @@ def test_an_online_source_is_remembered_and_listed_first_next_time(window, tmp_p
     monkeypatch.setattr(module, "generate", lambda t, d, a, **kw: Generated(d))
     _online(window, monkeypatch, None)
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
+        _choose(app, window, Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
         app.wait_until(lambda: window.np_form_popup.open, 5)
         window.np_dest.value = str(tmp_path / "out")
         window.np_create.value += 1
@@ -239,7 +271,7 @@ def test_an_error_stays_in_the_form_and_nothing_launches(window, tmp_path):
     (tmp_path / "taken").mkdir()
     (tmp_path / "taken" / "file").write_text("x")
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         window.np_dest.value = str(tmp_path / "taken")
         _create(app, window)
         assert "not empty" in window.np_message.value
@@ -266,7 +298,7 @@ def _questions(tmp_path, yml):
 def test_templates_without_readable_questions_say_so(window, tmp_path, monkeypatch):
     _online(window, monkeypatch, None)
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
+        _choose(app, window, Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
         app.wait_until(lambda: window.np_form_popup.open, 5)
     assert window.np_notice.value == module.CANNOT_SHOW
 
@@ -274,7 +306,7 @@ def test_templates_without_readable_questions_say_so(window, tmp_path, monkeypat
 def test_an_online_template_gets_its_form_from_the_fetched_questions(window, tmp_path, monkeypatch):
     _online(window, monkeypatch, _questions(tmp_path, "project_name:\n  type: str\n  default: Net\n"))
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
+        _choose(app, window, Template("gh:me/tpl", "gh:me/tpl", {}, False, False))
         app.wait_until(lambda: window.np_form_popup.open, 5)
         assert [f.q.name for f in window._new_project._fields] == ["project_name"]
         assert window.np_notice.value == ""
@@ -313,7 +345,7 @@ def test_a_multi_select_question_has_a_checkbox_per_choice_and_passes_the_chosen
         "tags:\n  type: str\n  multiselect: true\n  choices: [a, b, c]\n  default: [a]\n"
     )
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(Template("M", str(folder), {}, False, False))
+        _choose(app, window, Template("M", str(folder), {}, False, False))
         field = window._new_project._fields[0]
         assert [box.value for box in field.boxes] == [True, False, False]
         field.boxes[2].value = True
@@ -333,7 +365,7 @@ def test_a_second_create_while_generating_does_nothing_and_editing_does_not_reen
 
     monkeypatch.setattr(module, "generate", slow)
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         window.np_dest.value = str(tmp_path / "out")
         window.np_create.value += 1
         app.wait_until(lambda: calls, 5)
@@ -357,12 +389,12 @@ def _stale_result(window, tmp_path, monkeypatch, outcome):
 
 
 def _start_then_open_another_form(app, window, tmp_path, gate):
-    window._new_project.choose(_fake_template(tmp_path))
+    _choose(app, window, _fake_template(tmp_path))
     window.np_dest.value = str(tmp_path / "out")
     window.np_create.value += 1
     app.wait_until(lambda: not window.np_idle.value, 5)
     window._menu_chosen("New Project…")
-    window._new_project.choose(_fake_template(tmp_path, "other"))
+    _choose(app, window, _fake_template(tmp_path, "other"))
     gate.set()
 
 
@@ -405,7 +437,7 @@ def test_a_failure_after_trust_reopens_the_form_with_the_error(window, tmp_path,
 
     monkeypatch.setattr(module, "generate", generate)
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         window.np_dest.value = str(tmp_path / "out")
         window.np_create.value += 1
         app.wait_until(lambda: window.np_trust_popup.open, 10)
@@ -425,12 +457,12 @@ def test_a_template_with_copier_yaml_gets_its_form(window, tmp_path):
 def test_a_launch_failure_is_a_status_not_an_exception(window, tmp_path, monkeypatch):
     monkeypatch.setattr(module, "generate", lambda t, d, a, **kw: Generated(d))
 
-    def broken(folder, *, trust=False):
+    def broken(folder, *, trust=False, note=""):
         raise OSError("no such python")
 
     window._new_project.launch = broken
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         window.np_dest.value = str(tmp_path / "out")
         window.np_create.value += 1
         app.wait_until(lambda: "could not open a window" in window.status.value, 10)
@@ -439,12 +471,12 @@ def test_a_launch_failure_is_a_status_not_an_exception(window, tmp_path, monkeyp
 def test_the_new_folder_is_trusted_only_for_a_trusted_template(window, tmp_path, monkeypatch):
     monkeypatch.setattr(module, "generate", lambda t, d, a, **kw: Generated(d))
     with prism.headless(window, timeout=10) as app:
-        window._new_project.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         window.np_dest.value = str(tmp_path / "out1")
         window.np_create.value += 1
         app.wait_until(lambda: len(window._new_project.trusts) == 1, 10)
         window._new_project.store.trust(str(tmp_path / "fake"))
-        window._new_project.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         window.np_dest.value = str(tmp_path / "out2")
         window.np_create.value += 1
         app.wait_until(lambda: len(window._new_project.trusts) == 2, 10)
@@ -581,7 +613,7 @@ def test_a_trusted_repository_on_disk_is_asked_about_its_release_as_copier_uses_
         assert [f.q.name for f in window._new_project._fields] == ["project_name"]
         window.np_form_popup.open = False
         window._new_project.store.trust(template.source)
-        window._new_project.choose(template)
+        _choose(app, window, template)
         app.wait_until(lambda: window.np_form_popup.open, 5)
         assert [f.q.name for f in window._new_project._fields] == ["of_the_release"]
 
@@ -622,7 +654,7 @@ def test_a_project_being_made_as_the_window_closes_is_made_and_among_the_recent_
 
     monkeypatch.setattr(module, "generate", slow)
     with prism.headless(window, timeout=30) as app:
-        window._new_project.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         app.wait_until(lambda: window.np_form_popup.open, 5)
         window.np_dest.value = str(tmp_path / "made")
         window.np_create.value += 1
@@ -634,12 +666,12 @@ def test_the_folder_picked_is_for_that_form_only(window, tmp_path, monkeypatch):
     (tmp_path / "picked").mkdir()
     side = window._new_project
     with prism.headless(window, timeout=10) as app:
-        side.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         app.wait_until(lambda: window.np_form_popup.open, 5)
         side._parent_picked([str(tmp_path / "picked")], "")
         app.wait_until(lambda: window.np_dest.value == str(tmp_path / "picked/demo"), 5)
         window.np_form_popup.open = False
-        side.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         app.wait_until(lambda: window.np_dest.value == str(pathlib.Path.home() / "demo"), 5)
 
 
@@ -648,7 +680,7 @@ def test_typing_reads_the_recent_folders_once_a_form(window, tmp_path, monkeypat
     usual = side._recent.usual_parent
     monkeypatch.setattr(side._recent, "usual_parent", lambda: (asked.append(1), usual())[1])
     with prism.headless(window, timeout=10) as app:
-        side.choose(_fake_template(tmp_path))
+        _choose(app, window, _fake_template(tmp_path))
         app.wait_until(lambda: window.np_form_popup.open, 5)
         for name in ("a", "ab", "abc"):
             side._fields[0].handle.value = name

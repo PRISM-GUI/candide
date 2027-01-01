@@ -104,13 +104,13 @@ def replace_folder(folder: pathlib.Path, new: pathlib.Path) -> None:
     """The old folder goes only once the new one is in its place: a file of it that is in use keeps it from moving on Windows."""
     old = new.with_name(f"{new.name}.old")
     if not folder.exists():
-        os.replace(new, folder)
+        when_not_read(lambda: os.replace(new, folder))
         return
-    os.replace(folder, old)
+    when_not_read(lambda: os.replace(folder, old))
     try:
-        os.replace(new, folder)
+        when_not_read(lambda: os.replace(new, folder))
     except OSError:
-        os.replace(old, folder)
+        when_not_read(lambda: os.replace(old, folder))
         raise
     shutil.rmtree(old, ignore_errors=True)
 

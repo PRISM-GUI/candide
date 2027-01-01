@@ -117,6 +117,12 @@ def stale_copies(root: pathlib.Path, wrap: Wrap) -> list[str]:
     return sorted(stale)
 
 
+def copies_and_diffs(wrap: Wrap) -> bool:
+    """A wrap with both a `patch_directory`, whose files are copied into the subproject, and `diff_files`: Meson applies
+    the diffs to the copies that have them already."""
+    return bool(_wrap_key(wrap.path, wrap.kind, "patch_directory") and _wrap_key(wrap.path, wrap.kind, "diff_files"))
+
+
 def made_of_another_wrap(wrap: Wrap) -> bool:
     """Whether the wrap file changed since its folder was downloaded: Meson then warns, and builds what is there.
     https://github.com/mesonbuild/meson/blob/master/mesonbuild/wrap/wrap.py"""

@@ -22,6 +22,7 @@ from candide.plugins.setup_choices import OPTIONS_GIVEN, SetupChoices, cross_to_
 from candide.plugins.meson_model import files_of_tests, python_of, read_model
 from candide.plugins.meson_wraps import (
     Wrap,
+    copies_and_diffs,
     lost_keys,
     parse_wrap_status,
     read_wraps,
@@ -34,6 +35,8 @@ from candide.plugins.test_reports import with_reports
 
 # Meson reads the name as a pattern of names: one wrap only, never `*`.
 _WRAP_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")
+_COPIED = "The files of packagefiles were copied. Its patches were not applied again: they are there since the download."
+_DIFF = re.compile(r"\bdiff", re.IGNORECASE)  # what Meson says when a diff of a wrap does not apply
 WRAPS_CHANNEL = "wraps"  # in no panel: a wrap command must not clear the output of a running build
 # The machine file template's [binaries]: Meson's name for each tool, the program looked up.
 _TOOLS = (("c", "cc"), ("cpp", "c++"), ("ar", "ar"), ("strip", "strip"), ("pkg-config", "pkg-config"))
@@ -365,10 +368,15 @@ class MesonPlugin(SetUpPlugin):
 
     def wrap_copy_patch_files(self, name: str) -> tuple[bool, str]:
         """Copy a subproject's files of `subprojects/packagefiles/<patch_directory>` into its downloaded folder again,
-        over those there: `meson subprojects packagefiles --apply`. Nothing else of the folder changes."""
-        if not _WRAP_NAME.fullmatch(name) or name not in {wrap.name for wrap in self.wraps()}:
+        over those there: `meson subprojects packagefiles --apply`. Nothing else of the folder changes. A wrap that also
+        has `diff_files` fails there, once its files are copied: they were there already, and so were its patches."""
+        wrap = next((each for each in self.wraps() if each.name == name), None) if _WRAP_NAME.fullmatch(name) else None
+        if wrap is None:
             return False, f"{name}: no such wrap in this project"
-        return self._wrap_result(["subprojects", "packagefiles", "--apply", "--", name])
+        ok, said = self._wrap_result(["subprojects", "packagefiles", "--apply", "--", name])
+        if ok or not copies_and_diffs(wrap) or not _DIFF.search(said):
+            return ok, said
+        return True, f"{_COPIED}\n{said}"
 
     def _wrap_command(self, parts: list[str]) -> Finished:
         return self._wrap_run([*meson_program(), *parts])

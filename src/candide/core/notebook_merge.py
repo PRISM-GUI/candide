@@ -4,9 +4,10 @@ where a cell that was only run again is a conflict. Pure."""
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
 from candide.core import notebook as nb
@@ -49,19 +50,26 @@ def merged(base: nb.Notebook | None, first: nb.Notebook, second: nb.Notebook, te
     """`base` None: each side made the file."""
     before = base.cells if base is not None else []
     firsts, seconds = _placed(before, first.cells), _placed(before, second.cells)
-    cells, conflicts, kept = [], 0, []
+    cells, conflicts, merged_at = [], 0, {}
     ones = [_one(*versions, text_merge) for versions in zip(before, firsts.kept, seconds.kept)]
     moved = {at for at in firsts.moved | seconds.moved if ones[at][0] is not None}
     for at in range(len(before) + 1):
         cells += _added(_there(firsts.added[at], ones), _there(seconds.added[at], ones, but=firsts.moved))
         if at < len(before):
             cell, clash = ones[at]
-            cells += [cell] if cell is not None and at not in moved else []
             conflicts += clash
-            kept += _kept_of_cell(before[at], firsts.kept[at], seconds.kept[at])
+            if cell is not None and at not in moved:
+                merged_at[at] = len(cells)
+                cells.append(cell)
     data = _merged_keys(base.data if base is not None else {}, first.data, second.data)
     minor = max(book.data.get("nbformat_minor") or 0 for book in (first, second))
-    data |= {"nbformat_minor": minor, "cells": _named(cells) if minor >= _FIRST_WITH_NAMES else cells}
+    named = _named(cells) if minor >= _FIRST_WITH_NAMES else cells
+    data |= {"nbformat_minor": minor, "cells": named}
+    kept = [
+        each
+        for at, placed in merged_at.items()
+        for each in _kept_of_cell(before[at], firsts.kept[at], seconds.kept[at], named[placed])
+    ]
     beside = [_dict(book.data.get("metadata")) if book is not None else {} for book in (base, first, second)]
     data["metadata"] = _merged_keys(*beside)
     book, of_book = nb.Notebook(data, first.style), _kept(*beside)
@@ -188,11 +196,12 @@ def _metadata(book: nb.Notebook, cell: str) -> dict | None:
     return holder["metadata"]
 
 
-def _kept_of_cell(base: dict, first: dict | None, second: dict | None) -> list[Kept]:
-    """None for one without a name: older notebooks give none to say which it is."""
-    if first is None or second is None or _name(first) is None:
+def _kept_of_cell(base: dict, first: dict | None, second: dict | None, cell: dict) -> list[Kept]:
+    """None for a cell that one side did not have. `cell`: it in the notebook as it is, which says its name, the one
+    `_named` gave a cell of a notebook older than names."""
+    if first is None or second is None or _name(cell) is None:
         return []
-    return _kept(*(_dict(cell.get("metadata")) for cell in (base, first, second)), first["id"])
+    return _kept(*(_dict(each.get("metadata")) for each in (base, first, second)), _name(cell))
 
 
 def _kept(base: dict, first: dict, second: dict, cell: str = "") -> list[Kept]:
@@ -220,12 +229,17 @@ def _in_words(value: object) -> str:
     return text if len(text) <= _MOST_WORDS else f"{text[:_MOST_WORDS]}\u2026"
 
 
+def _names_of_place(at: int) -> Iterator[str]:
+    return (uuid.uuid5(uuid.NAMESPACE_OID, f"candide cell {at} {again}").hex[:8] for again in itertools.count())
+
+
 def _named(cells: list[dict]) -> list[dict]:
-    """Each with a name of its own."""
-    seen, named = set(), []
-    for cell in cells:
+    """Each with a name of its own: a cell that has none, or has another's, is named after its place, which a merge of
+    these same versions gives it again, so that what both sides changed beside it is found beside it."""
+    seen, named, taken = set(), [], {_name(cell) for cell in cells}
+    for at, cell in enumerate(cells):
         if _name(cell) is None or cell["id"] in seen:
-            cell = {**cell, "id": uuid.uuid4().hex[:8]}
+            cell = {**cell, "id": next(name for name in _names_of_place(at) if name not in taken)}
         seen.add(cell["id"])
         named.append(cell)
     return named

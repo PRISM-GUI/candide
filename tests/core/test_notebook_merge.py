@@ -171,6 +171,20 @@ def test_a_cell_moved_here_and_deleted_there():
     assert _sources(done)[:2] == ["b", "c"] and done.conflicts == 1 and "a1" in _sources(done)[2]
 
 
+def test_a_cell_of_an_older_notebook_without_a_name_has_its_tags_kept_as_told():
+    base = _book(_cell("a", tags=["x"]))
+    first = _book(_cell("a", tags=["mine"]))
+    second = _book(_cell("a", tags=["theirs"]))
+    done = _merge(base, first, second)
+    [kept] = done.kept
+    assert (kept.what, kept.first, kept.second) == ("tags", "mine", "theirs")
+    assert kept.cell == done.book.cells[0]["id"]  # the name that _named gave the cell
+    assert _merge(base, first, second).kept == done.kept  # the same name again: the note is found beside the cell
+    assert side_taken(done.book, kept) == 0 and done.book.cells[0]["metadata"]["tags"] == ["mine"]
+    take_side(done.book, kept, 1)
+    assert done.book.cells[0]["metadata"]["tags"] == ["theirs"]
+
+
 def test_a_cell_without_a_name_is_moved_by_its_text():
     base = _book(_cell("import os"), _cell("b"), _cell("c"), minor=4)
     done = _merge(base, _book(_cell("b"), _cell("c"), _cell("import os"), minor=4), _book(_cell("import os", out="1"), _cell("b"), _cell("c2"), minor=4))

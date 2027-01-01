@@ -52,6 +52,9 @@ def main(argv=None):
     parser.add_argument(
         "--background", action="store_true", help="the folder's agents at work with no window, until one is asked for"
     )
+    parser.add_argument(
+        "--note", default="", help="a line to show in the window's status bar, once it opens"
+    )
     parser.add_argument("--manager", action="store_true", help="one window to talk to the agents of several projects")
     parser.add_argument("--version", action="version", version=f"candide {__version__}")
     args = parser.parse_args(argv)
@@ -77,7 +80,7 @@ def main(argv=None):
         print(said, file=sys.stderr, flush=True)
         return _start(said)
     try:
-        reopen = _open(workspace, initial)
+        reopen = _open(workspace, initial, args.note)
     finally:
         held.release()
     if reopen:
@@ -110,12 +113,14 @@ def _claim_or_show(workspace: pathlib.Path, initial: pathlib.Path | None) -> tup
         time.sleep(0.2)
 
 
-def _open(workspace: pathlib.Path, initial: pathlib.Path | None) -> bool:
-    """The folder's window, until it closes. True when it asks to be opened again."""
+def _open(workspace: pathlib.Path, initial: pathlib.Path | None, note: str = "") -> bool:
+    """The folder's window, until it closes. True when it asks to be opened again. `note`: said in its status bar."""
     first = is_first()
     _remember(workspace)
     core = open_workspace(workspace, opening=True)
     window = build_window(core, initial)
+    if note:
+        window.status.value = note
     if first:
         window.welcome()
     window.may_reopen = True
@@ -153,7 +158,7 @@ def _start(said: str = "") -> None:
         start.close()
     if start.chosen is not None:
         _remember(folder_of(start.chosen))  # what the first start asks was asked here: not again in the project
-        become(start.chosen)
+        become(start.chosen, start.note)
     elif start.wants_manager:
         become("--manager")
 

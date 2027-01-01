@@ -13,7 +13,7 @@ import pathlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from candide.core.files import read_json, set_aside, write_atomic
+from candide.core.files import read_json, set_aside, when_not_read, write_atomic
 from candide.plugins.github_model import Draft
 
 _MOST_BYTES = 4 * 1024 * 1024
@@ -84,7 +84,7 @@ class KeptReviews:
         """Renamed first: of two windows that start together, one does it. One that cannot be read stays under that name."""
         mine = every.with_name(f"{every.name}.{os.getpid()}")
         try:
-            every.rename(mine)
+            when_not_read(lambda: every.rename(mine))
             entries = read_json(mine, _MOST_BYTES)
             if isinstance(entries, dict):
                 for key, entry in entries.items():
