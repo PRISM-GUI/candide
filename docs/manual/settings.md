@@ -33,6 +33,7 @@ servers = { python = "ty" }
 formatters = { python = "black", cpp = "nothing" }  # by default the first one found, or the language server
 indent_guides = false     # thin lines at each step of the indentation, in code
 spaces_shown = true       # a dot for each space, an arrow for each tab
+wave_gap = 12             # pixels between a wave of a simulation and the next, 2 to 40
 suggestions = true        # what the server below would write next, greyed at the caret
 close_pairs = false       # a bracket or a quote typed brings the one that closes it
 neovim = true             # your own Neovim edits the text

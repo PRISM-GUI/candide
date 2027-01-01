@@ -120,6 +120,18 @@ def test_a_signal_has_its_colour_and_is_drawn_as_a_curve(window):
     window.app.wait_until(lambda: waves._lines[_line(waves, "count")].said["rows"] == 12, 5)
 
 
+def test_the_space_between_the_waves_is_chosen_and_kept(window):
+    waves = _simulated(window)
+    settings = window.core.settings
+    for now in (6, 12):
+        window._post(lambda: waves._chosen("More Space between the Waves"))
+        window.app.wait_until(lambda now=now: settings.current.wave_gap == now, 5)
+    window._post(lambda: waves._chosen("Less Space between the Waves"))
+    window.app.wait_until(lambda: settings.current.wave_gap == 6, 5)
+    settings.set("wave_gap", 40)
+    assert "More Space between the Waves" not in waves._offered()
+
+
 def test_a_failed_test_bench_opens_at_the_failure(window, project):
     (project / "said__elab_run").write_text(FAILED)
     window._post(window._tests.run)
@@ -177,11 +189,11 @@ def test_a_right_click_offers_what_a_row_and_a_time_can_do(window):
     window.app.wait_until(lambda: waves.view.selected == 1, 5)
     ways = ["Show as Decimal", "Show as Signed", "Show as Binary", "Show as Octal", "Show as Letters"]
     looks, places = ["Draw as a Curve", "Colour\u2026"], ["Move Up", "Move Down", "Remove"]
-    whole = ["Show the Whole Simulation"]
+    whole = ["More Space between the Waves", "-", "Show the Whole Simulation"]
     assert waves._offered() == ["Go to Code", "Go to a Value\u2026", "-", *ways, "-", *looks, "-", *places, "-", *whole]
     waves._pointed = lambda: 1_000_000
     offered = waves._offered()
-    assert offered[-3:] == ["Measure from Here", "-", *whole]
+    assert offered[-5:] == ["Measure from Here", "-", *whole]
     window._post(lambda: [waves._chosen(label) for label in ("Show as Binary", "Move Up", "Measure from Here")])
     window.app.wait_until(lambda: waves.view.marker == 1_000_000, 5)
     assert _names(waves)[0] == "counter_tb.count" and (waves.view.rows[0].radix, waves.view.selected) == ("bin", 0)

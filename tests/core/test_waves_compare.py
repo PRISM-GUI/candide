@@ -5,7 +5,7 @@ import pytest
 from candide.core.vcd import Signal, Trace, Waves
 from candide.core.waves_compare import compared
 from candide.core.waves_draw import as_text, left_width
-from candide.core.waves_plot import lines_of, rows_moved
+from candide.core.waves_plot import lines_of, next_gap, rows_moved, spaced
 from candide.core.waves_view import Row, View
 
 
@@ -107,3 +107,13 @@ def test_a_curve_takes_some_height_and_a_word_is_none():
     [first, second] = [line.said for line in _lines((level, state))]
     assert (first["curve"], first["rows"], first["color"]) == (True, 3, "#112233")
     assert "radix" not in first and "curve" not in second
+
+
+def test_the_gaps_between_the_waves_go_from_the_least_to_the_most():
+    assert [next_gap(now, True) for now in (2, 6, 7, 40)] == [6, 12, 12, None]
+    assert [next_gap(now, False) for now in (2, 6, 7, 40)] == [None, 2, 6, 30]
+
+
+def test_a_curve_keeps_its_height_whatever_the_gap():
+    assert [spaced({"rows": tall}, gap)["rows"] for tall, gap in ((3, 2), (3, 20), (24, 20), (3, 40))] == [3, 2, 13, 1]
+    assert spaced({"name": "clk"}, 20) == {"name": "clk"}

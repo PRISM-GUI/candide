@@ -10,6 +10,8 @@ from candide.core.vcd import Signal
 from candide.core.waves_compare import Compared
 from candide.core.waves_view import Row, shared_scope
 
+WAVE_HEIGHT = 18  # pixels, without the gap
+GAPS = (2, 6, 12, 20, 30, 40)
 Changes = Callable[[Row, Signal], object]
 _RADICES = {"names": "hex", "hex": "hex", "dec": "decimal", "signed": "signed", "bin": "binary", "oct": "octal", "ascii": "ascii"}  # PRISM's names
 _OTHERS = "#8a8f98"  # the colour of the waves beside
@@ -18,6 +20,16 @@ _OTHERS = "#8a8f98"  # the colour of the waves beside
 class Line(NamedTuple):
     row: int | None  # which of the rows chosen; None: a module's name
     said: dict  # what set_waves() takes
+
+
+def next_gap(now: int, wider: bool) -> int | None:
+    """None: there is none wider, or smaller."""
+    return next((gap for gap in GAPS if gap > now), None) if wider else next((gap for gap in reversed(GAPS) if gap < now), None)
+
+
+def spaced(said: dict, gap: int) -> dict:
+    """What set_waves() takes, a curve as high as without the gap: its rows, each with its gap, are fewer."""
+    return said | {"rows": max(1, round(said["rows"] * (WAVE_HEIGHT + GAPS[0]) / (WAVE_HEIGHT + gap)))} if "rows" in said else said
 
 
 def lines_of(rows: Sequence[Row], beside: Compared | None, beside_title: str, changes: Changes) -> list[Line]:

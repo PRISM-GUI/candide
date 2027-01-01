@@ -53,6 +53,7 @@ class Settings(pydantic.BaseModel):
     kept_headers: bool = True  # the first lines of the namespaces, the class, the function and the loops one reads stay at the top
     indent_guides: bool = True  # a thin line at each step of the indentation, in code
     spaces_shown: bool = False  # a dot for each space, an arrow for each tab
+    wave_gap: int = pydantic.Field(2, ge=2, le=40)  # pixels between a wave and the next
     line_authors: bool = False  # who wrote each line, left of the line numbers
     review_talk_below: bool = False  # a review's conversation is under the changes, not beside them
     keymap: Keymap = "candide"

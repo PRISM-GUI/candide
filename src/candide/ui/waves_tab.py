@@ -17,7 +17,7 @@ from candide.core.vcd import Signal, Waves, WavesError
 from candide.core.wave_files import SUFFIXES
 from candide.core.waves_compare import Compared, summary
 from candide.core.waves_kept import WavesKept
-from candide.core.waves_plot import Line, lines_of, rows_moved
+from candide.core.waves_plot import WAVE_HEIGHT, Line, lines_of, next_gap, rows_moved, spaced
 from candide.core.waves_unknown import unknown_text
 from candide.core.waves_view import (
     CURVE_HEIGHTS, RADICES, Row, View, first_signals, names_that_fit, next_radix, next_time_it_is, reordered, selected, shifted, signals_named, values_of, with_look, with_radix,
@@ -540,7 +540,9 @@ class WavesSide:
             self.w.wv_plot.clear_graph()
             return
         self._lines = lines_of(self.view.rows, self.beside, self._against, self._changes_of)
-        self.w.wv_plot.set_waves([line.said for line in self._lines], end=self.waves.end, tick=10.0**self.waves.exponent)
+        gap = self.w.core.settings.current.wave_gap
+        said = [spaced(line.said, gap) for line in self._lines]
+        self.w.wv_plot.set_waves(said, end=self.waves.end, tick=10.0**self.waves.exponent, row_height=WAVE_HEIGHT + gap, gap=gap)
         self._say_selected()
 
     def _changes_of(self, row: Row, signal: Signal):
@@ -657,7 +659,16 @@ class WavesSide:
             differences = {"Next Difference": self._to_difference, "Add What Differs": self._add_differing}
         if self.beside is not None:
             differences["Stop Comparing"] = lambda: self._compare("")
-        return [group for group in (*self._row_groups(view), measures, differences, {"Show the Whole Simulation": self._whole}) if group]
+        return [group for group in (*self._row_groups(view), measures, differences, self._gaps(), {"Show the Whole Simulation": self._whole}) if group]
+
+    def _gaps(self) -> dict[str, Callable[[], None]]:
+        now = self.w.core.settings.current.wave_gap
+        ways = {"More Space between the Waves": next_gap(now, True), "Less Space between the Waves": next_gap(now, False)}
+        return {label: functools.partial(self._set_gap, gap) for label, gap in ways.items() if gap is not None}
+
+    def _set_gap(self, gap: int) -> None:
+        self.w.core.settings.set("wave_gap", gap)
+        self._draw()
 
     def _zoom_to_cursors(self) -> None:
         self.w.wv_plot.x_range = tuple(sorted((self.view.cursor, self.view.marker)))
