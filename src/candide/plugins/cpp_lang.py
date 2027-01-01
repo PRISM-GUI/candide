@@ -102,7 +102,9 @@ class CppLanguage(LspLanguage):
         return hashlib.sha256((self._core.runner.read_text(commands_file(self._core)) or "").encode()).hexdigest()
 
     def _relisted(self) -> None:
-        if self._running is not None:
+        with self._using:  # one that starts just now has read the list before
+            is_there = self._running is not None
+        if is_there:
             self._build_changed(self._core.workspace.active_build)
 
     def _tell_commands(self, commands: dict[str, dict]) -> None:
@@ -142,7 +144,7 @@ def _is_no_header(code: str | None, message: str) -> bool:
 
 def _without_what_follows(items: list[Diagnostic]) -> list[Diagnostic]:
     """Of a file read without its build's command, the headers not found alone: the twenty errors that come of them are not of the file."""
-    return [item for item in items if _is_no_header(item.code, item.message)] or items
+    return [item for item in items if item.code == UNREAD or _is_no_header(item.code, item.message)] or items
 
 
 def _as_advice(item: Diagnostic) -> Diagnostic:

@@ -29,11 +29,19 @@ SOURCES = (".c", ".cc", ".cpp", ".cxx", ".c++")
 
 
 def commands_file(core: Core) -> pathlib.Path:
+    """Any thread, at once: what look_for_left found is kept."""
     build, root = core.workspace.active_build, core.workspace.root
     if build is not None and build.compile_commands is not None:
         return build.compile_commands
     there = root / _LIST
-    return there if build is not None or there.is_file() else left_by_a_build(root, core.workspace.files()) or there
+    return there if build is not None or core.commands_left is None or there.is_file() else core.commands_left
+
+
+def look_for_left(core: Core) -> None:
+    """On a worker: it looks through the folders of the project."""
+    root = core.workspace.root
+    there = core.workspace.active_build is not None or (root / _LIST).is_file()
+    core.commands_left = None if there else left_by_a_build(root, core.workspace.files())
 
 
 def left_by_a_build(root: pathlib.Path, files: Iterable[str]) -> pathlib.Path | None:
@@ -145,12 +153,15 @@ class FileCommands:
     def __init__(self, core: Core, tell: Callable[[dict[str, dict]], None], may_ask: Callable[[], Iterable[str]] = tuple,
                  relisted: Callable[[], None] = lambda: None):
         self._core, self._tell, self._may_ask = core, tell, may_ask
+        if core.host is not None:  # an agent's copy: no window waits for it, and no worker looks later
+            look_for_left(core)
         self._relisted, self._list = relisted, _stamp(commands_file(core))
         self._lock = threading.Lock()  # a caller and the worker both read and tell: what is read below changes with what was told
         self._features: dict[str, list[str]] = {}  # by the real path of a compiler
         self._open: set[str] = set()
         self._told: dict[str, dict] = {}
         self._entries: dict[str, dict] = {}
+        self._refused: dict[str, dict] = {}  # those of them that clang takes only when told otherwise
         self._was_read = False
         self._users: Users = {}
         self._worker: ThreadPoolExecutor | None = None  # once there is a header
@@ -189,31 +200,41 @@ class FileCommands:
 
     def look_again(self) -> None:
         """A script, or an agent in a shell, may have made a list since."""
-        if self._worker is not None and _stamp(commands_file(self._core)) != self._list:
-            self._read_soon()
+        if self._worker is not None:
+            self._submit(self._read_if_another)
+
+    def _read_if_another(self) -> None:
+        look_for_left(self._core)
+        if _stamp(commands_file(self._core)) != self._list:
+            self._read()
 
     def _read_soon(self) -> None:
+        self._submit(self._read)
+
+    def _submit(self, work: Callable[[], None]) -> None:
         try:
-            self._worker.submit(self._read)
+            self._worker.submit(work)
         except RuntimeError:
             return  # stopped
 
     def _read(self) -> None:
-        if (now := _stamp(commands_file(self._core))) != self._list:
-            self._list = now
-            self._relisted()
+        look_for_left(self._core)
+        before, self._list = self._list, _stamp(commands_file(self._core))
         try:
             entries = read_entries(self._core)
         except ValueError:
             entries = {}
+        refused = {path: entry for path, entry in entries.items() if _is_refused(entry)}
         users = users_of(self._core.module_map.uses())
         features = dict(self._features)
         for compiler in self._may_ask():
             if (real := os.path.realpath(compiler)) not in features:
                 features[real] = said_features(compiler)
         with self._lock:
-            self._entries, self._users, self._was_read, self._features = entries, users, True, features
+            self._entries, self._refused, self._users, self._was_read, self._features = entries, refused, users, True, features
         self._say()
+        if self._list != before:  # last: a server that starts again is told all of them before it reads the project
+            self._relisted()
 
     def _say(self) -> None:
         with self._lock:
@@ -229,8 +250,8 @@ class FileCommands:
             return self._guessed()
         found = {path: nearest_compiled(path, entries, users) for path in list(self._open)}
         told = {path: for_header(root, path, entries[source]) if path != source else as_told(entries[source]) for path, source in found.items() if source}
-        told = {path: as_told(entry) for path, entry in entries.items() if _is_refused(entry)} | told
-        needs = lambda path, command: path not in entries or str(root / path) in self._told or self._features_of(command) or _is_refused(entries[path])  # noqa: E731
+        told = {path: as_told(entry) for path, entry in self._refused.items()} | told
+        needs = lambda path, command: path not in entries or str(root / path) in self._told or self._features_of(command) or path in self._refused  # noqa: E731
         return {str(root / path): self._with_features(command) for path, command in told.items() if needs(path, command)}
 
     def _guessed(self) -> dict[str, dict]:

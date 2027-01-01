@@ -123,7 +123,7 @@ def preamble(
         return intro
     hints = {**HINTS, **(WORKTREE_HINTS if place == "worktree" else {})}
     groups = [_group(prefix, entries, hints.get(prefix)) for prefix, entries in _sections(commands).items()]
-    return "\n\n".join([intro, TOOLS, *([finds_tools.strip()] if finds_tools else []), *([_empty()] if empty else []), *groups])
+    return "\n\n".join([intro, TOOLS, *([finds_tools.strip()] if finds_tools else []), *([_empty()] if empty and any(info.name == "project.new" for info in commands) else []), *groups])
 
 
 def _empty() -> str:

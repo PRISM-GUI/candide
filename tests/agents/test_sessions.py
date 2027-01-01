@@ -194,6 +194,15 @@ def test_folder_session_uses_the_window_core_and_its_tools(window):
     assert rig.text(session_id).split("\nmcp:")[0].endswith("\n\nThe user's first message:\nhello")
 
 
+@pytest.mark.parametrize("files", [[], ["a.py"]])
+def test_an_agent_in_an_empty_folder_is_told_so(window, monkeypatch, files):
+    told = []
+    monkeypatch.setattr("candide.agents.sessions.preamble", lambda *_about, **how: told.append(how) or "")
+    monkeypatch.setattr(window["core"].workspace, "files", lambda: files)
+    window["make"]().sessions.open("fake", "folder", False)
+    assert told[0]["empty"] is not bool(files)
+
+
 def test_worktree_session_builds_in_its_worktree(window, monkeypatch):
     import candide.agents.sessions as sessions_module
 

@@ -5,7 +5,7 @@ import types
 
 from conftest import write_program
 
-from candide.plugins.compile_commands import FileCommands, for_header, nearest_compiled, said_features, users_of
+from candide.plugins.compile_commands import FileCommands, commands_file, for_header, nearest_compiled, said_features, users_of
 
 
 def test_the_nearest_compiled_file_that_includes_a_header_is_found():
@@ -46,7 +46,7 @@ def test_the_commands_are_told_once_and_again_when_they_change(tmp_path):
     readers = []
     keep = lambda read: readers.append(read) or (lambda: None)  # noqa: E731
     core = types.SimpleNamespace(
-        host=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=lambda: users),
+        host=None, commands_left=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=lambda: users),
         workspace=types.SimpleNamespace(active_build=None, root=tmp_path, observe_model=keep, files=lambda: ["a.cpp", "a.hpp"]),
         runner=types.SimpleNamespace(read_text=pathlib.Path.read_text),
     )
@@ -93,7 +93,7 @@ def test_a_command_read_before_another_is_never_told_after_it(tmp_path):
 
     write("-DA")
     core = types.SimpleNamespace(
-        host=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=lambda: [("a.cpp", "a.hpp")]),
+        host=None, commands_left=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=lambda: [("a.cpp", "a.hpp")]),
         workspace=types.SimpleNamespace(active_build=None, root=tmp_path, observe_model=keep, files=lambda: ["a.cpp", "a.hpp"]),
         runner=types.SimpleNamespace(read_text=pathlib.Path.read_text),
     )
@@ -129,7 +129,7 @@ def test_a_library_of_headers_is_read_with_its_own_include_folder_until_a_build_
     told, readers = [], []
     keep = lambda read: readers.append(read) or (lambda: None)  # noqa: E731
     core = types.SimpleNamespace(
-        host=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=list),
+        host=None, commands_left=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=list),
         workspace=types.SimpleNamespace(active_build=None, root=tmp_path, observe_model=keep, files=lambda: ["include/lib/a.hpp", "test/a.cpp"]),
         runner=types.SimpleNamespace(read_text=lambda path: path.read_text() if path.exists() else None),
     )
@@ -146,5 +146,26 @@ def test_a_library_of_headers_is_read_with_its_own_include_folder_until_a_build_
         readers[0]()
         commands._worker.submit(lambda: None).result()
         assert told[-1] == {str(tmp_path / "test/a.cpp"): {"workingDirectory": str(tmp_path), "compilationCommand": ["g++", "-DX", "test/a.cpp"]}}
+    finally:
+        commands.stop()
+
+
+def test_a_list_left_by_a_script_is_looked_for_away_from_the_window(tmp_path, monkeypatch):
+    left = tmp_path / "fw" / "build" / "compile_commands.json"
+    left.parent.mkdir(parents=True)
+    left.write_text("[]")
+    who, relisted, keep = [], [], lambda read: lambda: None
+    core = types.SimpleNamespace(
+        host=None, commands_left=None, compile_commands=None, module_map=types.SimpleNamespace(observe=keep, uses=lambda: []),
+        workspace=types.SimpleNamespace(
+            active_build=None, root=tmp_path, observe_model=keep, files=lambda: who.append(threading.current_thread().name) or ["fw/main.c"]),
+        runner=types.SimpleNamespace(read_text=pathlib.Path.read_text),
+    )
+    commands = FileCommands(core, lambda _told: None, relisted=lambda: relisted.append(commands_file(core)))
+    try:
+        commands.opened("fw/main.c")
+        commands.look_again()
+        commands._worker.submit(lambda: None).result()
+        assert relisted == [left] and who and all(name.startswith("candide-headers") for name in who)
     finally:
         commands.stop()

@@ -11,7 +11,7 @@ from typing import Protocol
 
 from candide.core import template_guide
 from candide.core.core import Core
-from candide.core.new_project import generate, taken
+from candide.core.new_project import NeedsTrust, NewProjectError, generate, taken
 from candide.core.templates import Template, prism_version
 from candide.core.trust import Trust
 from candide.manager.link import OWN_WINDOW
@@ -105,7 +105,10 @@ class ProjectCommands:
         once. `folder`: the whole path of a folder that is not there yet, or is empty. `answers`: by the names
         projects.templates gives; the others take their defaults. Then give its agent work with projects.send."""
         where, chosen = self._wanted_new(template, folder, agent, answers)
-        made = generate(chosen, where, answers or {}, version=prism_version())
+        try:
+            made = generate(chosen, where, answers or {}, version=prism_version())
+        except (NewProjectError, NeedsTrust) as why:
+            raise ValueError(f"it was not made: {why}") from None
         Trust().trust(where)
         self._desk.run(lambda: self._desk.add(where, agent))
         status = next(_line(each) for each in self._desk.run(self._desk.projects) if Path(each.folder) == where)

@@ -91,6 +91,7 @@ class Core:
         self.firmware = None  # what a microcontroller's project asks of its build (plugins/mcu.py), once its plugin is loaded
         # What setting up one of the project's folders needs in its environment; asked of the firmware's plugin even while something else is built.
         self.environment_of_source: Callable[[str], dict[str, str]] = lambda _source: {}
+        self.commands_left: pathlib.Path | None = None  # the compile_commands.json that a script left in a folder of its own; looked for by a worker of the C++ plugin
         self.compile_commands: CompileCommands | None = None  # said by the build plugin of a project without build folders
         self.host: Core | None = None  # in an agent's worktree: the core of the project that opened it
         self.server_settings: dict[str, Callable[[], dict]] = {}  # what the build tells a language's server, asked at its start

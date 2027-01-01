@@ -695,6 +695,16 @@ def test_a_click_just_after_the_question_changed_counts_for_none(rig):
     assert app.links["prism"].asked == [] and app.window.ask_has.value
 
 
+def test_a_click_just_after_the_menu_asked_to_trust_counts_for_none(rig):
+    app = rig("prism")
+    app.links["prism"].seen(how="not trusted")
+    app.window.settle = 60.0
+    app.select(1)
+    app.window.menu_choice("Trust this folder")
+    app.window.ask_0.value += 1
+    assert ("trust",) not in app.links["prism"].asked and app.window.ask_has.value
+
+
 def test_the_menu_of_a_project(rig):
     app = rig("prism")
     window, link = app.window, app.links["prism"]

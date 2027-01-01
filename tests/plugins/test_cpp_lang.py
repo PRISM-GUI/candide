@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import time
+import types
 
 import pytest
 
@@ -18,7 +19,7 @@ from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, Workspace
 from candide.plugins import module_map
 from candide.plugins.build_compilers import _is_foreign
-from candide.plugins.cpp_lang import CppLanguage, _arguments, activate
+from candide.plugins.cpp_lang import CppLanguage, _arguments, _without_what_follows, activate
 
 needs_clangd = pytest.mark.skipif(shutil.which("clangd") is None, reason="no clangd")
 
@@ -434,3 +435,8 @@ def test_a_file_that_clangd_cannot_read_says_so(mapped, tmp_path):
     said = lambda: [(fact.data["code"], fact.message) for fact in core.facts.of("fw/main.c", "diagnostic")]
     ask = lambda: core.code_model.definition_async(Location("fw/main.c", Range(Position(1, 27), Position(1, 27)))).result(10)
     assert _wait(lambda: ask() or any(code == "unread" and "-mabi" in message for code, message in said())), said()
+
+
+def test_a_file_that_was_not_read_is_said_beside_the_headers_it_lacks():
+    said = [types.SimpleNamespace(code=code, message=message) for code, message in (("pp_file_not_found", "'a.h' file not found"), ("unread", "no"), ("other", "follows"))]
+    assert [each.code for each in _without_what_follows(said)] == ["pp_file_not_found", "unread"]

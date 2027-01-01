@@ -2477,7 +2477,9 @@ while (message := read_message()) is not None:
 """
 
 
-@pytest.mark.parametrize("how, edited, names, asked", [((), False, ["f"], 3), (("always",), False, [], 4), (("always",), True, [], 1)])
+@pytest.mark.parametrize("how, edited, names, asked", [
+    ((), "", ["f"], 3), (("always",), "", [], 4), (("always",), "a.py", [], 1), ((), "b.py", ["f"], 3),
+])
 def test_a_question_the_server_dropped_is_asked_again_unless_the_text_changed(project, how, edited, names, asked):
     """clangd drops those of a file whose command it is told: the Outline said that nothing was in it."""
     (project / "dropping.py").write_text(DROPPING_SERVER)
@@ -2486,10 +2488,11 @@ def test_a_question_the_server_dropped_is_asked_again_unless_the_text_changed(pr
     session.start()
     try:
         session.open("a.py", "python", CONTENT, 1)
+        session.open("b.py", "python", CONTENT, 1)
         assert _wait(session._connected.is_set)
         answer = session.document_symbols_async("a.py")
         if edited:
-            session.change("a.py", CONTENT + "#", 2)
+            session.change(edited, CONTENT + "#", 2)
         assert [each.name for each in answer.result(15)] == names
         assert log.read_text() == str(asked)
     finally:

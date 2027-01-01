@@ -1376,7 +1376,7 @@ class ManagerWindow(prism.Model):
         elif label == ITS_AGENT:
             self._ask_agent()
         elif label == TRUST:  # asked with the folder's path, which the list does not show
-            self._question = (project.project.folder, _key(_TRUSTED))
+            self._question, self._question_since = (project.project.folder, _key(_TRUSTED)), time.monotonic()
             self._want(project)
         elif label == CHANGES:
             self._show_changes(project)

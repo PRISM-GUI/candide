@@ -434,7 +434,7 @@ class LspSession:
             document = types.TextDocumentIdentifier(uri=self._uri(loc.path))
             return await client.text_document_signature_help_async(types.SignatureHelpParams(document, _position(loc.range.start)))
 
-        return self._request_async(request, _signature, None)
+        return self._request_async(request, _signature, None, about=loc.path)
 
     def uses_async(self, loc: Location) -> concurrent.futures.Future[list[Range]]:
         """Of the name at `loc`, in its file."""
@@ -445,7 +445,7 @@ class LspSession:
             document = types.TextDocumentIdentifier(uri=self._uri(loc.path))
             return await client.text_document_document_highlight_async(types.DocumentHighlightParams(document, _position(loc.range.start)))
 
-        return self._request_async(request, lambda found: [Range(_position(each.range.start), _position(each.range.end)) for each in found or ()], [])
+        return self._request_async(request, lambda found: [Range(_position(each.range.start), _position(each.range.end)) for each in found or ()], [], about=loc.path)
 
     def colours_async(self, path: str) -> concurrent.futures.Future[list[Coloured]]:
         async def request(client: _Client) -> list[Coloured]:
@@ -466,7 +466,7 @@ class LspSession:
             whole = types.Range(types.Position(0, 0), types.Position(lines, 0))
             return await client.text_document_inlay_hint_async(types.InlayHintParams(document, whole))
 
-        return self._request_async(request, lambda found: [_hint(each) for each in found or ()], [])
+        return self._request_async(request, lambda found: [_hint(each) for each in found or ()], [], about=path)
 
     def declaration_async(
         self, loc: Location
@@ -564,6 +564,7 @@ class LspSession:
             ),
             lambda result: _document_symbols(result, path, self._path),
             [],
+            about=path,
         )
 
     def selection_ranges_async(self, path: str, places: list[Position]) -> concurrent.futures.Future[list[list[Range]]]:
@@ -574,7 +575,7 @@ class LspSession:
             document = types.TextDocumentIdentifier(uri=self._uri(path))
             return await client.text_document_selection_range_async(types.SelectionRangeParams(text_document=document, positions=at))
 
-        return self._request_async(request, lambda result: [_growing(item) for item in result or []], [])
+        return self._request_async(request, lambda result: [_growing(item) for item in result or []], [], about=path)
 
     def workspace_symbols_async(
         self, query: str
@@ -1303,21 +1304,22 @@ class LspSession:
             if server is not None and server.returncode is None:
                 await _kill(server)
 
-    async def _answer_of(self, make: Callable[[_Client], Awaitable], client: _Client, asked_of: dict[str, int]):
+    async def _answer_of(self, make: Callable[[_Client], Awaitable], client: _Client, asked_of: dict[str, int], about: str = ""):
         """A server drops a question when its copy of a file changes meanwhile, also by what it was told of how the file is
-        compiled: asked again while the texts are the ones it was asked of. Who changes one asks anew."""
+        compiled: asked again while the text is the one it was asked of. Who changes it asks anew."""
         for wait in _ASKED_AGAIN_AFTER:
             try:
                 return await make(client)
             except JsonRpcException as error:
-                if error.code != _CONTENT_MODIFIED or self._versions() != asked_of:
+                if error.code != _CONTENT_MODIFIED or self._versions(about) != asked_of:
                     raise
             await asyncio.sleep(wait)
         return await make(client)
 
-    def _versions(self) -> dict[str, int]:
+    def _versions(self, about: str = "") -> dict[str, int]:
+        """Of the file asked of, or of all."""
         with self._documents_lock:
-            return {path: version for path, (_language, _text, version) in self._documents.items()}
+            return {path: version for path, (_language, _text, version) in self._documents.items() if about in ("", path)}
 
     def _request(self, make: Callable[[_Client], Awaitable], default):
         client = self._client
@@ -1349,7 +1351,7 @@ class LspSession:
             return future
         with self._pending_lock:
             self._pending.append((future, default))
-        request = self._answer_of(make, client, self._versions())
+        request = self._answer_of(make, client, self._versions(about), about)
 
         def start() -> None:  # run_coroutine_threadsafe would send it a turn later: after a change that was made after it
             asyncio.eager_task_factory(loop, request).add_done_callback(finished)

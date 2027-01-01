@@ -587,7 +587,7 @@ class Sessions:
             projects=projects,
             auto=auto,
             mcp=(url, token),
-            preamble=preamble(commands, place, finds_tools=spec.finds_tools, empty=not projects and not session_core.workspace.files()),
+            preamble=preamble(commands, place, finds_tools=spec.finds_tools, empty=place == "folder" and not session_core.workspace.files()),
             bare_preamble=preamble(commands, place, tools=False),
             read_file=self._read_unsaved if place == "folder" else (lambda path: None),
             write_file=self._write_unsaved if place == "folder" else (lambda path, text, seen: None),

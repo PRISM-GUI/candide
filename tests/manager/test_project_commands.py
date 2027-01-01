@@ -8,6 +8,7 @@ import pytest
 
 from candide.core.commands import Commands
 from candide.core.core import open_workspace
+from candide.core.new_project import NewProjectError
 from candide.core.trust import Trust
 from candide.manager.project_commands import ProjectCommands, Status
 
@@ -275,3 +276,14 @@ def test_a_project_that_cannot_be_made_is_refused_without_asking(make, tmp_path,
         with pytest.raises(ValueError, match=said):
             ask()
     assert not (tmp_path / "new").exists() and not Trust().trusts(tmp_path / "full")
+
+
+def test_a_project_that_could_not_be_made_says_why(make, tmp_path, monkeypatch):
+    def fails(*_told, **_more):
+        raise NewProjectError("the disk is full")
+
+    monkeypatch.setattr("candide.manager.project_commands.generate", fails)
+    desk, run, _core = make()
+    with pytest.raises(ValueError, match="the disk is full"):
+        run("projects.new", template="FPGA board", folder=str(tmp_path.resolve() / "soc"), agent="vibe", answers=LITEX)
+    assert not Trust().trusts(tmp_path / "soc")
