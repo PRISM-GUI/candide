@@ -13,6 +13,8 @@ READ_ONLY = "read only"  # a Python property without a setter
 GONE = "it is gone"
 _MOST_OVERLOADS = 200  # compared with each other
 _INSIDE = re.compile(r"<.*>")
+_ARGUMENTS = re.compile(r"[<\[]")
+_ACCESS = re.compile(r"^(?:(?:public|protected|private|virtual) )+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,13 +149,13 @@ def _classes_of(derived: Iterable[Declared], library: _Library) -> list[Declared
 
 
 def _named_from(scope: str, base: str, library: _Library) -> list[Declared]:
-    """The class that `base` is for who writes it in `scope`; all of that short name when none is there by its whole one, as after a `using`."""
-    written = base.partition("<")[0].split(" ")[-1].removeprefix("::")
+    """The class that `base` is for who writes it in `scope`; when none is there by its whole name, as after a `using`, all those whose name ends so."""
+    written = _bare(base)
     while True:
         names = (f"{scope}::{written}", f"{scope}.{written}") if scope else (written,)
         whole = [each for name in names for each in library.named.get(name, ()) if each.kind == "class"]
         if whole or not scope:
-            return whole or library.classes.get(_short(written), [])
+            return whole or [each for each in library.classes.get(_short(written), []) if "::" not in written or each.name.endswith(f"::{written}")]
         scope = _outer(scope)
 
 
@@ -189,21 +191,52 @@ def _why(one: Declared, other: Declared, library: _Library) -> str:
 
 
 def _why_not_derived(one: Declared, other: Declared, library: _Library) -> str:
-    still = {_base_name(base) for base in other.bases}
-    missing = [name for base in one.bases if (name := _base_name(base)) not in still]
-    if not missing:
+    were, now = ([_without_access(base) for base in each.bases] for each in (one, other))
+    if not (missing := [base for base in were if base not in now]):
         return ""
     above = _classes_of([other], library)
-    lost = [name for name in missing if name not in {_short(each.name) for each in above}]
-    known = {*map(_base_name, one.bases), *library.classes}
-    elsewhere = sorted({name for each in (other, *above) for base in each.bases if (name := _base_name(base)) not in known})
+    lost = [base for base in missing if not _still_derived(base, one, other, above, library)]
+    elsewhere = sorted({
+        written for each in (other, *above) for base in each.bases
+        if (written := _without_access(base)) not in were and not _named_from(_outer(each.name), base, library)
+    })  # fmt: skip
     if lost and elsewhere:  # as Qt's QRhiWidget, which is a QWidget: the library's own files do not say it
         return f"it derives from {', '.join(elsewhere)} now, not from {', '.join(lost)}: it breaks nothing only if the first is one"
     return f"it no longer derives from {', '.join(lost)}" if lost else ""
 
 
-def _base_name(base: str) -> str:
-    return _short(base.partition("<")[0].split(" ")[-1])
+def _still_derived(base: str, one: Declared, other: Declared, above: list[Declared], library: _Library) -> bool:
+    """`base` is among what `other` derives from, itself or by the classes `above` it."""
+    meant = {each.name for each in _named_from(_outer(one.name), base, library)}
+    same = [now for now in map(_without_access, other.bases) if _is_same_base(now, base, meant, _outer(other.name), library)]
+    if same and not one.said.startswith("template"):  # else its arguments may be the class's own, which may have other names now
+        return any(_arguments(now) == _arguments(base) for now in same)
+    return bool(same) or any(each.name in meant or _has_base(each, base, meant, library) for each in above)
+
+
+def _has_base(derived: Declared, base: str, meant: set[str], library: _Library) -> bool:
+    return any(_is_same_base(_without_access(now), base, meant, _outer(derived.name), library) for now in derived.bases)
+
+
+def _is_same_base(now: str, base: str, meant: set[str], scope: str, library: _Library) -> bool:
+    means = {each.name for each in _named_from(scope, now, library)}
+    if meant or means:
+        return bool(meant & means)
+    one, other = _bare(now), _bare(base)
+    return one == other or any(longer.endswith(f"{sign}{shorter}") for sign in ("::", ".") for longer, shorter in ((one, other), (other, one)))
+
+
+def _without_access(base: str) -> str:
+    return _ACCESS.sub("", base)
+
+
+def _bare(base: str) -> str:
+    """`B` of `public B<int>`, or of `B[int]`."""
+    return _ARGUMENTS.split(_without_access(base), maxsplit=1)[0].removeprefix("::")
+
+
+def _arguments(base: str) -> str:
+    return base[len(base) - len(_ARGUMENTS.split(base, maxsplit=1)[-1]) :] if _ARGUMENTS.search(base) else ""
 
 
 def _short(name: str) -> str:
@@ -211,7 +244,7 @@ def _short(name: str) -> str:
 
 
 def _why_not_called(one: Declared, other: Declared) -> str:
-    if _returned(one.result) != _returned(other.result):
+    if not (_gives(other.result, one.result) if not one.virtual else _returned(other.result) == _returned(one.result)):
         return f"it gives {other.result or 'nothing'}, it gave {one.result or 'nothing'}"
     if "static" in one.qualifiers and "static" not in other.qualifiers:
         return "it needs an object now"
@@ -227,6 +260,11 @@ def _why_not_called(one: Declared, other: Declared) -> str:
 def _returned(type_name: str) -> str:
     """`const T` is a T for who calls."""
     return type_name if "*" in _INSIDE.sub("", type_name) or type_name.endswith("&") else type_name.removeprefix("const ")
+
+
+def _gives(now: str, was: str) -> bool:
+    """Whether what is done with a `was` can be done with a `now`: a `T&` is also a `const T&`, and nothing is done with a void."""
+    return was == "void" or _returned(now) == _returned(was) or (now.endswith(("*", "&")) and was == f"const {now}" and now.count("*") + now.endswith("&") <= 1)
 
 
 def _given(type_name: str) -> str:
@@ -250,21 +288,41 @@ def _overridden_as(each: Declared) -> tuple:
 
 def _why_arguments(old: tuple[Parameter, ...], new: tuple[Parameter, ...]) -> str:
     placed, placed_now = [each for each in old if not each.only_by_name], [each for each in new if not each.only_by_name]
-    for one, other in zip(placed, placed_now):
-        if not _takes(other.type, one.type):
-            return f"{one.name or 'an argument'} is {other.type}, it was {one.type}"
-        if one.by_name and one.name != other.name:
-            return f"{one.name} is named {other.name}"
-        if one.optional and not other.optional:
-            return f"{other.name or 'an argument'} must be given now"
-    if len(placed) > len(placed_now):
-        return f"it takes fewer arguments: no {placed[len(placed_now)].name or placed[len(placed_now)].type} any more"
-    if must := next((each for each in placed_now[len(placed) :] if not each.optional), None):
+    rest = next((each for each in placed_now if _is_rest(each)), None)
+    any_name = any(each.name.startswith("**") for each in new)
+    for at, one in enumerate(placed):
+        other = placed_now[at] if at < len(placed_now) else rest
+        if other is None or (_is_rest(one) and not _is_rest(other)):
+            return f"it takes fewer arguments: no {one.name or one.type} any more"
+        if why := _why_argument(one, other, any_name):
+            return why
+    if must := next((each for each in placed_now[len(placed) :] if not each.optional and not _was_named(each, old)), None):
         return f"{must.name or must.type} must be given too"
-    named, named_now = ({each.name: each for each in some if each.only_by_name} for some in (old, new))
-    takes = {each.name: each for each in new}
-    if lost := next((name for name in named if name not in takes), None):
+    return _why_named({each.name: each for each in old if each.only_by_name}, new, any_name)
+
+
+def _why_argument(one: Parameter, other: Parameter, any_name: bool) -> str:
+    if not _takes(other.type, one.type):
+        return f"{one.name or 'an argument'} is {other.type}, it was {one.type}"
+    if one.by_name and not other.by_name and not any_name:
+        return f"{one.name} can no longer be given by its name"
+    if one.by_name and other.by_name and one.name != other.name:
+        return f"{one.name} is named {other.name}"
+    return f"{other.name or 'an argument'} must be given now" if one.optional and not other.optional else ""
+
+
+def _why_named(named: dict[str, Parameter], new: tuple[Parameter, ...], any_name: bool) -> str:
+    takes = {each.name for each in new if each.by_name or each.name.startswith("**")}
+    if lost := next((name for name in named if name not in takes and not any_name), None):
         return f"{lost} is no longer taken"
-    if must := next((name for name, each in named_now.items() if not each.optional and (name not in named or named[name].optional)), None):
-        return f"{must} must be given too"
-    return ""
+    must = next((each.name for each in new if each.only_by_name and not each.optional and (each.name not in named or named[each.name].optional)), None)
+    return f"{must} must be given too" if must else ""
+
+
+def _is_rest(each: Parameter) -> bool:
+    """Python's `*args`."""
+    return each.name.startswith("*") and not each.name.startswith("**")
+
+
+def _was_named(now: Parameter, old: tuple[Parameter, ...]) -> bool:
+    return now.by_name and any(each.only_by_name and each.name == now.name and not each.optional for each in old)

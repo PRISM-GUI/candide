@@ -392,7 +392,7 @@ def _function(head, at, scope, owner, access, path) -> Iterator[Declared]:
     name = _said(before[start:])
     is_constructor = bool(owner) and name in (owner, f"~{owner}")
     template = before[: _after_template(before)]
-    result = [token for token in before[len(template) : start] if token.text not in _NOT_THE_CALLERS]
+    result = [token for token in before[len(template) : start] if not _is_not_the_callers(token)]
     result = [] if is_constructor else _type_of(_without_attributes(result))
     result = [token for token in result if token.text not in ("static", "explicit")]
     if trailing := next((index for index, token in enumerate(after) if token.text == "->"), None):
@@ -400,7 +400,7 @@ def _function(head, at, scope, owner, access, path) -> Iterator[Declared]:
     virtual = "virtual" in words or "override" in words
     yield Declared(
         "function", _within(scope, name), _said(head), path, head[0].line,
-        result=_said([token for token in result if token.text not in ("=", "0", "default")]),
+        result=_said(_const_first([token for token in result if token.text not in ("=", "0", "default")])),
         parameters=tuple(_parameter(each) for each in _split(head[at + 1 : end]) if [token.text for token in each] != ["void"]),
         qualifiers=tuple(sorted(({token.text for token in after[:trailing]} & {"const", "volatile", "&", "&&"}) | (words & {"static", "explicit"}))),
         template=_said(template), virtual=virtual, pure=pure, protected=access == "protected",
@@ -417,7 +417,7 @@ def _parameter(tokens: list[_Token]) -> Parameter:
     if len(kind) > 1 and kind[-1].word and kind[-1].text not in _TYPE_WORDS and kind[-2].text != "::":
         if any(token.text not in _ONLY_QUALIFIES for token in kind[:-1]):
             kind, name = kind[:-1], kind[-1].text
-    return Parameter(name, _said(kind), equal is not None)
+    return Parameter(name, _said(_const_first(kind)), equal is not None)
 
 
 def _other(head: list[_Token], scope: str, path: str) -> Iterator[Declared]:
@@ -443,16 +443,16 @@ def _variables(head: list[_Token], scope: str, path: str) -> Iterator[Declared]:
     """Those of one declaration: `int a, *b = nullptr;`"""
     parts = [_before_value(part) for part in _split(head)]
     name, kind = _named(parts[0]) if parts else ("", [])
-    kind = _type_of([token for token in _without_attributes(kind) if token.text not in _NOT_THE_CALLERS])
+    kind = _type_of([token for token in _without_attributes(kind) if not _is_not_the_callers(token)])
     if not name or not kind:
         return
     said = _said(head)
-    yield Declared("variable", _within(scope, name), said, path, head[0].line, result=_said(kind))
+    yield Declared("variable", _within(scope, name), said, path, head[0].line, result=_said(_const_first(kind)))
     shared = [token for token in kind if token.text not in ("*", "&")]
     for part in parts[1:]:
         name, more = _named(part)
         if name:
-            yield Declared("variable", _within(scope, name), said, path, head[0].line, result=_said([*shared, *more]))
+            yield Declared("variable", _within(scope, name), said, path, head[0].line, result=_said(_const_first([*shared, *more])))
 
 
 def _before_value(tokens: list[_Token]) -> list[_Token]:
@@ -493,6 +493,22 @@ def _type_of(tokens: list[_Token]) -> list[_Token]:
     known = [token for token in macros if _HOW_IT_IS_CALLED.fullmatch(token.text)]
     dropped = {token.at for token in (macros if others else known if len(known) < len(macros) else [])}
     return [token for token in tokens if token.at not in dropped]
+
+
+def _is_not_the_callers(token: _Token) -> bool:
+    return token.text in _NOT_THE_CALLERS or token.text.startswith('"')  # as of extern "C"
+
+
+def _const_first(tokens: list[_Token]) -> list[_Token]:
+    """`T const&` as `const T&`, which is the same type."""
+    depth = 0
+    for at, token in enumerate(tokens):
+        depth += (token.text == "<") - (token.text == ">")
+        if depth == 0 and token.text in ("*", "&", "&&", "("):
+            return tokens
+        if depth == 0 and token.text == "const":
+            return [token, *tokens[:at], *tokens[at + 1 :]]
+    return tokens
 
 
 def _split(tokens: list[_Token]) -> list[list[_Token]]:

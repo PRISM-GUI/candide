@@ -94,7 +94,7 @@ extern "C" { int plain(void); }
     ("enum f : int;", "enum f : int { A };", None),
     ("enum f : int; enum f : int { A };", "enum f : int { A };", None),
     ("const T f();", "[[nodiscard]] constexpr T f();", None),
-    ("const T* f();", "T* f();", "it gives T*, it gave const T*"),
+    ("const T* f();", "T* f();", None),
     ("T* f(int a);", "template <class U> U* f(int a); T* f(int a, int b = 0);", None),
     ("DWORD WINAPI f();", "HANDLE WINAPI f();", "it gives HANDLE, it gave DWORD"),
     ("DWORD WINAPI f();", "DWORD f();", None),
@@ -105,6 +105,17 @@ extern "C" { int plain(void); }
     ("// a/*\nvoid f();", "void f(); // }", None),
     ('#if A // {\n#else\nvoid f();\n#endif', "void f();", None),
     ("void f(int a); void f();", "void f();", "these arguments are no longer taken"),
+    ("void f(const std::string& a);", "void f(std::string const& a);", None),
+    ("void f(const T* a);", "void f(T const* a);", None),
+    ("void f(T* const a);", "void f(T* a);", None),
+    ("const QList<int>& f();", "QList<int> const& f();", None),
+    ("const int f = 1;", "int const f = 1;", None),
+    ("const T& f();", "T& f();", None),
+    ("void f();", "bool f();", None),
+    ("bool f();", "void f();", "it gives void, it gave bool"),
+    ("T& f();", "const T& f();", "it gives const T&, it gave T&"),
+    ('extern "C" { void f(); }', 'extern "C" void f();', None),
+    ('extern "C" { extern int f; }', 'extern "C" int f;', None),
 ])  # fmt: skip
 def test_a_function_that_changed(old, new, why):
     changes = _cpp(old, new)
@@ -123,6 +134,7 @@ def test_a_function_that_changed(old, new, why):
     ("void m();", "protected: void m();", "A::m", "only derived classes may use it now"),
     ("void m();", "private: void m();", "A::m", "it is gone"),
     ("enum E { One, Two };", "enum E { Two };", "A::E::One", "it is gone"),
+    ("virtual const T& m();", "virtual T& m();", "A::m", "it gives T&, it gave const T&"),
 ])  # fmt: skip
 def test_a_class_whose_member_changed(old, new, name, why):
     assert _cpp(f"class A {{ public: {old} }};", f"class A {{ public: {new} }};")[name][1] == why
@@ -143,6 +155,33 @@ def test_what_moves_to_a_base_is_still_there():
     assert _cpp("struct A : B {};", "struct D {}; struct A : D {};")["A"][1] == "it no longer derives from B"
     assert _cpp("struct A : B {};", "struct A : D {};")["A"][1] == "it derives from D now, not from B: it breaks nothing only if the first is one"
     assert _cpp("struct A : B {};", "struct D : B {}; struct A : D {};")["A"][1] == ""
+
+
+@pytest.mark.parametrize("old, new, why", [
+    ("struct A : B<int> {};", "struct A : B<float> {};", "it no longer derives from B<int>"),
+    ("class A : public B<int, 3> {};", "struct A : virtual B<int, 3> {};", ""),
+    ("template <class T> struct A : B<T> {};", "template <class U> struct A : B<U> {};", ""),
+    ("struct A : one::C {};", "struct A : two::C {};", "it no longer derives from one::C"),
+    ("struct A : one::C {};", "using namespace one; struct A : ::one::C {};", ""),
+    ("struct A : other::C {};", "struct A : another::C {};", "it derives from another::C now, not from other::C: it breaks nothing only if the first is one"),
+    ("struct A : other::E {};", "using other::E; struct A : E {};", ""),
+])  # fmt: skip
+def test_a_base_is_another_by_its_namespace_or_its_arguments(old, new, why):
+    library = "template <class T, int N = 1> struct B {}; namespace one { struct C {}; } namespace two { struct C {}; }"
+    assert _cpp(library + old, library + new).get("A", ("", ""))[1] == why
+
+
+def test_a_base_of_another_library_is_not_the_one_of_the_same_short_name():
+    library = "namespace util { struct B { void m(); }; }"
+    old = f"{library} struct A {{ void m(); }};"
+    assert _cpp(old, f"{library} struct A : other::B {{}};")["A::m"][1] == "it is gone"
+    assert _cpp(old, f"{library} using util::B; struct A : B {{}};")["A::m"][1] == ""
+
+
+def test_a_python_base():
+    assert _python("class A(Generic[K, V]): pass", "class A(typing.Generic[K, V]): pass").get("pkg.a.A", ("", ""))[1] == ""
+    assert _python("class A(m.B): pass", "class A(B): pass").get("pkg.a.A", ("", ""))[1] == ""
+    assert _python("class B: pass\nclass A(B): pass", "class B: pass\nclass A: pass")["pkg.a.A"][1] == "it no longer derives from B"
 
 
 def test_a_base_is_the_one_its_name_means_there():
@@ -169,6 +208,15 @@ def test_what_is_no_header_is_read_without_failing(text):
     ("def f(a, /): pass", "def f(b, /): pass", None),
     ("def f(a, *, c=1): pass", "def f(a): pass", "c is no longer taken"),
     ("def f(*, c=1): pass", "def f(*, c): pass", "c must be given too"),
+    ("def f(x): pass", "def f(x, /): pass", "x can no longer be given by its name"),
+    ("def f(x, /): pass", "def f(y): pass", ""),
+    ("def f(*, x=1): pass", "def f(**more): pass", ""),
+    ("def f(*, x=1): pass", "def f(x=1, /): pass", "x is no longer taken"),
+    ("def f(*, x): pass", "def f(x): pass", ""),
+    ("def f(a, b=1): pass", "def f(*args, **more): pass", ""),
+    ("def f(a, b=1): pass", "def f(*args): pass", "a can no longer be given by its name"),
+    ("def f(*args): pass", "def f(a=1): pass", "it takes fewer arguments: no *args any more"),
+    ("def f(a, *args): pass", "def f(a, *more): pass", None),
     ("def f(): pass", "async def f(): pass", "it gives a coroutine, it gave a value"),
     ("def f(): pass", "", "it is gone"),
     ("def _f(): pass", "", None),
