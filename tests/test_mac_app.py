@@ -62,7 +62,8 @@ def test_the_folder_chosen_in_the_start_window_opens(tmp_path):
     launcher.write_text(said.replace('-I -m candide "$@"', f'-I "{tmp_path / "chooses.py"}" > "{log}" 2>&1'))
     launcher.chmod(0o755)
 
-    subprocess.run(["open", "-n", app], check=True)
+    on_screen = {name: value for name, value in os.environ.items() if name != "SDL_VIDEODRIVER"}  # `open` hands them on to the app
+    subprocess.run(["open", "-n", app], check=True, env=on_screen)
     seen, end = "", time.monotonic() + 90
     while "chosen-project" not in seen and time.monotonic() < end:
         time.sleep(3)
