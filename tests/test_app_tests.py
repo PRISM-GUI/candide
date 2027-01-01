@@ -63,7 +63,7 @@ def test_what_ran_last_runs_again_when_a_file_is_saved(window, tmp_path):
         window._post(lambda: window._tests.run(["test_a.py::test_bad"]))
         app.wait_until(lambda: window.tests_summary.value == "1 failed" and _done(window), 30)
 
-        window._post(lambda: (window._documents["helper.py"].replace((2, 11), (2, 17), "x == 1"), window.save_current()))
+        window._post(lambda: (window._documents["helper.py"].replace((2, 11), (2, 17), "1 == x == 1"), window.save_current()))  # longer: of the same length, in the same second, Python runs what it compiled before
         app.wait_until(lambda: not window._modified, 10)
         assert _done(window) and window.tests_summary.value == "1 failed"  # the box is not ticked
 

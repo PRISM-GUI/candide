@@ -161,6 +161,7 @@ def test_the_lines_follow_what_there_is(tmp_path, missing):
     try:
         with prism.headless(window, timeout=20) as app:
             files = window._start.files
+            app.wait_until(lambda: files.title.value == "Files to begin with", 10)  # the window's own come from a worker: after them
             window._post(lambda: files.show([Line(name, "", panel_icons.FILES, opened.append) for name in ("one.py", "two.c", "three.md")]))
             app.wait_until(lambda: len(files._places.to_list()) == 3, 10)
             window._post(lambda: files.show([Line("two.c", "src", panel_icons.FILES, lambda: opened.append("two.c"))]))
