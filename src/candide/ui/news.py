@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 
 import prism
 
-from candide.agents.events import ApprovalAsk, PermissionAsk, Prompted, SessionEnded, TurnEnded
+from candide.agents.events import Answered, ApprovalAsk, PermissionAsk, Prompted, SessionEnded, TurnEnded, approval_key, permission_key
 from candide.core.desktop import Desktop
 from candide.core.output import OutputEvent
 
@@ -26,6 +26,7 @@ class NewsSide:
         self.desktop = desktop or Desktop()
         self.in_front = in_front
         self._turns: dict[int, float] = {}  # session -> when its turn began
+        self._asked: set[tuple[int, str]] = set()  # the sessions' questions the user has not answered
         self._runs: dict[int, tuple[OutputEvent, float]] = {}
         self._unsubscribers = [window.core.output.observe(self._output)]
         if window.core.agents is not None:
@@ -63,10 +64,28 @@ class NewsSide:
     # Agents
 
     def _agent(self, session_id: int, event: object) -> None:
-        if isinstance(event, (Prompted, ApprovalAsk, PermissionAsk, TurnEnded, SessionEnded)):
+        if isinstance(event, (Prompted, ApprovalAsk, PermissionAsk, Answered, TurnEnded, SessionEnded)):
             self.w._post(lambda: self._agent_said(session_id, event, time.monotonic()))
 
+    def _agents_at_work(self, session_id: int, event: object) -> None:
+        """The ring of their panel: not while one asks, whose dot would stand behind it."""
+        if isinstance(event, ApprovalAsk):
+            self._asked.add((session_id, approval_key(event.id)))
+        elif isinstance(event, PermissionAsk) and not event.auto:
+            self._asked.add((session_id, permission_key(event.id)))
+        elif isinstance(event, Answered):
+            self._asked.discard((session_id, event.key))
+        elif isinstance(event, (TurnEnded, SessionEnded)):
+            self._asked = {(asking, key) for asking, key in self._asked if asking != session_id}
+        self.w._rings.set("agents", "turns", bool(self._turns) and not self._asked)
+
     def _agent_said(self, session_id: int, event: object, now: float) -> None:
+        self._agent_did(session_id, event, now)
+        self._agents_at_work(session_id, event)
+
+    def _agent_did(self, session_id: int, event: object, now: float) -> None:
+        if isinstance(event, Answered):
+            return
         if isinstance(event, Prompted):
             self._turns[session_id] = now
             return
@@ -109,6 +128,7 @@ class NewsSide:
             self.w._post(lambda: self._run_said(event, time.monotonic()))
 
     def _run_said(self, event: OutputEvent, now: float) -> None:
+        self.w._rings.set(event.channel, event.run, event.kind == "start")
         if event.kind == "start":
             self._runs[event.run] = (event, now)
             return

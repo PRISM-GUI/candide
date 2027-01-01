@@ -190,7 +190,7 @@ class GitHubSide:
 
     def _look(self) -> None:
         while not self._stopping.wait(self._pause()):
-            self.w._post(lambda: self._submit(self._read, then=self._looked))
+            self.w._post(lambda: self._submit(self._read, then=self._looked, unasked=True))
 
     def _pause(self) -> float:
         waits = any(run.state == "pending" for run in self._entries[RUNS])
@@ -531,13 +531,16 @@ class GitHubSide:
         self.w.status.value = lines[-1] if lines else ("Done" if ok else "gh failed")
         return ok
 
-    def _submit(self, call, *args, then) -> None:
+    def _submit(self, call, *args, then, unasked: bool = False) -> None:
+        """`unasked`: a look now and then, which shows no ring."""
         if self._stopped:
             return
         future = self._worker.submit(call, *args)
         future.add_done_callback(
             lambda done: None if done.cancelled() else self.w._post(lambda: then(done))
         )
+        if not unasked:
+            self.w._rings.follow("github", future)
 
 
 

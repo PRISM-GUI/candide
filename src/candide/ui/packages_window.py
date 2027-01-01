@@ -128,12 +128,14 @@ class PackagesSide:
         self.w.pk_source.show(packages, self._newest)
         self.w.pk_rows.refresh()
 
-    def _ask(self, submit: Callable[..., Future], work: Callable, *args: object, then: Callable) -> None:
+    def _ask(self, submit: Callable[..., Future], work: Callable, *args: object, then: Callable) -> Future:
         def answered(done: Future) -> None:
             if not done.cancelled():
                 self.w._post(lambda: self._answered(done, then))
 
-        submit(work, *args).add_done_callback(answered)
+        asked = submit(work, *args)
+        asked.add_done_callback(answered)
+        return asked
 
     def _answered(self, done: Future, then: Callable) -> None:
         if self.w._closed:
@@ -148,7 +150,7 @@ class PackagesSide:
 
     def _go(self, doing: str, work: Callable, *args: object) -> None:
         self.w.pk_said.value = f"{doing}\u2026"
-        self._ask(self._python.submit, work, *args, then=lambda said: setattr(self.w.pk_said, "value", said))
+        self.w._rings.follow(PANEL, self._ask(self._python.submit, work, *args, then=lambda said: setattr(self.w.pk_said, "value", said)))
 
     def _trusted_or_said(self, go: Callable[[], None]) -> None:
         if Trust().trusts(self._envs.root):
@@ -167,7 +169,7 @@ class PackagesSide:
 
     def _look_for_newer(self) -> None:
         self.w.pk_said.value = "Asking for the newest versions\u2026"
-        self._ask(self._reader.submit, self._envs.packages.newest, then=self._found_newer)
+        self.w._rings.follow(PANEL, self._ask(self._reader.submit, self._envs.packages.newest, then=self._found_newer))
 
     def _found_newer(self, newest: dict[str, str]) -> None:
         self._newest = newest

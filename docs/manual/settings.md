@@ -101,6 +101,10 @@ the tests failed, a file that is not open has new errors, GitHub has a new issue
 CI run or commit. Showing the panel clears it. GitHub is looked at every five minutes, every minute
 while a CI run goes on.
 
+A small ring turns in the dot's place while something goes on there: a build, the tests, a program that
+runs, a git command, GitHub being read or written to, a search, a package being installed, or an agent at work. It gives way to the dot when
+an agent asks you something.
+
 While you are in another program, the desktop tells you when an agent asks or is done, when a build,
 the tests or a program of more than ten seconds ends, and what is new on GitHub. A click brings Candide forward
 and opens the panel; macOS asks once whether Candide may notify you. On Windows an icon beside the clock says it, and stays up to ten

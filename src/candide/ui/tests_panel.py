@@ -413,6 +413,7 @@ class TestsSide:
     def _show_running(self) -> None:
         running = self._is_running()
         self.w.tests_busy.value = running
+        self.w._rings.set("tests", "panel", running)
         self.w.tests_idle.value = not running
         self.refresh()
         if self._wanted_again and not running:

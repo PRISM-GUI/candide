@@ -415,9 +415,10 @@ class GitSide:
         if self.repository:
             self.blame.caret_moved(path)
 
-    def _submit(self, call, *args, then) -> None:
+    def _submit(self, call, *args, then) -> concurrent.futures.Future:
         future = self._worker.submit(call, *args)
         future.add_done_callback(lambda done: self.w._post(lambda: then(done)))
+        return future
 
     def _fetch_now_and_then(self) -> None:
         # The upstream's new commits show in Incoming without anyone pressing Fetch.
@@ -511,7 +512,7 @@ class GitSide:
 
     def _act(self, action, *args, then=None, refused=None) -> None:
         self.w.status.value = "git…"
-        self._submit(action, *args, then=functools.partial(self._acted, then=then, refused=refused))
+        self.w._rings.follow(PANEL, self._submit(action, *args, then=functools.partial(self._acted, then=then, refused=refused)))
 
     def _acted(self, future, then=None, refused=None) -> None:
         try:

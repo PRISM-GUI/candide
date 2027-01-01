@@ -142,7 +142,7 @@ class SearchSide:
         self._stop = stop = threading.Event()
         where = w.se_where.value
         w.se_summary.value = "Searching\u2026"
-        search = self._worker.submit(self._look, pattern, where, stop)
+        search = w._rings.follow(PANEL, self._worker.submit(self._look, pattern, where, stop))
         search.add_done_callback(lambda future: w._post(functools.partial(self._found, wanted, stop, future)))
 
     def _look(self, pattern, where: str, stop: threading.Event) -> list[Hit]:
@@ -218,7 +218,7 @@ class SearchSide:
         except BadPattern as error:
             w.status.value = str(error)
             return
-        work = self._worker.submit(replace_on_disk, w.core.workspace.root, lines, pattern, new)
+        work = w._rings.follow(PANEL, self._worker.submit(replace_on_disk, w.core.workspace.root, lines, pattern, new))
         work.add_done_callback(lambda future: w._post(functools.partial(self._replaced, count, future)))
 
     def _replace_in(self, path: str, pattern, lines: set[int], new) -> int:
@@ -248,7 +248,7 @@ class SearchSide:
             document = w._documents.get(path)
             if document is None or document.text != text or not document.undo():
                 left.append(path)
-        work = self._worker.submit(put_back, w.core.workspace.root, self._written)
+        work = w._rings.follow(PANEL, self._worker.submit(put_back, w.core.workspace.root, self._written))
         work.add_done_callback(
             lambda future: w._post(lambda: self._say("The replacement is undone", left + future.result()))
         )

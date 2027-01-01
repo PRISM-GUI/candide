@@ -127,6 +127,7 @@ from candide.ui.names_offered import NamesOffered, opens_after
 from candide.ui.needed_imports import NeededImports
 from candide.ui.neovim_window import NeovimSide
 from candide.ui.new_project import NewProjectFields, NewProjectSide
+from candide.ui.busy_rings import BusyRings
 from candide.ui.news import NewsSide
 from candide.ui.notebook_tools import NotebookTools
 from candide.ui.notebook_window import NotebookSide
@@ -330,6 +331,7 @@ class _Window(NewProjectFields):
         self._outline = OutlineSide(self)
         self._bookmarks = BookmarksSide(self)
         core.panels.add("problems", "Problems", self._marks.build_problems, area="bottom", icon=panel_icons.PROBLEMS)
+        self._rings = BusyRings(self.layout, self._post)
         self._search = SearchSide(self)
         self._consoles = ConsoleSide(self)
         self._debug = DebugSide(self)

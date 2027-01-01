@@ -1,6 +1,8 @@
 """Dots on panels and desktop notifications."""
 
+import threading
 import time
+from concurrent.futures import Future
 from types import SimpleNamespace
 
 import prism
@@ -8,7 +10,7 @@ import pytest
 from test_app_agents import FAKE_SPEC, _git, _on_logic_thread
 from test_app_github import folder, github  # noqa: F401
 
-from candide.agents.events import ApprovalAsk, Prompted, TurnEnded
+from candide.agents.events import Answered, ApprovalAsk, Prompted, TurnEnded, approval_key
 from candide.app import build_window
 from candide.core.commands import CALLER
 from candide.core.core import open_workspace
@@ -16,6 +18,7 @@ from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
 from candide.plugins.github_model import Issue, Run
+from candide.ui.busy_rings import QUICK_SECONDS, BusyRings
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -90,6 +93,69 @@ def test_a_long_build_is_told_when_the_user_is_elsewhere(window):
         window.core.settings.set("notify_runs", False)
         _run_ends(window, app, 60)
         assert len(news.desktop.told) == 1
+
+
+class _Docked(prism.Model):
+    layout = prism.dock_layout(prism.dock_group("a"))
+
+
+needs_ring = pytest.mark.skipif(not hasattr(_Docked().layout, "busy"), reason="a prism-gui without the ring, before 0.1.21")
+
+
+@needs_ring
+def test_a_ring_turns_on_a_panel_while_a_run_goes_on_in_it(window):
+    with prism.headless(window, timeout=20) as app:
+        output = window.core.output
+        first, second = output.start("ninja", "build"), output.start("ninja test", "build")
+        app.wait_until(lambda: window.layout.busy == ["build"], 5)
+        output.finish(first, "3 errors", "error")
+        app.wait_until(lambda: first not in window._news._runs, 5)
+        assert window.layout.busy == ["build"]  # the other goes on
+        output.finish(second, "ok")
+        app.wait_until(lambda: window.layout.busy == [], 5)
+
+
+def test_what_ends_at_once_shows_no_ring():
+    layout, late = SimpleNamespace(busy=[]), []
+    rings = BusyRings(layout, late.append)  # its calls run when the test wants
+    quick, long = Future(), Future()
+    rings.follow("git", quick)
+    rings.follow("build", long)
+    quick.set_result(None)
+    late.pop()()
+    assert layout.busy == []
+    time.sleep(QUICK_SECONDS + 0.2)
+    while late:
+        late.pop()()
+    assert layout.busy == ["build"]
+    long.set_exception(OSError())
+    late.pop()()
+    assert layout.busy == []
+
+
+@needs_ring
+def test_the_agents_ring_gives_way_to_a_question(window):
+    _session(window)
+    with prism.headless(window, timeout=20) as app:
+        say = lambda event: _on_logic_thread(window, app, lambda: window._news._agent_said(1, event, 0.0))
+        say(Prompted("go"))
+        app.wait_until(lambda: window.layout.busy == ["agents"], 5)
+        say(ApprovalAsk(4, "git.commit", {}))
+        app.wait_until(lambda: window.layout.busy == [], 5)
+        say(Answered(approval_key(4), "allowed"))
+        app.wait_until(lambda: window.layout.busy == ["agents"], 5)
+        say(TurnEnded("end_turn"))
+        app.wait_until(lambda: window.layout.busy == [], 5)
+
+
+@needs_ring
+def test_a_ring_turns_on_the_git_panel_while_git_works(window):
+    ends = threading.Event()
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._git._act(lambda: (ends.wait(10), "Pushed")))
+        app.wait_until(lambda: window.layout.busy == ["git"], 5)
+        ends.set()
+        app.wait_until(lambda: window.layout.busy == [], 5)
 
 
 def _session(window, busy=False):
