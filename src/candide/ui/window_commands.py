@@ -9,6 +9,7 @@ import inspect
 from candide.core.commands import CALLER
 from candide.core.core import NO_WINDOW, Core, NoWindow
 from candide.ui.git_window import GitSide
+from candide.ui.interface_page import choose_release
 from candide.ui.menus import SHOW_MEMORY, STOP_ON_CHANGE
 from candide.ui.new_project import NewProjectSide
 from candide.ui.notebook_tools import NotebookTools
@@ -214,6 +215,10 @@ _POSTED = {
     "window.debug_running": (
         lambda w: w._debug.show_running(),
         "Debugs a program that runs already: picks one. It goes on running afterwards.",
+    ),
+    "window.interface_changes": (
+        choose_release,
+        "Asks for a release, then shows what the library's public classes and functions became since, what breaks the code of others first.",
     ),
     "window.manual_page": (
         lambda w: w._go_chosen("Manual Page"),

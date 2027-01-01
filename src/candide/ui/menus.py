@@ -388,6 +388,7 @@ GIT_MENU = (
     SEPARATOR,
     Item("Review Uncommitted Changes", "review.changes", "Ctrl+Alt+G", needs="git"),
     Item("Review Branch", "review.branch", needs="git"),
+    Item("Interface Since a Release\u2026", "window.interface_changes", needs="git"),
     SEPARATOR,
     Item("Check the Changes as a Commit", "window.commit_checks", needs="commit_checks"),
     SEPARATOR,

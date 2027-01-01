@@ -202,9 +202,7 @@ subgraph, longer arrows and `~~~` for the ranks).
 From an agent (Mistral Vibe) that reviewed a C++ plotting library in Candide, 2027-01-01. It had not found Candide's tools, which were hidden from it:
 done, it is told now how to reach them. What it asked for besides, and Candide has not:
 
-- **What changed in the interface since a release**: the public classes and functions of a tag against those of today, with the signatures that
-  changed, what was removed and the new pure virtual methods, those that break the code of others first. For the user in a tab, for an agent in one
-  command. `graph.changed_symbols` says which definitions a diff touches, not how.
+- **What changed in the interface since a release**: done 2027-01-01 (Git > Interface Since a Release…, `code.interface_changes`).
 - **A scratch file compiled as the project's**: a file outside the build, with the include paths and flags of a target, completions, its errors in the
   editor, and Run. Agents write the compiler's command by hand today to try ten lines.
 - **Snippets in the documentation that know the code**: in a Markdown page, a name in a block of code opens its definition, and its signature shows

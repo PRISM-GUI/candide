@@ -1,0 +1,201 @@
+"""What breaks between two versions of a library's interface, in C++ and in Python."""
+
+import time
+
+import pytest
+
+from candide.core.cpp_declarations import cpp_declarations
+from candide.core.interface import compare
+from candide.core.python_declarations import python_declarations
+
+
+def _cpp(old, new):
+    return {change.name: (change.kind, change.breaks) for change in compare(cpp_declarations(old), cpp_declarations(new))}
+
+
+def _names(text):
+    return [each.name for each in cpp_declarations(text)]
+
+
+def _python(old, new, path="pkg/a.py"):
+    return {change.name: (change.kind, change.breaks) for change in compare(python_declarations(old, path), python_declarations(new, path))}
+
+
+def test_what_a_header_declares():
+    text = """
+#ifndef A_H
+#define A_H
+#include <vector>
+namespace lib { inline namespace v1 {
+class Other;
+template <typename T, int N = 3>
+class LIB_DECL Shape final : public Base<T>, private Hidden {
+    Q_OBJECT
+    Q_PROPERTY(int size READ size WRITE setSize)
+public:
+    explicit Shape(int size = 0) : Base<T>{size}, m_size(size) { if (size < 0) { throw 1; } }
+    virtual ~Shape() = default;
+    bool operator()(int a) const { return a > m_size; }
+    Shape& operator=(const Shape&) = delete;
+    auto sides() const -> std::vector<std::pair<int, int>>;
+    enum class Kind { Round, Square = 4 };
+    std::function<void(int, int)> changed;
+    void (*callback)(int);
+    int first, *second = nullptr, third[4];
+Q_SIGNALS:
+    void moved();
+protected:
+    unsigned flags : 3;
+private:
+    virtual void draw() = 0;
+    int m_size{};
+};
+namespace detail { void hidden(); }
+inline void Shape<int>::later() {}
+constexpr double ratio = 1e-10;
+using Sizes = std::vector<int>;
+}}
+extern "C" { int plain(void); }
+#endif
+"""
+    shape = "lib::v1::Shape"
+    assert _names(text) == [
+        shape, *(f"{shape}::{name}" for name in (
+            "Shape", "~Shape", "operator()", "sides", "Kind", "Kind::Round", "Kind::Square", "changed", "callback", "first", "second", "third", "moved",
+            "flags", "draw")), "lib::v1::ratio", "lib::v1::Sizes", "plain",
+    ]  # fmt: skip
+    found = {each.name: each for each in cpp_declarations(text)}
+    assert found[shape].bases == ("public Base<T>",) and found[shape].final and found[shape].line == 7
+    assert found[f"{shape}::sides"].result == "std::vector<std::pair<int, int>>"
+    assert found[f"{shape}::second"].result == "int*" and found["plain"].parameters == ()
+
+
+@pytest.mark.parametrize("old, new, why", [
+    ("void f(int a);", "void f(int b, int c = 0);", None),
+    ("void f(QString a);", "void f(const QString& a);", None),
+    ("void f(int a);", "inline void f(int a) { g(); }", None),
+    ("typedef std::vector<int> f;", "using f = std::vector<int>;", None),
+    ("int f();", "int f() noexcept;", None),
+    ("void f(int a);", "void f(int a, int b);", "b must be given too"),
+    ("void f(int a = 1);", "void f(int a);", "a must be given now"),
+    ("void f(int a);", "void f(long a);", "a is long, it was int"),
+    ("void f(int a);", "void f();", "it takes fewer arguments: no a any more"),
+    ("int f();", "long f();", "it gives long, it gave int"),
+    ("void f(int a);", "", "it is gone"),
+    ("void f(const char* a);", "void f(char* a);", "a is char*, it was const char*"),
+    ("void f(char* a);", "void f(const char* a);", None),
+    ("void f(T& a);", "void f(const T& a);", None),
+    ("void f(const QList<int*>& a);", "void f(QList<int*> a);", None),
+    ("HRESULT f();", "DWORD f();", "it gives DWORD, it gave HRESULT"),
+    ("DWORD* f;", "HANDLE* f;", "its type or value is another"),
+    ("QList<DWORD> f();", "QList<HANDLE> f();", "it gives QList<HANDLE>, it gave QList<DWORD>"),
+    ("LIB_API int f();", "int f();", None),
+    ("LIB_API DWORD WINAPI f();", "LIB_API DWORD WINAPI f();", None),
+    ("enum f : int;", "enum f : int { A };", None),
+    ("enum f : int; enum f : int { A };", "enum f : int { A };", None),
+    ("const T f();", "[[nodiscard]] constexpr T f();", None),
+    ("const T* f();", "T* f();", "it gives T*, it gave const T*"),
+    ("T* f(int a);", "template <class U> U* f(int a); T* f(int a, int b = 0);", None),
+    ("// a/*\nvoid f();", "void f(); // }", None),
+    ('#if A // {\n#else\nvoid f();\n#endif', "void f();", None),
+    ("void f(int a); void f();", "void f();", "these arguments are no longer taken"),
+])  # fmt: skip
+def test_a_function_that_changed(old, new, why):
+    changes = _cpp(old, new)
+    assert changes.get("f", ("", ""))[1] == (why or "")
+
+
+@pytest.mark.parametrize("old, new, name, why", [
+    ("A(QObject* p);", "A();", "A::A", "it takes fewer arguments: no p any more"),
+    ("void m() const;", "void m();", "A::m", "a const object can no longer call it"),
+    ("static void m();", "void m();", "A::m", "it needs an object now"),
+    ("virtual void m(int a);", "virtual void m(int a, int b = 0);", "A::m", "those that override it no longer do"),
+    ("virtual void m();", "virtual void m() const;", "A::m", "those that override it no longer do"),
+    ("virtual void m();", "void m();", "A::m", "it can no longer be overridden"),
+    ("virtual void m() {}", "virtual void m() = 0;", "A::m", "a class derived from it must now define it"),
+    ("", "virtual void m() = 0;", "A::m", "a class derived from it must now define it"),
+    ("void m();", "protected: void m();", "A::m", "only derived classes may use it now"),
+    ("void m();", "private: void m();", "A::m", "it is gone"),
+    ("enum E { One, Two };", "enum E { Two };", "A::E::One", "it is gone"),
+])  # fmt: skip
+def test_a_class_whose_member_changed(old, new, name, why):
+    assert _cpp(f"class A {{ public: {old} }};", f"class A {{ public: {new} }};")[name][1] == why
+
+
+def test_a_class_that_went_is_said_once_and_one_that_moved_is_not():
+    assert _cpp("struct A { int a; struct B { int b; }; };", "") == {"A": ("removed", "it is gone")}
+    one, other = cpp_declarations("struct A { int a; };", "a.h"), cpp_declarations("struct A { int a; };", "b/a.h")
+    assert compare(one, other) == []
+
+
+def test_what_moves_to_a_base_is_still_there():
+    old = "struct Base {}; struct A : Base { void m(); }; struct B : Base {};"
+    new = "struct Base {}; struct Mid : Base { void m(); }; struct A : Mid {}; struct B : Mid {};"
+    assert not [name for name, (_kind, why) in _cpp(old, new).items() if why]
+    assert _cpp("struct B { void m(); }; struct A { void m(); };", "struct B { void m(); }; struct A : protected B {};")["A::m"][1] == "it is gone"
+    assert _cpp("struct A : B, C {};", "struct A : B {};")["A"] == ("changed", "it no longer derives from C")
+
+
+def test_branches_that_each_open_a_brace_are_read_once():
+    text = "#ifdef GL\nclass A : public B {\n#else\nclass A : public C {\n#endif\npublic:\n  void m();\n#if X\n  void n();\n#else\n  void o();\n#endif\n};\nvoid after();"
+    assert _names(text) == ["A", "A::m", "A::n", "A::o", "after"]
+
+
+@pytest.mark.parametrize("text", ["", "{", "}", "class", "class A {", "f(", "template<", "#if\n#else", "#endif", "operator", "enum {", "using", "= 0;", "a<b;", "[[", '"', "~", "int (*", ";;;"])  # fmt: skip
+def test_what_is_no_header_is_read_without_failing(text):
+    cpp_declarations(text)
+
+
+@pytest.mark.parametrize("old, new, why", [
+    ("def f(a): pass", "def f(a, b=1, *, c=2): pass", ""),
+    ("def f(a): pass", "def f(a, b): pass", "b must be given too"),
+    ("def f(a): pass", "def f(b): pass", "a is named b"),
+    ("def f(a, /): pass", "def f(b, /): pass", None),
+    ("def f(a, *, c=1): pass", "def f(a): pass", "c is no longer taken"),
+    ("def f(*, c=1): pass", "def f(*, c): pass", "c must be given too"),
+    ("def f(): pass", "async def f(): pass", "it gives a coroutine, it gave a value"),
+    ("def f(): pass", "", "it is gone"),
+    ("def _f(): pass", "", None),
+    ("def f(): pass\n__all__ = ['g']", "", None),
+])  # fmt: skip
+def test_a_python_function_that_changed(old, new, why):
+    changes = _python(old, new)
+    assert (changes.get("pkg.a.f", ("", None))[1]) == why
+
+
+def test_a_python_class():
+    old = "class A:\n    size = 1\n    def m(self, a): pass\n    @property\n    def p(self): pass\n    @staticmethod\n    def s(a): pass"
+    new = "class A:\n    def m(self, a, b): pass\n    p = 1\n    @staticmethod\n    def s(a): pass"
+    assert _python(old, new) == {"pkg.a.A.m": ("changed", "b must be given too"), "pkg.a.A.size": ("removed", "it is gone")}
+
+
+def test_a_private_module_offers_only_what_its_package_takes_from_it():
+    assert python_declarations("def f(): pass", "pkg/_a.py") == []
+    assert [each.name for each in python_declarations("from ._a import f, _g\nimport os", "src/pkg/__init__.py")] == ["pkg.f"]
+    assert python_declarations("def f(:", "pkg/a.py") == []
+
+
+def test_members_after_a_macro_and_a_constructor_named_as_one():
+    assert _names("class UUID { Q_OBJECT\npublic:\n UUID(int a);\n Q_INVOKABLE void f(); };") == ["UUID", "UUID::UUID", "UUID::f"]
+
+
+def test_brackets_that_close_together_hide_nothing():
+    assert _names("int a[b[0]]; void f(); struct [[nodiscard]] S { }; int g();") == ["a", "f", "S", "g"]
+
+
+@pytest.mark.parametrize("text", ["a<" * 20000, "template<" * 8000, "{" * 20000, "namespace a {" * 3000, "#if\n" * 5000, "Q_X(a)\n" * 20000, "int a" + ", a" * 20000 + ";",
+    "/*a" * 40000, 'R"(x' * 40000, '\\"' * 40000, "int x" + "[0]" * 20000 + ";"])  # fmt: skip
+def test_a_hostile_header_takes_no_time(text):
+    start = time.monotonic()
+    cpp_declarations(text)
+    assert time.monotonic() - start < 5
+
+
+def test_a_library_of_many_classes_and_overloads_is_compared_in_time():
+    bases = ", ".join(f"public B{at}" for at in range(300))
+    many = "".join(f"struct B{at} {{}};" for at in range(300)) + "".join(f"void g(int a{at}, T{at} b);" for at in range(3000))
+    old = cpp_declarations(f"{many} struct A : {bases} {{ {''.join(f'void m{at}();' for at in range(300))} }};")
+    new = cpp_declarations(f"{many.replace('T', 'U')} struct A : {bases} {{}};")
+    start = time.monotonic()
+    assert sum(change.name.startswith("A::") for change in compare(old, new)) == 300
+    assert time.monotonic() - start < 10

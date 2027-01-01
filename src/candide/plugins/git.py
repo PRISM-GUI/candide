@@ -491,10 +491,12 @@ def activate(core):
     from candide.plugins.git_facts import GitFacts
     from candide.plugins.git_log import GitLog, GitLogCommands
     from candide.plugins.git_tools import GitTools
+    from candide.plugins.interface_changes import InterfaceCommands
     from candide.plugins.github_tools import add_tools
 
     add_tools(core)
     GitTools(core, git)
+    InterfaceCommands(core, git)
     GitLogCommands(core, GitLog(git))
     GitFacts(core, git)
     core.change_review = ChangeReview(user_settings() / "review_talks", functools.partial(_review_of, core), functools.partial(_reviews_in_use, core))

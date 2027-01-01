@@ -26,6 +26,20 @@ A click on a link, or on a number of the matrix, lists where: the lines of the f
 When all the code is in one folder, `src` say, the map opens there.
 As a matrix, it stays readable when thirty folders all know each other.
 
+### What breaks since a release
+
+"Git > Interface Since a Release…" lists the tags, then shows what the library offers today against what it offered there, in a repository you
+trust. What breaks the code of others comes first, each with its reason: a function that is gone, an argument that must be given too, a new pure
+virtual method, a class that no longer derives from another, a method that lost its `const`. The rest follows: what was added, and what changed
+without harm, as an argument with a default. A link opens the line.
+
+It reads C++ headers and Python modules as text, without building either version: the headers of the `include` folders when there are some,
+else all of them but those of tests, examples and other people's code; the modules of Python packages, without the names that begin with an
+underscore. Private members and namespaces named `detail` are left out, and macros that write declarations are not expanded. What a function does
+is not compared. In Python, the names and number of the arguments are, not their types.
+
+Agents have the same with `code.interface_changes`.
+
 ## Diagrams
 
 ### A diagram in its page

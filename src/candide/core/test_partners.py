@@ -27,10 +27,10 @@ _TEST_FOLDERS = {"test", "tests", "__tests__", "spec"}
 def subject_of(path: str) -> str | None:
     """What the test is about, by its name; None for a file that is not one."""
     stem = pathlib.PurePosixPath(path).stem
-    return next((found[1] for form in _FORMS if (found := form.match(stem))), stem if _in_tests(path) and stem not in ("conftest", "__init__") else None)
+    return next((found[1] for form in _FORMS if (found := form.match(stem))), stem if in_tests(path) and stem not in ("conftest", "__init__") else None)
 
 
-def _in_tests(path: str) -> bool:
+def in_tests(path: str) -> bool:
     return bool(_TEST_FOLDERS & set(pathlib.PurePosixPath(path).parts[:-1]))
 
 

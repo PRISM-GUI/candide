@@ -14,11 +14,12 @@ from candide.ui import pdf_page
 from candide.ui.data_page import DataPage
 from candide.ui.file_page import FilePage
 from candide.ui.instructions_page import InstructionsPage
+from candide.ui.interface_page import InterfacePage
 from candide.ui.manual_tab import ManualPage
 from candide.ui.memory_page import MemoryPage
 from candide.ui.science_page import SciencePage
 from candide.ui.value_page import INSTRUCTIONS, PREFIX as VALUE
-from candide.ui.value_page import MANUAL, MEMORY, ValuePage, VariablePage, is_value_key, variable_key
+from candide.ui.value_page import INTERFACE, MANUAL, MEMORY, ValuePage, VariablePage, is_value_key, variable_key
 
 PREFIX = "page:"  # and the file's name: the tab's key among the files
 PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg")
@@ -76,6 +77,10 @@ class FilePages:
     def open_manual(self, name: str) -> None:
         """What `man` says of it."""
         self._open_page(MANUAL + name, ManualPage, name, worker=self._worker)
+
+    def open_interface(self, since: str) -> None:
+        """What the library offers, against that release."""
+        self._open_page(INTERFACE + since, InterfacePage, since, worker=self._worker)
 
     def _open_page(self, key: str, kind: type[FilePage], *args, worker: ThreadPoolExecutor | None = None) -> None:
         if key in self._pages:

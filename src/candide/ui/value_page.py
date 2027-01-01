@@ -14,6 +14,7 @@ PREFIX = "value:"  # and the expression: the tab's key among the files
 MEMORY = "memory:"  # and the expression: its bytes
 MANUAL = "manual:"  # and the name of a function
 IN_KERNEL = "variable:"  # and the script or the notebook, and the variable's name
+INTERFACE = "interface:"  # and the release it is compared with
 INSTRUCTIONS = "instructions:"  # the instructions of the program one debugs, round where it is
 _QUICK = 0.5  # seconds: what takes longer to read is read again when its tab is chosen
 _LEAST_OF_MATRIX = 9  # columns: fewer are curves, as the x, y and z of points
@@ -21,7 +22,7 @@ _FILE = "read.value"
 
 
 def is_value_key(key: str) -> bool:
-    return key.startswith((PREFIX, MEMORY, MANUAL, IN_KERNEL, INSTRUCTIONS))
+    return key.startswith((PREFIX, MEMORY, MANUAL, IN_KERNEL, INSTRUCTIONS, INTERFACE))
 
 
 def variable_key(path: str, name: str) -> str:
@@ -35,6 +36,8 @@ def value_of(key: str) -> str:
         return f"man {key.removeprefix(MANUAL)}"
     if key.startswith(MEMORY):
         return f"Memory: {key.removeprefix(MEMORY)}"
+    if key.startswith(INTERFACE):
+        return f"Interface since {key.removeprefix(INTERFACE)}"
     if key.startswith(INSTRUCTIONS):
         return "Instructions"
     return key.removeprefix(PREFIX)

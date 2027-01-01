@@ -7,7 +7,7 @@ import os
 import pathlib
 import re
 import stat
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from candide.core.files import read_regular
@@ -222,15 +222,16 @@ def _sizes(git: Git, names: Sequence[str]) -> dict[str, int]:
     return {row[0]: int(row[2]) for row in rows if len(row) == 3 and row[1] == "blob"}
 
 
-def _blobs(git: Git, names: Sequence[str]) -> dict[str, str | None]:
-    """The texts of these blobs; one that is not text is left out."""
+def _blobs(git: Git, names: Sequence[str], text_of: Callable[[bytes], str | None] | None = None) -> dict[str, str | None]:
+    """The texts of these blobs; None for one that is not text."""
+    text_of = text_of or _decoded
     out = _run(git, ["git", "cat-file", "--batch"], "".join(f"{name}\n" for name in names).encode())
     texts, at = {}, 0
     while at < len(out):
         end = out.index(b"\n", at)
         name, _kind, size = out[at:end].decode().split()
         at = end + 1 + int(size)
-        texts[name] = _decoded(out[end + 1 : at])
+        texts[name] = text_of(out[end + 1 : at])
         at += 1
     return texts
 
