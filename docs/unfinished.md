@@ -9,8 +9,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 ## The tests on Windows
 
-- **Removed lines are green in a ```diff block** of a page or the chat: KDE's definition of diffs calls them strings. PRISM's own reader of diffs has
-  red and green: `src/text/syntax_highlighter.cpp` should leave diffs to it (seen 2027-01-01).
 - The whole suite runs there since 2026-12-29, by hand and in two halves: 238 tests failed the first time. What they skip there is not known to work:
   debugging with lldb-dap, C++ with clang beside a newer Visual Studio, coverage and "Find Errors" with Microsoft's compiler, the file a crash leaves.
 - Meson asked for `python3` does not find the project's environment there, which has only `python.exe`: another Python may be taken.
@@ -27,6 +25,11 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Reviewing a change with an agent
 
 - Never run with a real agent.
+
+## Colours
+
+- **Removed lines are green in a ```diff block** of a page or the chat: KDE's definition of diffs calls them strings. PRISM's own reader of diffs has
+  red and green: `src/text/syntax_highlighter.cpp` should leave diffs to it (seen 2027-01-01).
 
 ## Pictures and data files
 
