@@ -49,21 +49,13 @@ class Said:
 
     who: str
     text: str
-    first: bool  # the chat's first: no line above it
     at: str = ""  # the time it went, as 14:02
 
 
 def chat_tones(settings) -> "ChatTones":
     """The tones the user chose, "none" being none."""
     tone = lambda value: "" if value == "none" else value
-    return ChatTones(tone(settings.chat_you_tone), tone(settings.chat_candide_tone), tone(settings.chat_thinking_tone), has_bubbles())
-
-
-def has_bubbles() -> bool:
-    """Whether PRISM draws `<div data-bubble>` as a chat's bubble."""
-    from candide.ui.prism_features import prism_has  # imports PRISM, which this module does not need otherwise
-
-    return prism_has("bubbles")
+    return ChatTones(tone(settings.chat_you_tone), tone(settings.chat_candide_tone), tone(settings.chat_thinking_tone))
 
 
 @dataclass(frozen=True)
@@ -73,7 +65,6 @@ class ChatTones:
     you: str = "info"
     candide: str = "modified"
     thinking: str = "muted"
-    bubbles: bool = False  # a PRISM that draws a prompt as a bubble on the right, its time in its corner
 
 
 def approval_line(ask: ApprovalAsk) -> str:
@@ -120,25 +111,14 @@ def _thought_markdown(thought: Thought, is_open: bool, tone: str = "") -> str:
     return "\n\n".join([link, "\n".join(f"> {line}" if line else ">" for line in lines)])
 
 
-def _toned(tone: str, markdown: str, right: bool = False) -> str:
-    """Blocks on a pale background, one box; a PRISM without tones shows them plain."""
-    align = ' align="right"' if right else ""
-    return f'<div data-tone="{tone}"{align}>\n\n{markdown}\n\n</div>'
+def _toned(tone: str, markdown: str) -> str:
+    """Blocks on a pale background, one box."""
+    return f'<div data-tone="{tone}">\n\n{markdown}\n\n</div>'
 
 
-def _said_markdown(said: Said, tones: ChatTones, again: bool = False) -> str:
-    """Who wrote it above it, on the right on its tone, its time under it; without a tone, set apart by the bar of a
-    quote. `again`: the one before is theirs too, so neither line nor name parts them.
-
-    With a PRISM that draws bubbles, a bubble (`_bubble`). simplify: with PRISM 0.1.18, on a tone, a box as wide as the
-    chat, and two in a row are one box; drop this with it."""
-    tone = tones.candide if said.who == "Candide" else tones.you
-    if tones.bubbles:
-        return _bubble(said, tone)
-    lines = _timed(said.text, said.at).replace("\n", "  \n")  # two spaces: Markdown keeps the line break
-    named = "" if again else f"{_said_by(said.who)}\n\n"
-    body = _toned(tone, f"{named}{_tags_kept(lines)}", right=True) if tone else f"{named}{_quoted(lines)}"
-    return body if said.first or again else f"{_TURN}\n\n{body}"
+def _said_markdown(said: Said, tones: ChatTones) -> str:
+    """On the right, in a bubble, its time in its corner (`_bubble`)."""
+    return _bubble(said, tones.candide if said.who == "Candide" else tones.you)
 
 
 def _bubble(said: Said, tone: str) -> str:
@@ -154,14 +134,6 @@ def _bubble(said: Said, tone: str) -> str:
 def _is_time(at: str) -> bool:
     hours, colon, minutes = at.partition(":")
     return bool(colon) and len(hours) == len(minutes) == 2 and (hours + minutes).isdecimal()
-
-
-def _timed(text: str, at: str) -> str:
-    """The time at the end of the last line, as a messenger has it; under a block of code, on a line of its own."""
-    if not at:
-        return text
-    fenced = text.rstrip().endswith(("```", "~~~"))
-    return f"{text}\n\n*{at}*" if fenced else f"{text}\u2003*{at}*"
 
 
 _FENCE = re.compile(r"\s*(`{3,}(?=[^`]*$)|~{3,})")  # begins a block of code, or ends it
@@ -220,8 +192,6 @@ def _shell_markdown(card: Card, is_open: bool) -> list[str]:
     if not lines:
         return blocks
     printed = _output_markdown("\n".join(lines))
-    # simplify: a line always parts the two blocks, which a PRISM of 0.1.18 and before draws as one; drop "Output"
-    # once the least PRISM Candide takes frames each block.
     if len(lines) <= SHORT_OUTPUT:
         return [*blocks, "*Output*", printed]
     head = f"[*{'▾' if is_open else '▸'} Output · {len(lines)} lines*](<{OUTPUT_LINK}{card.key}>)"
@@ -245,8 +215,7 @@ def _blocks_markdown(
         elif isinstance(entry, Thought):
             blocks.append(_thought_markdown(entry, entry.key in open_thoughts, tones.thinking))
         elif isinstance(entry, Said):
-            before = entries[index - 1] if index > 0 else None
-            blocks.append(_said_markdown(entry, tones, isinstance(before, Said) and before.who == entry.who))
+            blocks.append(_said_markdown(entry, tones))
         elif entry.command:
             blocks += _shell_markdown(entry, entry.key in open_outputs)
         elif index > 0 and isinstance(before := entries[index - 1], Card) and not before.command:
@@ -261,19 +230,13 @@ def _said_by(name: str) -> str:
     return f"**{name.translate(_MARKUP)}**"
 
 
-def _quoted(text: str) -> str:
-    """What the user wrote, set apart by the bar of a quote; each line kept."""
-    return "\n".join(f"> {line}" if line.strip() else ">" for line in text.splitlines() or [""])
-
-
-_TURN = "---"  # between one prompt and the answer before it
 _YOU = "You"
 
 
 class Transcript:
     """The chat, in order: text blocks (str), what the agent thought (Thought), and tool, question
-    and notice lines (Card). Who speaks is named above what they said: the user, a line above each
-    prompt; `agent`, once a turn, above its first words."""
+    and notice lines (Card). Whoever speaks is named above what they said: a prompt is a bubble on the
+    right; `agent`, once a turn, above its first words."""
 
     def __init__(self, agent: str = "Agent"):
         self.agent = agent
@@ -331,7 +294,7 @@ class Transcript:
         self._flush_agent()
         self._flush_thought()
         who = "Candide" if text.lstrip("- \n").startswith(FROM_CANDIDE) else _YOU
-        self._entries.append(Said(who, text, first=not self._entries, at=at))
+        self._entries.append(Said(who, text, at=at))
         self._plan, self._named = None, False
 
     def resolve(self, key: str, text: str) -> None:

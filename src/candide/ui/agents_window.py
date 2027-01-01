@@ -47,10 +47,9 @@ from candide.plugins.git import inside_repository
 from candide.plugins.github import GitHub
 from candide.ui import panel_icons
 from candide.agents.progress import Progress, progress_line
-from candide.ui.agent_activity import Activity, status_line, tab_mark, tab_tone
+from candide.ui.agent_activity import Activity, status_line, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_attachments import Attachments, images_of, paths_of
-from candide.ui.prism_features import prism_has
 from candide.ui.files import DraggedFiles
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
 from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, Transcript, approval_line, chat_tones
@@ -73,7 +72,6 @@ _ELSEWHERE_NOTE = (
 NO_SESSION = "No agent session: press + to start one"
 _DIFF_LINK = "diff:"
 _ASK_BUTTONS = 4  # with more answers than that, the last button lists them all
-_HOLD_SECONDS = 0.5  # how often a chat held for a selection looks whether it is gone
 _MORE_ANSWERS = "More\u2026"
 _FILES_SHOWN = 20
 # What the ⋯ menu runs on the Sessions object, by item; Close and Review are the panel's own.
@@ -305,7 +303,6 @@ class AgentsSide:
         self._sent_early = False  # Enter in the prompt before there was a session: it gets the text
         self._current: int | None = None
         self._tabbed: set[int] = set()  # the sessions with a tab, as last shown
-        self._keyed = False  # the tabs' items are the sessions' ids, their titles apart (`_place_tabs`)
         self._titled: dict[int, str] = {}  # each tab's title, as last shown
         self._ticking: threading.Timer | None = None  # until the shown agent's time is said again
         self._stopped = False  # a tick posted before the end starts no other
@@ -368,18 +365,13 @@ class AgentsSide:
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
         self._attachments = Attachments(w, self._image_refusal)
-        # simplify: PRISM 0.1.18 tells only the window of a drop, and pastes copied files as their names' text; a later
-        # one tells the prompt of both. Before it, only pictures dropped on the window go with the prompt.
-        if (hook := getattr(w.ag_prompt, "on_files_dropped", None)) is not None:
-            hook(self._attachments.dropped_on_prompt)
-        if (hook := getattr(w.ag_prompt, "on_paste_files", None)) is not None:
-            hook(lambda paths: self.attach([pathlib.Path(path) for path in paths]))
+        w.ag_prompt.on_files_dropped(self._attachments.dropped_on_prompt)
+        w.ag_prompt.on_paste_files(lambda paths: self.attach([pathlib.Path(path) for path in paths]))
         w.ag_prompt.on_submit(self._prompt_entered)
         for name, (menu, _show) in self._menus.items():
             menu.on_choice(lambda label, name=name: self._option_chosen(name, label))
         w.ag_transcript.set_link_click(self.link_clicked)
         self._drawn: tuple[int | None, str] = (None, "")  # the session and the chat last drawn
-        self._held = False  # a chat that changed waits for the user's selection to go
         self._pictures = ChatPictures(w.ag_transcript, w.ag_menu, w._post, lambda text: setattr(w.status, "value", text), w.light)
         for index, (button, _show) in enumerate(self._ask):
             button.observe(lambda clicks, index=index: self._ask_clicked(index, clicks))
@@ -466,11 +458,7 @@ class AgentsSide:
     def _place_prompt(self, vb) -> None:
         """A file dragged from the file tree onto it goes with the next message."""
         w = self.w
-        try:
-            vb.widget(w.ag_prompt, drop=self._files_dragged, accepts=DraggedFiles)
-        except TypeError:
-            # simplify: a PRISM without drags between widgets (0.1.18 and before) takes none: the tree's menu attaches.
-            vb.widget(w.ag_prompt)
+        vb.widget(w.ag_prompt, drop=self._files_dragged, accepts=DraggedFiles)
 
     def _files_dragged(self, dragged: DraggedFiles, _x: float, _y: float) -> None:
         self.attach(list(dragged.paths))
@@ -479,13 +467,7 @@ class AgentsSide:
         """A tab per session, whose item is its id: its title changes and the chat's page stays, with its scroll and
         selection."""
         w = self.w
-        try:
-            vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page, title=self._title_of_item)
-            self._keyed = True
-        except TypeError:
-            # simplify: with a PRISM whose tabs take no title (0.1.18 and before), the items are the titles, and each
-            # change of one builds the page again; drop this once the least PRISM Candide takes has `title=`.
-            vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page)
+        vb.document_tabs(w.ag_tabs, w.ag_shown, self._build_page, title=self._title_of_item)
 
     def _build_page(self, vb, _item: str) -> None:
         """The shown session's: the tabs have one page."""
@@ -673,24 +655,18 @@ class AgentsSide:
         return False
 
     def _tab_items(self) -> dict[str, int]:
-        """The tabs' items, in their order: the sessions' ids, or with a PRISM whose tabs take no title, their titles."""
-        return {(str(view.id) if self._keyed else self._title(view)): view.id for view in self._views.values()}
+        """The tabs' items, in their order: the sessions' ids."""
+        return {str(view.id): view.id for view in self._views.values()}
 
     def _title(self, view: SessionView) -> str:
-        """With the agents it leads or answers to. What each session does is a dot before it (`_tab_tones`); with a
-        PRISM without, words after it."""
+        """With the agents it leads or answers to. What each session does is a dot before it (`_tab_tones`)."""
         leads = sum(1 for each in self._views.values() if each.leader == view.id)
-        named = view.label + lead_note(view, leads) + self._progress_note(view)
-        if self._marked:
-            return named
-        # simplify: words in the title with a PRISM without tab marks (0.1.18 and before); drop them once the least
-        # PRISM Candide takes has `tabs.marks`.
-        return named + tab_mark(view.activity, bool(view.pending), view.unread and view.id != self._current)
+        return view.label + lead_note(view, leads) + self._progress_note(view)
 
     def _progress_note(self, view: SessionView) -> str:
-        """Its plan's steps and its sub-agents'; the minutes only where a title changes without the page built again."""
+        """Its plan's steps and its sub-agents'; the minutes go on while the title is drawn again, without the page built."""
         subs = [each.progress for each in self._views.values() if self._led_by(each.id, view.id)]
-        line = progress_line(view.progress, subs, time.time() if self._keyed else None)
+        line = progress_line(view.progress, subs, time.time())
         return f" · {line}" if line else ""
 
     def _title_of_item(self, item: str) -> str:
@@ -699,7 +675,7 @@ class AgentsSide:
 
     def shown_titles(self) -> list[str]:
         """The tabs' titles as the user reads them, in their order."""
-        return [self._title_of_item(item) if self._keyed else item for item in self.w.ag_tabs.to_list()]
+        return [self._title_of_item(item) for item in self.w.ag_tabs.to_list()]
 
     def _tab_tones(self) -> dict[str, str]:
         """By title, as marks are: working, asks, failed, ended, or an answer not read yet on a tab not shown."""
@@ -718,10 +694,6 @@ class AgentsSide:
                 self._titled[id] = title
                 tabs.set(index, item)
 
-    @property
-    def _marked(self) -> bool:
-        return hasattr(self.w.ag_shown, "marks")
-
     def _show_choices(self) -> None:
         if (shown := self._current_view()) is not None:
             shown.unread = False
@@ -729,11 +701,10 @@ class AgentsSide:
         w = self.w
         self._showing = True
         try:
-            if w.ag_tabs.to_list() != list(titles):  # without `title=`, each change builds the page again
+            if w.ag_tabs.to_list() != list(titles):
                 w.ag_tabs.replace_all(list(titles))
-            if self._keyed:
-                self._retitle()
-            if self._marked and w.ag_shown.marks != (tones := self._tab_tones()):
+            self._retitle()
+            if w.ag_shown.marks != (tones := self._tab_tones()):
                 w.ag_shown.marks = tones
             self._tabbed = set(titles.values())
             ids = list(titles.values())
@@ -817,8 +788,7 @@ class AgentsSide:
     def _ticked(self) -> None:
         self._ticking = None
         self._show_activity(self._current_view())
-        if self._keyed:
-            self._retitle()  # simplify: the minutes in the titles go on only while the shown agent works
+        self._retitle()  # the minutes in the titles go on only while the shown agent works
 
     def set_light(self, light: bool) -> None:
         if self.sessions is not None:  # without agents, nothing is shown
@@ -1224,33 +1194,14 @@ class AgentsSide:
         return active + [(pathlib.Path(path), "") for path in named if path not in shown]
 
     def _draw_chat(self, view: SessionView | None) -> None:
-        """The chat drawn again only when it changed. With PRISM 0.1.18, not while the user selects in it: drawing
-        replaces the whole text, which takes the selection away. Held, it is drawn once the selection is gone."""
+        """The chat drawn again only when it changed."""
         w = self.w
         shown = (view.id if view else None, view.transcript.markdown(chat_tones(w.core.settings.current)) if view else "")
         if shown == self._drawn:
             return
-        if shown[0] == self._drawn[0] and self._selecting():
-            if not self._held:
-                self._held = True
-                held = threading.Timer(_HOLD_SECONDS, lambda: w._post(self._draw_held))
-                held.daemon = True
-                held.start()
-            return
         self._drawn = shown
         w.ag_transcript.set_text(shown[1], markdown=prism.has_markdown)
         self._pictures.drawn(self._folder_of(view) if view else None)
-
-    def _draw_held(self) -> None:
-        self._held = False
-        self._draw_chat(self._current_view())
-
-    def _selecting(self) -> bool:
-        """Whether drawing waits: never with a PRISM whose set_text keeps the selection (observe_selection came with it).
-
-        simplify: the hold is for PRISM 0.1.18 and before; drop it with them."""
-        document = self.w.ag_transcript
-        return not hasattr(document, "observe_selection") and document.selection[0] != document.selection[1]
 
     def _active_file(self) -> list[tuple[pathlib.Path, str]]:
         w = self.w
@@ -1454,9 +1405,8 @@ class AgentsSide:
         w.ag_left_merge.observe(lambda _clicks: self._on_leftover(lambda wt: self._leftover(self.sessions.merge_leftover, wt)))
         w.ag_left_discard.observe(lambda _clicks: self._on_leftover(self.ask_discard_leftover))
         w.ag_left_review.observe(lambda _clicks: self._on_leftover(w._review.start))
-        if prism_has("live_tooltips"):  # with PRISM 0.1.18, each says what it does without naming the branch
-            for button, said in ((w.ag_left_merge, "Merge {} into your branch"), (w.ag_left_discard, "Delete {} and its worktree"), (w.ag_left_review, "Review the changes of {}")):
-                w.set_tooltip(button, lambda said=said: self.leftover_tip(said))
+        for button, said in ((w.ag_left_merge, "Merge {} into your branch"), (w.ag_left_discard, "Delete {} and its worktree"), (w.ag_left_review, "Review the changes of {}")):
+            w.set_tooltip(button, lambda said=said: self.leftover_tip(said))
 
     def leftover_tip(self, said: str) -> str | None:
         wt = self.leftover_shown()

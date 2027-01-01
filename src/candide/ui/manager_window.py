@@ -37,7 +37,7 @@ from candide.manager.project_commands import ProjectCommands
 from candide.manager.project_list import MANAGER, Project, addressed
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
-from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, ChatTones, chat_tones, has_bubbles
+from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, ChatTones, chat_tones
 from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.git_view import DIFF_LANGUAGE
@@ -52,7 +52,6 @@ from candide.ui.start_window import shown
 _LOGGER = logging.getLogger(__name__)
 _BUTTONS = 4
 _LAST_WRITE_SECONDS = 2.0
-_HOLD_SECONDS = 0.5  # how often a chat held for a selection looks whether it is gone
 _MOST_FOUND = 12  # names under the prompt, on two lines at most
 _OPTIONS = {"model": "model", "effort": "thought_level"}  # the window's field, the option's category
 _SETTLE_SECONDS = 0.5  # a click sooner after the question changed was meant for another
@@ -72,8 +71,6 @@ _NO_PROJECT = f"Add your projects with **+**.\n\n{_NOTHING_YET}"
 _MARKUP = str.maketrans({character: "\\" + character for character in string.punctuation})
 _ALL_KEY = "all"  # the whole chat's tab; the others' are folders, which no word can be
 _START = "start"  # stands in for the chats while none is open
-_MARKS = {"asks you": " ● asks", "working": " ⋯", "starting": " ⋯", "not answering": " · not answering"}  # after a tab's title
-_MANAGER_GLYPH = "◆"
 _MOST_ASKED = 60  # characters of a worker's task, after its name in the list
 OPEN, CHANGES, STOP_TURN, AUTO = "Open in Candide", "Changes", "Stop its turn", "Auto-approve"
 ITS_AGENT = "Its agent, its conversation…"
@@ -214,14 +211,6 @@ class _Page:
     document: object
     pictures: ChatPictures
     text: str = ""
-    held: bool = False  # it changed while the user selects in it: drawn once the selection is gone
-
-
-def _selecting(document) -> bool:
-    """Whether drawing waits: never with a PRISM whose set_text keeps the selection (observe_selection came with it).
-
-    simplify: the hold is for PRISM 0.1.18 and before; drop it with them."""
-    return not hasattr(document, "observe_selection") and document.selection[0] != document.selection[1]
 
 
 def _worker_how(view) -> str:
@@ -358,11 +347,10 @@ class ManagerWindow(prism.Model):
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
         self.diff_text.set_language(DIFF_LANGUAGE)
-        self._tones = ChatTones(bubbles=has_bubbles())  # of the chat, as the settings read aside say
+        self._tones = ChatTones()  # of the chat, as the settings read aside say
         self._submit_after = False  # the manager's agent is chosen for a message that waits in the prompt
         self._savers: list[LastWord] = []
         self._pages: dict[str, _Page] = {}  # by key, as `chats` has them
-        self._titles: dict[str, str] = {}  # of the tabs, as the dock was given them
         self._shown_rows: list[Row] = []
         self._expanded: set[str] = set()  # rows opened once: the user may close them again
         self._light = False
@@ -649,8 +637,7 @@ class ManagerWindow(prism.Model):
         if key not in self.chats.to_list():
             self._page(key)
             self.chats.push(key)
-            if self._tabs_toned:
-                self._tone_tab(key)
+            self._tone_tab(key)
         self.chat_shown.value = key
         self._draw()
 
@@ -674,7 +661,6 @@ class ManagerWindow(prism.Model):
         open = set(self.chats.to_list())
         for key in [key for key in self._pages if key not in open]:
             self._pages.pop(key).pictures.stop()
-            self._titles.pop(key, None)
 
     def _chat_switched(self) -> None:
         self._show_options()
@@ -686,17 +672,8 @@ class ManagerWindow(prism.Model):
             self.rows.selected = node
 
     def _title(self, key: str) -> str:
-        self._titles[key] = title = self._title_of(key)
-        return title
-
-    def _title_of(self, key: str) -> str:
-        title, _icon, how = self._tab_of(key)
-        if self._tabs_toned:
-            return title
-        # simplify: with a PRISM whose dock tabs have no icon nor tone (0.1.18 and before), a glyph before the manager's
-        # title and words after a busy one; a change of title builds the page again. Drop it once the least PRISM has
-        # dock_layout.set_tab.
-        return (f"{_MANAGER_GLYPH} " if title == "Manager" else "") + title + _MARKS.get(how, "")
+        """Its tab's title: words only, as the dock takes the icon and the tone apart (`_tab_of`)."""
+        return self._tab_of(key)[0]
 
     def _tab_of(self, key: str) -> tuple[str, str, str]:
         """Its title, its icon ("" for none) and how its agent is ("" for the whole chat)."""
@@ -710,10 +687,6 @@ class ManagerWindow(prism.Model):
         if project is self.manager:
             return "Manager", icons.organization, project.link.picture.how
         return project.project.name, "", project.link.picture.how
-
-    @property
-    def _tabs_toned(self) -> bool:
-        return hasattr(self.layout, "set_tab")
 
     def _tone_tab(self, key: str) -> None:
         """Its icon and tone say how its agent is; the manager's icon stays its own."""
@@ -732,12 +705,9 @@ class ManagerWindow(prism.Model):
         return str(project.project.folder) + (f": the agent of session {session}" if session is not None else "")
 
     def _retitle(self) -> None:
-        """The dock asks for the titles again when its list changes; with toned tabs, they change by themselves."""
-        for index, key in enumerate(self.chats.to_list()):
-            if self._tabs_toned:
-                self._tone_tab(key)
-            elif key in self._titles and self._titles[key] != self._title_of(key):
-                self.chats.set(index, key)
+        """The dock asks for the titles again when its list changes; the tabs say how their agent is by themselves."""
+        for key in self.chats.to_list():
+            self._tone_tab(key)
 
     def _set_light(self, light: bool) -> None:
         self._light = light
@@ -1011,28 +981,12 @@ class ManagerWindow(prism.Model):
         text = self._text(key)
         if text == page.text:
             return
-        if page.text and _selecting(page.document):  # with 0.1.18, drawing replaces the whole text and the selection
-            self._hold(page)
-            return
         if page.text and key not in self.layout.shown:
             self.layout.add_news(key)  # a dot on its tab, till it is seen
         page.text = text
         page.document.set_text(text, markdown=prism.has_markdown)
         project = self._chat_of(key)[0]
         page.pictures.drawn(project.project.folder if project is not None else None)
-
-    def _hold(self, page: _Page) -> None:
-        if page.held:
-            return
-        page.held = True
-
-        def again() -> None:
-            page.held = False
-            self._draw()
-
-        held = threading.Timer(_HOLD_SECONDS, lambda: self.post(again))
-        held.daemon = True
-        held.start()
 
     def _text(self, key: str | None = None) -> str:
         """That of the chat shown, or of `key`."""

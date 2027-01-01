@@ -29,14 +29,14 @@ def test_the_newest_is_on_top_as_in_a_log_the_steps_to_come_hollow_above_the_one
     assert [(row.began, row.took) for row in rows] == [(None, None), (160.0, None), (100.0, 60.0)]
 
 
-def test_an_opened_step_shows_its_tool_calls_under_it_the_newest_first():
+def test_a_step_has_its_tool_calls_under_it_the_newest_first():
     progress = _progress(
         (_plan("in_progress"), 100.0),
         (ToolCall("a", "Read", "read", "completed", (), ()), 101.0),
         (ToolCall("b", "Run tests", "execute", "in_progress", (), ()), 105.0),
     )
     closed = timeline_rows(progress, set())
-    assert [row.text for row in closed] == ["step 1"] and closed[0].acts == 2
+    assert closed[0].acts == 2 and {row.under for row in closed[1:]} == {closed[0].key}
     opened = timeline_rows(progress, {closed[0].key})
     assert _said(opened)[1:] == [("Run tests", False, False, ("running",)), ("Read", False, False, ())]
     assert [row.lane for row in opened] == [0, 0, 0]
@@ -48,12 +48,12 @@ def test_for_a_table_that_folds_every_step_has_its_tool_calls_under_it_one_deepe
         (_plan("completed", "in_progress"), 100.0),
         (ToolCall("a", "Read", "read", "completed", (), ()), 101.0),
     )
-    rows = timeline_rows(progress, set(), folding=True)
+    rows = timeline_rows(progress, set())
     assert [(row.text, row.depth) for row in rows] == [("step 2", 0), ("Read", 1), ("step 1", 0), ("Look around", 0)]
     assert rows[1].spans == ("through",)  # the line runs on under a folded row
-    last = timeline_rows(_progress((_plan("in_progress"), 100.0), (ToolCall("a", "Read", "read", "completed", (), ()), 101.0)), set(), folding=True)
+    last = timeline_rows(_progress((_plan("in_progress"), 100.0), (ToolCall("a", "Read", "read", "completed", (), ()), 101.0)), set())
     assert last[0].spans == ()  # folded, its tool calls end no line under it
-    assert timeline_rows(_progress((_plan("in_progress"), 100.0), (ToolCall("a", "Read", "read", "completed", (), ()), 101.0)), {"step:0"}, folding=True)[0].spans == ("below",)
+    assert timeline_rows(_progress((_plan("in_progress"), 100.0), (ToolCall("a", "Read", "read", "completed", (), ()), 101.0)), {"step:0"})[0].spans == ("below",)
 
 
 def test_a_stopped_step_says_so_and_calls_without_a_step_are_at_the_bottom():

@@ -14,14 +14,10 @@ import prism
 from candide.agents.conversation import Attached
 from candide.agents.events import PromptImage
 from candide.core.files import read_regular
-from candide.ui.prism_features import prism_has
 
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 MOST_PICTURE_BYTES = 20_000_000
-_TAKE_OUT = "unattach:"
 _SAME_DROP_SECONDS = 2.0  # the prompt, then the window, hear of one drop at once
-# simplify: with PRISM 0.1.18 and before, a line of names and crosses; drop it then.
-CHIPPED = prism_has("each_in_flow")
 FLOW_HEIGHT = 100  # three lines of chips; past them, the flow scrolls
 
 
@@ -32,18 +28,6 @@ def images_of(attached: list[Attached]) -> list[PromptImage]:
 def paths_of(attached: list[Attached]) -> list[tuple[pathlib.Path, str]]:
     """As the prompt's files are given to the session: with no selection."""
     return [(each.path, "") for each in attached if each.image is None and each.path is not None]
-
-
-def chips_line(attached: list[Attached]) -> tuple[str, list[tuple]]:
-    """One row: each name, then a cross that is a link taking it out."""
-    text, spans = "", []
-    for index, each in enumerate(attached):
-        text += f"{each.name} "
-        begin = len(text.encode())
-        text += "✕"
-        spans.append((begin, len(text.encode()), "link", f"{_TAKE_OUT}{index}"))
-        text += "    "
-    return text, spans
 
 
 def _size(path: pathlib.Path) -> int:
@@ -64,28 +48,21 @@ class Attachments:
         self._reading: set[pathlib.Path] = set()
         self._dropped: tuple[list[str], float] = ([], 0.0)  # on the prompt, and when
         window.ag_prompt.on_paste_image(self.add_image)
-        window.ag_attached.set_link_click(self._clicked)
         self._chips: list = []  # made as more are attached, never fewer: the n-th shows the n-th attachment
         self._on_chips: list[Attached | None] = []  # what each shows, its thumbnail set
         self._places = window.new_field(prism.list_field([]), "ag_chip_places")
 
     def shown(self) -> str:
         """What the user reads above the prompt."""
-        if not CHIPPED:
-            return self.w.ag_attached.text
         return "  ".join(chip.text for chip in self._chips[: len(self._attached)])
 
     @property
     def chips(self) -> list:
-        """The chips shown, with a PRISM that has chips in a flow."""
+        """The chips shown."""
         return self._chips[: len(self._attached)]
 
     def build(self, vb) -> None:
-        """Side by side, onto the next line when one does not fit, and scrolled past three lines; with PRISM 0.1.18, a
-        line of names and crosses."""
-        if not CHIPPED:
-            vb.text_view(self.w.ag_attached, rows=1)
-            return
+        """Side by side, onto the next line when one does not fit, and scrolled past three lines."""
         vb.flow(lambda: vb.each(self._places, lambda part, at: part.widget(self._chips[int(at)])), max_height=FLOW_HEIGHT)
 
     @property
@@ -157,11 +134,6 @@ class Attachments:
         self._attached.append(attached)
         self._show()
 
-    def _clicked(self, target: str) -> None:
-        index = target.removeprefix(_TAKE_OUT)
-        if target.startswith(_TAKE_OUT) and index.isdecimal():
-            self._take_out(int(index))
-
     def _take_out(self, index: int) -> None:
         if index < len(self._attached):
             del self._attached[index]
@@ -179,12 +151,7 @@ class Attachments:
 
     def _show(self) -> None:
         self.w.ag_attached_show.value = bool(self._attached)
-        if CHIPPED:
-            self._show_chips()
-            return
-        self.w.ag_attached.clear()
-        if self._attached:
-            self.w.ag_attached.append([chips_line(self._attached)])
+        self._show_chips()
 
     def _show_chips(self) -> None:
         for at, each in enumerate(self._attached):

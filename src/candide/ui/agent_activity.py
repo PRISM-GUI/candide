@@ -53,21 +53,9 @@ class Activity:
         return self.last_turn == "error"
 
 
-def tab_mark(activity: Activity, asks: bool, unread: bool) -> str:
-    """After the tab's title: what it waits for first, then what it does, then what is new."""
-    if asks:
-        return " ● asks"
-    if activity.working:
-        return " ⋯"
-    if activity.ended:
-        return " · ended"
-    if activity.failed:
-        return " · failed"
-    return " ●" if unread else ""
-
-
 def tab_tone(activity: Activity, asks: bool, unread: bool) -> str | None:
-    """The tone of the dot before the tab's title, in the same order as `tab_mark`; None: no dot."""
+    """The tone of the dot before the tab's title: what it waits for first, then what it does, then what is new; None:
+    no dot."""
     if asks:
         return "warning"
     if activity.working:

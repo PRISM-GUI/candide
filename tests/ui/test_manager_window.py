@@ -21,6 +21,7 @@ from candide.manager.news import BY_MANAGER, said_by_user
 from candide.manager.kept import Kept
 from candide.manager.project_list import ManagerChoice, ProjectList
 from candide.ui.agent_transcript import ChatTones
+from candide.ui.manager_rows import ProjectRows, Row
 from candide.ui.manager_window import ITS_AGENT, manager_window
 
 _SPECS = [AgentSpec("claude", "Claude Code", ("claude",)), AgentSpec("vibe", "Vibe", ("vibe",))]
@@ -271,19 +272,19 @@ def test_a_closed_chat_goes_and_a_removed_project_closes_its_own(rig):
     assert window.chats.to_list() == ["all"]
 
 
-_WORDS = ((" \u25cf asks", "warning"), (" \u22ef", "info"))
-
-
 def _tab(window, key):
-    """A chat's tab: its title and the tone of what its agent does; with a PRISM whose dock tabs have no tone, as the
-    title's glyph and words say it."""
-    title = window._title(key)
-    if hasattr(window.layout, "set_tab"):
-        window._retitle()
-        shown, _icon, tone = window.layout.tabs.get(key, (title, "", "normal"))
-        return shown, None if tone in ("normal", "muted", "added") else tone  # quiet: the words said nothing
-    words = next(((suffix, tone) for suffix, tone in _WORDS if title.endswith(suffix)), ("", None))
-    return title.removeprefix("\u25c6 ").removesuffix(words[0]), words[1]
+    """A chat's tab: its title and the tone of what its agent does."""
+    window._retitle()
+    shown, _icon, tone = window.layout.tabs.get(key, (window._title(key), "", "normal"))
+    return shown, None if tone in ("normal", "muted", "added") else tone  # quiet: the dot said nothing
+
+
+def test_a_row_tells_what_holds_it():
+    source = ProjectRows()
+    source.show([Row("all", "All projects", ""), Row("manager", "Manager", "working", parent="all"), Row("p", "p", "", "", parent="manager")])
+    assert source.parent(source.node_of("all")) is None  # a row at the top
+    assert source.parent(source.node_of("manager")) == source.node_of("all")
+    assert source.parent(source.node_of("p")) == source.node_of("manager")
 
 
 def test_the_manager_is_at_the_root_and_looks_its_own(rig):
@@ -294,11 +295,8 @@ def test_the_manager_is_at_the_root_and_looks_its_own(rig):
     assert [rows.label(rows.child_at(manager, index)) for index in range(rows.child_count(manager))] == ["prism"]
     app.select_manager()
     assert _tab(window, window.manager.folder) == ("Manager", None)
-    if hasattr(window.layout, "set_tab"):
-        assert window.layout.tabs[window.manager.folder][1] == prism.icons.organization
-        assert rows.bold(manager) and rows.label_tone(manager) == "info" and not rows.bold(rows.child_at(manager, 0))
-    else:
-        assert window._title(window.manager.folder) == "\u25c6 Manager"
+    assert window.layout.tabs[window.manager.folder][1] == prism.icons.organization
+    assert rows.bold(manager) and rows.label_tone(manager) == "info" and not rows.bold(rows.child_at(manager, 0))
     app.manager().seen(how="working", busy=True)
     assert rows.icon(manager) == prism.icons.organization and rows.tone(manager) == "info"
     assert _tab(window, window.manager.folder) == ("Manager", "info")
@@ -337,7 +335,7 @@ def test_the_workers_of_a_project_are_under_it_with_their_own_chat(rig):
 def test_a_workers_chat_has_the_look_the_user_chose_as_the_others(rig):
     app = rig("prism")
     app.join("prism", how="working")
-    app.window._tones = ChatTones(you="warning", bubbles=True)
+    app.window._tones = ChatTones(you="warning")
     app.links["prism"].says(Prompted("write the tests"), MessageChunk("on it"), session=2)
     assert '<div data-tone="warning" data-bubble="right"' in app.window._text(f"{app.window.named('prism').folder} · 2")
 
@@ -472,7 +470,7 @@ def test_what_the_agent_says_while_a_message_waits_comes_at_the_end_of_its_chat(
 
 
 def test_new_words_in_the_chat_keep_the_selection(rig):
-    """With a PRISM whose set_text replaces the whole text, drawing would take the selection away; a later one keeps it."""
+    """A drawing keeps the selection and the scroll of the chat shown."""
     app = rig("prism")
     app.join("prism", Prompted("work long"), MessageChunk("first words"), how="working", busy=True)
     app.select(1)
@@ -481,13 +479,8 @@ def test_new_words_in_the_chat_keep_the_selection(rig):
     document.set_selections([((0, 0), (0, 3))])
     app.wait(lambda: document.selection[0] != document.selection[1])
     app.links["prism"].says(MessageChunk(" and newer words"))
-    if hasattr(document, "observe_selection"):
-        app.wait(lambda: _shown(app).rstrip().endswith("newer words"))
-        assert document.selections == [((0, 0), (0, 3))]
-        return
-    assert "newer words" not in _shown(app)
-    document.set_selections([((0, 0), (0, 0))])
     app.wait(lambda: _shown(app).rstrip().endswith("newer words"))
+    assert document.selections == [((0, 0), (0, 3))]
 
 
 def test_a_message_that_waited_when_the_project_died_is_not_sent(rig):
