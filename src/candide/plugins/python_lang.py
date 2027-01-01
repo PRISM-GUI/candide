@@ -166,7 +166,7 @@ def _settings(
 
 
 def _describes_hardware(core: Core) -> bool:
-    return any(language_of(path) in (VHDL, VERILOG) for path in core.workspace.files())
+    return any(language_of(path) in (VHDL, VERILOG) for path in core.own_files())
 
 
 def _diagnostics_list(core: Core):

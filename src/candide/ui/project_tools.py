@@ -68,7 +68,7 @@ class ProjectTools:
         """Whether the project has tests for the first time. The panel stays when they go: it says that there is none."""
         w, core = self.w, self.w.core
         system = w._meson.system if w._meson.system in WITH_TESTS else None
-        by_pytest = core.tests is not None and has_tests(core.workspace.root, core.workspace.files(), w._meson.system)
+        by_pytest = core.tests is not None and has_tests(core.workspace.root, core.own_files(), w._meson.system)
         if w._tests is not None:
             w._tests.run_by(system, by_pytest)
             return False

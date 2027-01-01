@@ -75,7 +75,7 @@ def _start(core, _wanted):
 
 
 def _is_project(core) -> bool | None:
-    return bool(sources_of(core.workspace.root, core.workspace.files(), "meson.build")) or None
+    return bool(sources_of(core.workspace.root, core.own_files(), "meson.build")) or None
 
 
 activate = ByFiles(_is_project, _start, PROJECT_FILES)
@@ -287,7 +287,7 @@ class MesonPlugin(SetUpPlugin):
         if not sources:
             return SetupChoices()
         source = chosen(sources, source or sources[0])
-        native, cross = machine_files(self._core.workspace.files(), self._own_text)
+        native, cross = machine_files(self._core.own_files(), self._own_text)
         file = named_in(source, "meson.build")
         first = cross_to_begin_with(self._own_text(file) or "", cross)
         if not Trust().trusts(self._core.workspace.root):

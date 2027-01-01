@@ -201,7 +201,7 @@ class ModuleMapPlugin:
 
     def _scannable(self) -> list[str]:
         wanted = PYTHON_SUFFIXES | CPP_SUFFIXES
-        return [path for path in self._core.workspace.files() if self._suffix(path) in wanted and _is_text(path)]
+        return [path for path in self._core.own_files() if self._suffix(path) in wanted and _is_text(path)]
 
     def _scan_file(self, path: str) -> bool:
         return self._scan_files([path])

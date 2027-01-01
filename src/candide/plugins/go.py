@@ -326,7 +326,7 @@ def _is_project(core) -> bool | None:
     root = core.workspace.root
     own = any((root / file).is_file() for file in (_MODULE, _WORK))
     others = any((root / other).is_file() for other in (_OTHERS if own else (*_OTHERS, _NODE)))
-    if others or not modules_of(root) or (not own and is_mostly_c(root, core.workspace.files(), (".go",))):
+    if others or not modules_of(root) or (not own and is_mostly_c(root, core.own_files(), (".go",))):
         return None
     return True
 

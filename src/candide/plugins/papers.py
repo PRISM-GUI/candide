@@ -106,7 +106,7 @@ class PapersPlugin:
         return os.path.relpath(path, self._root).replace(os.sep, "/")
 
     def _tool_checks(self) -> list[setup.Check]:
-        if not any(path.endswith(".tex") for path in self._core.workspace.files()):
+        if not any(path.endswith(".tex") for path in self._core.own_files()):
             return []
         return [setup.Check("LaTeX", _WHY, self._program() or "", fix=setup.install("latexmk", setup.package_manager()))]
 

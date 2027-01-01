@@ -120,7 +120,7 @@ class ImagesPlugin:
         return next(filter(None, (programs.find(name, outside=[self._root]) for name in ("podman", "docker"))), None)
 
     def _tool_checks(self) -> list[setup.Check]:
-        if not any((language := self._core.languages.for_path(path)) and language.name == _LANGUAGE for path in self._core.workspace.files()):
+        if not any((language := self._core.languages.for_path(path)) and language.name == _LANGUAGE for path in self._core.own_files()):
             return []
         return [setup.Check("podman", _WHY, self._program() or "", fix=setup.install("podman", setup.package_manager()))]
 

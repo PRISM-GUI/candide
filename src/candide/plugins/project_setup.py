@@ -26,7 +26,7 @@ _A_PART = 0.1  # of the project's sources: with fewer files, it does well withou
 
 def languages_of(core: Core) -> Counter[str]:
     """How many files the project has of each language it is written in."""
-    paths = (path for path in core.workspace.files() if not is_vendored(path))
+    paths = (path for path in core.own_files() if not is_vendored(path))
     kinds = Counter(pathlib.PurePath(path).suffix or path for path in paths)
     found: Counter[str] = Counter()
     for suffix, files in kinds.items():

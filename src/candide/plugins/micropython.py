@@ -104,7 +104,7 @@ class MicroPythonPlugin:
 
     def _first_files(self) -> list[str]:
         """The project's own Python files, a board's first ones before the others, those nearest the top first."""
-        files = (path for path in self._core.workspace.files() if path.endswith(".py") and not is_vendored(path))
+        files = (path for path in self._core.own_files() if path.endswith(".py") and not is_vendored(path))
         return sorted(files, key=lambda path: (not starts_a_board(path), path.count("/"), path))[:_READ_FIRST]
 
     def _look(self) -> None:

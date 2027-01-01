@@ -76,7 +76,7 @@ _COMPILERS = ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")
 
 def _is_project(core) -> bool | None:
     """With both, Meson builds it."""
-    root, files = core.workspace.root, core.workspace.files()
+    root, files = core.workspace.root, core.own_files()
     return not ((root / "meson.build").is_file() or sources_of(root, files, "meson.build")) and bool(sources_of(root, files, _FILE)) or None
 
 
@@ -154,7 +154,7 @@ class CMakePlugin(SetUpPlugin):
 
     def _own_files(self) -> list[str]:
         """Not those of the libraries kept in the project: some have hundreds of options."""
-        return [path for path in self._core.workspace.files() if not is_vendored(path)]
+        return [path for path in self._core.own_files() if not is_vendored(path)]
 
     def build_preset(self, name: str) -> RunResult:
         """Build with a build preset, in the folder of its configure preset, which becomes the active one."""

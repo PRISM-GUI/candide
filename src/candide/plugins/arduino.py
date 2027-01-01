@@ -55,7 +55,7 @@ def _kind(core) -> str | None:
     root = core.workspace.root
     if main_file(root) is not None:
         return None if any((root / other).is_file() for other in _OTHERS) else "sketch"
-    return "library" if is_library(root) and example_sketches(core.workspace.files()) and not _built_another_way(root) else None
+    return "library" if is_library(root) and example_sketches(core.own_files()) and not _built_another_way(root) else None
 
 
 activate = ByFiles(_kind, lambda core, _kind: ArduinoPlugin(core).stop, ("*.ino", "library.properties", *_OTHERS))
@@ -143,7 +143,7 @@ class ArduinoPlugin(BuildPlugin):
         """Those of a library, the chosen one first: one that is gone, or that is no name of an example, is left out."""
         if not self._library:
             return ()
-        found = tuple(path for path in example_sketches(self._core.workspace.files()) if is_own_file(self._root, path))
+        found = tuple(path for path in example_sketches(self._core.own_files()) if is_own_file(self._root, path))
         chosen = self._chosen("sketch")
         return (chosen, *[path for path in found if path != chosen]) if chosen in found else found
 

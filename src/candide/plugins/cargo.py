@@ -109,13 +109,13 @@ def crates_below(core) -> list[str]:
     root = core.workspace.root
     if any((root / file).is_file() for file in _OTHERS_ABOVE) or built_before(core, "cargo") or folders_with("go.mod", root):
         return []
-    if not folders_with(_FILE, root) or is_make_project(root, core.workspace.files()):  # the first: a big folder without crates is not read whole
+    if not folders_with(_FILE, root) or is_make_project(root, core.own_files()):  # the first: a big folder without crates is not read whole
         return []
     return _apart(core)
 
 
 def _apart(core) -> list[str]:
-    root, files = core.workspace.root, core.workspace.files()
+    root, files = core.workspace.root, core.own_files()
     needs_its_own = Trust().needs_its_own(root)  # a clone put in the folder is not the project
     return [path for path in crates_apart(files) if not needs_its_own(_folder_of(path))]
 

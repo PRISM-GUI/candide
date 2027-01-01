@@ -72,7 +72,7 @@ def _wanted(core) -> tuple[str, tuple[str, ...]] | None:
 
 def _built_from(core) -> tuple[str, tuple[str, ...]]:
     """The command that builds the project, "" for none, and the folders it can be set up from."""
-    root, files = core.workspace.root, core.workspace.files()
+    root, files = core.workspace.root, core.own_files()
     for file, command in _BUILT_BY.items():
         if command == "make.build":
             sources = (TOP,) if (root / file).is_file() else ()
@@ -102,7 +102,7 @@ class McuPlugin:
         if not self._builder:
             return False
         if self._sources != (TOP,):
-            return self._is_zephyr() or any(map(self._has_an_sdk, self._sources)) or any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.workspace.files())
+            return self._is_zephyr() or any(map(self._has_an_sdk, self._sources)) or any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.own_files())
         return (
             (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or self._is_zephyr() or bool(self._own_boards())
             or bool(_CUBE_CHIP.search(self._cube_text()) or self._chip_of_scripts())
@@ -235,7 +235,7 @@ class McuPlugin:
     def _scripts(self) -> list[str]:
         source = self._source()
         above = "" if source == TOP else f"{source}/"
-        return [path for path in self._core.workspace.files() if path.lower().endswith(".ld") and path.startswith(above)]
+        return [path for path in self._core.own_files() if path.lower().endswith(".ld") and path.startswith(above)]
 
     def _ram(self, chip: str) -> Memory:
         return linker_ram(self._script_of(chip))

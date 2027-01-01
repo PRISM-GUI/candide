@@ -465,7 +465,7 @@ def is_mostly_c(root: pathlib.Path, files: Iterable[str], others: tuple[str, ...
 
 
 def _is_project(core) -> bool | None:
-    return not built_before(core, "make") and is_make_project(core.workspace.root, core.workspace.files()) or None
+    return not built_before(core, "make") and is_make_project(core.workspace.root, core.own_files()) or None
 
 
 activate = ByFiles(_is_project, lambda core, _wanted: MakePlugin(core).stop, ())

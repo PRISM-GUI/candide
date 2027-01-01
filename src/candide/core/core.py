@@ -28,6 +28,7 @@ from candide.core.output import Output
 from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
 from candide.core.own_commands import kept_commands
+from candide.core.own_files import OwnFiles
 from candide.core.run_options import KeptRunOptions
 from candide.core.runner import LocalRunner, Runner
 from candide.core.serial_port import SerialMonitor
@@ -80,6 +81,7 @@ class Core:
         self.languages = languages
         self.plugin_failures: list[tuple[str, str]] = []
         self.plugins_by_files = PluginsByFiles(self)
+        self.own_files = OwnFiles(workspace)  # without what git ignores
         # The symbol graph plugin, once loaded: the window's Symbol graph panel draws on it.
         self.symbol_graph: "SymbolGraphPlugin | None" = None
         self.module_map = None  # the module map plugin, once loaded
@@ -300,6 +302,7 @@ def open_workspace(root: pathlib.Path, host: Core | None = None, opening: bool =
         Commands(),
         languages,
     )
+    core.own_files.start()
     languages.count_as_code(core.settings.current.languages)
     core.persist_dir = persist_dir
     core.host = host

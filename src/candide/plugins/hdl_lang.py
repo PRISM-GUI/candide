@@ -66,7 +66,7 @@ def _not_said_twice(core: Core, path: str, facts: list[Fact]) -> list[Fact]:
 
 
 def _files(core: Core) -> list[str]:
-    return sorted(path for path in core.workspace.files() if language_of(path) == VHDL and is_source(path) and not is_vendored(path))
+    return sorted(path for path in core.own_files() if language_of(path) == VHDL and is_source(path) and not is_vendored(path))
 
 
 def _environment(core: Core) -> dict[str, str]:

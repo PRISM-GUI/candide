@@ -39,6 +39,6 @@ def _without_use(core: Core) -> set[str]:
 
 
 def _languages(core: Core) -> set[str]:
-    suffixes = {path.rpartition(".")[2] for path in core.workspace.files()}
+    suffixes = {path.rpartition(".")[2] for path in core.own_files()}
     known = {language.name for suffix in suffixes if (language := core.languages.for_path(f"a.{suffix}")) is not None}
     return known | {_ALSO[suffix] for suffix in suffixes & _ALSO.keys()}

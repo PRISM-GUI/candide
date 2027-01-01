@@ -116,7 +116,7 @@ class BreakingCommitPlugin:
                 return str(refused)
         path = name.partition("::")[0]
         if is_own_file(self._root, path) and (self._root / path).is_file():
-            return PytestTrier(self._root, path, name, self._run, django_env(self._root, self._core.workspace.files()))
+            return PytestTrier(self._root, path, name, self._run, django_env(self._root, self._core.own_files()))
         return NO_BUILD_FOLDER if system in SET_UP and model is None else f"{name} is no test of the project"
 
     def _build_trier(self, system: str, model, name: str) -> Trier:

@@ -142,7 +142,7 @@ class KeilProjects:
         """The .uvprojx and .uvproj files of the projects that Keil µVision builds and CMake does not yet, nearest to the top first. Only
         the names are looked at: it reads no file."""
         found = sorted(
-            (path for path in self._core.workspace.files() if path.endswith(_ENDINGS) and path.count("/") <= _DEEPEST and not is_vendored(path)),
+            (path for path in self._core.own_files() if path.endswith(_ENDINGS) and path.count("/") <= _DEEPEST and not is_vendored(path)),
             key=lambda path: (path.count("/"), path),
         )
         return [path for path in _one_of_a_kind(found)[:_MOST_LOOKED_AT] if not _lists_above(self._root, posixpath.dirname(path))][:_MOST]

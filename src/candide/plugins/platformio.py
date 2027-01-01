@@ -191,7 +191,7 @@ class PlatformioPlugin(BuildPlugin):
         """The tests of the sources below test/, read without running anything."""
         self._written = [
             test
-            for path in self._core.workspace.files()
+            for path in self._core.own_files()
             if _is_test_source(path) and platformio_tests.suite_of(path)
             for test in platformio_tests.written_in(path, self._core.runner.read_text(self._root / path) or "")
         ]
