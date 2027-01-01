@@ -376,7 +376,7 @@ def test_what_comes_with_an_environment_that_is_not_made_offers_to_make_it(windo
     lines = {"pybind11": "is not found: it comes with the project's Python environment, which is not made yet", "MbedTLS": "is not found: sudo dnf install 'cmake(MbedTLS)'"}
     with prism.headless(window, timeout=30) as app:
         for name, said in lines.items():
-            window._post(lambda: window._offers.withdraw("python.environment"))
+            _on_logic_thread(window, app, lambda: window._offers.withdraw("python.environment"))  # done before the next failure: what is shown late is the last one
             _run(window, "cmake -S . -B b", "build", "error", f'  Could not find a package configuration file provided by "{name}" with any')
             app.wait_until(lambda: window.fl_build_text.value == f"{name} {said}", 5)
             assert ("python.environment" in window._offers._waiting) == (name == "pybind11")
