@@ -3,6 +3,7 @@
 import gzip
 import http.server
 import json
+import socketserver
 import threading
 import time
 
@@ -111,6 +112,8 @@ class Web:
 
 class _Server(http.server.ThreadingHTTPServer):
     """A client that went away before its answer is not worth a traceback."""
+
+    server_bind = socketserver.TCPServer.server_bind  # HTTPServer's asks the network for this computer's name: up to 30 s on a Mac
 
     def handle_error(self, request, client_address) -> None:
         pass

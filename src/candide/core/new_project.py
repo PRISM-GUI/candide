@@ -122,7 +122,8 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
              copy=_copy, run=subprocess.run, version: str | None = None) -> Generated:
     if why := taken(dest):
         raise NewProjectError(why)
-    asked = not (template.shipped or unsafe) and _ask_about(dest)
+    from_elsewhere = not (template.shipped or unsafe)
+    asked = from_elsewhere and _ask_about(dest)
     from copier.errors import UnsafeTemplateError
 
     existed = dest.exists()
@@ -134,6 +135,8 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
                      defaults=True, unsafe=unsafe, quiet=True)
         _refuse_dot_git(dest)
         note = _record_source(dest, template, version)
+        if from_elsewhere:  # again: another one made there at once, and refused, has taken the question back
+            _ask_about(dest)
     except UnsafeTemplateError as error:
         _undo(dest, existed, asked)
         raise NeedsTrust(template.source) from error
@@ -148,14 +151,14 @@ def generate(template: Template, dest: Path, answers: dict, *, unsafe: bool = Fa
 
 def _ask_about(dest: Path) -> bool:
     """Even inside a trusted folder: what the template puts there comes from elsewhere. Before it is there, so that
-    a generation cut short leaves nothing trusted. False when it was to be asked about already."""
+    a generation cut short leaves nothing trusted; an older answer about that folder was for what it held then.
+    False when it was to be asked about already."""
     try:
-        if Trust().asks_about(dest):
-            return False
+        already = Trust().asks_about(dest)
         Trust().ask_about(dest)
     except (ValueError, OSError) as error:
         raise NewProjectError(str(error)) from error
-    return True
+    return not already
 
 
 def _undo(dest: Path, existed: bool, asked: bool) -> None:

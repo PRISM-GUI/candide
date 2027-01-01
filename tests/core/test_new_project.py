@@ -551,3 +551,33 @@ def test_a_template_refused_leaves_no_question_about_the_folder(tmp_path):
     with pytest.raises(NeedsTrust):
         generate(template, tmp_path / "code/cloned", {}, copy=refuse)
     assert not Trust().trusts(tmp_path / "code/cloned")  # asked about before that
+
+
+@pytest.fixture
+def elsewhere(tmp_path):
+    """A template that is not trusted, in a folder of its own; projects are made in `code`, which is trusted."""
+    source = tmp_path / "elsewhere"
+    source.mkdir()
+    (source / "copier.yml").write_text("name:\n  type: str\n  default: demo\n")
+    (source / "a.txt").write_text("a")
+    (tmp_path / "code").mkdir()
+    Trust().trust(tmp_path / "code")
+    return Template("Elsewhere", str(source), {}, False, False)
+
+
+def test_an_older_answer_about_the_folder_is_not_for_what_the_template_puts_there(tmp_path, elsewhere):
+    dest = tmp_path / "code/again"
+    Trust().ask_about(dest)
+    Trust().trust(dest)  # what it held then, gone since
+    assert not Trust().trusts(generate(elsewhere, dest, {}).folder)
+
+
+def test_another_one_refused_there_at_once_does_not_make_it_trusted(tmp_path, elsewhere):
+    dest = tmp_path / "code/both"
+
+    def copy(_source, folder, **_how):
+        Trust().nothing_came(dest)  # the other one's
+        Path(folder).mkdir(exist_ok=True)
+        (Path(folder) / "a.txt").write_text("a")
+
+    assert not Trust().trusts(generate(elsewhere, dest, {}, copy=copy).folder)
