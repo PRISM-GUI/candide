@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 import time
 from types import SimpleNamespace
 
@@ -69,6 +70,9 @@ def outlined(root, tmp_path):
 def _shown(window, whole=False):
     window._post(window._chip.show)
     window.app.wait_until(lambda: window._chip._drawn is not None and (window._chip._drawn.outline is not None or not whole), 20)
+    done = threading.Event()  # the window fills the tables after the drawing, in the same call
+    window._post(done.set)
+    assert done.wait(20)
 
 
 def test_the_cells_the_modules_and_the_slowest_path_show(window):
