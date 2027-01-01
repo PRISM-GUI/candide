@@ -12,10 +12,12 @@ import platform
 import tempfile
 import time
 import tomllib
+from collections.abc import Callable
 
 from candide.core import programs, rust_coverage, rustup
 from candide.core.ansi import OWN_COLOURS
-from candide.core.build_system import build_system
+from candide.core.build_system import built_before
+from candide.core.by_files import ByFiles
 from candide.core.files import is_own_file
 from candide.core.rust_coverage import Counter
 from candide.core.trust import Trust
@@ -56,22 +58,28 @@ def _counted_by(counter: Counter, argv_of):
     return lambda folder: [counter.program, "llvm-cov", "test", "--no-report", *argv_of(folder)[2:]]
 
 
-def activate(core):
+def _wanted(core) -> tuple[str | None, bool] | None:
+    """The crate that is built, None while the user has not said which, and whether there are several."""
     root = core.workspace.root
     if _built_by_another(root):
         return None
     manifest = manifest_of(root)
     if manifest is not None:
-        return CargoPlugin(core, manifest).stop
+        return manifest, False
     crates = crates_below(core)
     main = [path for path in crates if may_have_one(_folder_of(path))]
     if not main:  # a crate that only tests or examples have does not make a Rust project of the folder
         return None
-    if len(crates) > 1:
-        _choose_among(core)
     kept = kept_crate(core.persist_dir)
     chosen = kept if kept in crates else main[0] if len(main) == 1 else None
-    return CargoPlugin(core, chosen).stop if chosen is not None and is_own_file(root, chosen) else None
+    return chosen if chosen is not None and is_own_file(root, chosen) else None, len(crates) > 1
+
+
+def _start(core, wanted: tuple[str | None, bool]) -> Callable[[], None] | None:
+    chosen, among_several = wanted
+    if among_several:
+        _choose_among(core)
+    return None if chosen is None else CargoPlugin(core, chosen).stop
 
 
 def manifest_of(root: pathlib.Path) -> str | None:
@@ -99,7 +107,7 @@ def _built_by_another(root: pathlib.Path) -> bool:
 def crates_below(core) -> list[str]:
     """The crates of the project that are in folders of their own, when nothing else builds the project."""
     root = core.workspace.root
-    if any((root / file).is_file() for file in _OTHERS_ABOVE) or build_system(core) is not None or folders_with("go.mod", root):
+    if any((root / file).is_file() for file in _OTHERS_ABOVE) or built_before(core, "cargo") or folders_with("go.mod", root):
         return []
     if not folders_with(_FILE, root) or is_make_project(root, core.workspace.files()):  # the first: a big folder without crates is not read whole
         return []
@@ -118,7 +126,7 @@ def _folder_of(path: str) -> str:
 
 
 def _choose_among(core) -> None:
-    """`cargo.crates` and `cargo.use_crate`: which of the crates is built, from the next opening of the folder."""
+    """`cargo.crates` and `cargo.use_crate`: which of the crates is built."""
 
     def crates_of_the_project() -> list[str]:
         """The crates of the project that are each built alone, by their Cargo.toml."""
@@ -132,10 +140,14 @@ def _choose_among(core) -> None:
         if core.persist_dir is None:
             raise ToolError("nothing can be kept in this folder: Candide has no .candide folder there")
         keep_crate(core.persist_dir, path)
-        return f"{path} is built from now on: open the project again"
+        core.plugins_by_files.look()
+        return f"{path} is built from now on"
 
     core.commands.command("cargo.crates")(crates_of_the_project)
     core.commands.command("cargo.use_crate", mutating=True)(use_crate)
+
+
+activate = ByFiles(_wanted, _start, (_FILE, "pyproject.toml"))
 
 
 class CargoBuild:
@@ -165,6 +177,10 @@ class CargoPlugin(ToolchainPlugin):
         self._built_at: dict[tuple[str, str], pathlib.Path] = {}  # (profile, target): where cargo said it is
         super().__init__(core, CargoBuild(core.workspace.root / manifest, core.runner.read_text))
         core.server_settings["rust"] = self._for_the_analyzer
+
+    def stop(self) -> None:
+        self._core.server_settings.pop("rust", None)
+        super().stop()
 
     @property
     def folder(self) -> pathlib.Path:

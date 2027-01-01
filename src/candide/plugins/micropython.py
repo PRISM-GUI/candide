@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 
 from candide.core import serial_port, setup, tools
 from candide.core.board import Board as ProjectsBoard
+from candide.core.by_files import ByFiles
 from candide.core.board_names import has_stubs, stubs_folder
 from candide.core.commands import CALLER
 from candide.core.core import Core
@@ -49,13 +50,19 @@ _FIRST_BYTES = 8 << 10  # of a file, when the project is looked at
 _READ_FIRST = 300  # files of the project at activation, those nearest the top first
 _MOST_FILES = 500
 _MOST_BYTES = 4 << 20
+_LOAD = "micropython.load"
 _OTHERS = ("platformio.ini", "idf_component.yml")  # what another plugin builds for a board of its own
 _BUILDS = ("CMakeLists.txt", "Makefile", "Cargo.toml", "meson.build")
 
 
-def activate(core: Core) -> Callable[[], None]:
-    """Always made: a project may get its first file for a board later."""
-    return MicroPythonPlugin(core).stop
+def _may_have_one(core: Core) -> bool | None:
+    """Unless another plugin has this project's board, or builds it for one. The project may get its first file for a board later."""
+    board, root = core.board.now, core.workspace.root
+    others = any((root / other).is_file() for other in _OTHERS) or any(root.glob("*.ino"))
+    return (board is None or board.load == _LOAD) and not others or None
+
+
+activate = ByFiles(_may_have_one, lambda core, _wanted: MicroPythonPlugin(core).stop, ())
 
 
 class MicroPythonPlugin:
@@ -70,10 +77,8 @@ class MicroPythonPlugin:
         self._naming = threading.Lock()  # a look and what installs the names say them on threads of their own
         self._wants_names = False  # whether the editor could read the board's modules, with stubs it does not have
         self._unwatch: Callable[[], None] = lambda: None
-        if self._another_builds_it():
-            return
         core.micropython = self
-        core.commands.command("micropython.load", always_asks=True)(self.load)
+        core.commands.command(_LOAD, always_asks=True)(self.load)
         core.commands.command("micropython.cancel")(self.cancel)
         core.commands.command("micropython.install", mutating=True)(self.install)
         core.commands.command("micropython.install_names", mutating=True)(self.install_names)
@@ -96,10 +101,6 @@ class MicroPythonPlugin:
             self._core.tool_checks.remove(self._tool_checks)
 
     # Whether the project is for a board
-
-    def _another_builds_it(self) -> bool:
-        """Whether another plugin has this project's board, or builds it for one."""
-        return self._core.board.now is not None or any((self._root / other).is_file() for other in _OTHERS) or any(self._root.glob("*.ino"))
 
     def _first_files(self) -> list[str]:
         """The project's own Python files, a board's first ones before the others, those nearest the top first."""
@@ -149,7 +150,7 @@ class MicroPythonPlugin:
         else:
             self._give_back()
         if self._is_for_a_board(program):
-            self._core.board.show(ProjectsBoard(TITLE, USB, load="micropython.load"))
+            self._core.board.show(ProjectsBoard(TITLE, USB, load=_LOAD))
             self._shown = True
         elif self._shown:
             self._core.board.show(None)

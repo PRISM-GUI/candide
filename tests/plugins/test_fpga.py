@@ -86,11 +86,13 @@ def _steps(project):
     return [line.split()[0] for line in (project / "asked").read_text().splitlines() if "candide-hdl-" not in line]
 
 
-def test_a_folder_without_its_file_or_built_by_another_system_is_left_alone(tmp_path):
-    assert fpga.activate(new_core(tmp_path)) is None
-    (tmp_path / "fpga.toml").write_text('top = "a"')
+def test_a_folder_built_by_another_system_is_left_alone_unless_it_says_what_its_design_is(tmp_path):
+    assert not fpga.activate.wanted(new_core(tmp_path))
     (tmp_path / "meson.build").write_text("")
-    assert fpga.activate(new_core(tmp_path)) is None
+    (tmp_path / "counter.v").write_text("module counter(input clk);\nendmodule\n")
+    assert not fpga.activate.wanted(new_core(tmp_path))
+    (tmp_path / "fpga.toml").write_text('top = "a"')
+    assert fpga.activate.wanted(new_core(tmp_path))
 
 
 def test_a_test_bench_that_passes_is_a_test_that_passes(project):

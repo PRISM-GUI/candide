@@ -509,10 +509,8 @@ def test_a_project_that_another_plugin_builds_for_has_no_micropython_plugin(tmp_
     (root / "main.py").write_text("import machine\n")
     core = new_core(root)
 
-    stop = micropython_plugin.activate(core)
-
+    assert micropython_plugin.activate(core) is None
     assert core.micropython is None
-    stop()
 
 
 def test_a_plugin_that_did_not_activate_keeps_the_names_of_another_plugins_board(tmp_path):
@@ -522,9 +520,7 @@ def test_a_plugin_that_did_not_activate_keeps_the_names_of_another_plugins_board
     core = new_core(root)
     core.board_names.say(lambda path: True, None, [root], has_its_own=True)
 
-    stop = micropython_plugin.activate(core)
-    stop()
-
+    assert micropython_plugin.activate(core) is None
     assert core.board_names.there
 
 

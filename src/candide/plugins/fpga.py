@@ -10,12 +10,13 @@ import re
 import shutil
 import sys
 import time
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from itertools import chain
 
 from candide.core import fpga_tools
 from candide.core.board import Board as ProjectsBoard
+from candide.core.by_files import ByFiles
 from candide.core.files import is_own_file, read_own_text, when_not_read, write_atomic
 from candide.core.programs import find
 from candide.core.project_changes import is_ours
@@ -79,19 +80,26 @@ _TOOLS_PYTHON = "tabbypy3"  # the FPGA tools' own, with cocotb
 _GHDL_PAGE = "https://github.com/ghdl/ghdl/releases"
 
 
-def activate(core):
-    if _is_project(core):
-        return FpgaPlugin(core).stop
-    _add_waves_of_files(core)
-    core.tool_checks.append(functools.partial(_converter_checks, core))
-    return None
-
-
 def _is_project(core) -> bool:
+    """One that says so, whatever else builds a part of it; or that another build system does not build."""
     root = core.workspace.root
+    if (root / FILE).is_file():
+        return True
     if any((root / other).is_file() for other in ("meson.build", "CMakeLists.txt")):
         return False
-    return (root / FILE).is_file() or _is_a_design_in_python(core) or _is_a_design(core)
+    return _is_a_design_in_python(core) or _is_a_design(core)
+
+
+def _start(core, is_project: bool) -> Callable[[], None]:
+    if is_project:
+        return FpgaPlugin(core).stop
+    _add_waves_of_files(core)
+    checks = functools.partial(_converter_checks, core)
+    core.tool_checks.append(checks)
+    return lambda: core.tool_checks.remove(checks)
+
+
+activate = ByFiles(_is_project, _start, (FILE, "pyproject.toml", "setup.py", "requirements*.txt", "*.vhd", "*.vhdl", "*.v", "*.sv"))
 
 
 def _is_a_design_in_python(core) -> bool:
@@ -229,6 +237,7 @@ class FpgaPlugin(BuildPlugin):
         self._check.stop()
         self._design.stop()
         self._outlines.stop()
+        self._core.hdl_design = self._core.chip = None
         super().stop()
 
     def _tool_checks(self) -> list[Check]:
@@ -300,6 +309,8 @@ class FpgaPlugin(BuildPlugin):
             return None  # said when it is built
 
     def _say_board(self) -> None:
+        if self._core.firmware is not None:
+            return  # the project's board is the microcontroller's
         board = self._board_or_none()
         said = None if board is None else ProjectsBoard(
             board.title, (board.usb,), build="fpga.build", load="fpga.load", flash="" if board.only_flash else "fpga.write_flash", note=self._how_full(board)
@@ -312,12 +323,12 @@ class FpgaPlugin(BuildPlugin):
         return report_text(read(report), board.family, read(before_of(report)))
 
     def _files_changed(self, paths: set[str]) -> None:
-        if any(path == FILE or is_source(path) for path in paths):
+        if any(path in (FILE, "pyproject.toml") or is_source(path) for path in paths):
             self._found = []
             self._say_board()
             self._design.changed()
             self._chip.changed()
-            self._check.changed(path for path in paths if path != FILE and language_of(path) != PYTHON)
+            self._check.changed(path for path in paths if is_source(path) and language_of(path) != PYTHON)
             self._tell()
 
     def _libraries(self, project: Project, files: Iterable[str]) -> Libraries:

@@ -18,6 +18,7 @@ PROJECT_FILES = (
     "meson.build", "CMakeLists.txt", "Cargo.toml", "go.mod", "go.work", "package.json", "pyproject.toml", "setup.py", "sketch.yaml", "platformio.ini",
     "fpga.toml", "Makefile", "makefile", "GNUmakefile", "configure",
 )
+_DESIGN = "fpga.toml"
 _MAKEFILES = ("Makefile", "makefile", "GNUmakefile")
 _COMPILES = re.compile(r"\$[({](?:CC|CXX|LD|AR|MAKE|CROSS_COMPILE)[)}]|\.(?:o|c|cc|cpp|cxx|ino|mk)\b|\b(?:g?cc|clang|c?make)\b|\w\+\+|^-?include\b", re.MULTILINE)
 _COMMENT = re.compile(r"#.*")
@@ -42,6 +43,8 @@ def sources_of(root: pathlib.Path, files: Collection[str], file: str) -> tuple[s
     part = is_a_part_of_esp_idf(root, file)
     if (root / file).is_file() and not part:
         return (TOP,)
+    if (root / _DESIGN).is_file():
+        return _projects_below(root, files, file)  # a part of it, as the firmware of a processor in the FPGA
     if any((root / other).is_file() and not _only_runs_scripts(root, other) for other in PROJECT_FILES if not (part and other == file)) or any(path.endswith((*_HARDWARE, ".ino")) for path in files):
         return ()
     return _projects_below(root, files, file)

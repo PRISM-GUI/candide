@@ -15,7 +15,8 @@ from collections.abc import Callable, Sequence
 
 from candide.core import machine, memory_checks
 from candide.core.ansi import strip_ansi
-from candide.core.build_sources import TOP, chosen, made_from, sources_of
+from candide.core.build_sources import PROJECT_FILES, TOP, chosen, made_from, sources_of
+from candide.core.by_files import ByFiles
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, environment_python, is_vendored
 from candide.plugins import zephyr
@@ -73,11 +74,13 @@ _OLD_PROJECT = "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
 _COMPILERS = ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")
 
 
-def activate(core):
+def _is_project(core) -> bool | None:
+    """With both, Meson builds it."""
     root, files = core.workspace.root, core.workspace.files()
-    if (root / "meson.build").is_file() or sources_of(root, files, "meson.build") or not sources_of(root, files, _FILE):
-        return None  # with both, Meson builds it
-    return CMakePlugin(core).stop
+    return not ((root / "meson.build").is_file() or sources_of(root, files, "meson.build")) and bool(sources_of(root, files, _FILE)) or None
+
+
+activate = ByFiles(_is_project, lambda core, _wanted: CMakePlugin(core).stop, (*PROJECT_FILES, "module.yml"))
 
 
 def program(name: str) -> str:

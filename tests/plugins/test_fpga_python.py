@@ -133,7 +133,7 @@ def test_a_python_project_that_asks_for_amaranth_needs_no_file_of_candides(proje
 
 def test_a_python_project_without_it_is_left_alone(tmp_path):
     _write(tmp_path, **{"pyproject.toml": '[project]\nname = "it"\nversion = "1"\ndependencies = ["numpy"]\n', "a.py": SIM})
-    assert fpga.activate(new_core(tmp_path)) is None
+    assert not fpga.activate.wanted(new_core(tmp_path))
 
 
 def test_a_failed_assertion_has_its_line_and_its_time(project, core):

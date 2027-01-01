@@ -347,9 +347,7 @@ def test_of_several_crates_none_is_built_until_one_is_chosen(opened, tmp_path):
     core = opened(_two_crates(tmp_path))
     assert build_system(core) is None and "cargo.model" not in {info.name for info in core.commands.list()}
     assert core.commands.run("cargo.crates") == ["a/Cargo.toml", "ex/x/Cargo.toml"]
-    assert core.commands.run("cargo.use_crate", path="ex/x/Cargo.toml") == "ex/x/Cargo.toml is built from now on: open the project again"
-    core.close()
-    core = opened(tmp_path)
+    assert core.commands.run("cargo.use_crate", path="ex/x/Cargo.toml") == "ex/x/Cargo.toml is built from now on"
     assert build_system(core) == "cargo"
     assert [target.name for target in looked_at(core).targets] == ["x", "speed (benchmark)"]
 

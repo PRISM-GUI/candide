@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Mapping
 
 from candide.core import npm, programs, tools
 from candide.core.ansi import OWN_COLOURS
+from candide.core.by_files import ByFiles
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.js_moves import JS_SUFFIXES
@@ -551,13 +552,21 @@ def _scripts_of(manifest: pathlib.Path) -> dict:
     return scripts if isinstance(scripts, dict) else {}
 
 
-def activate(core) -> Callable[[], None] | None:
+def _is_project(core) -> bool:
+    """Else another build system's, which may have scripts."""
     root = core.workspace.root
-    if is_node_project(root) and ((root / FILE).is_file() or not is_mostly_c(root, core.workspace.files(), _OF_NODE)):
+    return is_node_project(root) and ((root / FILE).is_file() or not is_mostly_c(root, core.workspace.files(), _OF_NODE))
+
+
+def _start(core, is_project: bool) -> Callable[[], None]:
+    if is_project:
         return NodePlugin(core).stop
     core.scripts_beside = lambda: scripts_beside(core.workspace, core.runner.read_text)
     core.commands.command("node.scripts")(lambda: _names_of(core))
-    return None
+    return lambda: setattr(core, "scripts_beside", list)
+
+
+activate = ByFiles(_is_project, _start, (FILE,))
 
 
 def _names_of(core) -> list[str]:

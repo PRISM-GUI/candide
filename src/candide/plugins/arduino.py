@@ -20,6 +20,7 @@ from candide.core import serial_port
 from candide.core.board import Board as ProjectsBoard
 from candide.core.board_addresses import BoardAddresses
 from candide.core.build_sources import is_a_part_of_esp_idf
+from candide.core.by_files import ByFiles
 from candide.core.facts import Fact
 from candide.core.files import is_own_file, read_regular, write_atomic, write_bytes_atomic
 from candide.core.setup import Check, Typed, install, package_manager
@@ -49,13 +50,15 @@ _OTHERS = ("meson.build", "CMakeLists.txt", "Cargo.toml", "fpga.toml", "platform
 _NOT_IN_SYNC = "not in sync"  # avrdude's words for a board that does not answer as expected
 
 
-def activate(core):
+def _kind(core) -> str | None:
+    """A sketch, or a library whose examples are sketches."""
     root = core.workspace.root
     if main_file(root) is not None:
-        return None if any((root / other).is_file() for other in _OTHERS) else ArduinoPlugin(core).stop
-    if is_library(root) and example_sketches(core.workspace.files()) and not _built_another_way(root):
-        return ArduinoPlugin(core).stop
-    return None
+        return None if any((root / other).is_file() for other in _OTHERS) else "sketch"
+    return "library" if is_library(root) and example_sketches(core.workspace.files()) and not _built_another_way(root) else None
+
+
+activate = ByFiles(_kind, lambda core, _kind: ArduinoPlugin(core).stop, ("*.ino", "library.properties", *_OTHERS))
 
 
 def _built_another_way(root: pathlib.Path) -> bool:
@@ -97,6 +100,7 @@ class ArduinoPlugin(BuildPlugin):
     def stop(self) -> None:
         self._unwatch()
         self._code.stop()
+        self._core.serial.explained, self._core.compile_commands = serial_port.as_it_came, None
         super().stop()
 
     def _commands(self):
