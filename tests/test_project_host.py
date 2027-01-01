@@ -138,3 +138,47 @@ def test_quitting_with_no_window(tmp_path):
         def story():
             time.sleep(0.2)
     """)
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.skipif(sys.platform != "darwin", reason="a Mac takes a closed window off the screen only when the program listens")
+def test_a_closed_window_leaves_the_screen_of_a_mac(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "cocoa")
+    print(_run(tmp_path, """
+        import ctypes, ctypes.util
+        graphics = ctypes.CDLL(ctypes.util.find_library("CoreGraphics"))
+        values = ctypes.CDLL(ctypes.util.find_library("CoreFoundation"))
+        graphics.CGWindowListCopyWindowInfo.restype = values.CFArrayGetValueAtIndex.restype = values.CFDictionaryGetValue.restype = ctypes.c_void_p
+        graphics.CGWindowListCopyWindowInfo.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        values.CFArrayGetCount.restype = ctypes.c_long
+        values.CFArrayGetCount.argtypes = [ctypes.c_void_p]
+        values.CFArrayGetValueAtIndex.argtypes = [ctypes.c_void_p, ctypes.c_long]
+        values.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        values.CFNumberGetValue.argtypes = [ctypes.c_void_p, ctypes.c_long, ctypes.c_void_p]
+
+        def on_screen():
+            all = graphics.CGWindowListCopyWindowInfo(1, 0)  # those on screen
+            number, mine = ctypes.c_int(), 0
+            for index in range(values.CFArrayGetCount(all)):
+                about = values.CFArrayGetValueAtIndex(all, index)
+                who = values.CFDictionaryGetValue(about, ctypes.c_void_p.in_dll(graphics, "kCGWindowOwnerPID"))
+                layer = ctypes.c_int()
+                values.CFNumberGetValue(values.CFDictionaryGetValue(about, ctypes.c_void_p.in_dll(graphics, "kCGWindowLayer")), 9, ctypes.byref(layer))
+                values.CFNumberGetValue(who, 9, ctypes.byref(number))
+                mine += number.value == os.getpid() and layer.value == 0
+            return mine
+
+        import os
+
+        def story():
+            for _ in range(2):
+                window = shown()
+                until(lambda: on_screen() == 1)
+                post(window, window.may_close)
+                until(lambda: window.qt_popup.open)
+                post(window, lambda: setattr(window.qt_quit, "value", window.qt_quit.value + 1))
+                until(lambda: core.window is None and host._window is None)
+                time.sleep(2)
+                print("on screen after closing:", on_screen(), flush=True)
+                assert on_screen() == 0, "the window is still on the screen"
+    """))
