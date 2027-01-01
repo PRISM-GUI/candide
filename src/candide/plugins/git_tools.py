@@ -14,6 +14,7 @@ from candide.plugins.git_model import FileChange
 from candide.plugins.git_names import BRANCH, TAG, GitNames, Going, going_words, main_stays
 from candide.plugins.git_ongoing import GitOngoing, set_aside, why
 from candide.plugins.git_patch import lines_of, parse
+from candide.plugins.git_staging import Staging
 from candide.plugins.git_stash import GitStash
 from candide.plugins.git_submodules import GitSubmodules
 
@@ -26,7 +27,7 @@ def _changes(given: dict) -> bool:
 
 
 class GitTools:
-    def __init__(self, core, git: Git):
+    def __init__(self, core, git: Git, staging: Staging):
         self._git = git
         command = core.commands.command
         command("git.pull", mutating=True)(self.pull)
@@ -37,7 +38,7 @@ class GitTools:
         command("git.branch", asks=_changes)(self.branch)
         command("git.tag", asks=_changes)(self.tag)
         command("git.delete_on_server", always_asks=True)(self.delete_on_server)
-        command("git.stage_lines")(self.stage_lines)
+        command("git.stage_lines", asks=staging.asks, shows=staging.shown)(self.stage_lines)
 
     def pull(self, how: str = "") -> tuple[bool, str]:
         """Bring the upstream's commits into the branch. `how`: "merge" or "rebase", needed when both have commits of

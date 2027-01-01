@@ -1,103 +1,149 @@
-"""The commit an agent asks for: one question, with the message, the files and what changed in them."""
+"""The commit an agent asks for: one question, with the message, the files and what changed in them. What is committed is a tree
+git wrote before the question, so it is to the byte what the user was asked about, whatever the files became meanwhile."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import contextlib
+import contextvars
+import pathlib
+import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from candide.core.commands import CALLER
 from candide.plugins.git import HOOK_SECONDS, Git, named
 from candide.plugins.git_answers import plain
-from candide.plugins.git_model import FileChange, status_letter
+from candide.plugins.git_ongoing import GitOngoing
 from candide.plugins.git_patch import shown
 
 _MOST_SHOWN = 60_000  # characters of the diff
-_NEW = "untracked"
+_AGAIN = "nothing was committed: ask again"
 
 
 @dataclass(frozen=True)
-class _Chosen:
-    """What a commit takes."""
+class _Wanted:
+    message: str
+    paths: tuple[str, ...] | None
+    place: tuple[str, str, str]  # the last commit, the branch, and what is under way
+    tree: str  # what the project becomes
 
-    changes: tuple[FileChange, ...]
-    diff: str
-    left: int = 0  # files that are staged and stay out of it
+
+# What the user reads, in the call that asks them: the question and the command run one after the other in its context, so two
+# calls alike never take each other's.
+_READ: contextvars.ContextVar[_Wanted | None] = contextvars.ContextVar("commit_read", default=None)
 
 
 class Committing:
     def __init__(self, core, git: Git):
         self._git = git
-        self._asked: dict[tuple, _Chosen] = {}  # what the user reads, until they answered
         core.commands.command("git.commit", mutating=True, shows=self._shown)(self.commit)
 
     def commit(self, message: str, paths: list[str] | None = None) -> tuple[bool, str]:
         """Commit `paths`, files or folders, as they are on the disk, new and deleted ones too: no need to stage them. What
         else is staged stays staged, and out of the commit. Without `paths`, what is staged. The user is asked once, with
         the message and the diff."""
-        chosen = self._chosen(paths)
-        if self._asked.pop(_key(message, paths), chosen) != chosen:
-            return False, "The files changed while the user read the question, and nothing was committed: ask again"
-        return self._git.commit(message) if paths is None else self._commit_only(message, chosen)
+        wanted = _READ.get()
+        _READ.set(None)
+        if CALLER.get() is None:  # the user's own word: nobody was asked
+            wanted = self._wanted(message, paths)
+        if wanted is None or (wanted.message, wanted.paths) != (message, _frozen(paths)):
+            return False, f"The user was not asked about this commit, and {_AGAIN}"
+        if wanted.place != self._place():
+            return False, f"The branch changed while the user read the question, and {_AGAIN}"
+        return self._commit(wanted)
 
     def _shown(self, arguments: dict) -> dict:
-        message, paths = arguments["message"], arguments.get("paths")
-        chosen = self._asked[_key(message, paths)] = self._chosen(paths)
-        files = "\n".join(f"{status_letter(change).replace('?', 'A')} {change.path}" for change in chosen.changes)
-        stays = {"stays staged, not in this commit": f"{chosen.left} file{'s' if chosen.left > 1 else ''}"} if chosen.left else {}
-        return {"message": message, **stays, "files": files, "diff": _cut(chosen.diff)}
+        _READ.set(None)
+        wanted = self._wanted(arguments["message"], arguments.get("paths"))
+        base = self._git._base()
+        files = self._names(base, wanted.tree)
+        left = [] if wanted.paths is None else [path for path in self._names("--cached", base) if path not in files]
+        stays = {"stays staged, not in this commit": f"{len(left)} file{'s' if len(left) > 1 else ''}"} if left else {}
+        listed = "\n".join(f"{letter} {path}" for path, letter in files.items())
+        question = {"message": wanted.message, **stays, "files": listed, "diff": _cut(self._diff(base, wanted.tree))}
+        _READ.set(wanted)  # last: a question that could not be made whole allows nothing
+        return question
 
-    def _chosen(self, paths: list[str] | None) -> _Chosen:
+    def _wanted(self, message: str, paths: list[str] | None) -> _Wanted:
         """ValueError when there is nothing to commit."""
-        changes = [*(change for change in self._git.status().files if change.kind != _NEW), *self._new()]
-        staged = [change for change in changes if change.index not in ("", ".")]
+        place = self._place()
         if paths is None:
-            elsewhere = [FileChange(f"{path} (outside of this folder)", "M", ".", "modified") for path in self._git.elsewhere("--cached")]
-            if not staged and not elsewhere:
-                raise ValueError("nothing is staged: name the files to commit in `paths`")
-            return _Chosen((*staged, *elsewhere), self._diff("--no-relative", "--cached"))
-        if idle := [path for path in paths if not any(_within(change, path) for change in changes)]:
-            raise ValueError(f"nothing changed in {', '.join(idle)}")
-        taken = tuple(change for change in changes if any(_within(change, path) for path in paths))
-        if not taken:
+            tree = self._ran("write-tree")
+        elif not paths:
             raise ValueError("`paths` names no file")
-        return _Chosen(taken, self._diff_of(taken), sum(change not in taken for change in staged))
+        elif place[2]:
+            raise ValueError("a merge, a rebase or the like is under way: stage what it needs, then commit without `paths`")
+        else:
+            tree = self._tree_with(paths)
+        if tree == self._ran("rev-parse", f"{self._git._base()}^{{tree}}") and not place[2]:
+            raise ValueError("nothing is staged: name the files to commit in `paths`" if paths is None else f"nothing changed in {', '.join(paths)}")
+        return _Wanted(message, _frozen(paths), place, tree)
 
-    def _new(self) -> list[FileChange]:
-        """Each file of a new folder, where git's status has the folder alone."""
-        return [FileChange(path, "", "", _NEW) for path in self._git.untracked()]
+    def _place(self) -> tuple[str, str, str]:
+        status = self._git.status()
+        ongoing = GitOngoing(self._git).now(status.branch, status.upstream)
+        return self._git._run(["git", "rev-parse", "--verify", "-q", "HEAD"])[1].strip(), status.branch, ongoing.kind if ongoing else ""
 
-    def _diff_of(self, changes: Iterable[FileChange]) -> str:
-        tracked = _paths(each for each in changes if each.kind != _NEW)
-        new = [self._git.diff(each.path) for each in changes if each.kind == _NEW]
-        return (self._diff("--relative", self._git._base(), "--", *map(named, tracked)) if tracked else "") + "".join(new)
+    def _tree_with(self, paths: list[str]) -> str:
+        """The last commit's, with these files as they are."""
+        with self._index_of(self._git._base()) as index:
+            self._ran("add", "-A", "--", *map(named, [*paths, *self._old_names(paths)]), index=index)
+            return self._ran("write-tree", index=index)
+
+    def _old_names(self, paths: list[str]) -> list[str]:
+        """Of the files renamed to one of `paths`: that they are gone goes with the same commit."""
+        return [change.old_path for change in self._git.status().files if change.old_path and any(_within(change.path, path) for path in paths)]
+
+    def _commit(self, wanted: _Wanted) -> tuple[bool, str]:
+        """From an index of its own: the user's has what is staged and not named, and is left alone by a commit that a hook refuses."""
+        files = self._names(self._git._base(), wanted.tree)
+        with self._index_of(wanted.tree) as index:
+            self._git._run(["git", "update-index", "-q", "--refresh"], HOOK_SECONDS, index)  # else each file looks changed to a hook
+            code, out, err = self._git._run(["git", "commit", "-m", wanted.message], HOOK_SECONDS, index)
+        if code != 0:
+            return False, plain(out + err)
+        if wanted.paths is None and self._git._run(["git", "write-tree"])[1].strip() == wanted.tree:
+            self._ran("reset", "-q")  # nothing was staged meanwhile
+        elif wanted.paths is not None and files:
+            self._ran("reset", "-q", "--", *(f":(top,literal){path}" for path in files))
+        return True, out + err
+
+    @contextlib.contextmanager
+    def _index_of(self, tree: str) -> Iterator[dict[str, str]]:
+        """The environment of a git that has an index of its own, with `tree` in it."""
+        with tempfile.TemporaryDirectory(prefix="candide-") as folder:
+            index = {"GIT_INDEX_FILE": str(pathlib.Path(folder) / "index")}
+            self._ran("read-tree", tree, index=index)
+            yield index
+
+    def _names(self, *what: str) -> dict[str, str]:
+        """The letter of each file that differs, by its path from the repository's top."""
+        said = self._ran("diff", "--no-relative", "--no-renames", "--name-status", "-z", *what).split("\0")
+        return dict(zip(said[1::2], said[::2]))
 
     def _diff(self, *what: str) -> str:
-        return shown(self._git._run_bytes(["git", "diff", "--no-ext-diff", "--no-textconv", "--no-color", *what])[1])
+        code, out, err = self._git._run_bytes(
+            ["git", "diff", "--no-relative", "--no-ext-diff", "--no-textconv", "--no-color", *what], HOOK_SECONDS
+        )
+        if code != 0:
+            raise RuntimeError(err.decode("utf-8", "replace").strip() or "git cannot say what changed")
+        return shown(out)
 
-    def _commit_only(self, message: str, chosen: _Chosen) -> tuple[bool, str]:
-        new = [named(change.path) for change in chosen.changes if change.kind == _NEW]
-        if new:
-            added, said = self._git._action(["git", "add", "--", *new])
-            if not added:
-                return False, said
-        done, said = self._git._action(["git", "commit", "--only", "-m", message, "--", *map(named, _paths(chosen.changes))], HOOK_SECONDS)
-        if new and not done:  # as before: a later commit would take them as they were
-            self._git._action(["git", "reset", "-q", "--", *new])
-        return done, said if done else plain(said)
-
-
-def _key(message: str, paths: list[str] | None) -> tuple:
-    return CALLER.get(), message, None if paths is None else tuple(paths)
+    def _ran(self, *arguments: str, index: dict[str, str] | None = None) -> str:
+        """RuntimeError, with git's words, when it fails: nothing is asked nor committed on half an answer."""
+        code, out, err = self._git._run(["git", *arguments], HOOK_SECONDS, index)
+        if code != 0:
+            raise RuntimeError(plain(err).strip() or f"git {arguments[0]} failed")
+        return out.strip()
 
 
-def _paths(changes: Iterable[FileChange]) -> list[str]:
-    """Of a renamed file, the old name too: it goes with the same commit."""
-    return [path for change in changes for path in (change.old_path, change.path) if path]
+def _frozen(paths: list[str] | None) -> tuple[str, ...] | None:
+    return None if paths is None else tuple(paths)
 
 
-def _within(change: FileChange, path: str) -> bool:
+def _within(file: str, path: str) -> bool:
     folder = path.removeprefix("./").rstrip("/")
-    return folder == "." or any(each == folder or each.startswith(f"{folder}/") for each in (change.path, change.old_path) if each)
+    return folder == "." or file == folder or file.startswith(f"{folder}/")
 
 
 def _cut(diff: str) -> str:

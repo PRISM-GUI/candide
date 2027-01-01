@@ -113,8 +113,9 @@ command. A text at the beginning tells the agent what they are for and when to u
 A command that changes something asks you first, unless auto mode is on. What has a long text shows it whole under the question.
 
 **A commit is one question.** You read its message, its files and what changed in them, then allow it or not. The agent names the files
-(`git.commit` with `paths`): what you staged yourself and the agent did not name stays staged, out of the commit, and the question says so. When a
-file changes while you read, nothing is committed and the agent has to ask again. Staging asks nothing: it changes no file, and a click undoes it.
+(`git.commit` with `paths`): what you staged yourself and the agent did not name stays staged, out of the commit, and the question says so. What
+is committed is what you read, even when a file changes meanwhile. Staging asks nothing, since it changes no file and a click undoes it, except during
+a merge or a rebase, for a file in conflict, or when only a part of a file is staged: what you chose there could be lost.
 
 ## Review
 

@@ -1,9 +1,12 @@
 """The commit an agent asks for, on real repositories."""
 
+import contextvars
+
 import pytest
 
 from candide.core.commands import CALLER
 from candide.core.core import open_workspace
+from candide.plugins.git import Git
 from git_help import git, made, write
 
 
@@ -69,7 +72,7 @@ def test_what_is_staged_elsewhere_in_the_repository_is_named_too(repo):
         shown, _go = _asked(core.commands, message="change")
     finally:
         core.close()
-    assert "a.txt (outside of this folder)" in shown["files"] and "+2" in shown["diff"]
+    assert "M a.txt" in shown["files"] and "+2" in shown["diff"]
 
 
 def test_a_folder_a_deleted_file_and_a_renamed_one(repo):
@@ -82,13 +85,109 @@ def test_a_folder_a_deleted_file_and_a_renamed_one(repo):
     assert go()[0] and git(root, "status", "--porcelain") == ""
 
 
-def test_files_that_changed_while_the_user_read_are_not_committed(repo):
+@pytest.mark.parametrize("paths", [["a.txt", "b.bin"], None])
+def test_what_the_user_read_is_committed_to_the_byte(repo, paths):
+    """The diff of a binary file says nothing of its bytes: the files may change while the user reads."""
+    root, commands = repo
+    write(root, a_txt="2\n")
+    (root / "b.bin").write_bytes(b"\0one")
+    if paths is None:
+        git(root, "add", "-A")
+    _shown, go = _asked(commands, message="change", paths=paths)
+    write(root, a_txt="3\n")
+    (root / "b.bin").write_bytes(b"\0two")
+    if paths is None:
+        git(root, "add", "-A")
+    assert go()[0]
+    assert git(root, "show", "HEAD:a.txt") == "2\n" and git(root, "show", "HEAD:b.bin") == "\0one"
+    assert (root / "a.txt").read_text() == "3\n" and "a.txt" in git(root, "status", "--porcelain")
+
+
+def test_two_questions_alike_commit_each_what_it_showed(repo):
+    root, commands = repo
+    first, second = contextvars.copy_context(), contextvars.copy_context()
+    write(root, a_txt="2\n")
+    _shown, go = first.run(_asked, commands, message="change", paths=["a.txt"])
+    write(root, a_txt="3\n")
+    _shown, go_on = second.run(_asked, commands, message="change", paths=["a.txt"])
+    assert first.run(go)[0] and git(root, "show", "HEAD:a.txt") == "2\n"
+    done, said = second.run(go_on)
+    assert not done and "branch changed" in said
+
+
+def test_an_agents_commit_nobody_was_asked_about_is_refused(repo):
     root, commands = repo
     write(root, a_txt="2\n")
     _shown, go = _asked(commands, message="change", paths=["a.txt"])
+    done, said = commands.run("git.commit", message="another", paths=["a.txt"])
+    assert not done and "not asked" in said
+    assert not go()[0] and _last(root)[0] == "first"  # a question is good for one call
+
+
+def test_when_git_cannot_say_what_changed_nothing_is_asked(repo, monkeypatch):
+    root, commands = repo
+    write(root, a_txt="2\n")
+    run = Git._run_bytes
+    monkeypatch.setattr(Git, "_run_bytes", lambda self, argv, *more, **how: (128, b"", b"fatal: broken") if argv[1] == "diff" else run(self, argv, *more, **how))
+    with pytest.raises(RuntimeError, match="broken"):
+        _asked(commands, message="change", paths=["a.txt"])
+    monkeypatch.undo()
+    assert not commands.run("git.commit", message="change", paths=["a.txt"])[0]
+
+
+def _merging(root):
+    git(root, "switch", "-c", "fix")
+    write(root, a_txt="fix\n")
+    git(root, "commit", "-am", "fix")
+    git(root, "switch", "main")
+    write(root, a_txt="main\n")
+    git(root, "commit", "-am", "main")
+    git(root, "merge", "fix", check=False)
+
+
+def test_a_merge_is_concluded_with_all_that_is_staged(repo):
+    root, commands = repo
+    _merging(root)
+    with pytest.raises(RuntimeError):  # in conflict still
+        _asked(commands, message="merge")
+    write(root, a_txt="both\n")
+    git(root, "add", "a.txt")
+    with pytest.raises(ValueError, match="under way"):
+        _asked(commands, message="merge", paths=["a.txt"])
+    _shown, go = _asked(commands, message="merge")
+    assert go()[0] and len(git(root, "log", "-1", "--format=%P").split()) == 2 and git(root, "status", "--porcelain") == ""
+
+
+_STAGING = [("git.stage", {"path": "a.txt"}), ("git.unstage", {"path": "a.txt"}), ("git.stage_all", {}), ("git.unstage_all", {}),
+            ("git.stage_lines", {"path": "a.txt", "first": 1, "last": 1})]
+
+
+@pytest.mark.parametrize("name, given", _STAGING)
+def test_staging_asks_only_where_something_could_be_lost(repo, name, given):
+    root, commands = repo
+    info = next(each for each in commands.list() if each.name == name)
+    write(root, a_txt="2\n")
+    assert not info.needs_approval(given)
+    git(root, "add", "a.txt")
+    assert not info.needs_approval(given)  # the file has it too
     write(root, a_txt="3\n")
-    done, said = go()
-    assert not done and "changed while" in said and _last(root)[0] == "first"
+    assert info.needs_approval(given) and "a.txt" in info.shown(given)["asked because"]
+    git(root, "reset", "-q", "--hard")
+    _merging(root)
+    assert info.needs_approval(given) and "under way" in info.shown(given)["asked because"]
+
+
+def test_staging_all_asks_for_a_part_staged_outside_of_the_folder(tmp_path):
+    """It goes beyond the folder that is open."""
+    root = made(tmp_path / "work", a_txt="1\n")
+    (root / "sub").mkdir()
+    core = open_workspace(root / "sub")
+    write(root, a_txt="2\n")
+    git(root, "add", "a.txt")
+    write(root, a_txt="3\n")
+    asks = {each.name: each.needs_approval({}) for each in core.commands.list() if each.name in ("git.stage_all", "git.unstage_all")}
+    core.close()
+    assert asks == {"git.stage_all": True, "git.unstage_all": True}
 
 
 def test_what_has_no_change_is_said_without_a_question(repo):
