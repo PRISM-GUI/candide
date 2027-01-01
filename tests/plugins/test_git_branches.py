@@ -1,5 +1,7 @@
 """Branches brought together, on real repositories and a server that is a folder."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from candide.plugins.git import Git
@@ -43,6 +45,36 @@ def _branch(root, name):
 
 def _log(root):
     return git(root, "log", "--format=%s").split("\n")[:-1]
+
+
+def test_a_pull_during_the_windows_own_fetch(two):
+    """Of two fetches at once, git refuses one."""
+    a, b = two
+    with ThreadPoolExecutor(2) as pool:
+        for index in range(15):
+            commit(b, f"from b {index}", b_txt=f"{index}\n")
+            git(b, "push")
+            fetched, pulled = pool.submit(Git(a).fetch), pool.submit(GitBranches(Git(a)).pull, MERGE if index % 2 else "")
+            assert fetched.result()[0], fetched.result()
+            assert pulled.result()[0], pulled.result()
+            assert _log(a)[0] == f"from b {index}"
+
+
+def test_a_git_older_than_2_29_fetches_and_pulls(two, monkeypatch):
+    a, b = two
+    commit(b, "from b", b_txt="b\n")
+    git(b, "push")
+    run = Git._run
+
+    def old(self, argv, *args, **more):
+        if "--no-write-fetch-head" in argv:
+            return 129, "", "error: unknown option `no-write-fetch-head'\nusage: git fetch [<options>]\n"
+        return run(self, argv, *args, **more)
+
+    monkeypatch.setattr(Git, "_run", old)
+    assert Git(a).fetch()[0]
+    assert Git(a).status().behind == 1
+    assert GitBranches(Git(a)).pull()[0] and _log(a)[0] == "from b"
 
 
 def test_a_pull_that_needs_no_choice(two):

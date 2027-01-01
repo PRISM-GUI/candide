@@ -30,6 +30,8 @@ _AT_ONCE = 100  # files read, then written together
 _MOST_AT_ONCE = 500  # files of one change: a checkout's, that git has anyway
 _AGENT_SECONDS = 30.0  # from an agent's word that it writes a file to the change seen
 _RENAME_SECONDS = 10.0
+_CHECKOUT_SECONDS = 2.0  # from the files git writes to the branch it moves, at most
+_MOVED_SECONDS = 5.0  # from the branch that moved to the last file seen
 _WRITES = {"edit", "delete", "move"}
 YOU, GIT = "you", "git"
 
@@ -171,10 +173,11 @@ class HistoryKeeper:
 
     def _changed(self, paths: set[str]) -> bool:
         now, before, head = set(self._workspace.files()), self._listed, self._head
-        self._listed, self._head = now, self._head_now()
+        self._listed = now
         gone = {path for path in before - now if not self._was_renamed(path) and not os.path.lexists(self._root / path)}
         touched = self._not_ignored(sorted((paths & now) | (now - before) | gone)[:_MOST_AT_ONCE])
-        by_git = self._as_in_git(touched) if self._head != head else set()
+        self._follow_head(touched)
+        by_git = self._as_in_git(touched) if self._head != head or self._moved_lately() else set()
         at = time.time()
         with self._history.together():
             new = [self._note(path, path in gone, head, GIT if path in by_git else self._writers.of(path), at) for path in self._until_closed(touched)]
@@ -221,6 +224,40 @@ class HistoryKeeper:
         code, out, _ = self._git._run(["git", "rev-parse", "--verify", "-q", "HEAD"])
         return out.strip() if code == 0 else ""
 
+    def _follow_head(self, touched: list[str]) -> None:
+        """A checkout writes the files, then the index, and moves HEAD last: waited for when `touched` may be of one."""
+        end = time.monotonic() + _CHECKOUT_SECONDS
+        head = first = self._head_now()
+        while head == first and time.monotonic() < end and self._may_be_checked_out(touched) and not self._closing.wait(0.1):
+            head = self._head_now()
+        self._head = head
+
+    def _moved_lately(self) -> bool:
+        """Git's own files tell: nothing was seen here of a commit, nor of a checkout back to where HEAD was."""
+        if (folder := self._git_folder) is None:
+            return False
+        return 0 <= time.time() - max(_written_at(folder / "HEAD"), _written_at(folder / "logs/HEAD")) < _MOVED_SECONDS
+
+    @functools.cached_property
+    def _git_folder(self) -> pathlib.Path | None:
+        if self._git is None:
+            return None
+        code, out, _ = self._git._run(["git", "rev-parse", "--absolute-git-dir"])
+        return pathlib.Path(out.strip()) if code == 0 else None
+
+    def _may_be_checked_out(self, paths: list[str]) -> bool:
+        """Git writes its index now, or has some of them there as they are on the disk and not in its last commit."""
+        if self._git_folder is None or not paths:
+            return False
+        if (self._git_folder / "index.lock").exists():
+            return True
+        staged = self._differ("--cached") & set(paths)
+        return bool(staged) and not staged <= self._differ()
+
+    def _differ(self, *what: str) -> set[str]:
+        code, out, _ = self._git._run(["git", "diff", "--no-ext-diff", "--name-only", "-z", "--relative", *what, "--"])
+        return set(out.split("\0")) - {""} if code == 0 else set()
+
     def _not_ignored(self, paths: Iterable[str]) -> list[str]:
         paths = [path for path in paths if names_a_project_file(path) and _is_a_text(path)]
         if self._git is None or not paths:
@@ -235,6 +272,14 @@ class HistoryKeeper:
         """Those the commit checked out has as they are now."""
         code, out, _ = self._git._run(["git", "diff", "--no-ext-diff", "--name-only", "-z", "--relative", "HEAD", "--"])
         return set(paths) - set(out.split("\0")) - set(self._git.untracked()) if code == 0 else set()
+
+
+def _written_at(file: pathlib.Path) -> float:
+    """0.0 when it cannot be told: git may replace it at this instant."""
+    try:
+        return file.stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 class _Writers:

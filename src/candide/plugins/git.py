@@ -31,6 +31,8 @@ _SAFE = ("-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "log.
 _NO_PROGRAMS = ("--no-ext-diff", "--no-textconv")
 _MAX_WHOLE_FILE = 2_000_000
 _AS_A_PATCH = ("--no-color", "--no-relative", "-U3", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short")
+_FETCHING = ("fetch", "pull")
+_OTHER_FETCH = "cannot lock ref 'refs/remotes/"  # the window's own, or one in a terminal, was faster
 STAGE, UNSTAGE, DISCARD = "stage", "unstage", "discard"
 _DIFF_ARGS = (*_NO_PROGRAMS, "-U0", "--no-color", "--relative")
 
@@ -244,7 +246,11 @@ class Git:
         return out.strip() if code == 0 else None
 
     def fetch(self) -> tuple[bool, str]:
-        return self._action(["git", "fetch"], _NETWORK_SECONDS)
+        # Without FETCH_HEAD: a pull in a terminal, or of the user here, would read this one's in place of its own and merge nothing.
+        ok, output = self._action(["git", "fetch", "--no-write-fetch-head"], _NETWORK_SECONDS)
+        if not ok and "unknown option" in output:  # git before 2.29
+            return self._action(["git", "fetch"], _NETWORK_SECONDS)
+        return ok, output
 
     def push(self, remote: str | None = None) -> tuple[bool, str]:
         where = []
@@ -351,6 +357,8 @@ class Git:
 
     def _action(self, argv: list[str], timeout: float = _SECONDS) -> tuple[bool, str]:
         code, out, err = self._run(argv, timeout)
+        if code != 0 and argv[1] in _FETCHING and _OTHER_FETCH in err:  # it has brought nothing yet: again, after the other
+            code, out, err = self._run(argv, timeout)
         return code == 0, out + err
 
     def _run(

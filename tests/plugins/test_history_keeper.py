@@ -1,5 +1,6 @@
 """What is written in the local history as files change, and what is not."""
 
+import os
 import subprocess
 import time
 import types
@@ -112,6 +113,58 @@ def test_what_a_commit_checked_out_wrote_is_gits(repository):
     time.sleep(2.1)
     _git(root, "checkout", "main")
     _until(lambda: _kept(repository)[0] == (CHANGED, "git", "one\n"))
+
+
+def test_a_checkout_seen_before_git_moved_to_its_commit_is_gits_too(repository):
+    """Git writes the files, then its index, and moves HEAD last: on a slow disk the files are seen well before."""
+    root = repository.workspace.root
+    _git(root, "checkout", "-b", "other")
+    (root / "a.py").write_text("other\n", newline="\n")
+    _git(root, "commit", "-am", "second")
+    _until(lambda: _kept(repository)[:1] and _kept(repository)[0][2] == "other\n")
+    time.sleep(2.1)
+    _git(root, "read-tree", "-m", "-u", "HEAD", "main")
+    time.sleep(0.8)
+    _git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+    _until(lambda: _kept(repository)[0][2] == "one\n")
+    assert _kept(repository)[0] == (CHANGED, "git", "one\n")
+
+
+def test_a_checkout_after_a_commit_that_changed_no_file_is_gits_too(repository):
+    root = repository.workspace.root
+    _git(root, "checkout", "-b", "other")
+    (root / "a.py").write_text("other\n", newline="\n")
+    _until(lambda: _kept(repository)[:1] and _kept(repository)[0][2] == "other\n")
+    time.sleep(2.1)
+    _git(root, "commit", "-am", "second")
+    time.sleep(0.5)
+    _git(root, "read-tree", "-m", "-u", "HEAD", "main")
+    time.sleep(0.8)
+    _git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+    _until(lambda: _kept(repository)[0][2] == "one\n")
+    assert _kept(repository)[0] == (CHANGED, "git", "one\n")
+
+
+def test_a_git_folder_dated_in_the_future_did_not_move_lately(repository):
+    root = repository.workspace.root
+    for name in ("HEAD", "logs/HEAD"):
+        os.utime(root / ".git" / name, (time.time() + 3600,) * 2)
+    (root / "a.py").write_text("mine\n", newline="\n")
+    _until(lambda: _kept(repository)[:1] and _kept(repository)[0][2] == "mine\n")
+    (root / "a.py").write_text("one\n", newline="\n")
+    _until(lambda: _kept(repository)[0][2] == "one\n")
+    assert _kept(repository)[0] == (CHANGED, "", "one\n")
+
+
+def test_what_a_checkout_writes_after_it_moved_is_gits_too(repository, monkeypatch):
+    monkeypatch.setattr("candide.plugins.local_history._MOVED_SECONDS", 60.0)  # a slow computer
+    root = repository.workspace.root
+    _git(root, "commit", "--allow-empty", "-m", "second")
+    (root / "a.py").write_text("mine\n", newline="\n")
+    _until(lambda: _kept(repository)[:1] and _kept(repository)[0][1:] == ("", "mine\n"))
+    _git(root, "checkout", "a.py")
+    _until(lambda: _kept(repository)[0][2] == "one\n")
+    assert _kept(repository)[0] == (CHANGED, "git", "one\n")
 
 
 def test_nothing_is_kept_of_what_git_ignores_nor_of_binary_or_large_files(repository):
