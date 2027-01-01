@@ -15,7 +15,6 @@ from candide.agents.project_calls import how_it_is
 from candide.core.registry import Entry
 from candide.ui import panel_icons
 from candide.ui.file_icons import FOLDER
-from candide.ui.prism_features import prism_has
 
 _LOGGER = logging.getLogger(__name__)
 _ANSWER_SECONDS = 2.0  # one that is stuck
@@ -29,9 +28,6 @@ _MOST_AT_ONCE = 8
 class AtWork:
     entry: Entry
     how: str
-
-
-_STOP_TIP = "Stop this project and its agents: you are asked first"
 
 
 class AtWorkLines:
@@ -86,9 +82,7 @@ class AtWorkLines:
         self._stoppable.append(self._make(prism.field(False), f"at_work_stoppable_{at}"))
 
     def _stop_tip(self, at: int):
-        """Read as the pointer rests: a line shows another project after a change. A PRISM 0.1.18 tooltip is fixed."""
-        if not prism_has("live_tooltips"):
-            return _STOP_TIP
+        """Read as the pointer rests: a line shows another project after a change."""
         return lambda: self.stop_tip(at)
 
     def stop_tip(self, at: int) -> str | None:

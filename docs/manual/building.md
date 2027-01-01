@@ -267,7 +267,7 @@ as a click in the picture does: a widget hidden under others has a row too.
 It is drawn again each time you save a file of the project, as long as the tab is open and "After each save" is ticked. When the program no
 longer builds or starts, the tab says why over the last picture there was.
 
-Two lists beside the title draw it at another size, as a narrow window, and with PRISM's light or dark theme (prism-gui 0.1.18 or later); the
+Two lists beside the title draw it at another size, as a narrow window, and with PRISM's light or dark theme; the
 program itself is not changed.
 
 ### From a widget to its code

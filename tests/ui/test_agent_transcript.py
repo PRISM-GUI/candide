@@ -17,7 +17,7 @@ from candide.core.formula_pictures import address_of
 from candide.manager.news import FROM_CANDIDE
 from candide.ui.agent_transcript import Card, ChatTones, Transcript
 
-PLAIN = ChatTones("", "", "")  # no tone: the words and the bars of quotes alone
+PLAIN = ChatTones("", "", "")  # no tone: a bubble on no background, a thought in the bar of a quote
 
 
 def test_chunks_join_into_one_agent_paragraph():
@@ -39,8 +39,8 @@ def test_user_prompts_and_replies_appear_in_order():
     transcript.add(MessageChunk("second reply"))
 
     markdown = transcript.markdown(PLAIN)
-    assert markdown.startswith("**You**\n\n> first question")
-    assert "\n\n---\n\n**You**\n\n> second question" in markdown  # a line between two turns
+    assert markdown.startswith('<div data-bubble="right">\n\nfirst question\n\n</div>')
+    assert markdown.count('<div data-bubble="right">') == 2  # one bubble for each prompt
     positions = [
         markdown.index(text)
         for text in ("first question", "first reply", "second question", "second reply")
@@ -264,21 +264,21 @@ def test_the_agent_is_named_once_a_turn_above_its_first_words():
     transcript.add(MessageChunk("yes"))
 
     assert transcript.markdown(PLAIN) == "\n\n".join([
-        "**You**", "> go", "**Claude Code**", "looking", "*⚙ Read a\\.py — completed*", "- one\n- two",
-        "---", "**You**", "> again", "**Claude Code**", "yes",
+        '<div data-bubble="right">', "go", "</div>", "**Claude Code**", "looking", "*⚙ Read a\\.py — completed*", "- one\n- two",
+        '<div data-bubble="right">', "again", "</div>", "**Claude Code**", "yes",
     ])
 
 
-def test_a_prompt_is_quoted_line_by_line_and_a_message_of_candide_is_named_so():
+def test_a_prompt_keeps_its_lines_and_a_message_of_candide_is_named_so():
     transcript = Transcript()
     transcript.add(Prompted("first\n\nthird"))
-    assert transcript.markdown(PLAIN) == "**You**\n\n> first  \n>\n> third"
+    assert transcript.markdown(PLAIN) == '<div data-bubble="right">\n\nfirst  \n  \nthird\n\n</div>'
     transcript = Transcript()
     transcript.add(Prompted(f"{FROM_CANDIDE} a build failed"))
-    assert transcript.markdown(PLAIN).startswith("**Candide**\n\n> ")
+    assert transcript.markdown(PLAIN).startswith('<div data-bubble="right">\n\n**Candide**')
 
 
-def test_a_prompt_is_on_the_right_on_its_tone_and_what_was_thought_on_another():
+def test_a_prompt_is_a_bubble_on_its_tone_and_what_was_thought_on_another():
     transcript = Transcript()
     transcript.add(Prompted("why?"))
     transcript.add(ThoughtChunk("the linker\n\nthe ABI"))
@@ -286,42 +286,23 @@ def test_a_prompt_is_on_the_right_on_its_tone_and_what_was_thought_on_another():
     transcript.add(Prompted(f"{FROM_CANDIDE} a build failed"))
     transcript.toggle_thought(0)
     assert transcript.markdown(ChatTones("info", "warning", "muted")) == "\n\n".join([
-        '<div data-tone="info" align="right">', "**You**", "why?", "</div>",
+        '<div data-tone="info" data-bubble="right">', "why?", "</div>",
         "[*▾ Thinking*](<thinking:0>)", '<div data-tone="muted">', "*the linker*  \n\n*the ABI*  ", "</div>",
         "**Agent**", "because",
-        "---", '<div data-tone="warning" align="right">', "**Candide**", f"{FROM_CANDIDE} a build failed", "</div>",
+        '<div data-tone="warning" data-bubble="right">', "**Candide**", f"{FROM_CANDIDE} a build failed", "</div>",
     ])
 
 
-def test_prompts_in_a_row_are_named_once_with_no_line_between_them():
+def test_prompts_in_a_row_are_bubbles_of_their_own():
     transcript = Transcript()
     transcript.add(Prompted("one"))
     transcript.add(Prompted("two"))
     transcript.add(MessageChunk("yes"))
     transcript.add(Prompted("three"))
     assert transcript.markdown(PLAIN) == "\n\n".join([
-        "**You**", "> one", "> two", "**Agent**", "yes", "---", "**You**", "> three",
+        '<div data-bubble="right">', "one", "</div>", '<div data-bubble="right">', "two", "</div>",
+        "**Agent**", "yes", '<div data-bubble="right">', "three", "</div>",
     ])
-
-
-def test_a_prompt_ends_with_the_time_it_went_on_its_last_line():
-    transcript = Transcript()
-    transcript.add(Prompted("why?", at="14:02"))
-    transcript.add(Prompted("and how?", at="14:03"))
-    transcript.add(Prompted("so:\n```\nmake\n```", at="14:04"))
-    assert transcript.markdown(ChatTones("info", "", "")) == "\n\n".join([
-        '<div data-tone="info" align="right">', "**You**", "why?\u2003*14:02*", "</div>",
-        '<div data-tone="info" align="right">', "and how?\u2003*14:03*", "</div>",
-        '<div data-tone="info" align="right">', "so:  \n```  \nmake  \n```  \n  \n*14:04*", "</div>",
-    ])
-
-
-def test_a_prompt_cannot_end_its_box():
-    transcript = Transcript()
-    transcript.add(Prompted("see </div> and `<b>`\n```\n</div>\n```"))
-    markdown = transcript.markdown()
-    assert "see \\</div> and `<b>`" in markdown and "```  \n</div>  \n```" in markdown
-    assert markdown.endswith("\n\n</div>")
 
 
 def test_an_agent_name_cannot_add_markup():
@@ -375,10 +356,10 @@ def test_a_description_cannot_add_markup():
     assert "*⚙ \\[x\\]\\(diff\\:call\\-9\\) \\*bold\\* — completed*" in transcript.markdown()
 
 
-BUBBLES = ChatTones("info", "warning", "muted", bubbles=True)
+BUBBLES = ChatTones("info", "warning", "muted")
 
 
-def test_with_bubbles_a_prompt_is_a_bubble_on_the_right_its_time_in_its_corner():
+def test_a_prompt_is_a_bubble_on_the_right_its_time_in_its_corner():
     transcript = Transcript()
     transcript.add(Prompted("why?", at="14:02"))
     transcript.add(Prompted("and how?\nsay", at="14:03"))
@@ -403,7 +384,7 @@ def test_a_bubble_keeps_its_code_and_cannot_be_ended_by_it():
 def test_a_bubble_with_no_tone_and_a_time_that_is_no_time():
     transcript = Transcript()
     transcript.add(Prompted("hi", at='1" onclick="x'))
-    assert transcript.markdown(ChatTones("", "", "", bubbles=True)) == '<div data-bubble="right">\n\nhi\n\n</div>'
+    assert transcript.markdown(ChatTones("", "", "")) == '<div data-bubble="right">\n\nhi\n\n</div>'
 
 
 @pytest.mark.parametrize("written, kept", [
@@ -418,7 +399,7 @@ def test_a_bubble_with_no_tone_and_a_time_that_is_no_time():
 def test_whatever_a_prompt_holds_its_box_ends_after_it(written, kept):
     transcript = Transcript()
     transcript.add(Prompted(written))
-    assert transcript.markdown(ChatTones(bubbles=True)).endswith(f"{kept}\n\n</div>")
+    assert transcript.markdown(ChatTones()).endswith(f"{kept}\n\n</div>")
 
 
 def test_a_status_cannot_add_markup():

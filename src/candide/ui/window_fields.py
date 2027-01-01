@@ -711,7 +711,6 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
             placeholder="Ask the agent: / commands, @ files, # symbols",
             tooltip="Enter sends, Shift+Enter starts a new line. Paste a picture, or drop files, to send them with it.",
         )
-        ag_attached = prism.document("")  # what goes with the prompt, each with a cross: with a PRISM without chips
         ag_attached_show = prism.field(False)
         ag_cancel = prism.button("Cancel", primary=False)
         ag_matches_show = prism.field(False)

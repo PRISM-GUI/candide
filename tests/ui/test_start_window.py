@@ -18,7 +18,6 @@ from candide.core.trust import Trust
 
 from candide.plugins.clone import CloneError
 from candide.plugins.github_model import RemoteRepository
-from candide.ui.prism_features import prism_has
 from candide.ui.start_window import shown, start_window
 
 
@@ -414,8 +413,8 @@ def test_projects_at_work_are_listed(at_work):
         window._at_work.lines.link(1).value += 1
         app.wait_until(lambda: fakes.quits == 1, 5)
     assert window.chosen == projects[1].entry.folder
-    if prism_has("live_tooltips"):  # each Stop names its project, read as the pointer rests
-        assert {"Stop asks's agents: you are asked first", "Stop works's agents: you are asked first"} <= set(prism._tooltips(window))
+    # each Stop names its project, read as the pointer rests
+    assert {"Stop asks's agents: you are asked first", "Stop works's agents: you are asked first"} <= set(prism._tooltips(window))
 
 
 def test_stopping_one_asks_then_takes_it_off_the_list(at_work):

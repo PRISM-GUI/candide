@@ -55,28 +55,25 @@ _STATES = {"waiting_user": "asks you", "waiting_agent": "waits for an agent", "b
 
 
 def timeline_rows(
-    progress: Progress, opened: set[str], branches: list[Branch] = (), commits: list[Commit] = (), folding: bool = False
+    progress: Progress, opened: set[str], branches: list[Branch] = (), commits: list[Commit] = ()
 ) -> list[TimelineRow]:
-    """`opened`: the keys of the steps whose tool calls show. `folding`: every step's tool calls are rows, under it, for
-    a table that folds them itself."""
-    groups = _steps(progress, 0, opened, to_come=True, folding=folding)
+    """Every step's tool calls are rows under it, which the table folds. `opened`: the keys of the steps whose calls show."""
+    groups = _steps(progress, 0, to_come=True)
     groups += [_Group((_TIMED, each.time, 0), [_commit_row(each)]) for each in commits]
     for lane, branch in enumerate(branches, start=1):
-        groups += _branch(branch, lane, opened, folding)
+        groups += _branch(branch, lane)
     groups.append(_Group((_LAST, 0, 0), [_act_row(act, 0) for act in reversed(progress.loose)]))
     ordered = [row for group in sorted(groups, key=lambda group: group.when, reverse=True) for row in group.rows]
     return _drawn(ordered, {at for at, row in enumerate(ordered) if row.under and row.under not in opened})
 
 
-def _steps(progress: Progress, lane: int, opened: set[str], to_come: bool, folding: bool = False) -> list[_Group]:
+def _steps(progress: Progress, lane: int, to_come: bool) -> list[_Group]:
     groups = []
     for at, step in enumerate(progress.steps):
         if step.status == "pending" and not to_come:
             continue
         row = _step_row(at, step, lane)
-        shown = folding or row.key in opened
-        rows = [row, *([_act_row(act, lane, under=row.key) for act in reversed(step.acts)] if shown else [])]
-        groups.append(_Group(_when(step, at), rows))
+        groups.append(_Group(_when(step, at), [row, *(_act_row(act, lane, under=row.key) for act in reversed(step.acts))]))
     return groups
 
 
@@ -88,10 +85,10 @@ def _when(step: Step, at: int) -> tuple:
     return (_TIMED, step.began, at)
 
 
-def _branch(branch: Branch, lane: int, opened: set[str], folding: bool = False) -> list[_Group]:
+def _branch(branch: Branch, lane: int) -> list[_Group]:
     progress = branch.progress
     started = TimelineRow(f"started:{lane}", f"{branch.name} started", lane, began=progress.led)
-    groups = [_Group(_at(progress.led, -1), [started]), *_steps(progress, lane, opened, to_come=False, folding=folding)]
+    groups = [_Group(_at(progress.led, -1), [started]), *_steps(progress, lane, to_come=False)]
     if progress.rested is not None:
         returned = TimelineRow(f"returned:{lane}", f"{branch.name} returned", lane, began=progress.rested)
         groups.append(_Group(_at(progress.rested, 1 << 20), [returned]))

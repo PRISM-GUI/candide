@@ -76,8 +76,11 @@ class ProjectRows:
     def has_children(self, node: int) -> bool:
         return bool(self._children(node))
 
-    # simplify: no parent(), which reveal() and expand() need only on a large tree; PRISM 0.1.18 fails on the None
-    # of a root (std::bad_cast), 0.1.19 does not. A list of projects is small: give it one once 0.1.19 is the least.
+    def parent(self, node: int) -> int | None:
+        """The node it is under, None for a row at the top."""
+        row = self._rows.get(node)
+        under = self._nodes.get(row.parent) if row is not None and row.parent is not None else None
+        return under if under in self._rows else None
 
     def _children(self, node: int) -> list[int]:
         row = self._rows.get(node)

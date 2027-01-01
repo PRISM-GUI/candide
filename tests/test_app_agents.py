@@ -78,14 +78,9 @@ def _fill_and_start(window, place):
     window.ag_start.value += 1
 
 
-_SUFFIXES = ((" \u25cf asks", "warning"), (" \u22ef", "info"), (" \u00b7 ended", "muted"), (" \u00b7 failed", "error"), (" \u25cf", "added"))
-
-
 def _tab_tone(window, title):
-    """The dot before a tab's title; with a PRISM without tab marks, the words after it, read as the same tone."""
-    if hasattr(window.ag_shown, "marks"):
-        return window.ag_shown.marks.get(title)
-    return next((tone for suffix, tone in _SUFFIXES if title.endswith(suffix)), None)
+    """The dot before a tab's title."""
+    return window.ag_shown.marks.get(title)
 
 
 def _shown_tone(window):
@@ -372,8 +367,6 @@ def test_the_shown_chat_stays_while_its_title_changes_and_other_tabs_close(windo
     window._agents._build_page = lambda vb, item: (built.append(item), build(vb, item))
     with prism.headless(window, timeout=30) as app:
         first, second = _start_session(window, app), _start_session(window, app)
-        if not window._agents._keyed:
-            pytest.skip("a PRISM whose tabs take a title")
         _on_logic_thread(window, app, lambda: setattr(window.ag_shown, "value", 0))
         app.wait_until(lambda: window._agents._current == first.id, 5)
         _on_logic_thread(window, app, lambda: None)
@@ -482,9 +475,7 @@ def test_a_tab_says_how_far_its_agent_is_in_its_plan_with_its_sub_agents(window)
         app.wait_until(lambda: "1/4 · running the tests" in window._agents.shown_titles()[2], 5)
 
 
-def test_the_timeline_tab_shows_the_plan_of_the_agent_shown_and_a_step_clicked_its_tool_calls(window):
-    from candide.ui.timeline_tab import FOLDING, PULSING, TONED
-
+def test_the_timeline_tab_shows_the_plan_of_the_agent_shown_and_a_step_opened_its_tool_calls(window):
     with prism.headless(window, timeout=30) as app:
         running = _start_session(window, app)
         tell = lambda event: _on_logic_thread(window, app, lambda: window._agents._event(running.id, event))
@@ -498,15 +489,11 @@ def test_the_timeline_tab_shows_the_plan_of_the_agent_shown_and_a_step_clicked_i
         app.wait_until(lambda: texts() == ["Fix", "Read the code  (1 tool call)"], 5)
         assert window.tl_said.value.startswith("0 of 2 steps done, in ")
         now = table.cell_graph(1, 0)
-        assert now["labels"] == ([("now", 1, "info")] if TONED else [("now", 2)]) and table.cell_graph(0, 0)["hollow"]
-        assert now.get("pulse", False) == PULSING and "pulse" not in table.cell_graph(0, 0)
-        if FOLDING:  # its arrow, or Right
-            _on_logic_thread(window, app, lambda: table.set_row_open(1, True))
-            app.wait_until(lambda: texts()[2:] == ["\u2699 Read a.txt"], 5)
-            assert table.row_depth(2) == 1
-        else:  # a click
-            _on_logic_thread(window, app, lambda: setattr(window.tl_rows, "selection", [1]))
-            app.wait_until(lambda: texts()[2:] == ["    \u2699 Read a.txt"], 5)
+        assert now["labels"] == [("now", 1, "info")] and table.cell_graph(0, 0)["hollow"]
+        assert now.get("pulse", False) and "pulse" not in table.cell_graph(0, 0)
+        _on_logic_thread(window, app, lambda: table.set_row_open(1, True))  # its arrow, or Right
+        app.wait_until(lambda: texts()[2:] == ["\u2699 Read a.txt"], 5)
+        assert table.row_depth(2) == 1
         tell(Plan((("Read the code", "completed"), ("Fix", "in_progress"))))
         app.wait_until(lambda: window.tl_said.value.startswith("1 of 2"), 5)
         assert "estimate" not in window.tl_said.value  # one step done tells too little
@@ -1120,21 +1107,14 @@ def test_a_prompt_of_several_lines_with_a_pasted_picture(window):
 
 
 def _take_out(window, app, index):
-    """Its chip's x, or with a PRISM without chips, its cross."""
+    """Its chip's x."""
     attachments = window._agents._attachments
-    if attachments.chips:
-        closes = len(attachments.attached)
-        attachments.chips[index].close()
-        app.wait_until(lambda: len(attachments.attached) < closes, 5)
-        return
-    _on_logic_thread(window, app, lambda: attachments._clicked(f"unattach:{index}"))
+    closes = len(attachments.attached)
+    attachments.chips[index].close()
+    app.wait_until(lambda: len(attachments.attached) < closes, 5)
 
 
 def test_each_attachment_is_a_chip_a_picture_with_its_thumbnail(window, tmp_path):
-    from candide.ui.agent_attachments import CHIPPED
-
-    if not CHIPPED:
-        pytest.skip("a PRISM with chips in a flow")
     names = [f"f{index}.txt" for index in range(9)]
     for name in names:
         (tmp_path / name).write_text("x\n")
@@ -1150,10 +1130,8 @@ def test_each_attachment_is_a_chip_a_picture_with_its_thumbnail(window, tmp_path
 
 
 def test_thirty_attachments_are_thirty_chips_on_lines_that_scroll_past_three(window, tmp_path):
-    from candide.ui.agent_attachments import CHIPPED, FLOW_HEIGHT
+    from candide.ui.agent_attachments import FLOW_HEIGHT
 
-    if not CHIPPED:
-        pytest.skip("a PRISM with chips in a flow")
     names = [f"attachment_{index}.txt" for index in range(30)]
     for name in names:
         (tmp_path / name).write_text("x\n")
