@@ -1,7 +1,9 @@
 """FPGA projects in Python: Candide's helper with small stand-ins for Amaranth and Migen, and fake tools."""
 
+import importlib.util
 import os
 import pathlib
+import sys
 
 import pytest
 
@@ -15,7 +17,7 @@ from candide.plugins.hdl_blocks import Design
 from candide.plugins.hdl_design import HdlDesign, RunsCode
 from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_project import ProjectError
-from candide.plugins.hdl_python import board_text
+from candide.plugins.hdl_python import HELPER, board_text
 from conftest import write_program
 from plugins.hdl_libraries import AMARANTH, MIGEN, make_environment
 from plugins.test_fpga import new_core
@@ -363,3 +365,46 @@ def test_what_describes_a_board_to_litex(board, chip, said):
 def test_a_board_that_a_library_does_not_know():
     assert board_text("litex", "icestick", "") == board_text("amaranth", "gatemate_evb", "") == ""
     assert "UpduinoV3Platform" in board_text("amaranth", "upduino", "") and "ICEStickPlatform" in board_text("amaranth", "icestick", "")
+
+
+_CLASH = """/* made by LiteX */
+module Soc (
+    input  wire          clk,
+    output wire [2:0]    leds
+);
+
+wire          irq;
+(* keep = "true" *) reg  signed [7:0] uart = 8'd0;
+wire irq_;
+Soc__irq irq();
+Soc__uart uart (
+    .irq(irq)
+);
+Soc__timer timer (
+    .clk(clk)
+);
+assign leds[2] = irq;
+endmodule
+
+module Soc__irq (
+);
+Soc__irq__timer timer();
+endmodule
+"""
+
+
+def test_a_module_of_litex_named_as_a_wire_is_named_apart(tmp_path):
+    """A wire irq and an instance irq: Yosys fails to detect the width of irq."""
+    sys.modules.pop("candide_hdl", None)
+    loaded = importlib.util.spec_from_file_location("candide_hdl", HELPER)
+    helper, before = importlib.util.module_from_spec(loaded), list(sys.path)
+    try:
+        loaded.loader.exec_module(helper)  # it takes its own folder off the path
+    finally:
+        sys.path[:] = before
+    made = tmp_path / "soc.v"
+    made.write_text(_CLASH, encoding="utf-8")
+    helper._name_instances_apart(str(made))
+    now = made.read_text(encoding="utf-8")
+    assert "Soc__irq irq__();" in now and "Soc__uart uart_ (" in now and "Soc__timer timer (" in now and "Soc__irq__timer timer();" in now
+    assert now.replace("irq__()", "irq()").replace("uart_ (", "uart (") == _CLASH

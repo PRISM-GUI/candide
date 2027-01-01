@@ -416,6 +416,8 @@ def _from_migen(top_class, platform, folder, name, diagram):
     else:
         made = folder
         platform.build(top, build_dir=folder, build_name=name, run=False, **more)
+    if diagram:
+        _name_instances_apart(os.path.join(made, name + ".v"))
     folders = "".join(" -I" + _quoted(each) for each in platform.verilog_include_paths)
     reads = ["read_verilog -sv%s %s" % (folders, _quoted(_shown(os.path.join(made, path)))) for path, language, *_ in platform.sources if language]
     pins = next((path for path in pathlib.Path(made).iterdir() if path.stem == name and path.suffix in PINS), None)
@@ -452,6 +454,34 @@ def _kept_apart(top):
     return {"hierarchical": True}
 
 
+_DECLARED = re.compile(r"^\s*(?:\(\*.*?\*\)\s*)*(?:(?:input|output|inout)\s+)?(?:wire|reg)\s+(?:signed\s+)?(?:\[[^\]]*\]\s*)?(\w+)", re.MULTILINE)
+_INSTANCE = re.compile(r"^(\w+__\w+) (\w+)(?= ?\()", re.MULTILINE)  # of a module LiteX kept apart: Top__irq irq (
+
+
+def _name_instances_apart(file):
+    """LiteX names an instance as the attribute that holds it, even where a wire of that module has the name: Yosys then takes
+    the one for the other, and stops. Nothing refers to an instance by its name, so it is the one to change."""
+    path = pathlib.Path(file)
+    if path.is_file():
+        text = path.read_text(encoding="utf-8")
+        path.write_text(re.sub(r"^module .*?^endmodule", _with_names_apart, text, flags=re.MULTILINE | re.DOTALL), encoding="utf-8")
+
+
+def _with_names_apart(module):
+    wires = set(_DECLARED.findall(module[0]))
+    taken = wires | {name for _, name in _INSTANCE.findall(module[0])}
+
+    def renamed(instance):
+        name = instance[2]
+        if name in wires:
+            while name in taken:
+                name += "_"
+            taken.add(name)
+        return instance[1] + " " + name
+
+    return _INSTANCE.sub(renamed, module[0])
+
+
 def _module_alone(top_class, folder, name, diagram):
     from migen.fhdl.structure import ClockDomain, Signal
 
@@ -470,6 +500,8 @@ def _module_alone(top_class, folder, name, diagram):
         more = {}
     file = os.path.join(folder, name + ".v")
     verilog.convert(top, ports, name=name, **more).write(file)
+    if more:
+        _name_instances_apart(file)
     return ["read_verilog -sv " + _quoted(file)]
 
 
