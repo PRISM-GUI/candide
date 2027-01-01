@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from candide.core.vcd import MADE_UP, Signal, Waves
 
 RADICES = ("names", "hex", "dec", "signed", "bin", "oct", "ascii")
+CURVE_HEIGHTS = (3, 6, 12, 24)  # in lines
 _WIDEST_DECIMAL = 256  # bits, as in PRISM's plot
 _FIRST = 40  # signals shown before the user chooses
 _UNITS = ((0, "s"), (-3, "ms"), (-6, "us"), (-9, "ns"), (-12, "ps"), (-15, "fs"))
@@ -22,6 +23,7 @@ class Row:
     radix: str = "names"
     curve: bool = False  # a line as high as the value
     color: str = ""  # "#rrggbb"; "": the theme's
+    tall: int = CURVE_HEIGHTS[0]  # the lines a curve takes
     names: Mapping[int, str] = field(default_factory=dict, compare=False)  # what the code calls its values
 
     @property
@@ -127,6 +129,12 @@ def with_look(view: View, row: int, **look) -> View:
     rows = list(view.rows)
     rows[row] = dataclasses.replace(rows[row], **look)
     return dataclasses.replace(view, rows=tuple(rows))
+
+
+def with_height(view: View, row: int, by: int) -> View:
+    """Its curve one of CURVE_HEIGHTS taller, or lower; as it is when there is none."""
+    at = CURVE_HEIGHTS.index(view.rows[row].tall) + by
+    return with_look(view, row, tall=CURVE_HEIGHTS[min(max(at, 0), len(CURVE_HEIGHTS) - 1)])
 
 
 def shifted(view: View, by: int) -> View:

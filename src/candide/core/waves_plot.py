@@ -10,7 +10,6 @@ from candide.core.vcd import Signal
 from candide.core.waves_compare import Compared
 from candide.core.waves_view import Row, shared_scope
 
-CURVE_ROWS = 3
 Changes = Callable[[Row, Signal], object]
 _RADICES = {"names": "hex", "hex": "hex", "dec": "decimal", "signed": "signed", "bin": "binary", "oct": "octal", "ascii": "ascii"}  # PRISM's names
 _OTHERS = "#8a8f98"  # the colour of the waves beside
@@ -70,5 +69,5 @@ def _said(row: Row, signal: Signal, changes: Changes) -> dict:
     if row.color:
         said["color"] = row.color
     if row.curve and signal.kind != "text":
-        said |= {"curve": True, "rows": CURVE_ROWS}
+        said |= {"curve": True, "rows": row.tall}
     return said

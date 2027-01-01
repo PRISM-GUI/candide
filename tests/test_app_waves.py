@@ -111,6 +111,13 @@ def test_a_signal_has_its_colour_and_is_drawn_as_a_curve(window):
     assert "Draw Its Values" in waves._offered()
     said = waves._lines[_line(waves, "count")].said
     assert (said["curve"], said["color"]) == (True, "#d66ba0")
+    assert "Less Tall" not in waves._offered()
+    for _ in range(3):
+        window._post(lambda: waves._chosen("Taller"))
+    window.app.wait_until(lambda: waves._lines[_line(waves, "count")].said["rows"] == 24, 5)
+    assert "Taller" not in waves._offered()
+    window._post(lambda: waves._chosen("Less Tall"))
+    window.app.wait_until(lambda: waves._lines[_line(waves, "count")].said["rows"] == 12, 5)
 
 
 def test_a_failed_test_bench_opens_at_the_failure(window, project):

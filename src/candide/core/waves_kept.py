@@ -10,12 +10,13 @@ from collections.abc import Iterable
 
 from candide.core.files import read_json, write_atomic
 from candide.core.vcd import Waves
-from candide.core.waves_view import RADICES, Row
+from candide.core.waves_view import CURVE_HEIGHTS, RADICES, Row
 
 _KEPT_BENCHES = 100
 _KEPT_ROWS = 1000  # of one
 _MAX_BYTES = 4_000_000
 _COLOR = re.compile("#[0-9a-fA-F]{6}")
+_Kept = tuple[str, str, bool, str, int]  # a signal's path, then the look of its row
 
 
 class WavesKept:
@@ -28,12 +29,12 @@ class WavesKept:
     def rows(self, bench: str, waves: Waves) -> tuple[Row, ...]:
         """Those chosen that are still among the signals; none when nothing was."""
         now = {signal.path: signal for signal in waves.signals}
-        return tuple(Row(now[path], radix, curve, color) for path, radix, curve, color in self._benches.get(bench, ()) if path in now)
+        return tuple(Row(now[path], *look) for path, *look in self._benches.get(bench, ()) if path in now)
 
     def note(self, bench: str, rows: Iterable[Row]) -> None:
         """The bench last noted is the last one forgotten. No row left is no choice: the first signals show again."""
         self._benches.pop(bench, None)
-        if chosen := [(row.signal.path, row.radix, row.curve, row.color) for row in rows][:_KEPT_ROWS]:
+        if chosen := [(row.signal.path, row.radix, row.curve, row.color, row.tall) for row in rows][:_KEPT_ROWS]:
             self._benches[bench] = chosen
 
     def text(self) -> str:
@@ -45,20 +46,20 @@ class WavesKept:
             write_atomic(self._file, text)
 
 
-def _checked(stored: object) -> dict[str, list[tuple[str, str, bool, str]]]:
+def _checked(stored: object) -> dict[str, list[_Kept]]:
     """A cloned project could ship its own."""
     benches = stored.items() if isinstance(stored, dict) else ()
     return {bench: _rows(rows) for bench, rows in benches if isinstance(rows, list)}
 
 
-def _rows(rows: list) -> list[tuple[str, str, bool, str]]:
+def _rows(rows: list) -> list[_Kept]:
     return [found for row in rows[:_KEPT_ROWS] if (found := _row(row)) is not None]
 
 
-def _row(row: object) -> tuple[str, str, bool, str] | None:
-    """Its path and its radix, and what later versions added: a curve or not, a colour."""
-    if not isinstance(row, list) or len(row) not in (2, 4):
+def _row(row: object) -> _Kept | None:
+    """Its path and its radix, and what later versions added: a curve or not, a colour, the height of a curve."""
+    if not isinstance(row, list) or len(row) not in (2, 4, 5):
         return None
-    path, radix, curve, color = (*row, False, "")[:4]
+    path, radix, curve, color, tall = (*row, *(False, "", CURVE_HEIGHTS[0])[len(row) - 2:])
     known = isinstance(path, str) and radix in RADICES and isinstance(curve, bool) and isinstance(color, str)
-    return (path, radix, curve, color if _COLOR.fullmatch(color) else "") if known else None
+    return (path, radix, curve, color if _COLOR.fullmatch(color) else "", next((each for each in CURVE_HEIGHTS if each == tall), CURVE_HEIGHTS[0])) if known else None

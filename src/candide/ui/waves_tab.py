@@ -20,8 +20,8 @@ from candide.core.waves_kept import WavesKept
 from candide.core.waves_plot import Line, lines_of, rows_moved
 from candide.core.waves_unknown import unknown_text
 from candide.core.waves_view import (
-    RADICES, Row, View, first_signals, names_that_fit, next_radix, next_time_it_is, reordered, selected, shifted, signals_named, values_of, with_look, with_radix,
-    with_rows,
+    CURVE_HEIGHTS, RADICES, Row, View, first_signals, names_that_fit, next_radix, next_time_it_is, reordered, selected, shifted, signals_named, values_of, with_look, with_radix,
+    with_height, with_rows,
 )
 from candide.plugins.hdl_prove import PROVE
 from candide.ui.offers import Offer
@@ -675,6 +675,9 @@ class WavesSide:
         if bus or row.signal.kind == "real":
             curve = "Draw Its Values" if row.curve else "Draw as a Curve"
             looks = {curve: lambda: self._show(with_look(view, view.selected, curve=not row.curve))} | looks
+        if row.curve:
+            looks |= {"Taller": lambda: self._taller(1)} if row.tall < CURVE_HEIGHTS[-1] else {}
+            looks |= {"Less Tall": lambda: self._taller(-1)} if row.tall > CURVE_HEIGHTS[0] else {}
         places = {"Move Up": lambda: self._shift(-1), "Move Down": lambda: self._shift(1), "Remove": lambda: self._toggle(row.signal, False)}
         return [code, ways, looks, places]
 
@@ -697,13 +700,16 @@ class WavesSide:
         if path in paths:
             self._show(with_look(self.view, paths.index(path), color=color))
 
+    def _taller(self, by: int) -> None:
+        self._show(with_height(self.view, self.view.selected, by))
+
     def _shift(self, by: int) -> None:
         self.view = shifted(self.view, by)
         self._rows_chosen()
 
 
-def _look(row: Row) -> tuple[str, bool, str]:
-    return row.radix, row.curve, row.color
+def _look(row: Row) -> tuple[str, bool, str, int]:
+    return row.radix, row.curve, row.color, row.tall
 
 
 def _identity(each) -> tuple[str, int] | None:

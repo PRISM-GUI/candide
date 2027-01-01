@@ -114,7 +114,7 @@ Read the waves in the Waves tab. The keys:
 
 - **The signals and the tree.** Signals are below the name of their module; drag a name to put it elsewhere, a module's to move all it has.
   The tree on the left has every signal, with a filter; a tick shows it.
-- **The right-click menu.** It has the same, and more: Go to Code, Draw as a Curve (a filter's output, a counter), Colour…, Go to a Value…
+- **The right-click menu.** It has the same, and more: Go to Code, Draw as a Curve (a filter's output, a counter), Taller and Less Tall for a curve, Colour…, Go to a Value…
   (a list of all the values it takes), Zoom between the Cursors. Your choices stay when you simulate again and when you open the project
   again.
 - **From the code.** "Show in Waves", in the code's right-click menu, shows the signal under the caret. When several modules have a signal
