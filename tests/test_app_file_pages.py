@@ -151,6 +151,19 @@ def test_sizes_in_words():
     assert [said_size(n) for n in (12, 2048, 15000, 5 << 20, 3 << 30)] == ["12 bytes", "2.0 KB", "15 KB", "5.0 MB", "3.0 GB"]
 
 
+def test_a_value_that_is_no_table_says_why_without_a_filter_nor_a_plot(window, monkeypatch):
+    def refuse(_expression, _path):
+        raise ValueError("a str is no table")
+
+    monkeypatch.setattr(window.core.debugger, "write_value", refuse)
+    window._post(lambda: window._file_pages.open_value("rain"))
+    window.app.wait_until(lambda: "value:rain" in window._file_pages._pages, 20)
+    page = window._file_pages._pages["value:rain"]
+    window.app.wait_until(lambda: page.note.value != "Reading\u2026", 20)
+    assert page.note.value == "Not shown: a str is no table"
+    assert not page.is_table.value
+
+
 def test_the_variables_of_a_cdf_file_are_listed_and_drawn(window, tmp_path):
     pycdfpp, np = pytest.importorskip("pycdfpp"), pytest.importorskip("numpy")
     cdf = pycdfpp.CDF()

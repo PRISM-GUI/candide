@@ -24,10 +24,10 @@ from candide.core.packages_named import modules_not_found
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, BuildSystem, environment_python, is_vendored
 from candide.plugins import coverage_model, gcov_coverage
-from candide.plugins.build_model import FAILED, PASSED, PROGRAMS_AND_LIBRARIES, BuildModel, compiled_files
+from candide.plugins.build_model import FAILED, PASSED, PROGRAMS_AND_LIBRARIES, BuildModel, TestResult, compiled_files
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.compiler_output import diagnostics, shown
-from candide.plugins.failing_place import every_failure, where_failed
+from candide.plugins.failing_place import every_failure, what_failed, where_failed
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.ninja_log import Step, longest, made, read_steps
 
@@ -326,8 +326,8 @@ class BuildPlugin:
             fact = Fact("test", Location(path, at), TEST_SOURCE, None, result.result, result.duration,
                         data={"name": result.name, "duration": result.duration})
             by_path.setdefault(path, []).append(fact)
-            if failed_at is not None and self.failures_are_problems:
-                failures += [_failure(result.name, *failure) for failure in every_failure(result, model.paths_from, root)]
+            if result.result in FAILED and self.failures_are_problems:
+                failures += _failures_of(result, declared, model, root)
         self._core.facts.replace_source(TEST_SOURCE, by_path)
         self._replace_facts(FAILURES_SOURCE, failures)
         return [fact for facts in by_path.values() for fact in facts]
@@ -384,3 +384,15 @@ def result_of(finished: Finished, command: str = "", **counts) -> RunResult:
 def _failure(test: str, place: tuple[str, int], said: str, notes: list[str]) -> Fact:
     at = Position(place[1], 0)
     return Fact("diagnostic", Location(place[0], Range(at, at)), FAILURES_SOURCE, None, f"{test}: {said}", data={"severity": "error", "test": test, "notes": notes})
+
+
+def _failures_of(result: TestResult, declared: dict[str, tuple[str, int]], model: BuildModel, root: pathlib.Path) -> list[Fact]:
+    """What a failed test said, at each line of the project it names: at the line it is declared on when it names none, as a test
+    killed by an assertion of the library it called does. Nowhere when even that is not known: what it said stays in its message."""
+    found = every_failure(result, model.paths_from, root)
+    if found:
+        return [_failure(result.name, *failure) for failure in found]
+    own = declared.get(result.name)
+    if own is None:
+        return []
+    return [_failure(result.name, own, what_failed(result.output) or result.message or result.result.lower(), [])]

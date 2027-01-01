@@ -305,6 +305,7 @@ class DiagramTab:
         self.summary = ""
         self._generation = 0
         self._drawn: DiagramPlan | None = None
+        self._chosen = False  # the user clicked in the drawing: the view is theirs
         self._card_ids: dict[str, int] = {}
         self._cards: dict[int, DiagramCard] = {}
         self._link_ids: list[int] = []
@@ -321,14 +322,17 @@ class DiagramTab:
         return list(self._link_ids)
 
     def clicked(self, card_id: int) -> None:
+        self._chosen = True
         if card_id in self._cards:
             self._plugin.select("box", self._cards[card_id].box_id, self.key)
 
     def link_clicked(self, link_id: int) -> None:
+        self._chosen = True
         if link_id in self._link_keys:
             self._plugin.select("arrow", self._link_keys[link_id], self.key)
 
     def activated(self, card_id: int) -> None:
+        self._chosen = True
         card = self._cards.get(card_id)
         if card is not None and card.location is not None:
             self._open_at(card.location)
@@ -342,10 +346,17 @@ class DiagramTab:
         self._say(self.summary)
         self._show_chart(shown.parsed.chart)
         plan = diagram_plan(shown, boxes, arrows)
-        fit = shown.generation != self._generation
-        if fit or plan != self._drawn:  # a selection is no drawing change: redrawing would drop PRISM's own state
+        other_text = shown.generation != self._generation
+        changed = plan != self._drawn  # a selection is no drawing change: redrawing would drop PRISM's own state
+        if other_text:
+            self._chosen = False  # of the drawing before
+        if other_text or changed:
             self._paint(plan)
-        if fit:
+        if other_text or (changed and not self._chosen):
+            # Another text, or boxes and arrows the checks gave a line: the drawing is another size, and fits the tab
+            # again, unless the user moved the view.
+            # simplify: a zoom or a pan alone is not told to Candide, which PRISM keeps to itself; a click in the
+            # drawing, or on a link, is taken for the user's own view of it.
             self._generation = shown.generation
             self.diagram.fit()
 

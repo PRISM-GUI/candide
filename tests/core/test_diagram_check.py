@@ -327,6 +327,14 @@ def test_a_plain_word_names_code_only_when_a_symbol_has_that_name():
     assert resolve(word, FakeLsp(indexing=True)).status == "unknown"
 
 
+def test_a_question_mark_ends_a_question_and_is_no_part_of_the_name():
+    thirsty = sym("is_thirsty", "function", path="water.hpp")
+    lsp = FakeLsp(workspace_symbols={"is_thirsty": [thirsty]})
+    assert resolve(Box("Q", "is_thirsty?", 1), lsp).location == thirsty.location
+    assert resolve(Box("Q", "is_thirsty ?", 1), lsp).location == thirsty.location
+    assert resolve(Box("Q", "is it thirsty?", 1), lsp).status == "unanchored"
+
+
 @pytest.mark.parametrize("path, code, named", [
     ("a.cpp", "void run() {\n  target(1);\n}", True),
     ("a.cpp", "void run() {\n  // as target does\n}", False),
@@ -346,3 +354,24 @@ def test_only_code_names_a_target_not_a_comment_nor_a_string(path, code, named):
         ok(source, ranges, "function", "run"), ok(target, (target,), "function", "target"), FakeLsp(text={path: code}),
     )
     assert (r.status, r.named) == (("unknown", True) if named else ("unconfirmed", False))
+
+
+@pytest.mark.parametrize("asked", ["water.hpp#litres", "litres"])
+def test_a_reading_of_the_project_that_ends_while_the_name_is_asked_leaves_the_answer_open(asked):
+    class Ending(FakeLsp):
+        reading = True
+
+        def indexing(self, path):
+            return self.reading
+
+        def symbols(self, path):
+            self.reading = False
+            return []
+
+        def workspace_symbols(self, name):
+            self.reading = False
+            return []
+
+    asked_for = Box("L", "litres", 1) if asked == "litres" else box(asked)
+    found = resolve(asked_for, Ending())
+    assert found.status == "unknown" and found.partial

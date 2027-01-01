@@ -311,9 +311,22 @@ class SymbolGraphPanel:
             found = self._plugin.definition(here.path, start.line, start.character)
         except Exception as error:
             found = error
-        self._post(lambda: self._located(token, here, found))
+        symbols = self._symbols_of(found) if isinstance(found, Location) else None
+        self._post(lambda: self._located(token, here, found, symbols))
 
-    def _located(self, token: int, here: Location, found: Location | Exception | None) -> None:
+    def _symbols_of(self, found: Location) -> list | Exception | None:
+        """Worker thread: the symbols of the file the definition is in, which the plugin opens for
+        the server first, as its commands do; None outside the project, which is not explored."""
+        if not self._plugin.graph.in_project(found.path):
+            return None
+        try:
+            return self._plugin.document_symbols(found.path)
+        except Exception as error:
+            return error
+
+    def _located(
+        self, token: int, here: Location, found: Location | Exception | None, symbols: list | Exception | None
+    ) -> None:
         if token != self._locating:
             return
         if isinstance(found, Exception):
@@ -323,13 +336,10 @@ class SymbolGraphPanel:
             start = here.range.start
             self._say(f"No symbol at {here.path}:{start.line + 1}:{start.character + 1}")
             return
-        if not self._plugin.graph.in_project(found.path):
+        if symbols is None:
             self._show_outside(found)
             return
-        symbols = self._core.code_model.document_symbols_async(found.path)
-        symbols.add_done_callback(
-            lambda done: self._post(lambda: self._named(token, found, done))
-        )
+        self._named(token, found, symbols)
 
     def _show_outside(self, target: Location) -> None:
         """A definition in a library: its file is not a document, so no server describes it; the
@@ -339,14 +349,13 @@ class SymbolGraphPanel:
         self._say(f"Symbol graph: {name} (outside the project: {target.path})")
         self._reveal()
 
-    def _named(self, token: int, target: Location, done: concurrent.futures.Future) -> None:
+    def _named(self, token: int, target: Location, symbols: list | Exception) -> None:
         if token != self._locating:
             return
-        error = done.exception()
-        if error is not None:
-            self._say(str(error) or type(error).__name__)
+        if isinstance(symbols, Exception):
+            self._say(str(symbols) or type(symbols).__name__)
             return
-        symbol = definition_at(done.result(), target)
+        symbol = definition_at(symbols, target)
         if symbol is None:
             self._say(f"not a function, method or class: {self._text_at(target)}")
             return

@@ -110,6 +110,8 @@ class CoreLsp:
         return self._provider(self._key(path)) is not None
 
     def indexing(self, path: str) -> bool:
+        if not path and self._core.code_model.settling:
+            return True
         providers = [self._provider(self._key(path))] if path else self._core.code_model.providers()
         return any(bool(getattr(p, "indexing", False)) for p in providers) or self._scanning_imports()
 

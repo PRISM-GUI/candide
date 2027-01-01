@@ -20,7 +20,7 @@ from candide.core.fortran_modules import compiled_with
 from candide.core.languages import Language
 from candide.core.location import Location, Position, Range
 from candide.core.python_env import names_its_needs, uv_program
-from candide.core.run_as_module import as_module
+from candide.core.run_as_module import as_module, package_root
 from candide.core.run_options import RunOptions, name_of_target, of_target
 from candide.core.web_app import web_app
 from candide.core.runner import RunHandle
@@ -105,14 +105,17 @@ def test_of(core: Core, name: str) -> tuple[BuildModel, Test] | str:
     return (model, test) if test.command else f"What {name} runs is not known before the project is built: build it, then try again"
 
 
-def python_env(core: Core) -> dict[str, str]:
+def python_env(core: Core, path: str = "") -> dict[str, str]:
     """The project's Python environment as a terminal activates it, so that the programs it installed are found by name; the build folder's
-    extension modules first, as the language server sees them."""
+    extension modules first, as the language server sees them. `path`: the Python file that runs, whose own package is imported by its name
+    there, the way the project's tests import it."""
     folder = core.workspace.active_build
-    paths = [str(path) for path in importable_from(folder.python_paths)] if folder is not None else []
-    inherited = os.environ.get("PYTHONPATH")
-    modules = {"PYTHONPATH": os.pathsep.join([*paths, *([inherited] if inherited else [])])} if paths else {}
+    paths = [str(each) for each in importable_from(folder.python_paths)] if folder is not None else []
     root = core.workspace.root
+    own = package_root(root, path) if path else None
+    inherited = os.environ.get("PYTHONPATH")
+    added = [*([str(own)] if own is not None else []), *paths]
+    modules = {"PYTHONPATH": os.pathsep.join([*added, *([inherited] if inherited else [])])} if added else {}
     return {**(environment_of(root) if Trust().trusts(root) else {}), **modules}  # else its .venv could bring a program named as one of the system's
 
 
@@ -289,7 +292,7 @@ class RunPlugin:
         served = web_app(root, path) if language.name == "python" and not self._words_for(path, arguments) else None
         named = served.after_python(path) if served is not None else [path] if module is None else ["-m", module.name]
         argv = [word for part in language.run for word in (named if part == "{path}" else [part.format(python=project_python(root), node=node_of(root), path=path)])]
-        env = GoPlugin.env if language.name == "go" else python_env(self._core)
+        env = GoPlugin.env if language.name == "go" else python_env(self._core, path if module is None else "")
         env = env if module is None else module.importable(env)
         return self.as_wanted(path, Program(argv, root, env), arguments)
 

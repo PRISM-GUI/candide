@@ -69,6 +69,7 @@ class DataPage(FilePage):
         make, self.source, self._table = self._make, _Rows(), ""  # of a file that has several, the one shown
         self.tables = make("tables", prism.choice([""], ""))
         self.has_tables = make("has_tables", prism.field(False))
+        self.is_table = make("is_table", prism.field(True))  # False: nothing to filter nor plot, the note says why
         self.where = make("where", prism.text_field("", placeholder="Rows where\u2026  speed > 400 order by time", tooltip=_HOW))
         self.first = make("first", prism.choice([NO_PLOT], NO_PLOT))
         self.second = make("second", prism.choice([NO_PLOT], NO_PLOT))
@@ -91,15 +92,29 @@ class DataPage(FilePage):
             self._worker.submit(file.close)
 
     def build(self, vb) -> None:
-        plot, both, against = self.says
         vb.vstack(
             lambda: (
                 self.head(vb),
-                vb.hstack(lambda: (vb.visible_if(self.has_tables, lambda: vb.widget(self.tables)), vb.widget(self.where))),
-                vb.hstack(lambda: [vb.widget(each) for each in (plot, self.first, both, self.second, against, self.across)] + [vb.spacer()]),
+                self._choosers(vb),
+                self._plotters(vb),
                 *[vb.visible_if(drawn, lambda shown=shown: vb.canvas(shown)) for drawn, shown in zip(self.drawn, self.plots)],
-                vb.table(self.table),
+                vb.visible_if(self.is_table, lambda: vb.table(self.table)),
             )
+        )
+
+    def _choosers(self, vb) -> None:
+        """Which table of a file, and which of its rows: nothing when the value is no table."""
+        vb.visible_if(
+            self.is_table,
+            lambda: vb.hstack(lambda: (vb.visible_if(self.has_tables, lambda: vb.widget(self.tables)), vb.widget(self.where))),
+        )
+
+    def _plotters(self, vb) -> None:
+        """What is plotted against what: nothing when the value is no table."""
+        plot, both, against = self.says
+        vb.visible_if(
+            self.is_table,
+            lambda: vb.hstack(lambda: [vb.widget(each) for each in (plot, self.first, both, self.second, against, self.across)] + [vb.spacer()]),
         )
 
     def read(self) -> None:
@@ -119,8 +134,10 @@ class DataPage(FilePage):
 
     def _opened(self, done: Future) -> None:
         if (error := done.exception()) is not None:
+            self.is_table.value = False
             self.note.value = f"Not shown: {error}"
             return
+        self.is_table.value = True
         old, file = self.source.file, done.result()
         if self._table != file.table and self._table in file.tables:  # another was chosen meanwhile, and is being read
             self._worker.submit(file.close)

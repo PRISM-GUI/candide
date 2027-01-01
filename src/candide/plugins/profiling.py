@@ -217,7 +217,8 @@ class Profiler:
 
     def _sample(self, command: list[str], python: pathlib.Path, path: str) -> str:
         out = self._new_file()
-        module, env = as_module(self._root, path), python_env(self._core)
+        module = as_module(self._root, path)
+        env = python_env(self._core, path if module is None else "")
         sampled = [str(SAMPLER), str(out), *([path] if module is None else ["-m", module.name])]
         argv = [each for part in command for each in (sampled if part == "{path}" else [part.format(python=python)])]
         return self._run_sampled(out, path, self._run.as_wanted(path, Program(argv, self._root, env if module is None else module.importable(env))), name=path)

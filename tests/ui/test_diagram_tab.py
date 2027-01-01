@@ -388,7 +388,33 @@ def test_results_redraw_without_refitting_and_a_selection_does_not_redraw():
     env.plugin._boxes = {"A": found()}
     env.tab.draw()
     assert len(env.recorder.named("clear")) == 2
+
+
+def test_the_checks_that_gave_a_box_its_line_fit_the_drawing_again():
+    env = Env()
+    env.tab.draw()
     assert len(env.recorder.named("fit")) == 1
+    env.plugin._boxes = {"A": found()}  # the box is where the code is now: a line more on its card
+    env.tab.draw()
+    assert len(env.recorder.named("fit")) == 2
+    env.plugin._arrows = {("A", "C", 0): ArrowCheck("confirmed")}
+    env.tab.draw()
+    assert len(env.recorder.named("fit")) == 3
+
+
+def test_a_drawing_the_user_has_taken_fits_no_more_by_itself():
+    env = Env()
+    env.tab.draw()
+    env.tab.clicked(env.tab.card_id("A"))
+    env.plugin._boxes = {"A": found()}
+    env.tab.draw()
+    assert len(env.recorder.named("fit")) == 1
+    env.plugin.shown[KEY] = dataclasses.replace(env.plugin.shown[KEY], generation=2)  # another text fits again
+    env.tab.draw()
+    assert len(env.recorder.named("fit")) == 2
+    env.plugin._boxes = {}  # and so do its checks
+    env.tab.draw()
+    assert len(env.recorder.named("fit")) == 3
 
 
 def test_a_new_source_refits_and_a_recheck_does_not():
