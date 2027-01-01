@@ -1,6 +1,20 @@
 # Opening, building and running a project
 
-## A project just opened?
+Open a folder, build what is in it, and run it.
+
+## The first minutes
+
+![The start window: New Project, Open Folder, Clone from GitHub, Several Projects, and the folders opened before](../pictures/start-window.png)
+
+1. Start Candide. Choose "Open Folder…", or a folder you opened before.
+2. Candide asks whether you trust the folder. Trust turns on git, GitHub, the agents and the language servers, which may run programs that
+   the project names, as builds and tests do. Say yes when you know where it comes from.
+3. Press Ctrl+B to build, when the project is one that is built.
+4. Press Ctrl+Shift+F10 to run the shown file, or choose Run > Run Target… for a program of the build.
+
+## The Start page
+
+![The Start page of a C++ project: how it is built, its tests, the files to begin with, and the keys of the usual actions](../pictures/start-page.png)
 
 The Start page says what Candide found (build system, Python, tests, GitHub) and what is left
 to do, a build folder say; a click on a line does it. It shows while no file is open, and beside them with the first button of the status bar or
@@ -25,8 +39,11 @@ before GCC 14, when there are many.
 
 ## Missing a tool?
 
-Candide says what a project needs and is not installed. "Set Up Tools…" lists everything in use and
-puts the right command for your system in a terminal; you run it, and the list looks again. It also says whether each agent is logged in, when
+Candide says what a project needs and is not installed.
+
+![The list of Set Up Tools: three tools are missing, seven are there, each with what it is for](../pictures/tools.png)
+
+"File > Set Up Tools…" lists everything in use and puts the right command for your system in a terminal; you run it, and the list looks again. It also says whether each agent is logged in, when
 that can be known, and offers again what you once refused for the project.
 
 ### When a build or its set-up fails
@@ -99,6 +116,14 @@ index than PyPI.
 
 ## Building and running
 
+Build, and go from error to error.
+
+![A failed build: a wrong name is underlined in red in the code, and the Problems panel lists the error with the right name](../pictures/building-error.png)
+
+1. Press Ctrl+B (Build > Build).
+2. When it fails, the errors are in the Problems panel and on their lines. F4 goes to the next one.
+3. Correct them and press Ctrl+B again: it saves the files and builds what changed.
+
 Meson, CMake, Make, Cargo, Go and Node projects build and test from the Build menu ([Arduino
 sketches](microcontrollers.md) and [FPGA designs](fpga.md) too), with errors listed in Problems.
 
@@ -127,6 +152,10 @@ lessons of a course. The form then asks which one to set up, and begins with tha
 list. The board, the targets and the tests are those of the one in use, and one line offers the other when you open a file of it.
 
 ### The Meson or CMake panel
+
+See what the build makes, and change its options.
+
+![The Meson panel beside the code: the program, three tests and the library that the build makes](../pictures/building-panel.png)
 
 The Meson or CMake panel, on the right, begins with the build folder in use, another one a click away, and how it is set up. Below:
 
@@ -244,7 +273,11 @@ Agents: they see the commands with `run.own_commands` and run one with `run.own`
 
 ## Terminals
 
-View > Terminal or the Terminal's tab opens a real one (Ghostty's engine), with your shell or the
+Type commands in the project's folder.
+
+![The Terminal panel, where a Python program printed its report](../pictures/terminal.png)
+
+View > Terminal (Ctrl+`) or the Terminal's tab opens a real one (Ghostty's engine), with your shell or the
 one you pick in the settings. On Windows (10 1809 or newer) that is PowerShell 7 when it is there, else Windows PowerShell, else cmd. New there,
 and not tried on a real Windows yet.
 

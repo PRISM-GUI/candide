@@ -1,5 +1,14 @@
 # New Project
 
+Begin a project with its build, its tests and a first program already in place.
+
+![The New Project window: a list of templates, and a field for another one](../pictures/new-project.png)
+
+1. Choose "File > New Project…", or "New Project…" in the start window.
+2. Choose a template and press "Next".
+3. Answer its questions; the first is the folder to make.
+4. The new project opens in a window of its own.
+
 "File > New Project…" and the "New Project…" button on the Start panel make a project from a template.
 Candide uses Copier for this.
 

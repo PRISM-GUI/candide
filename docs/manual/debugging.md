@@ -2,8 +2,21 @@
 
 ## The debugger
 
-Click beside a line to put a breakpoint there, then Debug > "Debug File" (Shift+F9) or "Debug Target…". The program stops at the
-breakpoint: step through its code, read its variables, type expressions in the Debug Console.
+Stop a program where you want, and look at what is in it.
+
+![A Python program paused on a line of its loop: the values are written beside the code; below are the calls that led there and the variables](../pictures/debugging-stop.png)
+
+1. Click left of a line's number, or press Ctrl+F8: a dot shows the breakpoint.
+2. Press Shift+F9 (Debug > Debug File) for the shown file. For a program of the build, choose Debug > Debug Target….
+3. The program stops before it runs that line. The values are written beside the code; the Debug panel has who called the function, on the left, and
+   its variables. Choose a caller to look there.
+4. Go on with F8 (one line), F7 (into the call), Shift+F8 (out of the function) or F9 (to the next breakpoint).
+
+Debug > Breakpoint > Edit Breakpoint… gives it a condition: the program in the picture stops only when the month is December.
+
+In the Debug Console, the tab beside it, you can type expressions of the program.
+
+### Which debugger
 
 Python is debugged through debugpy, C, C++, Rust and Fortran through gdb or lldb-dap (on a Mac, the one of Xcode or its command line tools),
 Go through delve, JavaScript and TypeScript through js-debug.
@@ -32,7 +45,11 @@ its message ("std::runtime_error: a mistake"), and the editor goes to the line o
 
 ### Show Value as Table
 
-To see a value as a table while the program is paused, use **Show Value as Table**, in the Debug menu and on a right click: on a name in
+See a list, an array or a data frame as a table and a plot, while the program is paused.
+
+![The list "readings" of a paused program as a table, with a plot of its rain over the year](../pictures/debugging-table.png)
+
+Use **Show Value as Table**, in the Debug menu and on a right click: on a name in
 the code (or a selected expression), on a variable, on a watch. It opens a list, an array, a data frame or a C++ vector in a tab: its rows,
 and a plot of them. An array of many columns is drawn as an image.
 
@@ -74,7 +91,16 @@ code that each comes from. The tab is read again at each step.
 
 ## Memory errors, leaks and data races
 
-To find memory errors, leaks and data races, use "Run > Find Memory Errors…". It is for C and C++ programs that Meson or CMake builds, for
+Find where a program reads or writes memory that is not its own, even when it seems to work.
+
+![A C++ function that reads one element too far: the line has a red dot, and the Problems panel says "access outside a block of memory"](../pictures/debugging-memory-errors.png)
+
+1. Choose "Run > Find Memory Errors…".
+2. Choose what to watch: all the tests, or one program.
+3. Each error is in the Problems panel. Double-click it to go to the line; the arrow beside it opens where that memory came from.
+4. When you are done, click "Back to build" above the files.
+
+It is for C and C++ programs that Meson or CMake builds, for
 Go projects, whose own detector of races looks, and for Rust projects, which run in Miri.
 
 ### C and C++

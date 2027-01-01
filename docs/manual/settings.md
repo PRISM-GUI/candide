@@ -1,8 +1,18 @@
 # Settings, keys and notifications
 
+![The Keys page of the settings: each action with its key, and a list to begin from the keys of another editor](../pictures/settings.png)
+
+To change a key:
+
+1. Press Ctrl+, (File > Settings…) and open the "Keys" page.
+2. Type a part of the action's name in the filter.
+3. Double-click its Key cell, type the new key, for example `Ctrl+Shift+J`, and press Enter.
+
 ## Settings and keys
 
-"File > Settings…" (Ctrl+,) sets the theme, the font of code, the shell of the terminals, the language server and the formatter of each language, format on save and the
+![The light theme: the same editor and panels on a light background](../pictures/settings-light.png)
+
+"File > Settings…" (Ctrl+,) sets the theme, dark or light, the font of code, the shell of the terminals, the language server and the formatter of each language, format on save and the
 keys. It says what is not installed, and installs what you pick (ruff, black, clang-format) into Candide's tools environment. Keys start from Candide's
 own, VS Code's or JetBrains'; the table lists every action, and you type a new key in its Key cell.
 A key given to one action is taken from the other that had it. Commands without a menu can have a key

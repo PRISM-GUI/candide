@@ -2,8 +2,17 @@
 
 ## Git
 
-To stage, commit, pull, push, switch or make branches, open the Git panel. It shows diffs in tabs and
-change bars in the editor, and with nothing staged its button commits every change.
+See what you changed, and commit it.
+
+![The Git panel lists two changed files; the difference of the first is open, with Stage and Discard above each change](../pictures/git-changes.png)
+
+1. Open the Git panel, on the right. Its Changes tab lists the files you changed.
+2. Double-click one: its difference opens in a tab. Lines you added are green, lines you removed are red.
+3. To commit only a part, click "Stage" above a change.
+4. Write a message and press the commit button. With nothing staged, it commits every change.
+5. The buttons at the top pull and push. A click on the branch's name lists the branches, and makes new ones.
+
+In the editor, a bar beside the line numbers marks the lines you changed.
 
 ### A link to the lines on GitHub
 
@@ -48,7 +57,11 @@ Ctrl+Alt+Z, does it for the selected lines. A notebook goes cell by cell.
 
 ### Conflicts
 
-- **Conflicts.** They are the first rows of the Changes tab. In the editor, each has "Take yours",
+When you and somebody else changed the same lines, choose what stays.
+
+![A merge with a conflict: above the two versions of a line, "Take yours", "Take theirs", "Take both" and "Ask an agent…"](../pictures/git-conflict.png)
+
+- **In a file.** Files with conflicts are the first rows of the Changes tab. In the editor, each has "Take yours",
   "Take theirs", "Take both" and "Ask an agent…" above it, with the branches' names, the right way round
   in a rebase too; Alt+F5 goes to the next one. A line above the changes says what is under way (a
   merge, a rebase and how far it is), with Continue, Skip and Abort.
@@ -92,11 +105,15 @@ A right click in the History tab copies it to your branch, undoes it with a new 
 resets the branch to it. One on a commit with a tag pushes the tag or deletes it; "Push all tags…" is in
 the "…" menu.
 
-More: [GitHub](github.md).
-
 ## History
 
-To read the project's history, open the Git panel's second tab: the project's commits as a graph of its
+See who changed what, and when.
+
+![The History tab: the commits of two branches as a graph, and the chosen one with its message, its author and its file](../pictures/git-history.png)
+
+Open the Git panel's second tab, History. Click a commit to read its message, and double-click one of its files to see what changed there.
+
+It shows the project's commits as a graph of its
 branches, at once on 100,000 commits, with a search over all of them. The chosen commit shows its
 message and files.
 
@@ -156,7 +173,11 @@ the next change, Alt+F8 to the next conversation.
 
 ### Your own changes
 
-"Git > Review Uncommitted Changes" (Ctrl+Alt+G) and "Review Branch" show your own changes the same way.
+Read your own changes once more before you commit them.
+
+![The review of two changed files: the files on the left, the changed lines in the middle, and room for a comment on the right](../pictures/git-review.png)
+
+"Git > Review Uncommitted Changes" (Ctrl+Alt+G) and "Review Branch" show your own changes as a pull request.
 Both follow the files as you or an agent save them.
 
 ### What stays on this computer
