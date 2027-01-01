@@ -1,8 +1,9 @@
+import re
 import subprocess
 
 import pytest
 
-from candide.agents.preamble import HINTS, preamble
+from candide.agents.preamble import HINTS, TOOLS, gained, preamble
 from candide.core.agents import load_agents
 from candide.core.commands import CommandInfo
 from candide.core.core import open_workspace
@@ -41,27 +42,36 @@ def test_a_command_that_asks_for_some_arguments_only_is_marked_too():
     assert "## projects\nsend*\n" in preamble([asking], "folder")
 
 
-@pytest.mark.parametrize("prefix, hint", HINTS.items())
-def test_a_prefix_hint_appears_exactly_when_that_prefix_has_commands(prefix, hint):
-    text = preamble([_command(f"{prefix}.example")], "folder")
+TOOL = re.compile(r"\b[a-z]+\.[a-z_]+\b")
 
-    assert f"## {prefix}" in text
-    assert hint in text
-    for other_prefix, other_hint in HINTS.items():
-        if other_prefix != prefix:
-            assert other_hint not in text
+
+@pytest.mark.parametrize("prefix, hint", HINTS.items())
+def test_a_hint_appears_exactly_when_the_tools_it_names_are_there(prefix, hint):
+    named = {tool for sentence in hint for tool in TOOL.findall(sentence)}
+
+    whole = preamble([_command(name) for name in sorted(named | {f"{prefix}.example"})], "folder")
+    bare = preamble([_command(f"{prefix}.example")], "folder")
+
+    assert " ".join(hint) in whole
+    assert f"## {prefix}" in bare
+    for sentence in hint:
+        assert (sentence in bare) is not bool(TOOL.search(sentence))
 
 
 def test_without_an_fpga_project_only_the_waves_of_files_are_named():
-    text = preamble([_command("fpga.waves")], "folder")
-    assert "## fpga\nwaves" in text and HINTS["fpga"] not in text
+    text = preamble([_command("fpga.waves"), _command("fpga.where"), _command("fpga.value_names")], "folder")
+    assert text.endswith("## fpga\nwaves, where, value_names")
 
 
-def test_hints_are_absent_when_their_prefix_has_no_commands():
-    text = preamble([_command("language.list")], "folder")
+def test_a_session_is_told_of_the_tools_that_came_since():
+    before, after = [_command("fpga.waves")], [_command("fpga.waves"), _command("fpga.simulate", mutating=True), _command("fpga.blocks")]
+    known = {info.name for info in before}
 
-    for hint in HINTS.values():
-        assert hint not in text
+    told = gained(after, known, "folder")
+
+    assert "## fpga\nsimulate*, blocks\n" in told
+    assert "fpga.simulate runs a test bench" in told and "fpga.soc" not in told
+    assert gained(before, known, "folder") == ""
 
 
 def test_the_worktree_sentence_appears_only_for_worktree():
@@ -95,6 +105,21 @@ def test_the_preamble_of_a_whole_project_stays_short(full_project):
     assert {"git", "github", "meson", "agents", "window", "review", "debug", "facts"} <= groups
     assert len(preamble(commands, "folder")) < 7500  # each session pays for it
     assert len(preamble(commands, "worktree")) < 7500
+
+
+@pytest.mark.parametrize("files", [{}, {"meson.build": "project('a')\n"}, {"fpga.toml": 'top = "a"\n'}, {"Cargo.toml": '[package]\nname = "a"\n'}])
+def test_the_preamble_of_a_project_names_only_tools_it_has(tmp_path, files):
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    Trust().trust(tmp_path)
+    core = open_workspace(tmp_path)
+    try:
+        commands = core.commands.list()
+        text = preamble(commands, "folder").replace(TOOLS, "")
+    finally:
+        core.close()
+
+    assert set(TOOL.findall(text)) <= {info.name for info in commands}
 
 
 def test_a_worktree_session_is_told_meson_results_come_back_in_the_answer():
