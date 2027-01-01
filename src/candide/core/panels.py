@@ -59,7 +59,7 @@ class Panels:
         self._left_out.discard(name)
 
     def without_left_out(self, layout: dict) -> dict:
-        return functools.reduce(without, self._left_out, layout)
+        return functools.reduce(without, [name for name in self._left_out if holds(layout, name)], layout)
 
     @property
     def left_out(self) -> Collection[str]:

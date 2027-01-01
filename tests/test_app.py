@@ -457,7 +457,8 @@ def test_every_tool_panel_has_an_icon_of_its_own(tmp_path):
     (tmp_path / "meson.build").write_text("project('p', 'c')\n", encoding="utf-8")
     window = _window_with_files(tmp_path, ["a.py"])
     try:
-        icons = [icon for _name, _title, _build, icon in window.core.panels.dock_panels()]
+        shown = {name for name, _title, _build in window.core.panels.entries()}  # not the panels of other build systems
+        icons = [icon for name, _title, _build, icon in window.core.panels.dock_panels() if name in shown]
         assert all(icons) and len(set(icons)) == len(icons)
     finally:
         window.close()
