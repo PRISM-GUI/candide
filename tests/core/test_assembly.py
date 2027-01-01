@@ -7,7 +7,7 @@ import pytest
 
 from candide.core import assembly
 from candide.core.assembly import (
-    Listing, differences, holding, lines_around, listing, mangled, moved, parse, readable, starting_in,
+    Listing, differences, holding, lines_around, listing, mangled, moved, parse, readable, starting_in, undecorated,
 )
 
 FIXTURES = pathlib.Path(__file__).parent.parent / "fixtures"
@@ -128,3 +128,11 @@ def test_of_a_file_full_of_functions_only_those_of_the_source_are_read(monkeypat
     assert [one.name for one in found] == ["f2", "f3"]  # the one after it may begin with its table
     assert [row.place for row in found[0].rows] == [("/p/src/a.cpp", 7), ("/usr/x.h", 3)] and ".LBB0" in found[0].tables
     assert assembly.about(text, "other.cpp") == text
+
+
+def test_the_names_of_visual_c_are_made_readable():
+    text = '"?half@@YAMM@Z":\n\tcallq\t"?half@?$B@N@a@@QEAANAEBNPEAH@Z"\n\tretq\n'
+    functions = parse(text, "/tmp")
+    assert mangled(functions) == ["?half@?$B@N@a@@QEAANAEBNPEAH@Z", "?half@@YAMM@Z"]
+    names = undecorated("?half@?$B@N@a@@QEAANAEBNPEAH@Z\na::B<double>::half(double const &, int *)\n\n?bad\n\n?half@@YAMM@Z\nhalf(float)\n\n")
+    assert listing(functions, names, 10).text.splitlines()[:2] == ["half(float):", "    callq   a::B<double>::half(double const &, int *)"]

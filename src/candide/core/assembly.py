@@ -27,7 +27,7 @@ _ADDRESSES = re.compile(r"\.(long|quad|[hx]?word|byte|value|[1248]byte)\b")  # w
 _SECTION = re.compile(r"\.(section|text|data|bss|pushsection|popsection|previous)\b")
 _MACH_O = re.compile(r"^\s*\.(build_version|subsections_via_symbols|macosx_version_min)\b", re.MULTILINE)
 _WORD = re.compile(r"[\w.$]+")
-_MANGLED = re.compile(r"\b_{1,3}Z[\w$]+(?:\.[\w$]+)*")
+_MANGLED = re.compile(r'\b_{1,3}Z[\w$]+(?:\.[\w$]+)*|"?\?[\w$@?]+"?')  # GCC's, and "?half@@YAMM@Z" as for Visual C++
 
 
 class Row(NamedTuple):
@@ -180,13 +180,19 @@ def _last_line(functions: Iterable[Function], start: int, before: int | None) ->
 
 
 def mangled(functions: Iterable[Function]) -> list[str]:
-    """The names in them that c++filt can make readable."""
+    """The names in them that a program can make readable: c++filt, or llvm-undname for those that start with a `?`."""
     texts = (text for one in functions for text in (one.name, *(row.text for row in one.rows)))
-    return sorted({name for text in texts for name in _MANGLED.findall(text)})
+    return sorted({name.strip('"') for text in texts for name in _MANGLED.findall(text)})
 
 
 def readable(text: str, names: Mapping[str, str]) -> str:
-    return _MANGLED.sub(lambda found: names.get(found[0], found[0]), text)
+    return _MANGLED.sub(lambda found: names.get(found[0].strip('"'), found[0]), text)
+
+
+def undecorated(said: str) -> dict[str, str]:
+    """What llvm-undname answers: each name, what it means on the next line, an empty one."""
+    parts = (part.splitlines() for part in said.split("\n\n"))
+    return {lines[0]: lines[1] for lines in parts if len(lines) == 2}
 
 
 def listing(functions: Iterable[Function], names: Mapping[str, str], most: int, notes: Mapping[tuple[int, int], str] = MappingProxyType({})) -> Listing:

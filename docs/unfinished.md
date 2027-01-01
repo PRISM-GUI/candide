@@ -12,8 +12,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - The whole suite runs there since 2026-12-29, by hand and in two halves: 238 tests failed the first time. What they skip there is not known to work:
   debugging with lldb-dap, C++ with clang beside a newer Visual Studio, coverage and "Find Errors" with Microsoft's compiler, the file a crash leaves.
 - Meson asked for `python3` does not find the project's environment there, which has only `python.exe`: another Python may be taken.
-- A C++ function made by a compiler for Visual C++ keeps the name it has in the program (`?half@@YAMM@Z`) in the assembly: `c++filt` does not know
-  these names, LLVM's `llvm-undname` does.
 
 ## Sub-agents
 
@@ -25,11 +23,6 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Reviewing a change with an agent
 
 - Never run with a real agent.
-
-## Colours
-
-- **Removed lines are green in a ```diff block** of a page or the chat: KDE's definition of diffs calls them strings. PRISM's own reader of diffs has
-  red and green: `src/text/syntax_highlighter.cpp` should leave diffs to it (seen 2027-01-01).
 
 ## Pictures and data files
 
@@ -359,7 +352,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Commits that are signed with a key that asks for its password in a terminal were not tried.
 - What the hooks of a commit found is read from a few shapes of line only (`path:line:col: words`, `path:line: words`, ruff's and rustc's
   ` --> path:line:col`, check-yaml's `in "path", line N, column M`, check-json's). What a hook says otherwise is in the Run panel, not in the Problems, and at most 500 problems
-  are kept. A Windows path (`C:\a\b.py:3: ...`) is not read as one.
+  are kept.
 - The hooks of a push are not read this way, only those of a commit: git's output there is the status bar's last line.
 - A repository whose top is above the opened folder is not offered the hook: pre-commit reads its configuration at the top.
 
@@ -471,4 +464,4 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 
 - macOS: the menu bar, the terminal, notifications of quitting, pasted pictures.
 - Windows: Candide as a whole since 2026-12-22; that a program of the project's own folder is never taken for git or another tool
-  (`complete_path`; a build that counts on the opposite would need `.\tool`). Candide's CI needs prism-gui 0.1.16 to run.
+  (`complete_path`; a build that counts on the opposite would need `.\tool`).

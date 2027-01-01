@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from candide.core import compiler_views, loop_cycles, programs
-from candide.core.assembly import Function, Listing, about, holding, lines_around, listing, mangled, parse, readable, starting_in
+from candide.core.assembly import Function, Listing, about, holding, lines_around, listing, mangled, parse, readable, starting_in, undecorated
 from candide.core.compile_flags import (
     entry_words, expanded, is_msvc, is_optimized, is_plain, said, split_command, with_level, without_outputs,
 )
@@ -34,6 +34,7 @@ _SYMBOL_SECONDS = 3.0
 _CYCLES_SECONDS = 10.0
 _LLVM_PLACES = ("/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin")  # Homebrew keeps it off the PATH
 _NAMES_SECONDS = 10.0
+_BARE = ("--no-access-specifier", "--no-calling-convention", "--no-return-type", "--no-member-type")  # as c++filt says a name
 _MOST_BYTES = 300_000_000  # of assembly: 74 of one file full of templates, not optimized
 _MOST_SAID = 200  # lines of errors
 _MOST_REMARKS = 50_000  # lines of an optimizer
@@ -380,19 +381,31 @@ class Assembler:
 
     def _readable_names(self, functions: Iterable[Function]) -> dict[str, str]:
         names = mangled(functions)
-        lines = self.demangled("\n".join(names)).splitlines() if names else []
-        return dict(zip(names, lines)) if len(lines) == len(names) else {}
+        others = [name for name in names if not name.startswith("?")]
+        lines = self.demangled("\n".join(others)).splitlines() if others else []
+        return self._undecorated([name for name in names if name.startswith("?")]) | (dict(zip(others, lines)) if len(lines) == len(others) else {})
+
+    def _undecorated(self, names: list[str]) -> dict[str, str]:
+        """Those of Visual C++, which c++filt does not know."""
+        program = programs.find("llvm-undname", outside=[self._root]) if names else None
+        done = _filtered([program, *_BARE], "\n".join(names) + "\n") if program else None
+        return undecorated(done.stdout) if done else {}  # also when one of them is no name, which is an error for it
 
     def demangled(self, text: str) -> str:
         """`text` with the C++ names in it as people write them; as it is without a program that does it."""
         program = programs.find("c++filt", outside=[self._root]) or programs.find("llvm-cxxfilt", outside=[self._root])
         if program is None:
             return text
-        try:
-            done = subprocess.run([program], input=text, capture_output=True, text=True, timeout=_NAMES_SECONDS)
-        except (OSError, subprocess.SubprocessError):
-            return text
-        return done.stdout if done.returncode == 0 else text
+        done = _filtered([program], text)
+        return done.stdout if done is not None and done.returncode == 0 else text
+
+
+def _filtered(argv: list[str], text: str) -> subprocess.CompletedProcess | None:
+    """What a program makes of `text`; None when it does not run."""
+    try:
+        return subprocess.run(argv, input=text, capture_output=True, text=True, timeout=_NAMES_SECONDS)
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def _llvm_mca(project: pathlib.Path | None) -> str | None:
