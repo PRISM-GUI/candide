@@ -21,6 +21,7 @@ class AgentSpec:
     command: tuple[str, ...]
     npm: str = ""
     system_prompt: bool = False
+    finds_tools: str = ""  # how its model reaches Candide's tools, for an agent that does not show them to it: told at the start
     install: str = ""  # how the user installs it, for one Candide does not install itself
     login: str = ""  # the command that logs in
     login_status: tuple[str, ...] = ()  # its own command that says so: ends with 0 when logged in

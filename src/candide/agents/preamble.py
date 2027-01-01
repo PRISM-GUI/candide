@@ -109,15 +109,16 @@ def preamble(
     place: Literal["folder", "worktree"],
     tools: bool = True,
     machine: str = "",
+    finds_tools: str = "",
 ) -> str:
-    """`machine`: where the agent works, when it is not the user's. Every session pays for this text, and gets each tool's whole description anyway: names, and when to use them."""
+    """`machine`: where the agent works, when it is not the user's. `finds_tools`: the agent's own, see AgentSpec. Every session pays for this text, and gets each tool's whole description anyway: names, and when to use them."""
     opening = OPENING if tools else NO_TOOLS
     intro = "\n".join([opening, *([WORKTREE] if place == "worktree" else []), *([ELSEWHERE.format(machine)] if machine else [])])
     if not tools:
         return intro
     hints = {**HINTS, **(WORKTREE_HINTS if place == "worktree" else {})}
     groups = [_group(prefix, entries, hints.get(prefix)) for prefix, entries in _sections(commands).items()]
-    return "\n\n".join([intro, TOOLS, *groups])
+    return "\n\n".join([intro, TOOLS, *([finds_tools.strip()] if finds_tools else []), *groups])
 
 
 def _group(prefix: str, entries: list[CommandInfo], hint: str | None) -> str:

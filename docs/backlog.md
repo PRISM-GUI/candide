@@ -197,6 +197,22 @@ From an agent that documented a cache's algorithm with `diagram.show` (added by 
 All done: shapes, calls the checker cannot see, plain words, long labels, and the layout (a direction for each
 subgraph, longer arrows and `~~~` for the ranks).
 
+## Reviewing the interface of a library
+
+From an agent (Mistral Vibe) that reviewed a C++ plotting library in Candide, 2027-01-01. It had not found Candide's tools, which were hidden from it:
+done, it is told now how to reach them. What it asked for besides, and Candide has not:
+
+- **What changed in the interface since a release**: the public classes and functions of a tag against those of today, with the signatures that
+  changed, what was removed and the new pure virtual methods, those that break the code of others first. For the user in a tab, for an agent in one
+  command. `graph.changed_symbols` says which definitions a diff touches, not how.
+- **A scratch file compiled as the project's**: a file outside the build, with the include paths and flags of a target, completions, its errors in the
+  editor, and Run. Agents write the compiler's command by hand today to try ten lines.
+- **Snippets in the documentation that know the code**: in a Markdown page, a name in a block of code opens its definition, and its signature shows
+  under the pointer.
+- Public functions without documentation, as facts.
+
+Comparing the setters of a class with the fields of an options struct is one project's rule: an agent does it with `graph.members`.
+
 ## A big review of PRISM and Candide (later)
 
 Asked by the user, 2026-12-25.

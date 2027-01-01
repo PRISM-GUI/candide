@@ -6,3 +6,8 @@ install = "run `uv tool install --python 3.13 mistral-vibe`, then `vibe --setup`
 login = "vibe --setup"
 credentials = ["$VIBE_HOME/.env", "~/.vibe/.env"]
 login_variables = ["MISTRAL_API_KEY"]
+# Its model sees no MCP tool: it looks for them, then calls them from a program (seen with Vibe 3.2.9).
+finds_tools = """
+You do not see these tools in your list, and you have them: git.log is the function tools.mcp_candide.git_log, called in run_typescript. \
+Before the first use of one, load its arguments with search_tool_functions, mode "details", functions ["mcp_candide.git_log"]; mode \
+"best_match" finds one by what it does. Prefer them to bash, grep and find."""

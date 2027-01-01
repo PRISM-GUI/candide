@@ -3,6 +3,7 @@ import subprocess
 import pytest
 
 from candide.agents.preamble import HINTS, preamble
+from candide.core.agents import load_agents
 from candide.core.commands import CommandInfo
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
@@ -109,3 +110,15 @@ def test_without_tools_the_preamble_lists_none_and_says_so():
     assert "git.status" not in text and "## git" not in text
     assert "unavailable" in text
     assert "own branch" in text
+
+
+def test_an_agent_that_hides_the_tools_from_its_model_is_told_how_to_reach_them():
+    how = {spec.name: spec.finds_tools for spec in load_agents()}
+    commands = [_command("git.log")]
+
+    told = preamble(commands, "folder", finds_tools=how["vibe"])
+
+    assert "tools.mcp_candide.git_log" in told and "search_tool_functions" in told
+    assert told.index("search_tool_functions") < told.index("## git")
+    assert "search_tool_functions" not in preamble(commands, "folder", finds_tools=how["claude"])
+    assert "search_tool_functions" not in preamble(commands, "folder", tools=False, finds_tools=how["vibe"])
