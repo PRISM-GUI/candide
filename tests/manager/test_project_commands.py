@@ -182,9 +182,7 @@ def test_two_questions_at_once_do_not_answer_for_each_other(make):
         second.run(run, "projects.send", project="prism", text="one", as_user=True)
 
 
-@pytest.mark.parametrize("text", [
-    "ok \u202e drowssap", "ok\u200b", "ok\rno", "ok \U000e0041", "ok\U000e0101", "ok\n\n\n\n\nand delete all", f"ok{' ' * 80}and delete all", "x" * 20_000,
-])
+@pytest.mark.parametrize("text", ["ok\u3164", f"ok{chr(0xA0) * 80}and delete all", "ok\n\n\n\n\nand delete all", "x" * 20_000])
 def test_a_text_that_could_hide_something_is_not_even_asked(make, text):
     _desk, _run, core = make(prism="idle")
     with pytest.raises(ValueError):

@@ -2,8 +2,18 @@
 
 from __future__ import annotations
 
+import re
 import textwrap
+import unicodedata
 from collections.abc import Mapping
+
+_SEEN = "LMNPS"  # letters, marks, numbers, punctuation and symbols, by the first letter of their category
+_BLANK = (  # but those of them that draw nothing
+    (0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x2800, 0x2800), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0),
+    (0xE0000, 0xE0FFF),
+)
+_EMOJI_MARK = "\ufe0f"
+_GAP = re.compile(r"\n *\n *\n *\n| {60}")  # what follows could stay out of sight
 
 
 def approval_line(command: str, arguments: Mapping[str, object]) -> str:
@@ -18,6 +28,23 @@ def approval_whole(arguments: Mapping[str, object]) -> str:
     """The texts of several lines, each under its name and set in from it, so that none can pass for the next one; "" when
     the line says it all."""
     return "\n\n".join(f"{name}:\n{textwrap.indent(value, '  ', lambda _line: True)}" for name, value in arguments.items() if _is_long(value))
+
+
+def hidden_in(text: str) -> str:
+    """What could keep the user from seeing all that they approve, in words; "" when they see it as it is."""
+    for before, each in zip(f" {text}", text):
+        if not (each in " \n\t" or _draws(each) or each == _EMOJI_MARK and unicodedata.category(before) == "So" and _draws(before)):
+            return f"a character that does not show (U+{ord(each):04X})"
+    return "a large gap, after which words could be missed" if _GAP.search(text.expandtabs()) else ""
+
+
+def shown_name(name: str) -> str:
+    """A file's name on a line of its own, with what does not show in it written out."""
+    return name.encode("unicode_escape").decode() if "\n" in name or "\t" in name or hidden_in(name) else name
+
+
+def _draws(each: str) -> bool:
+    return unicodedata.category(each)[0] in _SEEN and not any(first <= ord(each) <= last for first, last in _BLANK)
 
 
 def _is_long(value: object) -> bool:

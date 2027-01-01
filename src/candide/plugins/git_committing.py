@@ -10,6 +10,7 @@ import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from candide.agents.asked import hidden_in, shown_name
 from candide.core.commands import CALLER
 from candide.plugins.git import HOOK_SECONDS, Git, named
 from candide.plugins.git_answers import plain
@@ -56,6 +57,8 @@ class Committing:
 
     def _shown(self, arguments: dict) -> dict:
         _READ.set(None)
+        if hidden := hidden_in(arguments["message"]):
+            raise ValueError(f"the message has {hidden}: write it without")
         wanted = self._wanted(arguments["message"], arguments.get("paths"))
         base = self._git._base()
         files = self._names(base, wanted.tree)
@@ -63,7 +66,7 @@ class Committing:
             raise RuntimeError(f"git does not say which files the commit has, and {_AGAIN}")
         left = [] if wanted.paths is None else [path for path in self._names("--cached", base) if path not in files]
         stays = {"stays staged, not in this commit": f"{len(left)} file{'s' if len(left) > 1 else ''}"} if left else {}
-        listed = "\n".join(f"{letter} {path}" for path, letter in files.items())
+        listed = "\n".join(f"{letter} {shown_name(path)}" for path, letter in files.items())
         question = {"message": wanted.message, **stays, "files": listed, "diff": _cut(self._diff(base, wanted.tree))}
         _READ.set(wanted)  # last: a question that could not be made whole allows nothing
         return question

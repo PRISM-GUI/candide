@@ -1,6 +1,7 @@
 """The commit an agent asks for, on real repositories."""
 
 import contextvars
+import os
 
 import pytest
 
@@ -236,6 +237,24 @@ def test_unstaging_a_hidden_submodule_that_moved_on_asks(hidden):
     assert not asks({})
     git(root / "library", "commit", "--allow-empty", "-m", "two")
     assert asks({})
+
+
+@pytest.mark.parametrize("message", ["fix\u3164", f"fix{chr(0x3000) * 60}and more", "fix\n\n\n\n\nand more"])
+def test_a_message_that_hides_something_is_not_asked_about(repo, message):
+    root, commands = repo
+    write(root, a_txt="2\n")
+    with pytest.raises(ValueError):
+        _asked(commands, message=message, paths=["a.txt"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="no such names there")
+@pytest.mark.parametrize("name, said", [("x\nA safe.txt", "x\\nA safe.txt"), ("x\u202etxt", "x\\u202etxt"), ("x\u3164", "x\\u3164"), ("x\u00a0y", "x\\xa0y")])
+def test_a_files_name_shows_all_it_holds(repo, name, said):
+    root, commands = repo
+    (root / name).write_text("new\n")
+    shown, go = _asked(commands, message="change", paths=[name])
+    assert shown["files"] == f"A {said}"
+    assert go()[0]
 
 
 def test_what_has_no_change_is_said_without_a_question(repo):
