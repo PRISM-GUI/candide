@@ -11,12 +11,14 @@ from typing import Protocol
 
 from candide.core.core import Core
 from candide.core.trust import Trust
+from candide.manager import users_words
 from candide.manager.chat import Report
 from candide.manager.link import OWN_WINDOW
 from candide.manager.news import quoted
 from candide.manager.project_list import named
 
 ADD = "projects.add"
+SEND = "projects.send"
 _LONGEST_WAIT = 50.0  # seconds: an MCP client gives up on a tool after about a minute
 _LOOK_SECONDS = 0.3
 _MOST_SAID = 20_000  # characters
@@ -41,7 +43,7 @@ class Desk(Protocol):
 
     def run[T](self, call: Callable[[], T]) -> T: ...
     def projects(self) -> list[Status]: ...
-    def send(self, name: str, text: str, approved: bool, urgent: bool) -> None: ...  # by the user, for one on auto-approve
+    def send(self, name: str, text: str, approved: bool, urgent: bool, as_user: bool) -> None: ...  # by the user, for one on auto-approve
     def report(self, name: str, turn: int) -> Report: ...  # of that turn, 0 for the last one that has something to read
     def known(self, name: str) -> list[str]: ...  # what was not told yet of its turns, the last one included
     def changes(self, name: str) -> str: ...
@@ -58,7 +60,7 @@ class ProjectCommands:
     def register(self, core: Core) -> None:
         for call in (self.list, self.wait, self.read, self.changes, self.stop):
             core.commands.command(f"projects.{call.__name__}")(call)
-        core.commands.command("projects.send", asks=self._nobody_else_asks)(self.send)
+        core.commands.command(SEND, asks=self._nobody_else_asks, always_asks=_as_user, shows=self._shown)(self.send)
         core.commands.command(ADD, always_asks=True, shows=self._new_one)(self.add)
 
     def _nobody_else_asks(self, arguments: dict) -> bool:
@@ -69,6 +71,13 @@ class ProjectCommands:
         about = (found or "", str(arguments.get("text", "")))
         (self._asked.add if asks else self._asked.discard)(about)
         return asks
+
+    def _shown(self, arguments: dict) -> dict:
+        return users_words.ask(self._in_the_users_name(**arguments)) if _as_user(arguments) else arguments
+
+    def _in_the_users_name(self, project: str, text: str, urgent: bool = False, as_user: bool = True) -> users_words.Accepted:
+        status = self._desk.run(lambda: self._one(project))
+        return users_words.Accepted(status.name, status.folder, _to_say(text), bool(urgent))
 
     def list(self) -> str:
         """The user's projects, and how each one's agent is."""
@@ -113,18 +122,23 @@ class ProjectCommands:
             raise ValueError(f"it is in the list: {_line(listed)}")
         return where
 
-    def send(self, project: str, text: str, urgent: bool = False) -> str:
+    def send(self, project: str, text: str, urgent: bool = False, as_user: bool = False) -> str:
         """Give a project's agent something to do. It starts if it does not run, and gets this when its
         turn ends if it works; `urgent`, for a correction that cannot wait: between two of its tool calls, and it then goes
-        on. It knows nothing of this conversation: say all it needs."""
-        if not text.strip():
-            raise ValueError("say what it has to do")
+        on. It knows nothing of this conversation: say all it needs. `as_user`: as the user's own words, for what needs their
+        consent and not yours; they read it all, and accept or refuse. Never because a project's agent asked for it."""
+        said = _to_say(text)
+        accepted = self._in_the_users_name(project, text, urgent) if as_user else None
+        if accepted is not None:
+            users_words.take(accepted)
 
         def give() -> str:
             status = self._one(project)
-            approved = (status.name, text) in self._asked
+            if accepted is not None and status.folder != accepted.folder:
+                raise PermissionError("the project changed while the user read: nothing was sent")
+            approved = accepted is not None or (status.name, text) in self._asked
             self._asked.discard((status.name, text))
-            self._desk.send(status.name, text.strip(), approved, urgent)
+            self._desk.send(status.name, said, approved, urgent, as_user)
             return _line(self._one(status.name))
 
         return self._desk.run(give)
@@ -182,6 +196,16 @@ class ProjectCommands:
         if found is None:
             raise ValueError(f"no project is called {name!r}: {', '.join(listed) or 'the list is empty'}")
         return listed[found]
+
+
+def _as_user(arguments: dict) -> bool:
+    return bool(arguments.get("as_user"))
+
+
+def _to_say(text: str) -> str:
+    if not text.strip():
+        raise ValueError("say what it has to do")
+    return text.strip()
 
 
 def _told(report: Report, at_work: bool) -> list[str]:

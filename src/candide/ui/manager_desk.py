@@ -66,13 +66,14 @@ class ManagerDesk:
             0 if held else len(picture.waiting), held, picture.window, picture.auto,
         )
 
-    def send(self, name: str, text: str, approved: bool, urgent: bool = False) -> None:
+    def send(self, name: str, text: str, approved: bool, urgent: bool = False, as_user: bool = False) -> None:
+        """`as_user`: they read and accepted it."""
         if self._window.is_leaving:
             raise RuntimeError("the user is stopping the projects")
         if not self.news.sends():
             self._say_tired("it wrote to the projects many times")
             raise RuntimeError("too many messages without a word from the user: end your turn and tell them where the work is")
-        self._window.send(self._window.named(name), BY_MANAGER + text, if_it_asks=not approved, urgent=urgent)
+        self._window.send(self._window.named(name), text if as_user else BY_MANAGER + text, if_it_asks=not approved, urgent=urgent)
 
     def report(self, name: str, turn: int) -> Report:
         return self._window.report(self._window.named(name), turn)

@@ -108,7 +108,7 @@ def rig(tmp_path, monkeypatch):
 
         def command(self, name, mutating=False, asks=None, always_asks=False, shows=None):  # what the commands are given to
             def run(call):
-                self.tools[name] = lambda **args: (asks and asks(args), call(**args))[1]
+                self.tools[name] = lambda **args: (asks and asks(args), shows and shows(args), call(**args))[2]
 
             return run
 
@@ -1321,6 +1321,23 @@ def test_what_two_turns_said_is_read_at_once(rig):
         _work(app, "prism", text, answer)
     read = app.tool("read", project="prism")
     assert "first answer" in read and read.count("second answer") == 1
+
+
+def test_what_the_user_accepted_goes_as_their_own_words(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.tool("send", project="prism", text="from me")
+    app.tool("send", project="prism", text="yes, push", as_user=True)
+    assert app.sent("prism") == [f"{BY_MANAGER}from me", "yes, push"]
+
+
+def test_the_question_to_speak_as_the_user_shows_it_all(rig):
+    app = rig("prism")
+    said = {"project": "prism", "folder": "/home/me/prism", "text": "yes\nand push to the fork", "urgent": False, "as_user": True}
+    app.manager().seen(how="asks you", questions=({"session": 1, "kind": "command", "id": 1, "command": "projects.send", "arguments": said},))
+    whole = app.window.ask_whole.text
+    assert app.window.ask_whole_has.value and "as your own words" in whole and "  yes\n  and push to the fork" in whole and "/home/me/prism" in whole
 
 
 def test_a_report_is_read_while_the_next_turn_goes_on(rig):

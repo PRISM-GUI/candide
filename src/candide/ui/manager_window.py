@@ -33,7 +33,7 @@ from candide.manager.kept import Kept
 from candide.manager.link import Link
 from candide.manager.manager_agent import Manager, manager_project
 from candide.manager.news import BY_MANAGER, WAKE, said_by_user
-from candide.manager.project_commands import ADD, ProjectCommands
+from candide.manager.project_commands import ADD, SEND, ProjectCommands
 from candide.manager.project_list import MANAGER, Project, addressed
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
@@ -142,8 +142,19 @@ def _asked(question: dict) -> str:
             f"Add {new['folder']}{made} to your projects, with {new['agent']}?\n"
             "You then trust that folder: its agent works there, and building it runs the programs its files name."
         )
+    if question["command"] == SEND and question["arguments"].get("as_user"):
+        return _ask_in_your_name(question["arguments"])
     line, whole = f"Run {approval_line(question['command'], question['arguments'])}", approval_whole(question["arguments"])
     return f"{line}\n\n{whole}" if whole else line
+
+
+def _ask_in_your_name(said: dict) -> str:
+    now = " Its turn is stopped for it." if said["urgent"] else ""
+    return (
+        f"Say this to the agent of {said['project']} ({said['folder']}), as your own words?\n"
+        f"The manager wrote it. The agent takes it as said by you, with your consent for what it says.{now}\n\n"
+        + textwrap.indent(said["text"], "  ", lambda _line: True)
+    )
 
 
 def _ask_trust(folder: str) -> str:

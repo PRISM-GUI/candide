@@ -307,6 +307,8 @@ More of it:
   sent* and why (**Send again**, **Edit**, **Drop**). In a project's conversation, these are under it, apart: what the
   agent writes meanwhile comes at the end of the conversation.
 - The manager can read what an agent said at the end of an earlier turn, and can have a correction delivered at once, as **Deliver now** does.
+- What needs your own word, the manager can only propose: you read the whole text and the project it goes to, and press Allow or Reject, also
+  with auto-approve on. Accepted, the agent gets exactly that, as said by you. All else the manager writes is marked as the manager's.
 - What an agent asks shows above the prompt, whichever project it is in. Only you answer.
 - Right-click a project: open it in Candide, see its changes, stop its turn, auto-approve, show its chat again (from the
   start, as the project tells it, should it ever look wrong), stop it.
