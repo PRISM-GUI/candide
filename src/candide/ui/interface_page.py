@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import prism
 
-from candide.plugins.interface_changes import as_markdown, interface_changes, releases, summary
+from candide.plugins.interface_changes import as_markdown, interface_changes, releases
 from candide.ui.file_page import FilePage
 
 _NOT_COMMITTED = ("The last commit", "HEAD")
@@ -33,15 +33,14 @@ class InterfacePage(FilePage):
         if (error := done.exception()) is not None:
             self.note.value = str(error)
             return
-        self.note.value, text = done.result()
+        self.note.value, text = "", done.result()
         if text != self._text:  # else it stays where one reads
             self._text = text
             self.document.set_text(text, markdown=prism.has_markdown)
 
 
-def _read(git, since: str) -> tuple[str, str]:
-    changes = interface_changes(git, since)
-    return summary(changes, since), as_markdown(changes, since)
+def _read(git, since: str) -> str:
+    return as_markdown(interface_changes(git, since), since)
 
 
 def choose_release(window) -> None:

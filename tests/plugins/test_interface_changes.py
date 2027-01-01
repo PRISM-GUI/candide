@@ -36,8 +36,8 @@ def core(tmp_path):
 def test_what_changed_since_the_last_tag(core):
     said = core.commands.run("code.interface_changes")
     assert said.startswith("# Since v1: 2 break the code of others (1 removed, 1 changed, 1 added)\n")
-    assert "- `A::A`: it takes fewer arguments: no p any more. [include/my lib/a.h:3](include/my%20lib/a.h#L3)" in said
-    assert "  - A(int* p)\n  + A()" in said and "was in include/my lib/a.h:4" in said and "own" not in said
+    assert "- `A::A`: it takes fewer arguments: no p any more \u00b7 [include/my lib/a.h:3](include/my%20lib/a.h#L3)\n  - was `A(int* p)`\n  - is `A()`\n" in said
+    assert "- `A::gone` \u00b7 include/my lib/a.h:4 then \u00b7 `void gone()`" in said and "own" not in said
     assert said.index("Breaks the code") < said.index("Breaks nothing") < said.index("A::come")
     assert "A::come" not in core.commands.run("code.interface_changes", only_breaking=True)
     assert core.commands.run("code.interface_changes", folder="src").startswith("# The interface is as it was at v1")

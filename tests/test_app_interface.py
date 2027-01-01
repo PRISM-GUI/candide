@@ -37,10 +37,10 @@ def test_a_release_is_chosen_and_the_tab_says_what_breaks(window):
         window._post(lambda: window._quick.open_row(0))
         app.wait_until(lambda: window.current_file.value == "interface:v1", 10)
         page = window._file_pages._pages["interface:v1"]
-        app.wait_until(lambda: page.note.value == "Since v1: 1 breaks the code of others (1 changed)", 10)
+        app.wait_until(lambda: "Since v1: 1 breaks the code of others (1 changed)" in page.document.text, 10)
         assert "b must be given too" in page.document.text
         window._post(lambda: window._follow_in_page("", "a.h#L2"))
         app.wait_until(lambda: window.current_path == "a.h" and window._documents["a.h"].caret[0] == 1, 10)
         (window.core.workspace.root / "a.h").write_text("")
         window._post(lambda: setattr(window.current_file, "value", "interface:v1"))
-        app.wait_until(lambda: "(1 removed)" in page.note.value, 10)  # read again
+        app.wait_until(lambda: "(1 removed)" in page.document.text, 10)  # read again

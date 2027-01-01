@@ -10,7 +10,7 @@ from collections.abc import Iterable
 
 from candide.core.cpp_declarations import HEADERS, cpp_declarations
 from candide.core.files import read_regular
-from candide.core.interface import Change, Declared, compare
+from candide.core.interface import GONE, Change, Declared, compare
 from candide.core.python_declarations import python_declarations
 from candide.core.test_partners import in_tests
 from candide.core.workspace import is_vendored
@@ -153,16 +153,18 @@ def as_markdown(changes: list[Change], since: str) -> str:
 
 def _change_lines(change: Change) -> list[str]:
     now = change.new or change.old
-    place = f"[{_plain(now.path)}:{now.line}]({_address(now.path)}#L{now.line})" if change.new else f"was in {_plain(now.path)}:{now.line}"
-    why = f": {_plain(change.breaks)}" if change.breaks else ""
+    place = f"[{_plain(now.path)}:{now.line}]({_address(now.path)}#L{now.line})" if change.new else f"{_plain(now.path)}:{now.line} then"
+    why = f": {_plain(change.breaks)}" if change.breaks not in ("", GONE) else ""
     derived = " (for derived classes)" if now.protected else ""
-    diff = [f"  {sign} {shorten(each.said)}" for sign, each in (("-", change.old), ("+", change.new)) if each is not None]
-    return [f"- {_code(change.name)}{derived}{why}. {place}", "", "  ```diff", *diff, "  ```", ""]
+    first = f"- {_code(change.name)}{derived}{why} \u00b7 {place}"
+    if change.old and change.new:
+        return [first, f"  - was {_code(shorten(change.old.said))}", f"  - is {_code(shorten(change.new.said))}"]
+    return [f"{first} \u00b7 {_code(shorten(now.said))}"]
 
 
 def shorten(said: str) -> str:
     """On one line, whatever a string in it holds."""
-    line = " ".join(said.split()).replace("```", "")
+    line = " ".join(said.split())
     return line if len(line) <= _MOST_OF_ONE else f"{line[:_MOST_OF_ONE]}\u2026"
 
 

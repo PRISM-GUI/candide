@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 
 EXPORT = "export"  # a name a Python package takes from one of its modules
+GONE = "it is gone"
 _MOST_OVERLOADS = 200  # compared with each other
 _INSIDE = re.compile(r"<.*>")
 
@@ -114,7 +115,7 @@ def _of_one_name(name: str, before: _Library, after: _Library) -> Iterable[Chang
         elif any(not _why(one, each, after) for each in _inherited(one.name, after)):
             yield Change("removed", "", one, None)
         else:
-            yield Change("removed", "it is gone" if not new else "these arguments are no longer taken", one, None)
+            yield Change("removed", GONE if not new else "these arguments are no longer taken", one, None)
     for one in come:
         in_a_known_class = _outer(one.name) in before.named
         why = "a class derived from it must now define it" if one.pure and in_a_known_class and not one.overrides else ""
