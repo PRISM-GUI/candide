@@ -37,7 +37,7 @@ from candide.core.workspace import is_vendored
 from candide.plugins.build_plugin import result_of
 from candide.plugins.mcu import serial_rights
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
-from candide.plugins.run import Program, exit_line
+from candide.plugins.run import Program, answer_of
 
 TITLE = "MicroPython"
 _CHANNEL = "micropython"  # the name the jobs of a copy run under
@@ -212,7 +212,7 @@ class MicroPythonPlugin:
         program = Program([python, "-I", "-u", str(_PROGRAM), "run", port, str(self._root), path], self._root, {})
         with self._core.serial.lent():
             finished = self._core.programs.answered(path, program)
-        return exit_line(finished)
+        return answer_of(finished)
 
     def _python(self) -> str:
         """The Python that reaches a board: the one of Candide's tools environment, where mpremote is."""

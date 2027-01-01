@@ -44,8 +44,11 @@ class ProjectAgent:
         self._sessions.forget(id)
         raise RuntimeError(why[-1] if why else f"{running.spec.title} ended at once")
 
-    def send(self, text: str) -> bool:
-        return self._sessions.submit(self.at_work(), Waiting(text))
+    def send(self, text: str, urgent: bool = False) -> bool:
+        return self._sessions.submit(self.at_work(), Waiting(text), bool(urgent))
+
+    def deliver_now(self) -> None:
+        self._sessions.deliver_now(self.at_work())
 
     def take_back(self) -> str | None:
         """The last message that waits for the turn to end, which then does not go."""

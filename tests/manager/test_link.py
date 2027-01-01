@@ -264,6 +264,18 @@ def test_a_message_that_waits_is_in_the_picture_and_comes_back(make):
     _until(lambda: rig.of("taken") == [["later"]] and rig.link.picture.waiting == ())
 
 
+def test_an_urgent_message_and_one_delivered_now_do_not_wait_for_the_turn(make):
+    rig = make()
+    rig.link.send("work", "m1")
+    _until(lambda: rig.link.picture.busy)
+    rig.link.send("work another way", "m2", urgent=True)
+    _until(lambda: len(rig.prompts()) == 2)
+    rig.link.send("a third way", "m3")
+    _until(lambda: rig.link.picture.waiting == ("a third way",))
+    rig.link.deliver_now()
+    _until(lambda: rig.prompts() == ["work", "work another way", "a third way"] and rig.how == "idle")
+
+
 def test_reading_the_changes_holds_nothing_back(make, monkeypatch):
     rig = make()
     rig.link.send("edit", "m1")

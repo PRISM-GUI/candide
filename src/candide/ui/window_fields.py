@@ -702,6 +702,7 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         ag_activity_show = prism.field(False)
         ag_next = prism.label("")  # the message that goes when the turn ends
         ag_next_show = prism.field(False)
+        ag_next_now = prism.button("Deliver now", primary=False, tooltip="Give it between two of the agent's tool calls, without waiting for the end of its turn")
         ag_next_back = prism.button(icons.discard, primary=False, tooltip="Take it back to the prompt, to change it or not send it")
         ag_prompt = prism.text_area(
             "",
@@ -726,6 +727,8 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         ag_usage_show = prism.field(False)
         ag_ask_has = prism.field(False)
         ag_ask_text = prism.label("", wrap=True)
+        ag_ask_whole = prism.document("")
+        ag_ask_whole_has = prism.field(False)
         ag_ask_0 = prism.button("")
         ag_ask_1 = prism.button("", primary=False)
         ag_ask_2 = prism.button("", primary=False)

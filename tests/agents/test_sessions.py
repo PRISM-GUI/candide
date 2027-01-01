@@ -13,8 +13,8 @@ from conftest import process_alive
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from candide.agents import worktree
-from candide.agents.events import Answered, ApprovalAsk, MessageChunk, Notice, Prompted, SessionEnded, TurnEnded
+from candide.agents import sessions, worktree
+from candide.agents.events import Answered, ApprovalAsk, MessageChunk, Milestone, Notice, Prompted, SessionEnded, ToolCall, TurnEnded
 from candide.agents.conversation import Waiting
 from candide.agents.sessions import Running, Sessions
 from candide.agents.worktree import AgentWorktree
@@ -403,8 +403,8 @@ def test_close_during_a_slow_open_leaves_nothing_running(window, monkeypatch):
         release.wait(10)
         return real_open(path, **told)
 
-    def recording_start(core, approve=None, caller=None):
-        url, token = real_start(core, approve=approve, caller=caller)
+    def recording_start(core, **how):
+        url, token = real_start(core, **how)
         servers.append((url, token))
         return url, token
 
@@ -1125,6 +1125,109 @@ def test_a_message_waiting_after_a_cancelled_turn_is_not_sent(window):
     assert rig.wait_event(id, TurnEnded).stop_reason == "cancelled"
     wait_for(lambda: not rig.sessions.is_busy(id))
     assert [message.text for message in rig.sessions.waiting(id)] == ["then this"]
+
+
+def _tool_calls(rig):
+    return [event for _id, event in rig.events if isinstance(event, ToolCall)]
+
+
+def test_an_urgent_message_goes_between_two_tool_calls(window):
+    """Seen on 2027-01-01: a correction of the user waited 22 minutes for the end of a turn."""
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.submit(id, Waiting("work"))
+    wait_for(lambda: _tool_calls(rig))
+    rig.sessions.submit(id, Waiting("later"))
+    rig.sessions.submit(id, Waiting("not that way"), urgent=True)
+    rig.wait_event(id, TurnEnded, count=3)
+    told = [event for _id, event in rig.events if isinstance(event, (Prompted, TurnEnded))]
+    assert [event.text for event in told if isinstance(event, Prompted)] == ["work", "not that way", "later"]
+    assert [event.stop_reason for event in told if isinstance(event, TurnEnded)] == ["interrupted", "end_turn", "end_turn"]
+    assert len(_tool_calls(rig)) % 2 == 0  # none was cut
+    assert "echo: not that way\n\n(From Candide: your turn was stopped" in rig.text(id) and "echo: later\nmcp" in rig.text(id)
+
+
+def test_an_urgent_message_waits_only_a_while_for_a_long_tool_call(window, monkeypatch):
+    monkeypatch.setattr(sessions, "_LONG_TOOL_SECONDS", 0.3)
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.submit(id, Waiting("work long"))
+    wait_for(lambda: _tool_calls(rig))
+    rig.sessions.submit(id, Waiting("stop that"), urgent=True)
+    assert rig.wait_event(id, TurnEnded).stop_reason == "interrupted"
+    rig.wait_event(id, TurnEnded, count=2)
+    assert len(_tool_calls(rig)) == 1
+
+
+def test_an_urgent_message_does_not_go_over_a_question_but_the_users_word_does(window, monkeypatch):
+    monkeypatch.setattr(sessions, "_LONG_TOOL_SECONDS", 0.1)
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.submit(id, Waiting("edit"))
+    wait_for(lambda: rig.sessions.questions(id))
+    rig.sessions.submit(id, Waiting("another way"), urgent=True)
+    time.sleep(0.5)
+    assert rig.sessions.questions(id) and [message.text for message in rig.sessions.waiting(id)] == ["another way"]
+    rig.sessions.deliver_now(id)
+    rig.wait_event(id, TurnEnded, count=2)
+    assert "echo: another way" in rig.text(id) and not rig.sessions.questions(id)
+
+
+def test_a_command_that_waited_for_the_user_is_not_run_after_its_turn_was_stopped(window):
+    asked = []
+    rig = window["make"](ask=lambda *about: asked.append(about))
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.submit(id, Waiting("work long"))
+    wait_for(lambda: _tool_calls(rig))
+    results = []
+    caller = _delete(rig, id, results)
+    wait_for(lambda: asked)
+    rig.sessions.submit(id, Waiting("another way"))
+    rig.sessions.deliver_now(id)
+    caller.join(10)
+    assert "stopped for a message" in _text(results[0]) and not rig.sessions.open_questions()
+    asked[0][-1](True)  # the user's late answer does nothing
+
+
+def test_an_urgent_message_taken_back_leaves_the_turn_alone(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.submit(id, Waiting("work long"))
+    wait_for(lambda: _tool_calls(rig))
+    rig.sessions.submit(id, Waiting("oh no"), urgent=True)
+    assert rig.sessions.take_back(id).text == "oh no" and not rig.sessions.get(id).hurried
+
+
+def test_a_message_held_after_a_stopped_turn_is_delivered_when_asked(window):
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    rig.sessions.submit(id, Waiting("edit"))
+    wait_for(lambda: rig.sessions.questions(id))
+    rig.sessions.submit(id, Waiting("then this"))
+    rig.sessions.cancel(id)
+    wait_for(lambda: not rig.sessions.is_busy(id))
+    rig.sessions.deliver_now(id)
+    rig.wait_event(id, TurnEnded, count=2)
+    assert "echo: then this" in rig.text(id) and rig.sessions.waiting(id) == ()
+
+
+def test_what_an_agent_runs_and_commits_moves_its_timeline(window):
+    def build():
+        window["core"].output.finish(window["core"].output.start("ninja"), "done in 1.0 s")
+        return "built"
+
+    window["core"].commands.command("demo.build")(build)
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    _call(rig.sessions.get(id).mcp_url, rig.sessions._tokens[id], "demo.build", {})
+    assert rig.wait_event(id, Milestone).text == "ninja: done in 1.0 s"
+
+
+def test_a_quiet_agent_is_reminded_in_a_tools_answer(window, monkeypatch):
+    monkeypatch.setattr("candide.agents.milestones._QUIET_SECONDS", 0.0)
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    assert "nothing of your progress" in _text(_call(rig.sessions.get(id).mcp_url, rig.sessions._tokens[id], "demo.hello", {}))
 
 
 def test_a_message_to_an_ended_session_is_refused_with_a_notice(window):

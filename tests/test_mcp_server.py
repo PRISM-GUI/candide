@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import threading
+import time
 
 import httpx2
 import pytest
@@ -447,3 +448,24 @@ def test_what_a_command_says_of_an_argument_is_in_the_tools_schema():
     server.add_tool(_tool(None, info, None, None), name=info.name, description=info.doc, structured_output=False)
     (tool,) = asyncio.run(server.list_tools())
     assert tool.input_schema["properties"]["where"] == {"default": "project", "description": "project, leader or a ref", "type": "string"}
+
+
+def test_a_long_call_says_where_its_time_went_and_what_else_there_is_to_tell(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.core.call_times._WORTH_SAYING", 0.2)
+    core = _core(tmp_path)
+    core.commands.command("demo.pair", mutating=True)(lambda: (True, "done"))
+    core.commands.command("demo.quick")(lambda: "quick")
+    told = []
+
+    def approve(_info, _arguments):
+        time.sleep(0.3)
+        return True
+
+    url, token = start_mcp(core, approve=approve, told=lambda *about: told.append(about) or ("a word" if about[0] == "demo.pair" else ""))
+    try:
+        *answer, times, more = [block.text for block in _call(url, token, "demo.pair", {}).content]
+        assert answer == ["true", "done"] and "waiting for the user" in times and more == "a word"
+        assert told == [("demo.pair", {}, (True, "done"))]
+        assert [block.text for block in _call(url, token, "demo.quick", {}).content] == ["quick"]
+    finally:
+        stop_mcp(url)

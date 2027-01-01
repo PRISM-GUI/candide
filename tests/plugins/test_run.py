@@ -9,6 +9,7 @@ import pytest
 from conftest import write_program
 
 from candide.core.python_env import names_its_needs
+from candide.core.commands import CALLER
 from candide.plugins.run import python_env
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
@@ -426,3 +427,24 @@ def test_a_target_runs_with_the_options_kept_for_it(tmp_path):
     core.commands.run("run.set_options", program="target:hello", arguments="a b", folder=".")
     core.commands.run("run.target", target="hello")
     assert f"['a', 'b'] None {tmp_path.name}" in _shown(events)
+
+
+def test_an_agent_reads_why_its_program_failed_and_that_again_later(tmp_path):
+    _script(tmp_path, "bad.py", "for i in range(200): print('line', i)\nraise SystemExit(3)\n")
+    _script(tmp_path, "good.py", "print('fine')\n")
+    core = _core(tmp_path)
+    assert core.commands.run("run.file", path="bad.py") == "exited with code 3"  # the user's: a line for the status bar
+    before = CALLER.set(1)
+    try:
+        said = core.commands.run("run.file", path="bad.py")
+        assert said.startswith("exited with code 3") and "> line 199" in said and "> line 100\n" not in said
+        run = int(said.partition("run=")[2].partition(")")[0])
+        assert core.commands.run("run.file", path="good.py") == "exited with code 0"
+        again = core.commands.run("run.output", run=run, lines=150)
+        assert "> line 50\n" in again and "50 lines before" in again
+        listed = core.commands.run("run.output")
+        assert f"{run}: " in listed and len(listed.splitlines()) == 2  # not the user's
+        with pytest.raises(ValueError, match="not kept"):
+            core.commands.run("run.output", run=run - 1)
+    finally:
+        CALLER.reset(before)

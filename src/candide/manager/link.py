@@ -88,9 +88,14 @@ class Link:
         self._reading = ThreadPoolExecutor(1, "candide-manager-reading")  # git, in a large project
         threading.Thread(target=self._watch, name="candide-manager-look", daemon=True).start()
 
-    def send(self, text: str, id: str, if_it_asks: bool = False) -> None:
-        """`if_it_asks`: not when its agent is on auto-approve, which this link may not have seen yet."""
-        self._slow.submit(self._send, text, id, if_it_asks)
+    def send(self, text: str, id: str, if_it_asks: bool = False, urgent: bool = False) -> None:
+        """`if_it_asks`: not when its agent is on auto-approve, which this link may not have seen yet. `urgent`: between two
+        of its tool calls, when it works."""
+        self._slow.submit(self._send, text, id, if_it_asks, urgent)
+
+    def deliver_now(self) -> None:
+        """The first message that waits."""
+        self._ask("deliver_now")
 
     def take_back(self) -> None:
         self._quick.submit(self._try, self._take_back)
@@ -176,13 +181,13 @@ class Link:
         if text is not None:
             self._tell("taken", text)
 
-    def _send(self, text: str, id: str, if_it_asks: bool) -> None:
+    def _send(self, text: str, id: str, if_it_asks: bool, urgent: bool) -> None:
         try:
             client = self._at_work()
             self._agent = client.call("start", agent=self.project.agent, seconds=_AGENT_SECONDS)
             if if_it_asks and client.call("state")["agent"]["auto"]:
                 raise DoorError("it is on auto-approve: the user has to approve what it is sent")
-            if not _given(client, text):
+            if not _given(client, text, urgent):
                 raise DoorError("its agent has ended")
             self._tell("sent", id)
         except (DoorError, OSError) as error:
@@ -348,9 +353,10 @@ class Link:
         return "not started" if Trust().trusts(self.project.folder) else "not trusted"
 
 
-def _given(client: Client, text: str) -> bool:
+def _given(client: Client, text: str, urgent: bool) -> bool:
+    hurry = {"urgent": True} if urgent else {}  # an older Candide may run there, which does not know the word
     try:
-        return client.call("send", text=text)
+        return client.call("send", text=text, **hurry)
     except Silent:
         raise Silent("it did not answer, and may have the message all the same") from None
 

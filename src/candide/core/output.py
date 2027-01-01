@@ -14,6 +14,7 @@ from typing import Literal
 from candide.core.ansi import look_left_open
 from candide.core.commands import CALLER
 
+KEPT_RUNS = 20  # for an agent that reads one again
 KEPT_LINES = 5_000  # of a run, for a window that opens later
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ class Output:
     def __init__(self) -> None:
         self._lock = threading.RLock()  # an event is kept and told as one step
         self._kept: dict[str, _Kept] = {}  # channel -> its last run
+        self._runs: dict[int, _Kept] = {}  # the last ones, of any channel
         self._ids = itertools.count(1)
         self._observers: list[Callable[[OutputEvent], None]] = []
         self._channels: dict[int, str] = {}  # run -> channel, until it finishes
@@ -106,6 +108,11 @@ class Output:
         """The last run of `channel`: its start, what it printed, and its end ("" while it runs)."""
         with self._lock:
             return _told(self._kept.get(channel))
+
+    def runs(self) -> list[tuple[OutputEvent, list[str], str]]:
+        """The last runs, the oldest first, each as last() tells it."""
+        with self._lock:
+            return [told for kept in self._runs.values() if (told := _told(kept)) is not None]
 
     @contextlib.contextmanager
     def together(self, channel: str):
@@ -157,10 +164,14 @@ class Output:
 
     def _keep(self, event: OutputEvent) -> None:
         if event.kind == "start":
-            self._kept[event.channel] = _Kept(event)
+            self._kept[event.channel] = self._runs[event.run] = _Kept(event)
+            for old in list(self._runs)[:-KEPT_RUNS]:
+                del self._runs[old]
             if event.channel not in self._together:
                 self._first_failed.pop(event.channel, None)
-        elif (kept := self._kept.get(event.channel)) is not None and kept.start.run == event.run:
+        elif (kept := self._runs.get(event.run)) is not None:
             kept.add(event)
+            if kept is not self._kept.get(event.channel):
+                return  # a newer one is the channel's last
             if event.channel in self._together and _went_wrong(kept):
                 self._first_failed.setdefault(event.channel, kept)

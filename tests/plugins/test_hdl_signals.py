@@ -1,3 +1,4 @@
+from candide.plugins import hdl_signals
 from candide.plugins.hdl_signals import Place, places_of, value_names
 
 VHDL = {
@@ -116,3 +117,13 @@ def test_the_names_of_a_vhdl_package():
         "a.vhd": "library ieee;\nuse work.types.all;\nentity a is\nend;\narchitecture rtl of a is\n  signal state : state_t;\nbegin\nend;\n",
     }
     assert value_names(["a.state"], texts) == {"a.state": {0: "idle", 1: "run"}}
+
+
+def test_files_that_do_not_speak_of_the_signal_are_not_read_through(monkeypatch):
+    """Seen on 2027-01-01: a suite of tools in the project, and an answer after minutes."""
+    read, real = [], hdl_signals.without_comments
+    monkeypatch.setattr(hdl_signals, "without_comments", lambda path, text: read.append(path) or real(path, text))
+    suite = {f"suite/{number}.v": f"module cell{number}(input a);\nendmodule\n" for number in range(100)}
+    assert place_of("tb.dut.count", VERILOG | suite) == Place("all.v", 3)
+    assert value_names(iter(["tb.dut.count"]), VERILOG | suite) == {}
+    assert set(read) == set(VERILOG)

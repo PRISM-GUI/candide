@@ -87,12 +87,16 @@ class Git:
         return code == 0 and out.strip() == "true"
 
     def status(self) -> GitStatus:
+        return within(self.status_of_all(), self.prefix())
+
+    def status_of_all(self, *more: str) -> GitStatus:
+        """Of the repository, where the folder that is open may be only a part of it. `more`: for `git status`."""
         code, out, err = self._run(
-            ["git", "status", "--porcelain=v2", "--branch", "-z"]
+            ["git", "status", "--porcelain=v2", "--branch", "-z", *more]
         )
         if code != 0:
             raise RuntimeError(err.strip() or f"git status exited with code {code}")
-        return within(parse_status(out), self.prefix())
+        return parse_status(out)
 
     def ignored(self) -> list[str]:
         """Paths git ignores, from this folder; a whole folder is one, ending in "/"."""
@@ -417,11 +421,6 @@ class GitPlugin:
             ("git.status", self.status, False),
             ("git.fetch", self.fetch, True),
             ("git.push", self.push, True),
-            ("git.stage", self.stage, True),
-            ("git.unstage", self.unstage, True),
-            ("git.stage_all", self.stage_all, True),
-            ("git.unstage_all", self.unstage_all, True),
-            ("git.commit", self.commit, True),
             ("git.discard", self.discard, True),
         ):
             core.commands.command(name, mutating=mutating)(function)
@@ -440,26 +439,6 @@ class GitPlugin:
     def push(self, remote: str | None = None) -> tuple[bool, str]:
         """Push the branch; without an upstream, set it on `remote` (default origin)."""
         return self._git.push(remote)
-
-    def stage(self, path: str) -> tuple[bool, str]:
-        """Stage the file."""
-        return self._git.stage(path)
-
-    def unstage(self, path: str) -> tuple[bool, str]:
-        """Unstage the file, leaving the work tree alone."""
-        return self._git.unstage(path)
-
-    def stage_all(self) -> tuple[bool, str]:
-        """Stage every change and new file."""
-        return self._git.stage_all()
-
-    def unstage_all(self) -> tuple[bool, str]:
-        """Unstage every change, leaving the work tree alone."""
-        return self._git.unstage_all()
-
-    def commit(self, message: str) -> tuple[bool, str]:
-        """Commit the staged changes with this message."""
-        return self._git.commit(message)
 
     def discard(self, path: str) -> tuple[bool, str]:
         """Revert the file's changes; a new file is deleted."""
@@ -488,14 +467,17 @@ def activate(core):
     if not git.available():
         return None
     from candide.plugins.change_review import ChangeReview, add_commands  # they run git through this module
+    from candide.plugins.git_committing import Committing
     from candide.plugins.git_facts import GitFacts
     from candide.plugins.git_log import GitLog, GitLogCommands
+    from candide.plugins.git_staging import Staging
     from candide.plugins.git_tools import GitTools
     from candide.plugins.interface_changes import InterfaceCommands
     from candide.plugins.github_tools import add_tools
 
     add_tools(core)
-    GitTools(core, git)
+    GitTools(core, git, Staging(core, git))
+    Committing(core, git)
     InterfaceCommands(core, git)
     GitLogCommands(core, GitLog(git))
     GitFacts(core, git)

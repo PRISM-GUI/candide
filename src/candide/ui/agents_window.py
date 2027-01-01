@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 import prism
 
 from candide.agents import remote, worktree
+from candide.agents.asked import approval_line, approval_whole
 from candide.agents.conversation import Waiting
 from candide.agents.history import Past
 from candide.agents.issue_prompt import Task
@@ -52,7 +53,7 @@ from candide.ui.agent_completion import PromptCompletion, mentioned
 from candide.ui.agent_attachments import Attachments, images_of, paths_of
 from candide.ui.files import DraggedFiles
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
-from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, Transcript, approval_line, chat_tones
+from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, Transcript, chat_tones
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
@@ -177,11 +178,14 @@ class Pending:
     text: str
     names: tuple[str, ...]
     kind: str  # "permission" or "approval"
+    whole: str = ""  # what the line has no room for: a commit's message and diff
 
 
-def waiting_text(waiting: Sequence[Waiting]) -> str:
+def waiting_text(waiting: Sequence[Waiting], hurried: bool = False) -> str:
+    """`hurried`: it goes as soon as the tool call going on is done."""
     more = f"  (+{len(waiting) - 1})" if len(waiting) > 1 else ""
-    return f"Next: {waiting[0].text.partition(chr(10))[0]}{more}" if waiting else ""
+    when = "After this step" if hurried else "Next"
+    return f"{when}: {waiting[0].text.partition(chr(10))[0]}{more}" if waiting else ""
 
 
 def lead_note(view: SessionView, leads: int) -> str:
@@ -254,7 +258,8 @@ class SessionView:
         elif isinstance(event, ApprovalAsk):
             key = approval_key(event.id)
             self.approvals[key] = event
-            self.pending.append(Pending(key, f"Run {approval_line(event)}", ("Allow", "Deny"), "approval"))
+            said = f"Run {approval_line(event.command, event.arguments)}"
+            self.pending.append(Pending(key, said, ("Allow", "Deny"), "approval", approval_whole(event.arguments)))
         elif isinstance(event, Answered):
             self.answered(event.key)
         elif isinstance(event, TurnEnded):
@@ -384,6 +389,7 @@ class AgentsSide:
             (w.ag_start, self._start_clicked),
             (w.ag_cancel, self._cancel_turn),
             (w.ag_next_back, self._take_back),
+            (w.ag_next_now, self._deliver_now),
             (w.ag_cancel_new, self._not_started),
         ):
             button.observe(lambda _clicks, act=act: act())
@@ -442,7 +448,7 @@ class AgentsSide:
                 ),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
                 vb.visible_if(
-                    w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
+                    w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next_now), vb.widget(w.ag_next)))
                 ),
                 vb.visible_if(w.ag_attached_show, lambda: self._attachments.build(vb)),
                 vb.hstack(
@@ -489,7 +495,11 @@ class AgentsSide:
             for button, show in self._ask:
                 vb.visible_if(show, lambda button=button: vb.widget(button))
 
-        vb.vstack(lambda: (vb.widget(w.ag_ask_text), vb.hstack(buttons)))
+        vb.vstack(lambda: (
+            vb.widget(w.ag_ask_text),
+            vb.visible_if(w.ag_ask_whole_has, lambda: vb.text_view(w.ag_ask_whole, rows=12)),
+            vb.hstack(buttons),
+        ))
 
     def build_discard(self, vb) -> None:
         w = self.w
@@ -771,7 +781,7 @@ class AgentsSide:
         busy = view is not None and view.busy
         w.ag_busy.value = busy
         self._show_activity(view)
-        w.ag_next.value = waiting_text(self.sessions.waiting(view.id)) if view else ""
+        w.ag_next.value = waiting_text(self.sessions.waiting(view.id), self.sessions.get(view.id).hurried) if view else ""
         w.ag_next_show.value = bool(w.ag_next.value)
         self._show_auto(view)
         self._show_options(view.options if view else ())
@@ -849,6 +859,10 @@ class AgentsSide:
         w = self.w
         w.ag_ask_has.value = pending is not None
         w.ag_ask_text.value = pending.text if pending is not None else ""
+        whole = pending.whole if pending is not None else ""
+        w.ag_ask_whole_has.value = bool(whole)
+        if w.ag_ask_whole.text != whole:
+            w.ag_ask_whole.set_text(whole)
         names = pending.names if pending is not None else ()
         if len(names) > _ASK_BUTTONS:
             names = (*names[: _ASK_BUTTONS - 1], _MORE_ANSWERS)
@@ -1149,6 +1163,12 @@ class AgentsSide:
         else:
             self._attachments.restore(message.attached)
         self._rendered_if_current(view.id)
+
+    def _deliver_now(self) -> None:
+        view = self._current_view()
+        if view is not None:
+            self.sessions.deliver_now(view.id)
+            self._rendered_if_current(view.id)
 
     def _take_back(self) -> None:
         """The last message waiting returns to the prompt."""

@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from candide.core.process_group import OWN_GROUP, own_group, signal_group
+from candide.core.typed_program import TypedProgram
 
 _GRACE_SECONDS = 3.0
 _LONGEST_LINE = 1 << 20  # bytes; what is longer goes on in the next
@@ -32,18 +33,18 @@ class Runner(Protocol):
         cwd: pathlib.Path,
         on_line: Callable[[str], None],
         env: dict[str, str] | None = None,
+        typed: TypedProgram | None = None,
     ) -> RunHandle: ...
 
     def read_text(self, path: pathlib.Path) -> str | None: ...
 
 
 class _LocalHandle:
-    def __init__(self, process: subprocess.Popen, on_line: Callable[[str], None]):
+    def __init__(self, process: subprocess.Popen, read: Callable[[], None]):
+        """`read`: what it prints, to the end."""
         self._process = process
         self.cancelled = False
-        self._reader = threading.Thread(
-            target=_read_lines, args=(process.stdout, on_line), daemon=True
-        )
+        self._reader = threading.Thread(target=read, daemon=True)
         self._reader.start()
 
     def wait(self, timeout: float | None = None) -> int:
@@ -78,18 +79,18 @@ class LocalRunner:
         cwd: pathlib.Path,
         on_line: Callable[[str], None],
         env: dict[str, str] | None = None,
+        typed: TypedProgram | None = None,
     ) -> _LocalHandle:
-        process = subprocess.Popen(
-            argv,
-            cwd=cwd,
-            env=None if env is None else {**os.environ, **env},
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            **OWN_GROUP,
-        )
+        """`typed`: who writes to it while it runs; else it has nothing to read."""
+        streams = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT} if typed is None else typed.streams()
+        process = None
+        try:
+            process = subprocess.Popen(argv, cwd=cwd, env=None if env is None else {**os.environ, **env}, **streams, **OWN_GROUP)
+        finally:
+            if typed is not None:
+                typed.started(process)
         own_group(process)
-        return _LocalHandle(process, on_line)
+        return _LocalHandle(process, lambda: _read_lines(process.stdout, on_line) if typed is None else typed.read(on_line))
 
     def read_text(self, path: pathlib.Path) -> str | None:
         """Its lines end with `\\n`, also where a tool wrote `\\r\\n`, as they do on Windows."""

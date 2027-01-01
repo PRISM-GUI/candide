@@ -95,6 +95,9 @@ class PermissionAsk:
     tool: str = ""  # the call it is asked for: one line in the chat, which says what it does now
 
 
+INTERRUPTED = "interrupted"  # a turn that Candide stopped to hand over a message, with which the next one begins
+
+
 @dataclass(frozen=True)
 class TurnEnded:
     stop_reason: str
@@ -193,6 +196,15 @@ class Reported:
     total: int
     activity: str
     state: str  # "working", "waiting_user", "waiting_agent" or "blocked"
+
+
+@dataclass(frozen=True)
+class Milestone:
+    """What an agent did that says by itself how far it is: a build, a run of the tests, a program, a commit."""
+
+    text: str
+    failed: bool = False
+    is_commit: bool = False  # the timeline of an agent in a worktree reads those from git
 
 
 @dataclass(frozen=True)

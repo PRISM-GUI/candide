@@ -32,6 +32,12 @@ def test_a_long_answer_is_cut_and_says_so():
     assert len(prompt) < 5000 and "projects.read" in prompt
 
 
+def test_a_cut_answer_says_which_turn_to_read():
+    news = News()
+    news.ended("prism", "x" * 10_000, turn=7)
+    assert "turn=7" in news.wake()
+
+
 def test_notes_alone_do_not_wake():
     news = News()
     news.note("the user wrote to prism")

@@ -103,6 +103,11 @@ _MAX_STDERR_LINE = 500
 # Between the preamble and the first prompt, for an agent that takes no system prompt.
 _PROMPT_MARK = "\n\nThe user's first message:\n"
 _NEWS_MARK = "\n\nThe user's message:\n"  # the same, between what Candide has to say since and a later one
+# After a message for which the agent's turn was stopped: else some answer it, and leave what they were doing.
+_GO_ON = (
+    "\n\n(From Candide: your turn was stopped to hand you this message at once. Unless it says otherwise, go on with what you "
+    "were doing, with this in mind.)"
+)
 
 
 class _Client:
@@ -196,6 +201,7 @@ class AgentSession:
         self._commands: frozenset[str] = frozenset()
         self._turn_lock = threading.Lock()
         self._turn_running = False
+        self._turns = 0  # given so far
         self._turn_task: asyncio.Task | None = None
         self._main_task: asyncio.Task | None = None
         self._stderr: deque[str] = deque(maxlen=20)
@@ -537,18 +543,18 @@ class AgentSession:
         with self._turn_lock:
             self._turn_running = False
 
-    def _start_turn(self, text: str, files: list[tuple[Path, str]], images: list[PromptImage]) -> None:
+    def _start_turn(self, text: str, files: list[tuple[Path, str]], images: list[PromptImage], goes_on: bool) -> None:
         if self._ended or self._stopping:
             with self._turn_lock:
                 self._turn_running = False
             return
         self._turn_task = asyncio.get_running_loop().create_task(
-            self._run_turn(text, files, images)
+            self._run_turn(text, files, images, goes_on)
         )
 
-    async def _run_turn(self, text: str, files: list[tuple[Path, str]], images: list[PromptImage]) -> None:
+    async def _run_turn(self, text: str, files: list[tuple[Path, str]], images: list[PromptImage], goes_on: bool) -> None:
         try:
-            stop_reason = await self._do_turn(text, files, images)
+            stop_reason = await self._do_turn(text, files, images, goes_on)
         except asyncio.CancelledError:
             self._clear_turn()
             raise
@@ -568,14 +574,15 @@ class AgentSession:
             self._emit(TurnEnded(stop_reason))
 
     async def _do_turn(
-        self, text: str, files: list[tuple[Path, str]], images: list[PromptImage]
+        self, text: str, files: list[tuple[Path, str]], images: list[PromptImage], goes_on: bool
     ) -> str | None:
         if self._ready is not None:
             await self._ready.wait()
         if self._ended or self._session_id is None or self._conn is None:
             return None
         self._on_prompt(self._session_id, text)
-        blocks = [TextContentBlock(type="text", text=self._prompt_text(text))]
+        note = _GO_ON if goes_on and not self._is_command(text) else ""
+        blocks = [TextContentBlock(type="text", text=self._prompt_text(text) + note)]
         if not self._is_command(text):
             blocks.extend(self._file_blocks(files))
         blocks.extend(self._image_blocks(images))
@@ -631,8 +638,9 @@ class AgentSession:
         files: list[tuple[Path, str]] = [],
         images: list[PromptImage] = [],
         accepted: Callable[[], None] = lambda: None,
+        goes_on: bool = False,
     ) -> None:
-        """`accepted()` runs once the agent will get it, before anything it answers."""
+        """`accepted()` runs once the agent will get it, before anything it answers. `goes_on`: its turn was stopped for it."""
         loop = self._loop
         if loop is None or loop.is_closed():
             raise RuntimeError("the agent session is not running")
@@ -642,9 +650,10 @@ class AgentSession:
             if self._turn_running:
                 raise RuntimeError("a turn is already running")
             self._turn_running = True
+            self._turns += 1
         accepted()
         try:
-            loop.call_soon_threadsafe(self._start_turn, text, list(files), list(images))
+            loop.call_soon_threadsafe(self._start_turn, text, list(files), list(images), goes_on)
         except RuntimeError:
             with self._turn_lock:
                 self._turn_running = False
@@ -675,6 +684,20 @@ class AgentSession:
             loop.call_soon_threadsafe(self._start_cancel)
         except RuntimeError:
             pass
+
+    def interrupt(self) -> None:
+        """Ends the turn that goes on now, and none that begins meanwhile."""
+        loop, turn = self._loop, self._turns
+        if loop is None or loop.is_closed():
+            return
+        with contextlib.suppress(RuntimeError):
+            asyncio.run_coroutine_threadsafe(self._interrupt(turn), loop)
+
+    async def _interrupt(self, turn: int) -> None:
+        if self._ready is not None:
+            await self._ready.wait()
+        if self._turn_running and self._turns == turn:
+            await self._cancel()
 
     def _start_cancel(self) -> None:
         asyncio.get_running_loop().create_task(self._cancel())
@@ -746,7 +769,7 @@ class AgentSession:
                 text = text.rpartition(_PROMPT_MARK)[2]  # the first one starts with the preamble
             if text.startswith(GAINED):
                 text = text.rpartition(_NEWS_MARK)[2]
-            if text:
+            if text := text.removesuffix(_GO_ON):
                 self._emit(UserMessage(text))
         elif isinstance(update, (ToolCallStart, ToolCallProgress)):
             call = _tool_call(self._tool_calls, update)

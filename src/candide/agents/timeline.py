@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from candide.agents.progress import RUNNING, Act, Progress, Step
+from candide.agents.progress import RUNNING, Act, Done, Progress, Step
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,7 @@ def timeline_rows(
     calls are unfolded, for the lines drawn beside them."""
     groups = _steps(progress, 0, to_come=True)
     groups += [_Group((_TIMED, each.time, 0), [_commit_row(each)]) for each in commits]
+    groups += [_Group((_TIMED, each.time, 0), [_done_row(each)]) for each in progress.milestones if not (each.what.is_commit and commits)]
     for lane, branch in enumerate(branches, start=1):
         groups += _branch(branch, lane)
     groups.append(_Group((_LAST, 0, 0), [_act_row(act, 0) for act in reversed(progress.loose)]))
@@ -111,6 +112,10 @@ def _act_row(act: Act, lane: int, under: str = "") -> TimelineRow:
     labels = ("running",) if act.status in RUNNING else ("failed",) if act.status == "failed" else ()
     took = act.ended - act.began if act.began is not None and act.ended is not None else None
     return TimelineRow(f"act:{act.id}", act.title, lane, dot=False, labels=labels, began=act.began, took=took, depth=1 if under else 0, under=under)
+
+
+def _done_row(done: Done) -> TimelineRow:
+    return TimelineRow(f"done:{done.time}", done.what.text, labels=("failed",) if done.what.failed else (), began=done.time)
 
 
 def _commit_row(commit: Commit) -> TimelineRow:

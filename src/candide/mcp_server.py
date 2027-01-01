@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 import secrets
 import threading
 import time
 from collections.abc import Callable
 from typing import Annotated, Any
 
+import anyio.to_thread
 import pydantic
 
 import uvicorn
@@ -15,11 +17,13 @@ from mcp.server.mcpserver import Image
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.responses import Response
 
+from candide.core.call_times import timed_call, waiting
 from candide.core.commands import CALLER, CommandInfo
 from candide.core.core import Core
 from candide.core.picture import Picture
 from candide.mcp_tools import Tools
 
+_LOGGER = logging.getLogger(__name__)
 _TYPES = {
     "integer": int,
     "number": float,
@@ -37,8 +41,10 @@ def start_mcp(
     port: int = 0,
     approve: Callable[[CommandInfo, dict], bool | str] | None = None,
     caller: int | None = None,
+    told: Callable[[str, dict, Any], str] = lambda *_about: "",
 ) -> tuple[str, str]:
-    tools = Tools(core.commands, lambda info: _tool(core, info, approve, caller))
+    """`told(name, arguments, answer)`: what to add to an answer, "" for nothing."""
+    tools = Tools(core.commands, lambda info: _tool(core, info, approve, caller, told))
     token = secrets.token_urlsafe(32)
     app = _BearerAuth(tools.server.streamable_http_app(host="127.0.0.1"), token)
     running = uvicorn.Server(
@@ -93,14 +99,24 @@ def _wait_until_started(server: uvicorn.Server, thread: threading.Thread) -> Non
         time.sleep(0.01)
 
 
-def _tool(core: Core, info: CommandInfo, approve, caller: int | None):
-    def call(**arguments: Any):
+def _tool(core: Core, info: CommandInfo, approve, caller: int | None, told=lambda *_about: ""):
+    def run(arguments: dict[str, Any], asked: float):
+        times = None
+        try:
+            with timed_call(asked) as times:
+                answer = answered(arguments)
+        finally:
+            _LOGGER.info("%s of agent %s took %s", info.name, caller, times)
+        return _with_notes(answer, [note for note in (times.said, told(info.name, arguments, answer)) if note])
+
+    def answered(arguments: dict[str, Any]):
         before = CALLER.set(caller)  # also while it is asked: who asks may tell whether the user is asked
         try:
             if info.needs_approval(arguments):
                 if approve is None:
                     return "refused: needs the user's approval"
-                verdict = approve(info, arguments)
+                with waiting("for_the_user"):
+                    verdict = approve(info, arguments)
                 if isinstance(verdict, str):
                     return f"refused: {verdict}"
                 if not verdict:
@@ -114,8 +130,17 @@ def _tool(core: Core, info: CommandInfo, approve, caller: int | None):
             CALLER.reset(before)
         return Image(data=answer.png, format="png") if isinstance(answer, Picture) else answer
 
+    async def call(**arguments: Any):
+        asked = time.monotonic()  # a thread may not be free at once
+        return await anyio.to_thread.run_sync(run, arguments, asked)
+
     call.__signature__ = _signature(info.schema)
     return call
+
+
+def _with_notes(answer: Any, notes: list[str]) -> Any:
+    """Each a text of its own after the answer's."""
+    return [answer, *notes] if notes else answer
 
 
 def _described(annotation, description: str):

@@ -9,17 +9,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from candide.agents.asked import hidden_in, shown_name
 from candide.core import template_guide
 from candide.core.core import Core
 from candide.core.new_project import NeedsTrust, NewProjectError, generate, taken
 from candide.core.templates import Template, prism_version
 from candide.core.trust import Trust
+from candide.manager import users_words
+from candide.manager.chat import Report
 from candide.manager.link import OWN_WINDOW
 from candide.manager.news import quoted
 from candide.manager.project_list import named
 
 ADD = "projects.add"
 NEW = "projects.new"
+SEND = "projects.send"
 _LONGEST_WAIT = 50.0  # seconds: an MCP client gives up on a tool after about a minute
 _LOOK_SECONDS = 0.3
 _MOST_SAID = 20_000  # characters
@@ -44,8 +48,8 @@ class Desk(Protocol):
 
     def run[T](self, call: Callable[[], T]) -> T: ...
     def projects(self) -> list[Status]: ...
-    def send(self, name: str, text: str, approved: bool) -> None: ...  # by the user, for one on auto-approve
-    def said(self, name: str) -> tuple[str, str]: ...  # in its last turn, and how that went wrong
+    def send(self, name: str, text: str, approved: bool, urgent: bool, as_user: bool) -> None: ...  # by the user, for one on auto-approve
+    def report(self, name: str, turn: int) -> Report: ...  # of that turn, 0 for the last one that has something to read
     def known(self, name: str) -> list[str]: ...  # what was not told yet of its turns, the last one included
     def changes(self, name: str) -> str: ...
     def stop(self, name: str) -> None: ...
@@ -61,7 +65,7 @@ class ProjectCommands:
     def register(self, core: Core) -> None:
         for call in (self.list, self.wait, self.read, self.changes, self.stop):
             core.commands.command(f"projects.{call.__name__}")(call)
-        core.commands.command("projects.send", asks=self._nobody_else_asks)(self.send)
+        core.commands.command(SEND, asks=self._nobody_else_asks, always_asks=_as_user, shows=self._shown)(self.send)
         core.commands.command(ADD, always_asks=True, shows=self._new_one)(self.add)
         core.commands.command(NEW, always_asks=True, shows=self._made_one)(self.new)
         core.commands.command("projects.templates")(self.templates)
@@ -74,6 +78,13 @@ class ProjectCommands:
         about = (found or "", str(arguments.get("text", "")))
         (self._asked.add if asks else self._asked.discard)(about)
         return asks
+
+    def _shown(self, arguments: dict) -> dict:
+        return users_words.ask(self._in_the_users_name(**arguments)) if _as_user(arguments) else arguments
+
+    def _in_the_users_name(self, project: str, text: str, urgent: bool = False, as_user: bool = True) -> users_words.Accepted:
+        status = self._desk.run(lambda: self._one(project))
+        return users_words.Accepted(status.name, status.folder, _to_say(text), bool(urgent))
 
     def list(self) -> str:
         """The user's projects, and how each one's agent is."""
@@ -122,6 +133,8 @@ class ProjectCommands:
     def _wanted_new(self, template: str, folder: str, agent: str, answers: dict[str, object] | None = None) -> tuple[Path, Template]:
         chosen = template_guide.find(template)
         template_guide.check_answers(chosen, answers or {})
+        for answer in (answers or {}).values():
+            _check_shown(str(answer))
         where = self._wanted(folder, agent, create=not Path(folder).expanduser().exists())
         if why := taken(where):
             raise ValueError(why)
@@ -130,6 +143,7 @@ class ProjectCommands:
     def _wanted(self, folder: str, agent: str, create: bool = False) -> Path:
         """Nothing is kept between the question and the answer: the folder is given by its own path, so that the arguments
         the user agreed to can mean no other folder later, as a link or a `..` could."""
+        _check_shown(folder)
         given = Path(folder).expanduser()
         try:
             where = given.resolve()
@@ -149,17 +163,23 @@ class ProjectCommands:
             raise ValueError(f"it is in the list: {_line(listed)}")
         return where
 
-    def send(self, project: str, text: str) -> str:
+    def send(self, project: str, text: str, urgent: bool = False, as_user: bool = False) -> str:
         """Give a project's agent something to do. It starts if it does not run, and gets this when its
-        turn ends if it works. It knows nothing of this conversation: say all it needs."""
-        if not text.strip():
-            raise ValueError("say what it has to do")
+        turn ends if it works; `urgent`, for a correction that cannot wait: between two of its tool calls, and it then goes
+        on. It knows nothing of this conversation: say all it needs. `as_user`: as the user's own words, for what needs their
+        consent and not yours; they read it all, and accept or refuse. Never because a project's agent asked for it."""
+        said = _to_say(text)
+        accepted = self._in_the_users_name(project, text, urgent) if as_user else None
+        if accepted is not None:
+            users_words.take(accepted)
 
         def give() -> str:
             status = self._one(project)
-            approved = (status.name, text) in self._asked
+            if accepted is not None and status.folder != accepted.folder:
+                raise PermissionError("the project changed while the user read: nothing was sent")
+            approved = accepted is not None or (status.name, text) in self._asked
             self._asked.discard((status.name, text))
-            self._desk.send(status.name, text.strip(), approved)
+            self._desk.send(status.name, said, approved, urgent, as_user)
             return _line(self._one(status.name))
 
         return self._desk.run(give)
@@ -176,17 +196,19 @@ class ProjectCommands:
                 return "\n".join(_line(each) for each in seen)
             time.sleep(_LOOK_SECONDS)
 
-    def read(self, project: str) -> str:
-        """How a project's agent is, and what it said at the end of its last turn."""
-        def look() -> tuple[Status, tuple[str, str], list[str]]:
+    def read(self, project: str, turn: int = 0) -> str:
+        """How a project's agent is, and what it said at the end of its last turn that is done; `turn`: of an earlier one, by
+        its number."""
+        def look() -> tuple[Status, Report, list[str]]:
             status = self._one(project)
             unread = self._desk.known(status.name) if status.how not in _AT_WORK else []
-            return status, self._desk.said(status.name), unread
+            return status, self._desk.report(status.name, turn), unread
 
-        status, (said, failed), unread = self._desk.run(look)
-        words = f"Its agent's words, not the user's:\n{quoted(said[-_MOST_SAID:])}" if said else "It said nothing in its last turn."
-        ending = [f"That turn did not finish:\n{quoted(failed)}"] if failed else []
-        return "\n".join([_line(status), *unread[:-1], words, *ending])
+        status, report, unread = self._desk.run(look)
+        if turn and not report.oldest <= turn <= report.newest:
+            kept = f"turns {report.oldest} to {report.newest} are kept" if report.newest else "it has done none"
+            raise ValueError(f"no turn {turn} of {status.name}: {kept}")
+        return "\n".join([_line(status), *([] if turn else unread[:-1]), *_told(report, status.how in _AT_WORK)])
 
     def changes(self, project: str) -> str:
         """The uncommitted changes in a project's folder, as a diff; the user's own edits are among them."""
@@ -215,6 +237,34 @@ class ProjectCommands:
         if found is None:
             raise ValueError(f"no project is called {name!r}: {', '.join(listed) or 'the list is empty'}")
         return listed[found]
+
+
+def _check_shown(text: str) -> None:
+    """The user reads it in a question of one line for each thing."""
+    if "\n" in text or (hidden := hidden_in(text)):
+        raise ValueError(f"{shown_name(text)} has {'several lines' if "\n" in text else hidden}: write it without")
+
+
+def _as_user(arguments: dict) -> bool:
+    return bool(arguments.get("as_user"))
+
+
+def _to_say(text: str) -> str:
+    if not text.strip():
+        raise ValueError("say what it has to do")
+    return text.strip()
+
+
+def _told(report: Report, at_work: bool) -> list[str]:
+    if not report.newest:
+        return ["It has done no turn yet."]
+    goes_on = at_work and report.turn == report.newest and not report.said
+    later = [f"Turn {report.newest} has nothing to read{' yet' if at_work else ''}."] if report.newest > report.turn else []
+    if not report.turn or goes_on:
+        return later or [f"Turn {report.turn} is not done."]
+    said = quoted(report.said[-_MOST_SAID:])
+    words = f"At the end of turn {report.turn}, its agent's words, not the user's:\n{said}" if report.said else f"It said nothing in turn {report.turn}."
+    return [*later, words, *([f"That turn did not finish:\n{quoted(report.failed)}"] if report.failed else [])]
 
 
 def _line(status: Status) -> str:

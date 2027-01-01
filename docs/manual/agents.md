@@ -110,7 +110,18 @@ Candide gives each session its own tools, over a protocol called MCP: build, tes
 diagrams, git, GitHub's issues and failed runs, what a data file or a PDF holds, what you are looking at in the window, and every other Candide
 command. A text at the beginning tells the agent what they are for and when to use them.
 
-A command that changes something asks you first, unless auto mode is on.
+A command that changes something asks you first, unless auto mode is on. What has a long text shows it whole under the question.
+
+**A commit is one question.** You read its message, its files and what changed in them, then allow it or not. The agent names the files
+(`git.commit` with `paths`): what you staged yourself and the agent did not name stays staged, out of the commit, and the question says so. What
+is committed is what you read, even when a file changes meanwhile. Staging asks nothing, since it changes no file and a click undoes it, except during
+a merge or a rebase, for a file in conflict, or when only a part of a file is staged: what you chose there could be lost.
+
+- **A program that fails** gives the agent the last lines it printed, and the output of its last runs can be read again by their number.
+- **It can talk to a program it starts**: you allow the start, and the agent then writes lines to it and reads the answers. To the board, on the serial
+  port you opened in the Board panel, each line it writes asks you, also in auto mode.
+- **The timeline moves by itself** with each build, test run, program and commit of the agent. One that says nothing of its progress for five minutes is reminded.
+- **A call that takes long** tells the agent where its time went: waiting for you, in line behind another build, or at work.
 
 The tools follow the project. When an `fpga.toml`, a `CMakeLists.txt` or a `Cargo.toml` appears, the tools for it come at once, and the next
 message you send says so to the agent. It needs no new session. For work the project has no file of yet, the agent asks `project.tools` with
@@ -173,7 +184,8 @@ Pictures the agent names show when they are files of the project. One on the web
 address can carry out what the agent read: right-click the chat, and choose it by its address.
 
 While the agent works, you can go on writing: Enter puts the message in line, and it goes when the turn ends.
-The line above the prompt shows the next one; its button brings it back to the prompt. When you cancel the turn,
+The line above the prompt shows the next one; one button brings it back to the prompt, **Deliver now** gives it without waiting for the
+end of the turn. The agent is stopped between two steps (after 30 seconds, also within a long one), reads the message, and goes on with it in mind. When you cancel the turn,
 nothing in line is sent.
 
 ## Continuing a session
@@ -305,9 +317,13 @@ More of it:
   tab's icon and colour say how its agent is, as its row does, and a dot marks one with words you have not seen.
 - What you write goes to the agent of the chat shown, without the `@`: the line under the prompt says which. In *All
   projects*, and in the manager's tab, it is the manager; in a worker's tab, its project's agent.
-- A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**), or *not
+- A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**, or **Deliver now** to stop
+  the agent between two steps and give it), or *not
   sent* and why (**Send again**, **Edit**, **Drop**). In a project's conversation, these are under it, apart: what the
   agent writes meanwhile comes at the end of the conversation.
+- The manager can read what an agent said at the end of an earlier turn, and can have a correction delivered at once, as **Deliver now** does.
+- What needs your own word, the manager can only propose: you read the whole text and the project it goes to, and press Allow or Reject, also
+  with auto-approve on. Accepted, the agent gets exactly that, as said by you. All else the manager writes is marked as the manager's.
 - What an agent asks shows above the prompt, whichever project it is in. Only you answer.
 - Right-click a project: open it in Candide, see its changes, stop its turn, auto-approve, show its chat again (from the
   start, as the project tells it, should it ever look wrong), stop it.

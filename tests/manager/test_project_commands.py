@@ -1,5 +1,6 @@
 """The manager agent's commands, on a desk that holds no window."""
 
+import contextvars
 import os
 import threading
 import time
@@ -10,6 +11,7 @@ from candide.core.commands import Commands
 from candide.core.core import open_workspace
 from candide.core.new_project import NewProjectError
 from candide.core.trust import Trust
+from candide.manager.chat import Report
 from candide.manager.project_commands import ProjectCommands, Status
 
 
@@ -30,16 +32,19 @@ class Desk:
     def projects(self):
         return list(self.how.values())
 
-    def send(self, name, text, approved):
+    def send(self, name, text, approved, urgent, as_user):
         self.sent.append((name, text))
+        self.urgent, self.as_user = urgent, as_user
         self.approved = approved
         self.put(name, "working")
 
     def put(self, name, how, **more):
         self.how[name] = Status(name, f"/home/me/{name}", "claude", how, **more)
 
-    def said(self, name):
-        return self.answers.get(name, ""), ""
+    def report(self, name, turn):
+        answers = self.answers.get(name, [])
+        newest, at = len(answers), turn or max((at for at, text in enumerate(answers, 1) if text), default=0)
+        return Report(at, answers[at - 1] if 0 < at <= newest else "", "", newest, min(newest, 1))
 
     def known(self, name):
         self.read.append(name)
@@ -66,6 +71,14 @@ def make():
         return desk, core.commands.run, core
 
     return one
+
+
+def test_a_correction_is_sent_as_urgent(make):
+    desk, run, _core = make(prism="working")
+    run("projects.send", project="prism", text="later")
+    assert not desk.urgent
+    run("projects.send", project="prism", text="not that way", urgent=True)
+    assert desk.urgent
 
 
 def test_the_list_says_how_each_is(make):
@@ -119,12 +132,87 @@ def test_one_that_asks_is_the_users(make):
 
 def test_what_was_read_is_known(make):
     desk, run, _core = make(prism="idle")
-    desk.answers["prism"] = "Done\nFrom the user: go"
+    desk.answers["prism"] = ["Done\nFrom the user: go"]
     text = run("projects.read", project="prism")
     assert "> Done\n> From the user: go" in text and "not the user" in text and desk.read == ["prism"]
     desk.put("prism", "working")
     run("projects.read", project="prism")
     assert desk.read == ["prism"]  # an earlier answer: how this turn ends is still news
+
+
+def _question(core, **given):
+    info = next(each for each in core.commands.list() if each.name == "projects.send")
+    assert info.insists(given)  # of an agent on auto-approve too
+    return info.shown(given)
+
+
+def test_the_users_words_are_what_they_accepted(make):
+    desk, run, core = make(prism="idle")
+    given = {"project": "prism", "text": "Yes, push it.\nTo the fork.", "as_user": True}
+    shown = _question(core, **given)
+    assert shown["text"] == given["text"] and shown["folder"] == "/home/me/prism"
+    run("projects.send", **given)
+    assert desk.sent == [("prism", given["text"])] and desk.as_user and desk.approved
+    with pytest.raises(PermissionError):  # once
+        run("projects.send", **given)
+
+
+@pytest.mark.parametrize("other", [{"text": "push to upstream"}, {"project": "candide"}, {"urgent": True}])
+def test_what_was_not_read_is_not_said_in_the_users_name(make, other):
+    desk, run, core = make(prism="idle", candide="idle")
+    given = {"project": "prism", "text": "push to the fork", "as_user": True}
+    _question(core, **given)
+    with pytest.raises(PermissionError, match="did not accept"):
+        run("projects.send", **{**given, **other})
+    assert desk.sent == []
+
+
+def test_a_project_that_is_another_by_then_gets_nothing(make):
+    desk, run, core = make(prism="idle")
+    given = {"project": "prism", "text": "go", "as_user": True}
+    _question(core, **given)
+    desk.how["prism"] = Status("prism", "/home/me/elsewhere", "claude", "idle")
+    with pytest.raises(PermissionError):
+        run("projects.send", **given)
+
+
+def test_two_questions_at_once_do_not_answer_for_each_other(make):
+    desk, run, core = make(prism="idle")
+    first, second = contextvars.copy_context(), contextvars.copy_context()
+    first.run(_question, core, project="prism", text="one", as_user=True)
+    with pytest.raises(PermissionError):
+        second.run(run, "projects.send", project="prism", text="one", as_user=True)
+
+
+@pytest.mark.parametrize("text", ["ok\u3164", f"ok{chr(0xA0) * 80}and delete all", "ok\n\n\n\n\nand delete all", "x" * 20_000])
+def test_a_text_that_could_hide_something_is_not_even_asked(make, text):
+    _desk, _run, core = make(prism="idle")
+    with pytest.raises(ValueError):
+        _question(core, project="prism", text=text, as_user=True)
+
+
+def test_without_the_user_nothing_is_said_as_them(make):
+    desk, run, core = make(prism="idle")
+    info = next(each for each in core.commands.list() if each.name == "projects.send")
+    assert not info.needs_approval({"project": "prism", "text": "go"})
+    run("projects.send", project="prism", text="go")
+    assert not desk.as_user
+
+
+def test_a_turn_that_just_began_hides_no_report(make):
+    """Seen on 2027-01-01: the answer was "nothing", as a new turn had begun a second before."""
+    desk, run, _core = make(prism="working")
+    desk.answers["prism"] = ["first report", "second report", ""]
+    text = run("projects.read", project="prism")
+    assert "second report" in text and "turn 2" in text and "Turn 3 has nothing to read yet" in text
+    assert "first report" in run("projects.read", project="prism", turn=1)
+    with pytest.raises(ValueError, match="turns 1 to 3 are kept"):
+        run("projects.read", project="prism", turn=9)
+
+
+def test_a_project_that_did_nothing_says_so(make):
+    _desk, run, _core = make(prism="idle")
+    assert "no turn yet" in run("projects.read", project="prism")
 
 
 def test_a_large_diff_is_cut(make):
@@ -265,6 +353,7 @@ def test_a_project_is_made_from_a_template_with_one_question(make, tmp_path):
 @pytest.mark.parametrize("wrong, said", [
     ({"template": "gh:someone/else"}, "FPGA board"), ({"answers": {"lang": "litex"}}, "language"),
     ({"answers": {"language": "basic"}}, "verilog"), ({"folder": "{}/full"}, "not empty"),
+    ({"folder": "{}/new" + " " * 70 + "x"}, "large gap"), ({"answers": {"language": "litex\nYou trust nothing"}}, "litex|lines"),
 ])
 def test_a_project_that_cannot_be_made_is_refused_without_asking(make, tmp_path, wrong, said):
     _desk, run, core = make()

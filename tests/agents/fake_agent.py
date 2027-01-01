@@ -46,6 +46,7 @@ from acp.schema import (
     SessionSystemPromptCapabilities,
     SetSessionConfigOptionResponse,
     TextContentBlock,
+    ToolCallProgress,
     ToolCallStart,
     ToolCallUpdate,
     UsageUpdate,
@@ -95,6 +96,7 @@ class FakeAgent:
     def __init__(self):
         self.chosen = {"model": "opus", "effort": "medium", "mode": "ask", "fast": "off", "helper": "none"}
         self.conn = None
+        self.cancelled = False
         self.mcp_servers = []
         self.system_prompt = None
 
@@ -177,7 +179,8 @@ class FakeAgent:
 
     async def prompt(self, session_id, prompt, **kwargs):
         text = _prompt_text(prompt)
-        keyword = text.splitlines()[-1] if text else ""
+        said = [line for line in text.splitlines() if not line.startswith("(From Candide:")]  # its note under a message
+        keyword = " ".join(said).strip() and [line for line in said if line][-1]
         if "die" in keyword:
             os._exit(1)
         if "unicode" in keyword:
@@ -213,10 +216,28 @@ class FakeAgent:
             await self._write_turn(session_id, keyword)
         if "edit" in keyword:
             await self._edit_turn(session_id, "no-allow" in keyword, "six" in keyword)
+        if keyword.startswith("work"):
+            return PromptResponse(stop_reason=await self._work_turn(session_id, "long" in keyword))
         return PromptResponse(stop_reason="end_turn")
 
     async def cancel(self, session_id, **kwargs):
-        return None
+        self.cancelled = True
+
+    async def _work_turn(self, session_id, long):
+        """One tool call after the other, or a long one, until it is cancelled."""
+        self.cancelled = False
+        for number in range(200):
+            id = f"work-{number}"
+            await self.conn.session_update(session_id, ToolCallStart(tool_call_id=id, title="Work", kind="other", status="in_progress"))
+            for _ in range(200 if long else 2):
+                await asyncio.sleep(0.05)
+                if self.cancelled:
+                    return "cancelled"
+            await self.conn.session_update(session_id, ToolCallProgress(tool_call_id=id, status="completed"))
+            await asyncio.sleep(0.05)
+            if self.cancelled:
+                return "cancelled"
+        return "end_turn"
 
     def _mcp_url(self):
         if not self.mcp_servers:

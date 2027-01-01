@@ -26,11 +26,14 @@ from candide.core.web_app import web_app
 from candide.core.runner import RunHandle
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python, project_python
+from candide.core.typed_program import TypedProgram
+from candide.plugins.conversations import Conversations
 from candide.plugins.meson_jobs import Finished, Jobs
 from candide.plugins.build_model import EMULATED, BuildModel, Target, Test, importable_from, targets_of
 from candide.plugins.compiler_output import diagnostics
 from candide.plugins.failing_place import broken_memory
 from candide.plugins.go import GoPlugin
+from candide.plugins.run_answers import RunAnswers, with_last_lines
 from candide.plugins.project_setup import languages_of
 
 RUN_CHANNEL = "run"
@@ -47,6 +50,11 @@ _SUFFIX = ".exe" if os.name == "nt" else ""
 
 def exit_line(finished: Finished) -> str:
     return "stopped" if finished.cancelled else f"exited with code {finished.exit_code}"
+
+
+def answer_of(finished: Finished) -> str:
+    """Of a program that an agent may have asked for."""
+    return with_last_lines(exit_line(finished), finished)
 
 
 def executable_path(model: BuildModel, name: str) -> pathlib.Path | None:
@@ -317,7 +325,7 @@ class RunPlugin:
         said = diagnostics(ended.lines, root, root)
         for file in files:
             self._core.facts.replace(_COMPILED, file, [replace(fact, source=_COMPILED) for fact in said if fact.location.path == file])
-        return exe if ended.exit_code == 0 and not ended.cancelled else f"Not started: {language.compile[0]} {exit_line(ended)}"
+        return exe if ended.exit_code == 0 and not ended.cancelled else f"Not started: {language.compile[0]} {answer_of(ended)}"
 
     def _compiled_with(self, path: str, language: Language) -> list[str]:
         """The files of its folder that it needs, then itself."""
@@ -424,7 +432,7 @@ class RunPlugin:
         if isinstance(program, str):
             return program
         self._last = lambda: self._go(make, name)
-        return exit_line(self.answered(name, program) if name else self.run(program))
+        return answer_of(self.answered(name, program) if name else self.run(program))
 
     def repeatable(self, act: Callable[[], str | None], again: Callable[[], str] | None = None) -> str | None:
         """What Run Again does from now on; `again`: when that is not quite the same."""
@@ -441,6 +449,11 @@ class RunPlugin:
     def beside(self, program: Program, key: str) -> Finished:
         """A tool of the project, in the Run console too, while the user's program goes on; one at a time for each `key`. Stop ends it."""
         return self._jobs.run(key, program.argv, program.cwd, cancellable=True, env=program.env)
+
+    def talked_to(self, program: Program, key: str, typed: TypedProgram, begun: Callable[[int], None]) -> Finished:
+        """A program that `typed` writes to; Stop ends it. `begun(run)` once it runs."""
+        env = self._core.memory_checks.environment() | program.env | {"TERM": "dumb", "PYTHONUNBUFFERED": "1"}
+        return self._jobs.run(key, program.argv, program.cwd, cancellable=True, env=env, typed=typed, begun=begun)
 
     def _tell_broken_memory(self, finished: Finished, cwd: pathlib.Path) -> None:
         """What a sanitizer or valgrind said of the program is in Problems, until the next run."""
@@ -519,6 +532,8 @@ def activate(core: Core):
 
     run = core.programs = RunPlugin(core)
     core.profiler = Profiler(core, run)
+    RunAnswers(core)
+    Conversations(core, run, exit_line)
     WindowPictures(core, run)
     Timing(core, run)
     return run.cancel_running

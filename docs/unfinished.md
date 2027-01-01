@@ -93,8 +93,8 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 ## Agent sessions
 
 - Attachments: the manager's window takes none.
-- The timeline: the manager's window has none yet. It follows the agent shown in the Agents panel only. Only an agent in a worktree has its
-  commits shown; a commit's time is in whole seconds, so one made in the same second as a step may be drawn under it.
+- The timeline: the manager's window has none yet. It follows the agent shown in the Agents panel only. Of an agent that works in the folder,
+  only the commits it makes with git.commit show; a commit's time is in whole seconds, so one made in the same second as a step may be drawn under it.
 - Lists of a few rows: a list or tree fits its rows, up to 12. The projects at work on the start window, the matches
   under an agent's prompt, the exception filters of the Debug panel and the leftover worktrees stay lines, as each row
   holds a button, a note or a check box that a list's row cannot: they do not scroll, and in a narrow panel, a
@@ -109,6 +109,14 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   not with a real session. The version is asked once per update of the program, and its `--version` is trusted to say it.
 - An agent's shell commands in the chat: an output keeps its last 20,000 letters. Tried with
   the Claude adapter's way of sending them (`rawInput.command`, a fenced output) only, not with opencode's or Vibe's.
+- "Deliver now" and `urgent` were tried with the test agent only, not with Claude Code, opencode or Vibe. A tool call cut after 30 seconds may have done half its work.
+- A commit, a build or a test run that an agent makes in its own terminal is no milestone of its progress line; the timeline of an agent in a worktree has its commits, from git.
+- An agent's quick calls sent together still wait for one that asks the user: some agents run one tool after another unless it is marked as only
+  reading, which Candide does not do. Mark those that change nothing at all, one by one.
+- The long waits seen on 2027-01-01 were not reproduced. Each call is timed now; `tests.run` takes longer than the time it says, as it first
+  looks for the tests.
+- `run.send` was never tried on Windows, where a program writes to a pipe and may keep its answer until it ends.
+- The diff in the question of a commit shows the files as they are: characters that do not show in them are not pointed out.
 
 ## PDF files and LaTeX
 

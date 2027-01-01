@@ -281,6 +281,25 @@ def test_deny_on_an_approval_refuses_the_mcp_call(window):
         assert not window.ag_ask_has.value
 
 
+def test_a_question_with_a_long_text_shows_it_whole(window):
+    """A commit's diff: nothing is allowed unseen."""
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        running = window.core.agents.running()[0]
+        from agents.test_sessions import _call
+
+        caller = threading.Thread(
+            target=lambda: _call(running.mcp_url, window.core.agents._tokens[running.id], "demo.delete", {"path": "a.txt\n-one\n+two"}), daemon=True,
+        )
+        caller.start()
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        assert window.ag_ask_whole_has.value and "-one\n  +two" in window.ag_ask_whole.text
+        assert "+two" not in window.ag_ask_text.value
+        _click(window, app, window.ag_ask_1)
+        caller.join(10)
+        assert not window.ag_ask_whole_has.value
+
+
 def test_a_session_opened_elsewhere_is_selected_on_its_first_event(window):
     with prism.headless(window, timeout=20) as app:
         session_id = window.core.agents.open("fake", "folder", False)
@@ -567,6 +586,19 @@ def test_messages_written_meanwhile_go_one_after_the_other(window):
         app.wait_until(lambda: "echo: and that" in window.ag_transcript.text and not window.ag_busy.value, 10)
         text = window.ag_transcript.text
         assert text.index("then this") < text.index("and that") and not window.ag_next_show.value
+
+
+def test_a_waiting_message_is_delivered_now(window):
+    with prism.headless(window, timeout=30) as app:
+        _start(window, app)
+        _send(window, app, "work")
+        app.wait_until(lambda: "Work" in window.ag_transcript.text, 10)
+        _send(window, app, "another way")
+        assert window.ag_next.value == "Next: another way"
+        _click(window, app, window.ag_next_now)
+        app.wait_until(lambda: "echo: another way" in window.ag_transcript.text and not window.ag_busy.value, 10)
+        assert not window.ag_next_show.value and "cancelled" not in window.ag_transcript.text
+        assert window.ag_prompt.value == ""
 
 
 def test_a_waiting_message_is_taken_back_with_its_picture(window):

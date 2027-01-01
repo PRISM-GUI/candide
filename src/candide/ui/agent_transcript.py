@@ -2,6 +2,7 @@ import re
 import string
 from dataclasses import dataclass, replace
 
+from candide.agents.asked import approval_line
 from candide.agents.events import (
     Answered,
     ApprovalAsk,
@@ -65,12 +66,6 @@ class ChatTones:
     you: str = "info"
     candide: str = "modified"
     thinking: str = "muted"
-
-
-def approval_line(ask: ApprovalAsk) -> str:
-    """The short ones first: a long one never hides where a command goes."""
-    arguments = dict(sorted(ask.arguments.items(), key=lambda item: len(str(item[1]))))
-    return f"{ask.command} {arguments}" if arguments else ask.command
 
 
 THINKING_LINK = "thinking:"
@@ -278,7 +273,7 @@ class Transcript:
         elif isinstance(event, PermissionAsk):
             self._put_ask(event)
         elif isinstance(event, ApprovalAsk):
-            self._put(Card(approval_key(event.id), approval_line(event), ("Allow", "Deny")))
+            self._put(Card(approval_key(event.id), approval_line(event.command, event.arguments), ("Allow", "Deny")))
         elif isinstance(event, TurnEnded):
             if event.stop_reason in ("error", "cancelled"):
                 self._entries.append(f"*Turn ended: {event.stop_reason}*")
