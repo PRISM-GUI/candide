@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 import prism
 
+from candide.core.build_system import build_systems
 from candide.core.last_word import LastWord
 from candide.core.location import Location, Position, Range
 from candide.core.vcd import Signal, Waves, WavesError
@@ -174,7 +175,8 @@ class WavesSide:
 
     @property
     def there(self) -> bool:
-        return self.w._meson.system == "fpga"
+        """An FPGA's design, alone or beside what another build system builds."""
+        return "fpga" in build_systems(self.w.core)
 
     def build(self, vb) -> None:
         w = self.w
@@ -280,7 +282,7 @@ class WavesSide:
     @property
     def has_proofs(self) -> bool:
         if self._has_proofs is None:
-            self._has_proofs = self.there and any(test.name.startswith(PROVE) for test in self.w._meson.model().tests)
+            self._has_proofs = self.there and any(test.name.startswith(PROVE) for test in self.w.core.commands.run("fpga.model").tests)
         return self._has_proofs
 
     def _sources_changed(self) -> None:

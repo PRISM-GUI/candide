@@ -19,6 +19,7 @@ from candide.agents.events import (
     ToolCall,
     TurnEnded,
 )
+from candide.agents.preamble import GAINED
 from candide.agents.session import AgentSession
 from candide.core.agents import AgentSpec
 
@@ -165,6 +166,24 @@ def test_preamble_goes_in_the_first_prompt_without_system_prompt(make_rig):
     rig.session.prompt("again")
     rig.wait_for(TurnEnded, count=2)
     assert rig.text().count("PREAMBLE") == 1
+
+
+def test_what_the_project_gained_is_said_with_the_next_message(make_rig):
+    said = ["", f"{GAINED} ## fpga", ""]
+    rig = make_rig(news=lambda: said.pop(0))
+    for count, text in enumerate(("hello", "simulate it", "again"), start=1):
+        rig.session.prompt(text)
+        rig.wait_for(TurnEnded, count=count)
+    assert rig.text().count("## fpga") == 1
+    assert rig.text().index("hello") < rig.text().index("## fpga") < rig.text().index("simulate it") < rig.text().index("again")
+
+
+def test_an_agent_without_candides_tools_hears_nothing_of_new_ones(make_rig, monkeypatch):
+    monkeypatch.setenv("FAKE_NO_HTTP", "1")
+    rig = make_rig(mcp=("http://127.0.0.1:1234", "secret-token"), news=lambda: "## fpga")
+    rig.session.prompt("hello")
+    rig.wait_for(TurnEnded)
+    assert "fpga" not in rig.text()
 
 
 def test_no_http_mcp_gives_a_notice(make_rig, monkeypatch):

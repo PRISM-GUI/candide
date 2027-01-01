@@ -39,6 +39,7 @@ class KeptLayout:
             if name in places["floating"] or holds(layout, name):
                 panels.let_in(name)
         places["auto_hidden"] = [entry for entry in places["auto_hidden"] if entry["name"] not in panels.held_back]
+        places["auto_open"] = "" if places["auto_open"] in panels.held_back else places["auto_open"]
         return [*(name for name in places["closed"] if name not in panels.held_back), *panels.held_back]
 
     def initial_layout(self) -> tuple[dict, dict]:
@@ -63,6 +64,8 @@ class KeptLayout:
                         entry["size"] = max(entry["size"], BOTTOM_SIZE) if entry["side"] == "bottom" and not payload.get("sized") else entry["size"]
                     if not payload.get("tools_apart"):  # saved when a new panel could land among the files
                         layout = panels.out_of_documents(layout)
+                    places["floating"] = [name for name in places["floating"] if name not in panels.left_out]
+                    layout = panels.without_left_out(layout)
                     layout = panels.with_documents(layout, self.w.core.workspace.files(), START)
                     layout, folded = panels.placed(
                         layout, places["auto_hidden"], {*places["closed"], *places["floating"]}

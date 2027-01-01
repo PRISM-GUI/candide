@@ -7,6 +7,7 @@ import functools
 import pathlib
 from collections.abc import Callable
 
+from candide.core.build_system import build_systems
 from candide.plugins.arduino_catalog import Lack, Library
 from candide.plugins.arduino_sketch import NoBoard
 from candide.ui.offers import Offer
@@ -41,12 +42,17 @@ class ArduinoSide:
             self._ask("arduino.lacking", lambda lack: self._offer(lack, again))
         return False
 
+    @property
+    def chosen_for(self) -> str | None:
+        """The build system whose board is chosen in a list."""
+        return next((name for name in build_systems(self.w.core) if name in _WHICH), None)
+
     def choose_board(self, then: Callable[[], object] = lambda: None) -> None:
         def offer(there: dict[str, str]) -> None:
             boards = {f"{title}  {name}": name for name, title in there.items()}
             self.w._choose(list(boards), lambda row: self._then(f"{system}.use_board", then, board=boards[row]), title)
 
-        system = self.w._meson.system
+        system = self.chosen_for
         title = _WHICH[system]
         self._ask(f"{system}.boards", offer)
 

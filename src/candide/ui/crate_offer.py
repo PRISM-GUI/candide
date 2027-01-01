@@ -16,7 +16,6 @@ class CrateOffer:
     def __init__(self, window):
         self.w = window
         self._crates: list[str] = []
-        self._chosen = False  # since the folder is open: it is built once it opens again
 
     @property
     def there(self) -> bool:
@@ -26,7 +25,7 @@ class CrateOffer:
     def files_changed(self) -> None:
         """The project has several crates, each built alone: the offer says which one is built, while none is."""
         self._crates = self._listed()
-        if self.there and self.w._meson.system is None and not self._chosen:
+        if self.there and self.w._meson.system is None:
             self.w._offers.make(Offer(KEY, _OFFER.format(count=len(self._crates)), _BUTTON, self.choose))
         else:
             self.w._offers.withdraw(KEY)
@@ -48,7 +47,4 @@ class CrateOffer:
     def _used(self, done) -> None:
         if done.cancelled() or done.exception() is not None:
             return  # the status bar says why
-        self._chosen = True
         self.files_changed()
-        if not self.w.reopen():
-            self.w.offer_reopen("The crate is chosen: this folder builds it once it opens again.")

@@ -3,7 +3,7 @@ from collections.abc import Collection
 from typing import Literal
 
 from candide.core.build_system import COMPILED
-from candide.core.commands import CommandInfo
+from candide.core.commands import CommandInfo, Commands
 
 Place = Literal["folder", "worktree"]
 OPENING = (
@@ -140,6 +140,19 @@ def gained(commands: list[CommandInfo], known: Collection[str], place: Place) ->
     """Tells a session of the tools that came since it knew those called `known`; "" for none."""
     new = [info for info in commands if info.name not in known]
     return "\n\n".join([GAINED, *_groups(new, commands, place)]) if new else ""
+
+
+class Gained:
+    """Called with each message to a session: what it is told of the tools that came since the one before."""
+
+    def __init__(self, commands: Commands, place: Place):
+        self._commands, self._place = commands, place
+        self._known = {info.name for info in commands.list()}
+
+    def __call__(self) -> str:
+        there = self._commands.list()
+        known, self._known = self._known, {info.name for info in there}
+        return gained(there, known, self._place)
 
 
 def _groups(shown: list[CommandInfo], there: list[CommandInfo], place: Place) -> list[str]:

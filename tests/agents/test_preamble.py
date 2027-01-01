@@ -3,9 +3,9 @@ import subprocess
 
 import pytest
 
-from candide.agents.preamble import HINTS, TOOLS, gained, preamble
+from candide.agents.preamble import HINTS, TOOLS, Gained, gained, preamble
 from candide.core.agents import load_agents
-from candide.core.commands import CommandInfo
+from candide.core.commands import CommandInfo, Commands
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.ui.window_commands import register_window_commands
@@ -147,3 +147,13 @@ def test_an_agent_that_hides_the_tools_from_its_model_is_told_how_to_reach_them(
     assert told.index("search_tool_functions") < told.index("## git")
     assert "search_tool_functions" not in preamble(commands, "folder", finds_tools=how["claude"])
     assert "search_tool_functions" not in preamble(commands, "folder", tools=False, finds_tools=how["vibe"])
+
+
+def test_a_session_hears_of_new_tools_once():
+    commands = Commands()
+    commands.command("git.log")(lambda: None)
+    news = Gained(commands, "folder")
+    assert news() == ""
+    commands.command("fpga.simulate")(lambda: None)
+    assert "## fpga\nsimulate\n" in news()
+    assert news() == ""

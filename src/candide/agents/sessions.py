@@ -29,7 +29,7 @@ from candide.agents.events import (
 )
 from candide.agents.history import History, Past
 from candide.agents.known_options import offered_anywhere
-from candide.agents.preamble import preamble
+from candide.agents.preamble import Gained, preamble
 from candide.agents.preferences import Preferences
 from candide.agents.remote import Machine
 from candide.agents.worktree import AgentWorktree
@@ -589,6 +589,7 @@ class Sessions:
             mcp=(url, token),
             preamble=preamble(commands, place, finds_tools=spec.finds_tools),
             bare_preamble=preamble(commands, place, tools=False),
+            news=Gained(session_core.commands, place),
             read_file=self._read_unsaved if place == "folder" else (lambda path: None),
             write_file=self._write_unsaved if place == "folder" else (lambda path, text, seen: None),
             **self._kept_choices(session_id, spec, past),

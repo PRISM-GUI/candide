@@ -12,7 +12,7 @@ from plugins.test_cube_projects import cube_files
 ITEM = "Write CMake Files\u2026"
 
 
-def test_the_offer_writes_the_files_and_the_project_opens_again(tmp_path):
+def test_the_offer_writes_the_files_and_the_project_is_built_with_them(tmp_path):
     window = build_window(open_workspace(cube_files(tmp_path)))
     window.may_reopen = True
     try:
@@ -21,13 +21,14 @@ def test_the_offer_writes_the_files_and_the_project_opens_again(tmp_path):
             app.wait_until(lambda: "STM32CubeIDE" in window.of_text.value, 20)
             assert ITEM in [item["text"] for item in menu_items(window, "build_menu")]
             window.of_yes.value += 1
-            app.wait_until(lambda: window.reopening, 20)
+            app.wait_until(lambda: window._meson.system == "cmake", 30)
+            assert not window.reopening
         assert (tmp_path / "CMakeLists.txt").is_file() and "CMakeLists.txt" in window.open_files.to_list()
     finally:
         window.close()
 
 
-def test_the_offer_of_a_project_of_keil_writes_the_files_and_the_project_opens_again(tmp_path):
+def test_the_offer_of_a_project_of_keil_writes_the_files_and_the_project_is_built_with_them(tmp_path):
     write_project(tmp_path)
     window = build_window(open_workspace(tmp_path))
     window.may_reopen = True
@@ -37,7 +38,8 @@ def test_the_offer_of_a_project_of_keil_writes_the_files_and_the_project_opens_a
             app.wait_until(lambda: "Keil" in window.of_text.value, 20)
             assert ITEM in [item["text"] for item in menu_items(window, "build_menu")]
             window.of_yes.value += 1
-            app.wait_until(lambda: window.reopening, 20)
+            app.wait_until(lambda: window._meson.system == "cmake", 30)
+            assert not window.reopening
         assert (tmp_path / "CMakeLists.txt").is_file() and "CMakeLists.txt" in window.open_files.to_list()
     finally:
         window.close()

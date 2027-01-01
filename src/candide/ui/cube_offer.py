@@ -70,8 +70,6 @@ class CubeOffer:
             return
         self.w._offers.withdraw(KEY)
         self.w._open(self._lists_of(folder))  # its first lines say what is left out
-        if not self.w.reopen():  # what builds a project is found when it opens
-            self.w.offer_reopen("The CMake files are written: this folder is built with them once it opens again.")
 
     def _lists_of(self, project: str) -> str:
         """The CMakeLists.txt that was written for the project at `project`: in its folder, or in one above it, where the project

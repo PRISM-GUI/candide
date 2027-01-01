@@ -1,3 +1,4 @@
+import functools
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
@@ -23,6 +24,7 @@ class Panels:
     def __init__(self) -> None:
         self._panels: dict[str, _Panel] = {}
         self._held_back: set[str] = set()
+        self._left_out: set[str] = set()
 
     def add(
         self,
@@ -41,14 +43,27 @@ class Panels:
 
     def remove(self, name: str) -> None:
         self._panels.pop(name, None)
-        self._held_back.discard(name)
+        self.let_in(name)
 
     def hold_back(self, name: str) -> None:
         """The project has no use for it yet: it is nowhere to be seen, until `let_in`."""
         self._held_back.add(name)
 
+    def leave_out(self, name: str) -> None:
+        """The same, even where a kept layout has it: it is of a build system the project does not have."""
+        self._held_back.add(name)
+        self._left_out.add(name)
+
     def let_in(self, name: str) -> None:
         self._held_back.discard(name)
+        self._left_out.discard(name)
+
+    def without_left_out(self, layout: dict) -> dict:
+        return functools.reduce(without, self._left_out, layout)
+
+    @property
+    def left_out(self) -> Collection[str]:
+        return self._left_out
 
     @property
     def held_back(self) -> list[str]:
@@ -176,7 +191,7 @@ def across(layout: dict, name: str, documents: Collection[str]) -> dict | None:
     if len(groups) == 1:
         return beside(layout, next(other for other in _open_panels(groups[0], documents) if other != name), name)
     neighbour = _open_panels(groups[(own + 1) % len(groups)], documents)[0]
-    return shown(_beside(_without(layout, name), {neighbour}, name), name)
+    return shown(_beside(without(layout, name), {neighbour}, name), name)
 
 
 def _open_panels(group: dict, documents: Collection[str]) -> list[str]:
@@ -188,12 +203,12 @@ def _groups(layout: dict) -> list[dict]:
     return [layout] if layout.get("panels") else [group for part in layout.get("parts", []) for group in _groups(part)]
 
 
-def _without(layout: dict, name: str) -> dict:
+def without(layout: dict, name: str) -> dict:
     if name in layout.get("panels", []):
         kept = [panel for panel in layout["panels"] if panel != name]
         return {**layout, "panels": kept, "active": min(layout.get("active", 0), max(len(kept) - 1, 0))}
     sizes = layout.get("sizes", [])
-    parts = [_without(part, name) for part in layout.get("parts", [])]
+    parts = [without(part, name) for part in layout.get("parts", [])]
     left = [at for at, part in enumerate(parts) if part.get("panels") or part.get("parts")]
     if len(left) == 1:
         return parts[left[0]]

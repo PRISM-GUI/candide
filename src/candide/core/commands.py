@@ -135,5 +135,8 @@ class Commands:
             **{field: getattr(validated, field) for field in command.model.model_fields}
         )
 
+    def __contains__(self, name: str) -> bool:
+        return name in self._commands
+
     def list(self) -> list[CommandInfo]:
         return [command.info for command in self._commands.values()]

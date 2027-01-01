@@ -1,4 +1,4 @@
-"""A folder of several Rust crates in the window: one line says which one is built, and the folder opens again with it."""
+"""A folder of several Rust crates in the window: one line says which one is built, and it is from then on."""
 
 import json
 
@@ -40,7 +40,7 @@ def _items(window, menu):
     return [item["text"] for item in menu_items(window, menu)]
 
 
-def test_the_offer_chooses_the_crate_and_the_folder_opens_again(tmp_path):
+def test_the_offer_chooses_the_crate_and_it_is_built_at_once(tmp_path):
     window = build_window(open_workspace(_two_crates(tmp_path)))
     window.may_reopen = True
     try:
@@ -52,26 +52,9 @@ def test_the_offer_chooses_the_crate_and_the_folder_opens_again(tmp_path):
             app.wait_until(lambda: window._quick.choices is not None, 20)
             assert [text for text, _act in window._quick.choices] == ["a", "ex/x"]
             window._post(lambda: window._quick.open_row(1))
-            app.wait_until(lambda: window.reopening, 20)
+            app.wait_until(lambda: window._meson.system == "cargo" and "crate" not in window._offers._waiting, 30)
+            assert not window.reopening
         assert json.loads((tmp_path / ".candide/cargo.kept").read_text(encoding="utf-8"))["crate"] == "ex/x/Cargo.toml"
-    finally:
-        window.close()
-
-
-def test_a_window_that_cannot_open_again_yet_does_not_ask_the_same_twice(tmp_path):
-    window = build_window(open_workspace(_two_crates(tmp_path)))
-    window.may_reopen = True
-    window.reopen = lambda: False  # a file is not saved, say
-    try:
-        with prism.headless(window, timeout=60) as app:
-            window._post(lambda: window._offers.withdraw("welcome"))
-            app.wait_until(lambda: window.of_text.value == OFFER, 20)
-            window._post(lambda: window._crates._use("ex/x/Cargo.toml"))
-            app.wait_until(lambda: "reopen" in window._offers._waiting, 20)
-            looked = []
-            window._post(lambda: looked.append(window._crates.files_changed()))
-            app.wait_until(lambda: looked, 5)
-            assert "crate" not in window._offers._waiting
     finally:
         window.close()
 
