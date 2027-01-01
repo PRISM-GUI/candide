@@ -47,7 +47,7 @@ from candide.plugins.hdl_libraries import Libraries, libraries_of
 from candide.plugins.hdl_netlist import BlocksError
 from candide.plugins.hdl_new_bench import header_of, new_bench
 from candide.plugins.hdl_messages import Moment, Said, read_messages
-from candide.plugins.hdl_prove import SBY, Prover, proofs
+from candide.plugins.hdl_prove import SBY, Prover, proofs, to_read
 from candide.plugins.hdl_project import (
     CACHE_TAG, FILE, MOST_FILES, PYTHON, STOP, VERILOG, VHDL, Bench, Project, ProjectError, benches, declares, describes_hardware, file_of_top, files_of, in_language, is_header, is_source,
     language_of, modules_with_ports, read_project,
@@ -782,9 +782,9 @@ class FpgaPlugin(BuildPlugin):
         return chosen
 
     def _run(self, project: Project, bench: Bench, whole: bool, tests: Collection[str] = ()) -> Finished:
-        files = list(dict.fromkeys(files_of(self._root, self._hardware_of(project, bench))))
         if bench.proof:
-            return self._prove(project, bench, files)
+            return self._prove(project, bench, self._to_prove(project, bench))
+        files = list(dict.fromkeys(files_of(self._root, self._hardware_of(project, bench))))
         try:
             plan = simulation(
                 self._root, bench, files, project.stop, self._program, self._core.runner.read_text, self._libraries(project, files),
@@ -799,6 +799,11 @@ class FpgaPlugin(BuildPlugin):
         if whole:
             self._keep_waves(bench, project, plan, finished)
         return self._explained(project, files, finished) if bench.language == VERILOG and not finished.cancelled else finished
+
+    def _to_prove(self, project: Project, proof: Bench) -> list[str]:
+        if needed := project.needs.get(proof.path):
+            return files_of(self._root, needed)
+        return to_read(self._root, proof.path, files_of(self._root, project.sources), files_of(self._root, project.tests), self._core.runner.read_text)
 
     def _prove(self, project: Project, proof: Bench, files: list[str]) -> Finished:
         self._folder(FOLDER)

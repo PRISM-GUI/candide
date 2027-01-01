@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from candide.plugins.hdl_bench import set_aside
 from candide.plugins.hdl_libraries import Libraries
 from candide.plugins.hdl_mixed import to_verilog
-from candide.plugins.hdl_project import VERILOG, VHDL, Bench, ProjectError, ReadText, language_of, modules_with_ports, module_at, without_comments
+from candide.plugins.hdl_project import VERILOG, VHDL, Bench, ProjectError, ReadText, is_bench, language_of, modules_with_ports, module_at, without_comments
 from candide.plugins.hdl_simulation import FOLDER
 from candide.plugins.meson_jobs import Finished
 
@@ -33,10 +33,10 @@ _ENDS = re.compile(r"\bendmodule\b")
 # GHDL's Verilog has the assertions as what a simulator is to do.
 _PLACE = re.compile(r'\(\* src="(?P<path>[^"]+):(?P<line>\d+)\.(?P<column>\d+)"')
 _PLACE_ABOVE = re.compile(r"/\*# (?P<path>.+):(?P<line>\d+):(?P<column>\d+) \*/")
-_FALSE_IF = re.compile(r"\s*if \(!(\w+)\)\s*$")
-_FATAL = re.compile(r'\s*\$fatal\(1, "assertion(?P<cover>\(cover\))? failure (?P<name>.*)"\);\s*$')
+_IF = re.compile(r"\s*if \((?P<false>!)?(?P<wire>\w+)\)\s*$")
+_TOLD = re.compile(r'\s*\$(?:fatal\(1, |info\()"assertion(?P<cover>\(cover\))?(?: failure)? (?P<name>.*)"\);\s*$')
 _STATEMENT = re.compile(r"\s*(?P<name>\w+): assert (?P<wire>\w+) = '1' severity \w+; --  (?P<kind>assume|cover)\s*$")
-_ALWAYS = re.compile(r"\s*(?:\(\*.*\*\) )?always @\*\s*$")
+_ALWAYS = re.compile(r"\s*(?:\(\*.*\*\) )?always (?P<when>@\*|@\((?:pos|neg)edge \w+\))\s*$")  # at a clock's edge since GHDL 6
 _LABEL = "claim_"  # before a name of VHDL, which may be a word of Verilog
 _WAITED = "waited_"  # before one GHDL adds: whether what an assertion waits for ever happens
 
@@ -48,6 +48,7 @@ _DONE = re.compile(r"DONE \((?P<how>\w+), rc=\d+\)")
 _UNNAMED = re.compile(r"n\d+$|check_.*_\d+$|_witness_")
 _SOLVERS = re.compile(r"^\$var \w+ \d+ (\S+) smt_(?:step|clock) \$end$", re.MULTILINE)
 _IS_ERROR = re.compile(r":\d+: ?(?:@\w+:\(assertion )?error[:)]|ERROR: ")
+_WRONG_AT = re.compile(r"(?P<path>(?:[A-Za-z]:)?[^:]+):\d+")
 _TOO_RICH = "encountered unsupported SVA feature"
 _SIMPLER = "the free tools do not read |->, |=> and sequences: write this in a block at the clock's edge, as if ($past(a)) assert (b);"
 
@@ -106,6 +107,13 @@ def proofs(root: pathlib.Path, files: Iterable[str], scripts: Iterable[str], rea
     return [bench if named.count(bench.name) == 1 else replace(bench, name=f"{bench.name} ({bench.path})") for bench in found]
 
 
+def to_read(root: pathlib.Path, proof: str, sources: list[str], tests: list[str], read_text: ReadText) -> list[str]:
+    """The files of the design a proof is about. A test bench is for a simulator: Yosys' own reader refuses what it says. A proof
+    that is itself among the tests may use what is beside it."""
+    files = dict.fromkeys([*sources, *tests] if proof in tests else [path for path in sources if path not in tests])
+    return [path for path in files if path == proof or not is_bench(path, read_text(root / path) or "")]
+
+
 def as_claims(verilog: str) -> tuple[str, dict[int, tuple[str, int, int]]]:
     """What GHDL wrote, with its assertions said as Yosys reads them, and the place in VHDL of each line that has one."""
     lines, places, place = verilog.split("\n"), {}, ("", 1, 1)
@@ -116,9 +124,9 @@ def as_claims(verilog: str) -> tuple[str, dict[int, tuple[str, int, int]]]:
         said = ""
         if match := _STATEMENT.match(line):
             said = _claim(match["kind"], match["name"], match["wire"])
-        elif (match := _FATAL.match(line)) and len(made) >= 2 and (wire := _FALSE_IF.match(made[-1])) and _ALWAYS.match(made[-2]):
+        elif (match := _TOLD.match(line)) and len(made) >= 2 and (test := _IF.match(made[-1])) and (always := _ALWAYS.match(made[-2])):
             kind, name = ("cover", _WAITED + match["name"].removesuffix("_cover")) if match["cover"] else ("assert", match["name"])
-            said = _claim(kind, name, wire[1])
+            said = _claim(kind, name, test["wire"], always["when"])
             made[-2:] = ["", ""]
         if said:
             places[len(made) + 1] = place
@@ -126,8 +134,8 @@ def as_claims(verilog: str) -> tuple[str, dict[int, tuple[str, int, int]]]:
     return "\n".join(made), places
 
 
-def _claim(kind: str, name: str, wire: str) -> str:
-    return f"  always @* begin {_LABEL}{re.sub(r'[^A-Za-z0-9_]', '_', name)}: {kind} ({wire}); end"
+def _claim(kind: str, name: str, wire: str, when: str = "@*") -> str:
+    return f"  always {when} begin {_LABEL}{re.sub(r'[^A-Za-z0-9_]', '_', name)}: {kind} ({wire}); end"
 
 
 def read_verdict(lines: Iterable[str]) -> Verdict:
@@ -282,7 +290,7 @@ class Prover:
         return []
 
     def _read(self, folder: str, files: list[str], top: str) -> Finished:
-        """What both readers refuse is said in slang's words."""
+        """What both readers refuse is said in slang's words, unless it is a thing slang cannot do; what only the other one refuses too."""
         listed = f"{folder}/files.f"
         (self._root / listed).write_text("\n".join(f'"{path}"' for path in files) + "\n", encoding="utf-8")
         then = f"prep {f'-top {top}' if top else '-auto-top'}; write_rtlil {folder}/design.il"
@@ -292,7 +300,7 @@ class Prover:
         if first.cancelled or first.exit_code == 0:
             return first
         second = self._yosys(f"{by_yosys}; {then}")
-        return second if second.exit_code == 0 or second.cancelled else first
+        return second if second.exit_code == 0 or second.cancelled else replace(first, lines=(*first.lines, *_not_said(first.lines, second.lines)))
 
     def _yosys(self, script: str) -> Finished:
         return self._run((self._program("yosys"), "-Q", "-T", "-q", "-p", script), self._root)
@@ -341,6 +349,14 @@ def _errors(lines: Iterable[str]) -> list[str]:
     """What the tools said, without who said it and when."""
     plain = (match["said"].partition(": ")[2] if (match := _SAID.match(line)) else line for line in lines)
     return [line.replace(_TOO_RICH, _SIMPLER) for line in plain if "ERROR" in line or "error:" in line]
+
+
+def _not_said(by_slang: Iterable[str], by_yosys: Iterable[str]) -> list[str]:
+    """The errors of Yosys' own reader that are not slang's in other words."""
+    said = _errors(by_slang)
+    files = {match["path"] for line in said if (match := _WRONG_AT.match(line))}
+    cannot = any("unsupported" in line for line in said)
+    return [line for line in _errors(by_yosys) if (match := _WRONG_AT.match(line)) and (cannot or match["path"] not in files)]
 
 
 def _note(claim: Claim) -> str:

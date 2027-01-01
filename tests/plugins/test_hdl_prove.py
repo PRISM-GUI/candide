@@ -6,8 +6,9 @@ import pytest
 
 from candide.core.trust import Trust
 from candide.plugins import fpga
-from candide.plugins.hdl_project import read_project
-from candide.plugins.hdl_prove import as_claims, claimers, message, of_the_design, read_verdict
+from candide.plugins.hdl_project import Bench, read_project
+from candide.plugins.hdl_prove import Prover, as_claims, claimers, message, of_the_design, read_verdict, to_read
+from candide.plugins.meson_jobs import Finished
 from plugins.test_fpga import new_core
 
 COUNTER = """module counter (input logic clk, input logic reset, output logic [3:0] n);
@@ -120,6 +121,25 @@ def test_ghdls_assertions_become_yosys_ones_with_their_places():
     assert "$fatal" not in text and "if (!" not in text
 
 
+FROM_GHDL_7 = """  /*# c.vhd:16:10 */
+  (* src="c.vhd:16.10" *) always @(posedge clk)
+    if (!n45)
+      $fatal(1, "assertion failure begins");
+  /*# c.vhd:17:10 */
+  (* src="c.vhd:17.10" *) always @(posedge clk)
+    if (n46)
+      $info("assertion(cover) begins_cover");"""
+
+
+def test_ghdls_newer_assertions_keep_their_clock():
+    text, places = as_claims(FROM_GHDL_7)
+    lines = text.split("\n")
+    assert {lines[line - 1].strip(): place for line, place in places.items()} == {
+        "always @(posedge clk) begin claim_begins: assert (n45); end": ("c.vhd", 16, 10),
+        "always @(posedge clk) begin claim_waited_begins: cover (n46); end": ("c.vhd", 17, 10),
+    }
+
+
 def test_the_waves_are_of_the_design_alone():
     header = "$var integer 32 t smt_step $end\n$var event 1 ! smt_clock $end\n"
     rest = "$scope module g $end\n$var wire 1 n0 a $end\n$upscope $end\n$enddefinitions $end\n#0\n"
@@ -129,6 +149,34 @@ def test_the_waves_are_of_the_design_alone():
 def test_the_depth_is_said_in_the_project_file(tmp_path):
     (tmp_path / "fpga.toml").write_text('top = "a"\nsources = ["*.sv"]\nproof_steps = 50\n')
     assert read_project(tmp_path).proof_steps == 50
+
+
+BENCH = "module debounce_tb;\n  reg clk = 0;\n  initial begin\n    @(posedge clk);\n    $finish;\n  end\nendmodule\n"
+
+
+def test_a_proof_reads_no_test_bench(tmp_path):
+    texts = {"rtl/debounce.v": COUNTER, "rtl/late_tb.v": BENCH, "tests/debounce_tb.v": BENCH, "tests/model.v": COUNTER}
+    for path, text in texts.items():
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text(text)
+    read = lambda path: path.read_text()
+    sources, tests = ["rtl/debounce.v", "rtl/late_tb.v", "tests/debounce_tb.v"], ["tests/debounce_tb.v", "tests/model.v"]
+    assert to_read(tmp_path, "rtl/debounce.v", sources, tests, read) == ["rtl/debounce.v"]
+    assert to_read(tmp_path, "tests/model.v", sources, tests, read) == ["rtl/debounce.v", "tests/model.v"]
+
+
+@pytest.mark.parametrize("by_slang, by_yosys, said", [
+    ("a.v:46:3: error: reading net state during design initialization unsupported", "b.v:30: ERROR: syntax error, unexpected '@'", ["a.v:46", "b.v:30"]),
+    ("a.v:46:3: error: reading net state during design initialization unsupported", "a.v:50: ERROR: syntax error", ["a.v:46", "a.v:50"]),
+    ("a.v:5:3: error: expected ';'", "a.v:6: ERROR: syntax error", ["a.v:5"]),
+])
+def test_what_each_reader_refuses_is_said_once(tmp_path, by_slang, by_yosys, said):
+    def run(argv, _cwd):
+        return Finished(1, False, 0.1, (by_slang if "read_slang" in argv[-1] else by_yosys,))
+
+    prover = Prover(tmp_path, run, lambda name: name, lambda path: "")
+    proved = prover.prove(Bench("prove a", "a.v", 0, "a", proof=True), ["a.v"], 5)
+    assert [":".join(line.split(":")[:2]) for line in proved.finished.lines] == said and proved.finished.exit_code
 
 
 # The real tools
@@ -193,3 +241,22 @@ def test_the_projects_own_file_is_asked_as_it_is(prove, tmp_path):
     assert result.exit_code and said == [("rtl/wrong.sv", 6, "'digit' is false at step 11")]
     assert core.commands.run("fpga.simulated").waves.is_file()
     assert not (tmp_path / "a chip" / "wrong_one").exists()
+
+
+def test_a_bench_in_verilog_listed_in_the_project_stops_no_proof(prove, tmp_path):
+    chip = tmp_path / "a chip"
+    (chip / "tests").mkdir()
+    (chip / "tests" / "debounce_tb.v").write_text(BENCH)
+    (chip / "fpga.toml").write_text('top = "debounce"\nsources = ["rtl/*.v"]\ntests = ["tests/*.v"]\n')
+    design = "module debounce (input clk, input rst, output reg q);\n  always @(posedge clk) q <= !rst;\n`ifdef FORMAL\n  initial assume (rst);\n" \
+        "  reg seen = 0;\n  always @(posedge clk) begin\n    seen <= 1;\n    if (seen && $past(rst)) off: assert (!q);\n  end\n`endif\nendmodule\n"
+    core = _with(chip, design)
+    result = core.commands.run("fpga.prove")
+    assert (result.exit_code, [fact.message for fact in core.facts.all("diagnostic") if fact.source != "hdl"]) == (0, [])
+
+
+def _with(chip, design):
+    (chip / "rtl" / "debounce.v").write_text(design)
+    core = new_core(chip)
+    assert fpga.activate(core) is not None
+    return core

@@ -207,6 +207,11 @@ def declares(path: str, text: str, name: str) -> bool:
     return module_at(path, without_comments(path, text), name) is not None
 
 
+def is_bench(path: str, text: str) -> bool:
+    """A file in VHDL or Verilog with a test bench and nothing of a design."""
+    return language_of(path) in (VHDL, VERILOG) and bool(_benches_in(path, text)) and not modules_with_ports(path, text)
+
+
 def modules_with_ports(path: str, text: str) -> list[str]:
     """Those of a file in VHDL or Verilog that are no test bench."""
     code, tests = without_comments(path, text), {bench.name for bench in _benches_in(path, text)}
