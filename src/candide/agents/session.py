@@ -685,9 +685,14 @@ class AgentSession:
         except RuntimeError:
             pass
 
-    def interrupt(self) -> None:
-        """Ends the turn that goes on now, and none that begins meanwhile."""
-        loop, turn = self._loop, self._turns
+    @property
+    def turns(self) -> int:
+        """Given so far: the last one's number."""
+        return self._turns
+
+    def interrupt(self, turn: int) -> None:
+        """Ends that turn, and none that began meanwhile."""
+        loop = self._loop
         if loop is None or loop.is_closed():
             return
         with contextlib.suppress(RuntimeError):

@@ -24,7 +24,7 @@ class Hearing:
         self._unfinished = unfinished
         self._lines: list[str] = []
         self._dropped = 0
-        self._read = (0, 0)  # up to where it was heard: whole lines, and characters of the next one
+        self._read = (0, "")  # up to where it was heard: whole lines, and the beginning of the next one
 
     def came(self, lines: list[str]) -> None:
         self._lines += lines
@@ -34,7 +34,7 @@ class Hearing:
 
     def from_now(self) -> None:
         """Forgets what came before."""
-        self._read = (self._dropped + len(self._lines), len(self._unfinished()))
+        self._read = (self._dropped + len(self._lines), self._unfinished())
 
     def wait(self, pattern: str, seconds: float, over: Callable[[], bool]) -> Heard:
         """Until `pattern` came, or without one until nothing more comes; until `over`, or `seconds` at most."""
@@ -50,8 +50,11 @@ class Hearing:
             time.sleep(_LOOK_SECONDS)
 
     def _since(self) -> str:
-        line, characters = self._read
-        return "\n".join([*self._lines[max(0, line - self._dropped) :], self._unfinished()])[characters:]
+        line, beginning = self._read
+        first, *more = [*self._lines[max(0, line - self._dropped) :], self._unfinished()]
+        if line >= self._dropped:  # else it was forgotten; without that beginning it was written again, as a progress bar
+            first = first.removeprefix(beginning)
+        return "\n".join([first, *more])
 
 
 def matches(pattern: str, text: str) -> bool:

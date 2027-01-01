@@ -77,6 +77,7 @@ class Tools:
                 await session.send_tool_list_changed()
             except Exception:
                 _LOGGER.warning("an agent was not told of the new tools", exc_info=True)
+                self._sessions.remove(session)  # it is gone, or began anew
 
     async def _noted(self, ctx, call_next):
         if ctx.method == "initialize":

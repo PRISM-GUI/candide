@@ -1287,3 +1287,25 @@ def test_an_approval_is_told_before_its_answer_whatever_happens_meanwhile(window
     switch[0].join(5)
     kinds = [type(event) for _id, event in rig.events if isinstance(event, (ApprovalAsk, Answered))]
     assert kinds == [ApprovalAsk, Answered]
+
+
+def test_an_interrupt_does_not_end_the_turn_that_began_meanwhile(window, monkeypatch):
+    """The turn ends by itself just as it is stopped for a message, whose own turn begins."""
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    running = rig.sessions.get(id)
+    wait_for(lambda: running.session is not None)
+    ended = []
+    monkeypatch.setattr(running.session, "interrupt", lambda *turn: ended.append(turn))
+    resolve = rig.sessions._resolve_approvals
+
+    def another_begins(*given):
+        running.session._turns += 1
+        resolve(*given)
+
+    monkeypatch.setattr(rig.sessions, "_resolve_approvals", another_begins)
+    running.busy = running.hurried = True
+    before = running.session._turns
+    rig.sessions._interrupt(running, running.turn)
+    assert ended == [(before,)]
+    running.busy = running.hurried = False

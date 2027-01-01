@@ -56,9 +56,13 @@ class _Plugin:
         """Whether it was not there and came."""
         if self._for is not None or (found := self._wanted()) is None:
             return False
-        self._for = found
         with self._core.commands.gathered() as self._commands:
-            self._stop = self._by_files.start(self._core, found)
+            try:
+                self._stop = self._by_files.start(self._core, found)
+            except Exception:  # the next look tries again
+                self._core.commands.remove(self._commands)
+                raise
+        self._for = found
         return True
 
     def leave(self) -> None:

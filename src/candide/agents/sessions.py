@@ -307,11 +307,12 @@ class Sessions:
             if running.turn != turn or running.interrupted or not running.hurried or not running.busy or running.session is None:
                 return
             running.interrupted = True
+            turn_of_it = running.session.turns
             unanswered = self._approvals.pop(running.id, [])
         for asked in unanswered:  # else the user could still allow what nobody waits for any more
             self._emit(running.id, Answered(approval_key(asked.id), "not needed any more"))
         self._resolve_approvals(unanswered, "the turn was stopped for a message")
-        running.session.interrupt()
+        running.session.interrupt(turn_of_it)
 
     def _tool_told(self, running: Running, call: ToolCall) -> None:
         with self._lock:

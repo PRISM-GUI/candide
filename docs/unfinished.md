@@ -362,6 +362,7 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
 - Monitor: on macOS and Windows, memory shared between processes is counted in each (it is said there), and the processor time of compilers
   that live less than 3 seconds is missed.
 - Monitor: disk use is not known on macOS, nor for Candide itself; what the disk's cache answers is not counted.
+- A batch of new files that git does not ignore is told to the window only once git answered (10 s at most): what it ignores must not be taken for the project's.
 - `git init` in an open project gives agents git's commands at once; the Git panel comes only with a new window, which is offered.
 - Versions kept of files (local history): none in a repository that is not trusted, nor until Candide opens it again after "Trust". A shell
   command an agent runs names no file: what changes then is "while the agent worked", even if something else wrote it. Git's text of

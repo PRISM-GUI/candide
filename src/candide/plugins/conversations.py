@@ -48,7 +48,8 @@ class Conversations:
     def start(self, program: str, arguments: str | None = None) -> str:
         """Start a program to talk to, and do not wait for its end: a file's path, or `target:NAME`, which is built first.
         run.send then writes to it. `arguments` as run.file's."""
-        self._talks = {run: talk for run, talk in self._talks.items() if talk.ended is None}
+        for run in [run for run, talk in list(self._talks.items()) if talk.ended is not None]:
+            del self._talks[run]
         if len(self._talks) >= _MOST_AT_ONCE:
             raise ValueError(f"{_MOST_AT_ONCE} programs run already: end one")
         made = self._made(program, arguments)
@@ -59,8 +60,7 @@ class Conversations:
         threading.Thread(target=context.run, args=(self._run, talk, made), name="candide-talk", daemon=True).start()
         talk.begun.wait(_STARTS_SECONDS)
         if not talk.run:
-            return f"Not started: {self._said_of(talk.ended)}" if talk.ended else "Not started yet"
-        self._talks[talk.run] = talk
+            return f"Not started: {self._said_of(talk.ended)}" if talk.ended else "Not started yet: run.output says its number once it runs"
         return f"It runs, as run {talk.run}: write to it with run.send, and read all it printed with run.output"
 
     def _made(self, program: str, arguments: str | None):
@@ -72,6 +72,7 @@ class Conversations:
     def _run(self, talk: _Talk, program) -> None:
         def begun(run: int) -> None:
             talk.run = run
+            self._talks[run] = talk  # here: it may start after `start` gave up
             talk.begun.set()
 
         try:

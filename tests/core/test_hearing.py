@@ -35,3 +35,22 @@ def test_the_first_prompt_is_heard_without_asking():
     hearing = Hearing(lambda: "Name: ")
     assert hearing.wait("Name:", 1, lambda: False).found
     assert hearing.wait("", 0.1, lambda: True).text == ""
+
+
+@pytest.mark.parametrize("now, heard", [("Wrong", "Wrong\nName: "), ("Password: Wrong", "Wrong\nName: "), ("", "\nName: ")])
+def test_a_line_written_again_from_its_start_is_heard(now, heard):
+    """A progress bar, or a prompt that its answer takes the place of."""
+    unfinished = ["Password: "]
+    hearing = Hearing(lambda: unfinished[0])
+    hearing.from_now()
+    hearing.came([now])
+    unfinished[0] = "Name: "
+    assert hearing.wait("Name:", 1, lambda: False).text == heard
+
+
+def test_an_unfinished_line_that_gets_shorter_is_heard():
+    unfinished = ["downloading 100 %"]
+    hearing = Hearing(lambda: unfinished[0])
+    hearing.from_now()
+    unfinished[0] = "done"
+    assert hearing.wait("done", 0.2, lambda: False).found

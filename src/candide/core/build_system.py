@@ -142,7 +142,7 @@ def build_systems(core) -> list[str]:
     there = {info.name for info in core.commands.list()}
     found = [name for name in _KINDS if f"{name}.model" in there]
     above = [name for name in found if name not in SET_UP]
-    if "fpga" in above and found[0] in SET_UP and not any((core.workspace.root / file).is_file() for file in _AT_THE_TOP):
+    if "fpga" in above and found[0] in SET_UP and not set(_AT_THE_TOP) & set(core.workspace.files()):
         return [*above, *(name for name in found if name in SET_UP)]
     return found
 

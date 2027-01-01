@@ -166,3 +166,22 @@ def test_git_goes_with_its_folder_and_comes_back(core):
         (core.workspace.root / ".git").rename(core.workspace.root.parent / f"gone{_again}")
         wait(lambda: not has(core, "git.commit"))
     assert not core.plugin_failures
+
+
+def test_a_plugin_that_could_not_start_starts_once_it_can(core, monkeypatch):
+    from candide.plugins import meson
+
+    class Broken:
+        def __init__(self, core):
+            core.commands.command("meson.half")(lambda: None)
+            raise OSError("it cannot be read")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(meson, "MesonPlugin", Broken)
+        write(core, "meson.build", MESON)
+        wait(lambda: ("meson", "it cannot be read") in core.plugin_failures)
+        assert not has(core, "meson.half")
+        assert build_system(core) is None
+
+    write(core, "meson.build", MESON + "# mended\n")
+    wait(lambda: build_system(core) == "meson")

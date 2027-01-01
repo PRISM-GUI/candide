@@ -122,3 +122,25 @@ def test_without_an_open_port_nothing_is_asked(core):
     info = next(info for info in core.commands.list() if info.name == "serial.send")
     with pytest.raises(ValueError, match="Board panel"):
         info.shown({"text": "x"})
+
+
+def test_a_program_that_starts_late_can_still_be_written_to(core, monkeypatch):
+    monkeypatch.setattr("candide.plugins.conversations._STARTS_SECONDS", 0.0)
+    started = core.runner.run
+
+    def late(*given, **more):
+        time.sleep(0.5)
+        return started(*given, **more)
+
+    monkeypatch.setattr(core.runner, "run", late)
+    said = core.commands.run("run.start", program="asks.py")
+    assert said.startswith("Not started yet") and "run.output" in said
+    until = time.monotonic() + 10
+    while True:
+        runs = [event.run for event, _lines, _how in core.output.runs()]
+        try:
+            assert "> Name:" in core.commands.run("run.send", run=runs[-1] if runs else 0, wait_for="Name:")
+            return
+        except ValueError:  # not yet
+            assert time.monotonic() < until
+            time.sleep(0.05)
