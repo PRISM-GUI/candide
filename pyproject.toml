@@ -101,9 +101,9 @@ diagrams = "candide.plugins.diagrams:activate"
 agents = "candide.plugins.agents:activate"
 
 [project.urls]
-Homepage = "https://github.com/PRISM-GUI/candide"
+Homepage = "https://candide.readthedocs.io"
 Repository = "https://github.com/PRISM-GUI/candide"
-Documentation = "https://github.com/PRISM-GUI/candide/blob/main/docs/manual/README.md"
+Documentation = "https://candide.readthedocs.io"
 Changelog = "https://github.com/PRISM-GUI/candide/releases"
 Issues = "https://github.com/PRISM-GUI/candide/issues"
 
