@@ -29,9 +29,12 @@ _TIME = re.compile(r"(\d{1,12}) ?(fs|ps|ns|us|ms|s)")
 _UNITS = {"fs": -15, "ps": -12, "ns": -9, "us": -6, "ms": -3, "s": 0}  # of a time of fpga.toml: its exponent in seconds
 _WORD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 _PLATFORM = re.compile(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*")
-_KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str, "platform": str, "proof_steps": int, "libraries": dict}
+_KEYS = {"top": str, "sources": list, "tests": list, "stop": str, "board": str, "chip": str, "pins": str, "platform": str, "proof_steps": int, "libraries": dict, "clock": float, "free_pins": list}
+# What the chip starts from or is loaded by, as the SPI flash ("mspi"), when the design does not take its pins: Gowin's names.
+FREE_PINS = ("jtag", "sspi", "mspi", "ready", "done", "reconfign", "cpu", "i2c")
+_FASTEST = 2000
 _THE_LANGUAGES_OWN = ("ieee", "std", "work")  # libraries of VHDL
-_KINDS = {str: "text", list: "list of texts", int: "number", dict: "table"}
+_KINDS = {str: "text", list: "list of texts", int: "number", float: "number", dict: "table"}
 _ENTITY = re.compile(r"^[ \t]*entity\s+(\w+)\s+is\b(.*?)\bend\b", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _MODULE = re.compile(r"^[ \t]*module\s+(?:automatic\s+)?(\w+)\s*(#\s*\(.*?\)\s*)?(\(\s*[^\s)])?", re.MULTILINE | re.DOTALL)
 _CLASS = re.compile(r"^class\s+(\w+)\b", re.MULTILINE)
@@ -60,6 +63,8 @@ class Project:
     no_top: str = ""  # why there is no top module, of a project without the file
     needs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # there too: the files of a test bench, by its own; else all of them
     proof_steps: int = 0  # how many steps of the clock a proof looks at; 0: the usual
+    clock: float = 0  # MHz, that the chip must reach; 0: what the platform says, else the board's own clock
+    free_pins: tuple[str, ...] | None = None  # of the chip's own (FREE_PINS), those the design uses; None: those the platform says
     libraries: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # of VHDL: the patterns of the files of each, by its name in lower case
 
 
@@ -95,7 +100,7 @@ def read_project(root: pathlib.Path) -> Project:
     if unknown := set(said) - set(_KEYS):
         raise ProjectError(f"{FILE}: unknown {', '.join(sorted(unknown))}; it takes {', '.join(_KEYS)}")
     for name, kind in _KEYS.items():
-        if not isinstance(said.get(name, kind()), kind):
+        if not isinstance(said.get(name, kind()), (int, float) if kind is float else kind):
             raise ProjectError(f"{FILE}: {name} is a {_KINDS[kind]}")
     if not _NAME.fullmatch(said.get("top", "")) and (said.get("sources") or said.get("top")):
         raise ProjectError(f"{FILE}: top is the name of a module")
@@ -109,6 +114,10 @@ def read_project(root: pathlib.Path) -> Project:
     pins = said.get("pins", "")
     if pins and not names_a_project_file(pins):
         raise ProjectError(f"{FILE}: pins: {pins!r} is not a file of the project")
+    if not 0 < said.get("clock", 1) <= _FASTEST:
+        raise ProjectError(f"{FILE}: clock is a number of MHz, as 48")
+    if wrong := [name for name in said.get("free_pins", []) if name not in FREE_PINS]:
+        raise ProjectError(f"{FILE}: free_pins: {wrong[0]!r} is none of {', '.join(FREE_PINS)}")
     libraries = _libraries(said.get("libraries", {}))
     sources = _patterns(said, "sources")
     if sources:
@@ -116,6 +125,7 @@ def read_project(root: pathlib.Path) -> Project:
     return Project(
         said.get("top", ""), sources, _patterns(said, "tests"), said.get("stop", ""),
         said.get("board", ""), said.get("chip", ""), pins, said.get("platform", ""), proof_steps=max(said.get("proof_steps", 0), 0), libraries=libraries,
+        clock=said.get("clock", 0), free_pins=None if "free_pins" not in said else tuple(said["free_pins"]),
     )
 
 

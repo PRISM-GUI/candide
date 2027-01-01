@@ -58,7 +58,7 @@ class PlatformioCode:
 
     def _files(self) -> list[str]:
         """The project's C and C++ files, as the workspace lists them."""
-        return [path for path in self._core.workspace.files() if pathlib.PurePath(path).suffix.lower() in CPP_SUFFIXES]
+        return [path for path in self._core.own_files() if pathlib.PurePath(path).suffix.lower() in CPP_SUFFIXES]
 
     def _ask(self) -> bool:
         """Run pio for the list, in the project's folder, not shown; True when it ended well. A failure is only logged."""

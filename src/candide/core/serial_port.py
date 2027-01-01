@@ -137,6 +137,10 @@ def _line(raw: str) -> str:
     return _NOT_TEXT.sub("", raw.rstrip("\r").rpartition("\r")[2])
 
 
+def as_it_came(lines: list[str]) -> list[str]:
+    return lines
+
+
 class SerialMonitor:
     """`core.serial`: one port, read by a thread of its own while it is wanted, and opened again when the board comes back. Its
     observers are called on that thread, or on the one that opens and closes it."""
@@ -148,7 +152,7 @@ class SerialMonitor:
         self._lent = 0
         self.device, self.speed = "", 0  # of the port that is wanted, "" for none
         self.lines: deque[str] = deque(maxlen=KEPT_LINES)
-        self.explained: Callable[[list[str]], list[str]] = lambda lines: lines  # the project's plugin adds what some of them mean
+        self.explained: Callable[[list[str]], list[str]] = as_it_came  # the project's plugin adds what some of them mean
 
     @property
     def state(self) -> str:

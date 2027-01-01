@@ -18,10 +18,11 @@ from candide.core import machine
 from candide.core.board import Board as ProjectsBoard
 from candide.core.board_addresses import BoardAddresses
 from candide.core.build_sources import is_a_part_of_esp_idf
+from candide.core.by_files import ByFiles
 from candide.core.facts import Fact
 from candide.core.files import project_text, write_atomic
 from candide.core.programs import find
-from candide.core.serial_port import ports
+from candide.core.serial_port import as_it_came, ports
 from candide.core.setup import Check, Typed
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
@@ -47,11 +48,12 @@ class PlatformioError(ValueError):
     """What was asked cannot be done; the message says why."""
 
 
-def activate(core):
+def _is_project(core) -> bool | None:
     root = core.workspace.root
-    if not (root / platformio_project.FILE).is_file() or (root / "meson.build").is_file() or _is_cmakes_own(root):
-        return None
-    return PlatformioPlugin(core).stop
+    return (root / platformio_project.FILE).is_file() and not (root / "meson.build").is_file() and not _is_cmakes_own(root) or None
+
+
+activate = ByFiles(_is_project, lambda core, _wanted: PlatformioPlugin(core).stop, (platformio_project.FILE, "CMakeLists.txt"))
 
 
 def _is_cmakes_own(root: pathlib.Path) -> bool:
@@ -91,6 +93,7 @@ class PlatformioPlugin(BuildPlugin):
 
     def stop(self) -> None:
         self._unwatch()
+        self._core.serial.explained, self._core.compile_commands = as_it_came, None
         super().stop()
 
     def _commands(self):
@@ -188,7 +191,7 @@ class PlatformioPlugin(BuildPlugin):
         """The tests of the sources below test/, read without running anything."""
         self._written = [
             test
-            for path in self._core.workspace.files()
+            for path in self._core.own_files()
             if _is_test_source(path) and platformio_tests.suite_of(path)
             for test in platformio_tests.written_in(path, self._core.runner.read_text(self._root / path) or "")
         ]

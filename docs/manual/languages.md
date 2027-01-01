@@ -138,7 +138,7 @@ below (up to two folders down, those of examples and tests aside) when nothing e
 ### Several crates side by side
 
 With several side by side, as in `embassy`, nothing is built until you say which: one line above the files asks, and "Build > Crate…"
-changes it, examples and tests included; the folder then opens again. Cargo is then started in the folder of that crate, so its own
+changes it, examples and tests included. Cargo is then started in the folder of that crate, so its own
 `.cargo/config.toml` (the machine it is built for, the `runner` that loads it) and its `rust-toolchain.toml` are used. A crate inside
 the folder of another is left out: that one's workspace builds it, or you open it; so is somebody else's code, in `vendor`,
 `subprojects` or `third_party`.

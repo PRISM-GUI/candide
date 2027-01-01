@@ -5,7 +5,7 @@ import threading
 import httpx2
 import pytest
 from fake_requests import Web
-from mcp import ClientSession
+from mcp import Client, ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from candide.core.code_model import CodeModel
@@ -107,6 +107,59 @@ def test_tools_list_the_commands(server):
     schema = listed["demo.add"].input_schema
     assert schema["properties"]["a"]["type"] == "integer"
     assert schema["required"] == ["a"]
+
+
+def _names(tools):
+    return {tool.name for tool in tools}
+
+
+def test_an_agent_is_told_that_the_tools_changed_and_uses_the_new_ones(server):
+    """A build system that comes while the agent works: no new session."""
+    core, url, token, _ = server
+
+    async def run():
+        told = asyncio.Queue()
+
+        async def heard(message):
+            if type(getattr(message, "root", message)).__name__ == "ToolListChangedNotification":
+                told.put_nowait(message)
+
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with streamable_http_client(url, http_client=http) as (read, write):
+                async with ClientSession(read, write, message_handler=heard) as session:
+                    started = await session.initialize()
+                    assert started.capabilities.tools.list_changed
+                    assert "demo.later" not in _names((await session.list_tools()).tools)
+                    await asyncio.sleep(0.5)  # the client opens its stream after its first answer
+
+                    with core.commands.gathered() as names:
+                        core.commands.command("demo.later")(lambda: "here")
+                        core.commands.command("demo.later_too")(lambda: "here")
+                    await asyncio.wait_for(told.get(), 10)
+                    assert {"demo.later", "demo.later_too"} <= _names((await session.list_tools()).tools)
+                    assert _text(await session.call_tool("demo.later", {})) == "here"
+
+                    core.commands.remove(names)
+                    await asyncio.wait_for(told.get(), 10)
+                    assert "demo.later" not in _names((await session.list_tools()).tools)
+                    return told.qsize()
+
+    assert asyncio.run(run()) == 0  # once for both
+
+
+def test_a_client_of_the_newer_protocol_hears_it_too(server):
+    core, url, token, _ = server
+
+    async def run():
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with Client(streamable_http_client(url, http_client=http)) as client:
+                async with client.listen(tools_list_changed=True) as events:
+                    core.commands.command("demo.later")(lambda: "here")
+                    async for event in events:
+                        return type(event).__name__, _names((await client.list_tools()).tools)
+
+    kind, names = asyncio.run(asyncio.wait_for(run(), 20))
+    assert kind == "ToolsListChanged" and "demo.later" in names
 
 
 def test_the_agent_is_told_why_a_command_was_refused(server):

@@ -34,7 +34,7 @@ class CubeProjects:
         """The folders of the project ("." for its own) that STM32CubeIDE builds and CMake does not yet."""
         near = [
             path.removesuffix(SETTINGS).rstrip("/") or "."
-            for path in self._core.workspace.files()
+            for path in self._core.own_files()
             if f"/{path}".endswith(f"/{SETTINGS}") and path.count("/") <= _DEEPEST and not is_vendored(path)
         ]
         nearest = sorted(near, key=lambda each: (each != ".", each.count("/"), each))

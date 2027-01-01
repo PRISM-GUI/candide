@@ -12,6 +12,7 @@ from candide.core.board import ProjectBoard
 from candide.core.board_names import BoardNames
 from candide.core.bookmarks import Bookmarks
 from candide.core.breakpoints import Breakpoints
+from candide.core.by_files import PluginsByFiles
 from candide.core.code_model import CodeModel
 from candide.core.commands import Commands
 from candide.core.debugger import Debugger
@@ -27,6 +28,7 @@ from candide.core.output import Output
 from candide.core.panels import Panels
 from candide.core.plugins import load_plugins
 from candide.core.own_commands import kept_commands
+from candide.core.own_files import OwnFiles
 from candide.core.run_options import KeptRunOptions
 from candide.core.runner import LocalRunner, Runner
 from candide.core.serial_port import SerialMonitor
@@ -78,6 +80,8 @@ class Core:
         self.commands = commands
         self.languages = languages
         self.plugin_failures: list[tuple[str, str]] = []
+        self.plugins_by_files = PluginsByFiles(self)
+        self.own_files = OwnFiles(workspace)  # without what git ignores
         # The symbol graph plugin, once loaded: the window's Symbol graph panel draws on it.
         self.symbol_graph: "SymbolGraphPlugin | None" = None
         self.module_map = None  # the module map plugin, once loaded
@@ -230,6 +234,10 @@ class Core:
         self.run_each((*(f"{system}.cancel" for system in build_system.names()), *_STOPS))
         self.builder.shutdown(wait=True, cancel_futures=True)
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def close(self) -> None:
         if self._closed:
             return
@@ -299,6 +307,7 @@ def open_workspace(root: pathlib.Path, host: Core | None = None, opening: bool =
         Commands(),
         languages,
     )
+    core.own_files.start()
     languages.count_as_code(core.settings.current.languages)
     core.persist_dir = persist_dir
     core.host = host
@@ -313,6 +322,7 @@ def open_workspace(root: pathlib.Path, host: Core | None = None, opening: bool =
     _loaded, failures = load_plugins(core)
     core.plugin_failures = [*languages.wrong, *read_agents()[1], *core.plugin_failures, *failures]
     workspace.watch()
+    core.plugins_by_files.watch()
     if host is None:  # an agent's worktree is reviewed as a whole
         from candide.plugins.local_history import keep_history  # it is made of plugins
 

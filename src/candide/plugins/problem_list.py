@@ -43,7 +43,7 @@ class ProblemList:
 
     def _unread(self) -> list[str]:
         """The project's own files that a server could read, and that are not open."""
-        return [path for path in self._core.workspace.files() if not is_vendored(path) and self._reads(path) and self._core.documents.get(path) is None]
+        return [path for path in self._core.own_files() if not is_vendored(path) and self._reads(path) and self._core.documents.get(path) is None]
 
     def _reads(self, path: str) -> bool:
         return hasattr(self._server(path), "said_of")

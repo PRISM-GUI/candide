@@ -172,6 +172,10 @@ def _mark(path, number):
 - **`core.runner.run(argv, cwd, on_line)`** runs a program and gives each line it prints.
 
 What `activate` returns, when it is a function, is called as the project closes.
+
+A plugin for some projects only, as those with a certain file, writes `activate = ByFiles(wanted, start, files)` (`candide.core.by_files`).
+`wanted(core)` says what the plugin is started for, or `None`. Candide asks it again when files appear, go or change (`files`: the names
+of those whose text matters), starts the plugin with `start(core, found)`, and stops it, its commands and panels with it.
 The commands of a plugin run on a worker, never on the window's thread, so they may take their time. Only `core.post(call)` touches the window.
 
 A plugin to share is a Python package with an entry point in the group `candide.plugins`, installed beside Candide:

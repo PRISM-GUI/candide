@@ -10,18 +10,19 @@ import re
 import shutil
 import sys
 import time
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from itertools import chain
 
 from candide.core import fpga_tools
 from candide.core.board import Board as ProjectsBoard
+from candide.core.by_files import ByFiles
 from candide.core.files import is_own_file, read_own_text, when_not_read, write_atomic
 from candide.core.programs import find
 from candide.core.project_changes import is_ours
 from candide.core.python_env import read_project as read_python_project
 from candide.core.python_packages import asked_by, packages_of
-from candide.core.setup import Check, FpgaTools, Page, install, package_manager
+from candide.core.setup import Check, fpga_tool, install, package_manager
 from candide.core.soc import soc_text
 from candide.core.trust import Trust
 from candide.core.vcd import Waves, WavesError, read_vcd
@@ -31,7 +32,7 @@ from candide.plugins.build_model import MAX_OUTPUT_CHARS, BuildModel, Test, Test
 from candide.plugins.build_plugin import BuildPlugin, result_of
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.fpga_boards import (
-    Board, BoardError, Plan, chip_found, detect_step, folder_of, known_boards, load_steps, options_refused, programs as board_programs, read_board, report_of, report_text,
+    Asked, Board, BoardError, Plan, chip_found, detect_step, folder_of, known_boards, load_steps, options_refused, programs as board_programs, read_board, report_of, report_text,
     steps, usb_rights,
 )
 from candide.plugins.fpga_pins import suffix_of, wire, with_said
@@ -76,22 +77,28 @@ _BUILT_BY_OTHERS = (
     "meson.build", "CMakeLists.txt", "Cargo.toml", "go.mod", "go.work", "package.json", "pyproject.toml", "setup.py", "sketch.yaml", "platformio.ini",
 )
 _TOOLS_PYTHON = "tabbypy3"  # the FPGA tools' own, with cocotb
-_GHDL_PAGE = "https://github.com/ghdl/ghdl/releases"
-
-
-def activate(core):
-    if _is_project(core):
-        return FpgaPlugin(core).stop
-    _add_waves_of_files(core)
-    core.tool_checks.append(functools.partial(_converter_checks, core))
-    return None
 
 
 def _is_project(core) -> bool:
+    """One that says so, whatever else builds a part of it; or that another build system does not build."""
     root = core.workspace.root
+    if (root / FILE).is_file():
+        return True
     if any((root / other).is_file() for other in ("meson.build", "CMakeLists.txt")):
         return False
-    return (root / FILE).is_file() or _is_a_design_in_python(core) or _is_a_design(core)
+    return _is_a_design_in_python(core) or _is_a_design(core)
+
+
+def _start(core, is_project: bool) -> Callable[[], None]:
+    if is_project:
+        return FpgaPlugin(core).stop
+    _add_waves_of_files(core)
+    checks = functools.partial(_converter_checks, core)
+    core.tool_checks.append(checks)
+    return lambda: core.tool_checks.remove(checks)
+
+
+activate = ByFiles(_is_project, _start, (FILE, "pyproject.toml", "setup.py", "requirements*.txt", "*.vhd", "*.vhdl", "*.v", "*.sv"))
 
 
 def _is_a_design_in_python(core) -> bool:
@@ -113,7 +120,7 @@ def _is_a_design(core) -> bool:
 
 
 def _own_files(core) -> list[str]:
-    return [path for path in core.workspace.files() if not is_vendored(path)]
+    return [path for path in core.own_files() if not is_vendored(path)]
 
 
 class FpgaError(ValueError):
@@ -160,7 +167,7 @@ def _add_waves_of_files(core) -> None:
 
 
 def _sources(core) -> list[str]:
-    return [path for path in core.workspace.files() if is_source(path) and not is_vendored(path)][:MOST_FILES]
+    return [path for path in core.own_files() if is_source(path) and not is_vendored(path)][:MOST_FILES]
 
 
 def _hardware(core, files: Iterable[str]) -> dict[str, str]:
@@ -171,7 +178,7 @@ def _hardware(core, files: Iterable[str]) -> dict[str, str]:
 
 def _headers(core) -> dict[str, str]:
     """The texts of the files that Verilog includes."""
-    files = [path for path in core.workspace.files() if is_header(path) and not is_vendored(path)][:MOST_FILES]
+    files = [path for path in core.own_files() if is_header(path) and not is_vendored(path)][:MOST_FILES]
     return {path: _own_source(core.workspace.root, path) for path in files}
 
 
@@ -182,7 +189,7 @@ def _own_source(root: pathlib.Path, path: str) -> str:
 
 def _converter_checks(core) -> list[Check]:
     example = next((path for path in core.workspace.files() if path.lower().endswith(".fst")), None)
-    return [_check(CONVERTER, CONVERTER, f"Reads the waves of {example}", core.workspace.root, needed=False)] if example else []
+    return [fpga_tool(CONVERTER, CONVERTER, f"Reads the waves of {example}", core.workspace.root, needed=False)] if example else []
 
 
 def _waves_of(root: pathlib.Path, file: str) -> Waves:
@@ -229,6 +236,7 @@ class FpgaPlugin(BuildPlugin):
         self._check.stop()
         self._design.stop()
         self._outlines.stop()
+        self._core.hdl_design = self._core.chip = None
         super().stop()
 
     def _tool_checks(self) -> list[Check]:
@@ -236,24 +244,24 @@ class FpgaPlugin(BuildPlugin):
         found = self._benches()
         used = {bench.language for bench in found if not bench.proof}
         used |= {language_of(path) for bench in found if bench.cocotb for path in files_of(self._root, self._hardware_of(self._read_project(), bench))}
-        simulators = [_check(*program, self._root) for language, program in _SIMULATORS.items() if language in used]
+        simulators = [fpga_tool(*program, self._root) for language, program in _SIMULATORS.items() if language in used]
         if any(bench.cocotb for bench in found):
             simulators.append(self._cocotb_check())
         simulators += self._python_checks() + _converter_checks(self._core)
         if any(bench.proof for bench in found):
-            simulators.append(_check("sby", "SymbiYosys", "Proves the assertions of the design", self._root, needed=False))
+            simulators.append(fpga_tool("sby", "SymbiYosys", "Proves the assertions of the design", self._root, needed=False))
         board = self._board_or_none()
         if board is None:
-            return [*simulators, _check("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
+            return [*simulators, fpga_tool("yosys", "Yosys", "Reads the design for its diagram", self._root, needed=False)]
         why = f"Builds for the {board.title} and loads it"
-        return simulators + [_check(name, "Yosys" if name == "yosys" else name, why, self._root) for name in board_programs(board)]
+        return simulators + [fpga_tool(name, "Yosys" if name == "yosys" else name, why, self._root) for name in board_programs(board)]
 
     def _cocotb_check(self) -> Check:
         try:
             found = self._python_with_cocotb()
         except _ToolMissing:
             found = ""
-        return replace(_check(_TOOLS_PYTHON, "cocotb", "Runs the test benches in Python", self._root), found=found)
+        return replace(fpga_tool(_TOOLS_PYTHON, "cocotb", "Runs the test benches in Python", self._root), found=found)
 
     def _hardware_of(self, project: Project, bench: Bench) -> tuple[str, ...]:
         return project.needs.get(bench.path) or (*project.sources, *project.tests)
@@ -289,7 +297,7 @@ class FpgaPlugin(BuildPlugin):
         found = kept[0]
         if said is None:
             return found
-        found = replace(found, stop=said.stop, board=said.board, chip=said.chip, pins=said.pins, platform=said.platform)
+        found = replace(found, stop=said.stop, board=said.board, chip=said.chip, pins=said.pins, platform=said.platform, clock=said.clock, free_pins=said.free_pins)
         return replace(found, tests=said.tests, needs={}) if said.tests else found
 
     def _board_or_none(self) -> Board | None:
@@ -300,6 +308,8 @@ class FpgaPlugin(BuildPlugin):
             return None  # said when it is built
 
     def _say_board(self) -> None:
+        if self._core.firmware is not None:
+            return  # the project's board is the microcontroller's
         board = self._board_or_none()
         said = None if board is None else ProjectsBoard(
             board.title, (board.usb,), build="fpga.build", load="fpga.load", flash="" if board.only_flash else "fpga.write_flash", note=self._how_full(board)
@@ -312,12 +322,12 @@ class FpgaPlugin(BuildPlugin):
         return report_text(read(report), board.family, read(before_of(report)))
 
     def _files_changed(self, paths: set[str]) -> None:
-        if any(path == FILE or is_source(path) for path in paths):
+        if any(path in (FILE, "pyproject.toml") or is_source(path) for path in paths):
             self._found = []
             self._say_board()
             self._design.changed()
             self._chip.changed()
-            self._check.changed(path for path in paths if path != FILE and language_of(path) != PYTHON)
+            self._check.changed(path for path in paths if is_source(path) and language_of(path) != PYTHON)
             self._tell()
 
     def _libraries(self, project: Project, files: Iterable[str]) -> Libraries:
@@ -456,7 +466,7 @@ class FpgaPlugin(BuildPlugin):
     def _own_pins(self, suffix: str) -> str:
         """The file of pins the project came with, when there is one only: none that Candide wrote for a board."""
         ours = {f"pins/{board.name}{suffix}" for board in known_boards()}
-        found = [path for path in self._core.workspace.files() if path.endswith(suffix) and path not in ours and is_own_file(self._root, path)]
+        found = [path for path in self._core.own_files() if path.endswith(suffix) and path not in ours and is_own_file(self._root, path)]
         return found[0] if len(found) == 1 else ""
 
     def _use_board_in_python(self, board: Board, chip: str, project: Project) -> str:
@@ -580,7 +590,10 @@ class FpgaPlugin(BuildPlugin):
         board = read_board(project.board)
         if not project.platform and not (project.pins and (self._root / project.pins).is_file()):
             raise FpgaError(f"{FILE}: pins names the file of the {board.title}'s pins{f', {project.pins} is not there' if project.pins else ''}")
-        return steps(board, board.chip(project.chip), self._reading(project, folder_of(board)), project.pins, self._program, self._written)
+        if project.free_pins and board.family != "gowin":
+            raise FpgaError(f"{FILE}: free_pins is for a chip of Gowin's: {board.title} has none")
+        asked = Asked(project.clock, project.free_pins)
+        return steps(board, board.chip(project.chip), self._reading(project, folder_of(board)), project.pins, self._program, self._written, asked)
 
     def _written(self, path: str) -> str:
         """A file a step made."""
@@ -933,14 +946,6 @@ class FpgaPlugin(BuildPlugin):
         errors = said.count("error") + len(said.placeless)
         result = result_of(_joined(runs), command=self.title, errors=errors, warnings=said.count("warning"))
         return replace(result, exit_code=result.exit_code or int(errors > 0))
-
-
-def _check(name: str, title: str, why: str, root: pathlib.Path, needed: bool = True) -> Check:
-    if name == "ghdl" and sys.platform == "win32":  # the suite has none for Windows
-        fix = Page(_GHDL_PAGE)
-    else:
-        fix = FpgaTools() if fpga_tools.has_release() else Page(fpga_tools.PAGE)
-    return Check(title, why, fpga_tools.program(name, root) or "", needed=needed, fix=fix)
 
 
 def _has(python: pathlib.Path, library: str) -> bool:

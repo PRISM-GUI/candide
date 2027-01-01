@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 from candide.core import programs
 from candide.core.ansi import OWN_COLOURS
+from candide.core.by_files import ByFiles
 from candide.core.workspace import BuildFolder
 from candide.plugins import go_tests
 from candide.plugins.below import folders_with, typed_in
@@ -321,10 +322,13 @@ def _tests_in(folder: pathlib.Path, package: str) -> pathlib.Path:
     return folder / f"{package.replace('/', '_')}.test{_SUFFIX}"
 
 
-def activate(core) -> Callable[[], None] | None:
+def _is_project(core) -> bool | None:
     root = core.workspace.root
     own = any((root / file).is_file() for file in (_MODULE, _WORK))
     others = any((root / other).is_file() for other in (_OTHERS if own else (*_OTHERS, _NODE)))
-    if others or not modules_of(root) or (not own and is_mostly_c(root, core.workspace.files(), (".go",))):
+    if others or not modules_of(root) or (not own and is_mostly_c(root, core.own_files(), (".go",))):
         return None
-    return GoPlugin(core).stop
+    return True
+
+
+activate = ByFiles(_is_project, lambda core, _wanted: GoPlugin(core).stop, (_MODULE, _WORK))

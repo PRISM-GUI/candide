@@ -8,7 +8,8 @@ import sys
 import time
 
 from candide.core import machine, programs
-from candide.core.build_system import add, build_system
+from candide.core.build_system import add, built_before
+from candide.core.by_files import ByFiles
 from candide.core.facts import Fact
 from candide.core.setup import Check, Fix, Page, Typed
 from candide.core.workspace import BuildFolder, written_at
@@ -216,14 +217,18 @@ def _at_top(root: pathlib.Path, name: str, platform: str = sys.platform) -> str 
     return next((str(path) for suffix in suffixes if (path := root / f"{name}{suffix}").is_file()), None)
 
 
-def activate(core):
-    """Adds the build system that the project's file describes, unless another one already builds the project."""
+def _wanted(core) -> str | None:
+    """The build system that the project's file describes, unless another one already builds the project."""
     builds, wrong = declared_builds()
-    core.plugin_failures.extend(wrong)
-    if build_system(core) is not None:
-        return None
+    core.plugin_failures.extend(each for each in wrong if each not in core.plugin_failures)
+    for each, build in builds.items():
+        add(each, kind_of(build))  # all of them: a window makes the panels of those a project may have later
     name = project_of(builds, core.workspace.root)
-    if not name:
-        return None
-    add(name, kind_of(builds[name]))
-    return DeclaredBuildPlugin(core, builds[name]).stop
+    return name if name and not built_before(core, name) else None
+
+
+def _start(core, name: str):
+    return DeclaredBuildPlugin(core, declared_builds()[0][name]).stop
+
+
+activate = ByFiles(_wanted, _start, ())

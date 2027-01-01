@@ -35,9 +35,7 @@ class ConsoleSide:
         # Its own worker: a slow cell must not hold up the palette's commands.
         self._runner = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="candide-console")
         self._run_cwd: pathlib.Path | None = None
-        system = build_system(window.core)
-        builds = system is not None
-        self._hints = {"build": hints.BUILD if builds else hints.OUTPUT, "run": hints.RUN_TARGET if system in WITH_TARGETS else hints.RUN}
+        builds = build_system(window.core) is not None
         self.build_log = self.log_for(window.build_lines, self._build_bases, window.build_output_menu)
         self.wraps_log = self.log_for(window.wraps_lines, self._build_bases)
         self.run_log = self.log_for(window.run_lines, self.run_bases, window.run_output_menu)
@@ -53,6 +51,16 @@ class ConsoleSide:
         if not builds:
             panels.hold_back("build")  # until one of them prints
         panels.add("run", "Run", self._output_panel("run", window.run_lines, window.run_output_menu), area="bottom", icon=panel_icons.RUN)
+
+    def system_changed(self) -> None:
+        if build_system(self.w.core) is not None:
+            self.w.let_in_panel("build")
+
+    def _hint(self, panel: str) -> str:
+        system = build_system(self.w.core)
+        if panel == "build":
+            return hints.OUTPUT if system is None else hints.BUILD
+        return hints.RUN_TARGET if system in WITH_TARGETS else hints.RUN
 
     def show_scripting(self) -> None:
         self.w._reveal_panel(SCRIPTING)
@@ -141,7 +149,7 @@ class ConsoleSide:
 
     def _output_panel(self, name: str, document, menu):
         return lambda vb: vb.vstack(
-            lambda: (self.w._failures.line(vb, name), vb.log_view(document), vb.when_empty(self._hints[name]), vb.context_menu(menu))
+            lambda: (self.w._failures.line(vb, name), vb.log_view(document), vb.when_empty(self._hint(name)), vb.context_menu(menu))
         )
 
     def _build_console(self, vb):

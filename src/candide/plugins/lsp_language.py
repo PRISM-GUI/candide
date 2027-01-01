@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
-from candide.core import fpga_tools, npm, released, server_choice, tools
+from candide.core import fpga_tools, npm, released, server_choice, setup, tools
 from candide.core.code_model import (
     Call,
     Change,
@@ -223,6 +223,7 @@ class LspLanguage:
         self._build_then: object = None
         self._crashes: list[float] = []  # when it ended by itself, lately
         self._why_not = ""  # said once: why there is no server
+        self._refused = ""  # the same, for an agent
         self._open: dict[str, Document] = {}
         self._heard: set[str] = set()  # the files it has read since they were opened
         self._said: dict[str, list[Fact]] = {}  # by file, what the server says of it
@@ -325,6 +326,12 @@ class LspLanguage:
         """The server is connected, waiting up to `timeout` s for it; False without a session."""
         session = self._session
         return session is not None and session.wait_connected(timeout)
+
+    @property
+    def refusal(self) -> str:
+        """Why the server that was asked for does not run; "" when it does, or was not asked for."""
+        session = self._running
+        return session.refusal if session is not None else self._refused
 
     @property
     def indexing(self) -> bool:
@@ -650,7 +657,8 @@ class LspLanguage:
 
     def _command(self, server: Server) -> list[str] | None:
         if not server_choice.installed(server):
-            self._say_why_not(f"{server.name} not found \u2014 run Install Language Server")
+            how = setup.how(setup.server_fix(self._spec.language, server))
+            self._say_why_not(f"{server.name} not found \u2014 run Install Language Server", f"{server.name} is not installed: {how}")
             return None
         if not self._may_run(server):
             self._say_why_not(f"{server.name} runs what the project brings: it starts once you trust the folder")
@@ -670,7 +678,8 @@ class LspLanguage:
     def _may_run(self, program: Server | Formatter) -> bool:
         return not program.trusted_only or Trust().trusts(self._core.workspace.root)
 
-    def _say_why_not(self, reason: str) -> None:
+    def _say_why_not(self, reason: str, to_agents: str = "") -> None:
+        self._refused = to_agents or reason
         if self._open.keys() == {self._kept_open}:
             return  # asked for by a search over the whole project: the user looks at no such file
         bundle = self._core.languages.get(self._spec.language)
@@ -689,7 +698,7 @@ class LspLanguage:
             if self._running is None and not self._stopped and (session := self._start_session()) is not None:
                 for document in list(self._open.values()):
                     session.open(document.path, self._id_of(document), document.text, document.version)
-                self._running, self.resting = session, False
+                self._running, self.resting, self._refused = session, False, ""
             return self._running
 
     def _start_session(self) -> LspSession | None:

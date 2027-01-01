@@ -189,7 +189,7 @@ class PytestPlugin:
 
     def _look_at(self, files: list[str]) -> None:
         root = self._core.workspace.root
-        not_ours = _of_a_simulator(root, self._core.workspace.files())
+        not_ours = _of_a_simulator(root, self._core.own_files())
         there = [file for file in files if (root / file).is_file() and file not in not_ours]
         gone = set(files) - set(there)
         if gone:
@@ -266,14 +266,14 @@ class PytestPlugin:
     def _test_files(self) -> list[str]:
         """The files of the project that hold its tests: not somebody else's code, no template of a file, and none of a simulator's."""
         root = self._core.workspace.root
-        files = self._core.workspace.files()
+        files = self._core.own_files()
         named = named_as_tests(root)
         not_ours = set(_of_a_simulator(root, files))
         return [file for file in files if named(file) and not is_vendored(file) and not template_folder(file) and file not in not_ours]
 
     def _places(self, files: list[str]) -> tuple[str, ...]:
         """Where pytest runs, when one Python cannot import the tests of the project: () when it can."""
-        everything = self._core.workspace.files()
+        everything = self._core.own_files()
         if imported_in_one_python(self._core.workspace.root, everything):
             return ()
         return pytest_places.places(files, _packages(everything), _projects(everything))
@@ -285,9 +285,9 @@ class PytestPlugin:
         # --rootdir: else a test's name would depend on the tests asked for.
         argv = [python, "-m", "pytest", "-p", "candide_pytest", "--rootdir=.", "--color=yes", *_GOING_ON, *options]
         argv += configured_below(root)
-        argv += python_files_option(root, self._core.workspace.files())
+        argv += python_files_option(root, self._core.own_files())
         if not chosen:
-            argv += [f"--ignore={path}" for path in _left_out(root, self._core.workspace.files())]
+            argv += [f"--ignore={path}" for path in self._left_out()]
         covered: list[tuple[str, pathlib.Path]] = []
         if coverage:
             report = where / "coverage.json"
@@ -327,9 +327,15 @@ class PytestPlugin:
     def _ignored_below(self, root: pathlib.Path, place: str, places: Iterable[str], all_of_it: bool) -> list[str]:
         """What a place leaves out: the other places below it, and, when `all_of_it` runs, what holds no test of the project."""
         inside = _inside(place)
-        others = _left_out(root, self._core.workspace.files()) if all_of_it else []
+        others = self._left_out() if all_of_it else []
         paths = [*others, *(other for other in places if other != place)]
         return sorted({str(root / path) for path in paths if inside(path)})
+
+    def _left_out(self) -> list[str]:
+        """What pytest would take for tests of the project, and is not."""
+        root, files = self._core.workspace.root, self._core.workspace.files()
+        ignored = self._core.own_files.ignored_with(filter(named_as_tests(root), files))
+        return list(dict.fromkeys([*_left_out(root, files), *(path.rstrip("/") for path in ignored)]))
 
     def _modules_not_found(self, lines: Iterable[str]) -> tuple[str, ...]:
         return packages_named.modules_not_found(map(strip_ansi, lines), rust_modules(python_folder(self._core.workspace.root)))
@@ -357,7 +363,7 @@ class PytestPlugin:
     ) -> TestRun:
         """`places`: where the project's tests run when one Python cannot take them all; `running`: those that this run asked."""
         missing = _missing(finished, told)
-        if missing == "pytest" and django_env(self._core.workspace.root, self._core.workspace.files()):
+        if missing == "pytest" and django_env(self._core.workspace.root, self._core.own_files()):
             missing = "pytest-django"  # which brings pytest
         ends = [record for record in told if record["kind"] == "end"]
         # A place that could not start says nothing of the tests of the others: those are kept, and said apart.
@@ -567,7 +573,7 @@ def reporter_env(core: Core) -> dict[str, str]:
         python_env(core).get("PYTHONPATH") or os.environ.get("PYTHONPATH", ""),
         str(_REPORTER),
     ]
-    return {"PYTHONPATH": os.pathsep.join(filter(None, paths)), **built_first(core), **django_env(core.workspace.root, core.workspace.files())}
+    return {"PYTHONPATH": os.pathsep.join(filter(None, paths)), **built_first(core), **django_env(core.workspace.root, core.own_files())}
 
 
 def _env(core: Core, report: pathlib.Path) -> dict[str, str | None]:

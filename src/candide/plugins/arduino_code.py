@@ -85,7 +85,7 @@ class SketchCode:
             return takes
 
     def _found(self) -> list[dict]:
-        files = [path for path in self._core.workspace.files() if path == FILE or path.endswith((".ino", *_CODE))]
+        files = [path for path in self._core.own_files() if path == FILE or path.endswith((".ino", *_CODE))]
         program = self._program() if any(path.endswith(_CODE) for path in files) else ""
         asked = [(path, self._what_matters(path)) for path in files]
         if not program or asked == self._known:

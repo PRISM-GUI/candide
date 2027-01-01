@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Mapping
 
 from candide.core import npm, programs, tools
 from candide.core.ansi import OWN_COLOURS
+from candide.core.by_files import ByFiles
 from candide.core.facts import Fact
 from candide.core.files import read_json
 from candide.core.js_moves import JS_SUFFIXES
@@ -123,7 +124,7 @@ class NodePlugin(ToolchainPlugin):
         return name.suffix in JS_SUFFIXES or name.name in (FILE, PNPM, *LOCKS)
 
     def _ask(self) -> None:
-        self.packages = packages_in(self._root, self._core.workspace.files(), self._core.runner.read_text)
+        self.packages = packages_in(self._root, self._core.own_files(), self._core.runner.read_text)
         self._tested = {package.folder: package for package in with_tests(self.packages)}
         self._look_for_packages()
 
@@ -140,7 +141,7 @@ class NodePlugin(ToolchainPlugin):
         framework, words = _framework(package)
         if framework is None:
             return [Test(of_script_in(package.file), (), package.file, package.line_of(package.test_script))]
-        paths = [path for path in self._core.workspace.files() if self._package_of(path) is package]
+        paths = [path for path in self._core.own_files() if self._package_of(path) is package]
         found = node_tests.read_tests(paths, framework, words, lambda path: self._core.runner.read_text(self._root / path), package.path_inside)
         self._sources |= {test.id: test for test in found}
         return [Test(test.id, (), test.path, test.line) for test in found]
@@ -551,13 +552,21 @@ def _scripts_of(manifest: pathlib.Path) -> dict:
     return scripts if isinstance(scripts, dict) else {}
 
 
-def activate(core) -> Callable[[], None] | None:
+def _is_project(core) -> bool:
+    """Else another build system's, which may have scripts."""
     root = core.workspace.root
-    if is_node_project(root) and ((root / FILE).is_file() or not is_mostly_c(root, core.workspace.files(), _OF_NODE)):
+    return is_node_project(root) and ((root / FILE).is_file() or not is_mostly_c(root, core.own_files(), _OF_NODE))
+
+
+def _start(core, is_project: bool) -> Callable[[], None]:
+    if is_project:
         return NodePlugin(core).stop
     core.scripts_beside = lambda: scripts_beside(core.workspace, core.runner.read_text)
     core.commands.command("node.scripts")(lambda: _names_of(core))
-    return None
+    return lambda: setattr(core, "scripts_beside", list)
+
+
+activate = ByFiles(_is_project, _start, (FILE,))
 
 
 def _names_of(core) -> list[str]:

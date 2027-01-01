@@ -221,6 +221,12 @@ class MesonSide:
         if self.w._python is not None:
             self.w._python.check_build()
 
+    def system_changed(self) -> None:
+        """Another build system builds the project, or one does at last."""
+        self.w.meson_more.items = more_items(self.system)
+        self.w._offers.withdraw(_BUILD)
+        self.refresh()
+
     def _offer_setup(self) -> None:
         if self.w.core.workspace.active_build is not None:
             self.w._offers.withdraw(_BUILD)

@@ -40,7 +40,7 @@ def _start_build_servers(core: Core, served: dict[str, LspLanguage], stopped: th
             return
     if stopped.is_set() or core.window is None or not Trust().trusts(core.workspace.root):
         return
-    for language, path in languages_to_serve(set(core.workspace.files()), core.languages).items():
+    for language, path in languages_to_serve(set(core.own_files()), core.languages).items():
         if (provider := served.get(language)) is not None and _installed(core, language):
             provider.wake(path)
 

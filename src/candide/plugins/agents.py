@@ -5,6 +5,7 @@ from candide.agents.sessions import Sessions
 from candide.agents.workers import Workers
 from candide.core.core import Core
 from candide.core.trust import Trust
+from candide.plugins import fpga_suite
 from candide.plugins.project_setup import add_command, add_templates_command, add_update_command
 
 
@@ -14,6 +15,7 @@ def activate(core: Core):
         # Its agent starts sub-agents through the project's sessions: they are reviewed and merged there.
         if core.host is not None and core.host.workers is not None:
             core.host.workers.serve(core)
+            _add_tools_commands(core)
         return None
     if not Trust().trusts(root):
         return None
@@ -23,11 +25,16 @@ def activate(core: Core):
     )
     core.agents = sessions
     core.commands.command("agents.list")(lambda: _list(sessions))
-    add_command(core)
+    _add_tools_commands(core)
     add_update_command(core)
     add_templates_command(core)
     Workers(core, sessions)
     return lambda: _teardown(core, sessions)
+
+
+def _add_tools_commands(core: Core) -> None:
+    add_command(core)
+    fpga_suite.add_command(core)
 
 
 def _inside_worktrees(root: Path) -> bool:

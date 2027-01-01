@@ -3,8 +3,11 @@ agent learns its tools when it starts, and windows come and go. Without a window
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextvars
+import functools
 import inspect
+from collections.abc import Callable
 
 from candide.core.commands import CALLER
 from candide.core.core import NO_WINDOW, Core, NoWindow
@@ -66,6 +69,20 @@ _MUTATING = frozenset(
 # What it sends is in the window by then, not in the question the user would answer.
 _USERS_ONLY = {"window.send_request": "http.send sends a request for an agent, and asks the user with its address"}
 
+_PATIENCE = 10.0  # seconds
+_NOTES = {"window.waves": "wv_note", "window.chip": "ch_note", "window.blocks": "bl_note"}  # where the tab of a command says why it is empty
+
+
+def _of_python(act: Callable) -> Callable:
+    def run(window) -> None:
+        if window._python is None:
+            window.status.value = "No Python environment is managed here: the folder has to be trusted"
+        else:
+            act(window._python)
+
+    return run
+
+
 # Each hands itself to the window's logic thread, and does not wait: what it does, and its doc.
 _POSTED = {
     "window.save": (lambda w: w._save(), "Saves the shown file."),
@@ -85,11 +102,11 @@ _POSTED = {
     ),
     "window.set_up": (lambda w: w._setup.show(), "Shows the tools in use and what is missing."),
     "window.python_environment": (
-        lambda w: w._python and w._python.show(),
+        _of_python(lambda python: python.show()),
         "Opens the Python environment's form.",
     ),
     "window.choose_python_environment": (
-        lambda w: w._python and w._python.choose(),
+        _of_python(lambda python: python.choose()),
         "Picks the Python environment of the project, among those there are.",
     ),
     "window.wrap_lines": (lambda w: w._toggle_wrap(), "The shown file's long lines go on in the next row, or not."),
@@ -356,7 +373,7 @@ def register_window_commands(core: Core) -> None:
     if "window.stop" in {info.name for info in core.commands.list()}:
         return
     for name, (action, doc) in _POSTED.items():
-        core.commands.command(name, mutating=name in _MUTATING)(_posting(core, action, doc, _USERS_ONLY.get(name, "")))
+        core.commands.command(name, mutating=name in _MUTATING)(_posting(core, name, action, doc, _USERS_ONLY.get(name, "")))
     for name, (method, owner, mutating) in _ANSWERING.items():
         core.commands.command(name, mutating=mutating)(_answering(core, method, owner))
     core.commands.command("window.stop")(_stopping(core))
@@ -364,7 +381,35 @@ def register_window_commands(core: Core) -> None:
         register_commands(core, lambda: core.window._symbols if core.window is not None else None)
 
 
-def _posting(core: Core, action, doc: str, instead: str = ""):
+def _answer_of(window, name: str, act: Callable[[], object], doc: str) -> str:
+    """For an agent, which does not see the window: what it says, or that it was asked."""
+    answer: concurrent.futures.Future = concurrent.futures.Future()
+
+    def run() -> None:
+        try:
+            answer.set_result(_said_by(window, name, act))
+        except Exception as error:
+            answer.set_exception(error)
+
+    if not window._post(run, owed=True):
+        return NO_WINDOW
+    try:
+        return answer.result(_PATIENCE) or f"Asked of the user's window, which goes on with it: {doc}"
+    except concurrent.futures.TimeoutError:
+        return "The user's window is busy: it does this once it is free"
+
+
+def _said_by(window, name: str, act: Callable[[], object]) -> str:
+    """What the action leaves in the status bar, or as the note of the tab it opens."""
+    before, window.status.value = window.status.value, ""
+    act()
+    if said := window.status.value:
+        return said
+    window.status.value = before
+    return getattr(window, _NOTES[name]).value if name in _NOTES else ""
+
+
+def _posting(core: Core, name: str, action, doc: str, instead: str = ""):
     """`instead`: what an agent uses, when this is for the user alone."""
 
     def run() -> str | None:
@@ -374,7 +419,10 @@ def _posting(core: Core, action, doc: str, instead: str = ""):
         if window is None:
             return NO_WINDOW
         asked_by = contextvars.copy_context()  # an agent's stays one: some commands refuse it
-        return None if window._post(lambda: asked_by.run(action, window)) else NO_WINDOW
+        act = functools.partial(asked_by.run, action, window)
+        if CALLER.get() is None or core.on_ui_thread():
+            return None if window._post(act) else NO_WINDOW
+        return _answer_of(window, name, act, doc)
 
     run.__doc__ = doc
     return run

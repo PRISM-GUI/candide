@@ -8,7 +8,8 @@ import sys
 from collections.abc import Callable, Sequence
 
 from candide.core import memory_checks
-from candide.core.build_sources import TOP, chosen, made_from, named_in, source_of, sources_of
+from candide.core.build_sources import PROJECT_FILES, TOP, chosen, made_from, named_in, source_of, sources_of
+from candide.core.by_files import ByFiles
 from candide.core.files import save_text
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
@@ -67,12 +68,17 @@ class MesonBuild:
         return made_from(self.root, self.sources(), str(directories.get("source") or "")) if isinstance(directories, dict) else None
 
 
-def activate(core):
-    if not sources_of(core.workspace.root, core.workspace.files(), "meson.build"):
-        return None
+def _start(core, _wanted):
     for key, value in ninja_env().items():
         os.environ.setdefault(key, value)  # the meson we run finds ninja through it
     return MesonPlugin(core).stop
+
+
+def _is_project(core) -> bool | None:
+    return bool(sources_of(core.workspace.root, core.own_files(), "meson.build")) or None
+
+
+activate = ByFiles(_is_project, _start, PROJECT_FILES)
 
 
 def meson_program() -> list[str]:
@@ -281,7 +287,7 @@ class MesonPlugin(SetUpPlugin):
         if not sources:
             return SetupChoices()
         source = chosen(sources, source or sources[0])
-        native, cross = machine_files(self._core.workspace.files(), self._own_text)
+        native, cross = machine_files(self._core.own_files(), self._own_text)
         file = named_in(source, "meson.build")
         first = cross_to_begin_with(self._own_text(file) or "", cross)
         if not Trust().trusts(self._core.workspace.root):

@@ -58,9 +58,11 @@ from candide.agents.events import (
     TurnEnded,
     UserMessage,
 )
+from candide.agents.preamble import GAINED
 from candide.agents.preferences import KEPT
 from candide.agents.remote import Machine
 from candide.agents.updates import options_of, quota_of, status_event, with_mode
+from candide.core import fpga_tools
 from candide.core.agents import AgentMissing, AgentSpec, cli_environment, resolve_command
 from candide.core.files import save_text
 from candide.core.workspace import is_network_path
@@ -100,6 +102,7 @@ _MAX_STDERR_LINE = 500
 
 # Between the preamble and the first prompt, for an agent that takes no system prompt.
 _PROMPT_MARK = "\n\nThe user's first message:\n"
+_NEWS_MARK = "\n\nThe user's message:\n"  # the same, between what Candide has to say since and a later one
 
 
 class _Client:
@@ -127,6 +130,7 @@ class AgentSession:
     what the agent last read: False then, and None for any other file, which is written on disk.
     `conversation` continues a past one, which the agent replays as events; `on_prompt` is told
     the conversation's id with each prompt sent. `projects`: folders whose programs are never run as the agent.
+    `news`: what Candide has to tell the agent with the user's next message, "" for nothing.
     `machine`: another computer where the agent works, on its own files; `cwd` is then their mirror here.
     """
 
@@ -141,6 +145,7 @@ class AgentSession:
         mcp: tuple[str, str] | None = None,
         preamble: str = "",
         bare_preamble: str = "",
+        news: Callable[[], str] = lambda: "",
         read_file: Callable[[Path], str | None] = lambda p: None,
         write_file: Callable[[Path, str, str | None], bool | None] = lambda p, text, seen: None,
         conversation: str | None = None,
@@ -161,6 +166,7 @@ class AgentSession:
         self._mcp = mcp
         self._preamble = preamble
         self._bare_preamble = bare_preamble
+        self._news = news
         self._read_file = read_file
         self._write_file = write_file
         self._seen: dict[Path, str] = {}  # each file's text when the agent last read or wrote it
@@ -266,7 +272,7 @@ class AgentSession:
                 _Client(self),
                 command[0],
                 *command[1:],
-                env={**os.environ, **await asyncio.to_thread(self._own_cli)},
+                env={**os.environ, **await asyncio.to_thread(self._own_environment)},
                 cwd=str(self._cwd),
                 transport_kwargs={"stderr": asyncio.subprocess.PIPE},  # acp 1.2 leaves it to the window's own
                 observers=[self._on_message],
@@ -305,9 +311,11 @@ class AgentSession:
             self._set_ready()
             self._end_session("Session ended")
 
-    def _own_cli(self) -> dict[str, str]:
-        """It asks the user's program its version: on another machine, theirs is what runs."""
-        return {} if self._machine is not None else cli_environment(self._spec, outside=self._projects)
+    def _own_environment(self) -> dict[str, str]:
+        """The tools Candide keeps are found in its shell too. It asks the user's program its version: on another machine, theirs is what runs."""
+        if self._machine is not None:
+            return {}
+        return {"PATH": fpga_tools.after(os.environ.get("PATH", "")), **cli_environment(self._spec, outside=self._projects)}
 
     def _command(self) -> list[str] | AgentMissing:
         if self._machine is not None:
@@ -457,7 +465,7 @@ class AgentSession:
         )
         if not bool(getattr(capabilities, "http", False)):
             self._emit(Notice("this agent cannot reach Candide's tools (no HTTP MCP)"))
-            self._preamble = self._bare_preamble or self._preamble
+            self._preamble, self._news = self._bare_preamble or self._preamble, lambda: ""
             return []
         url, token = self._mcp
         return [
@@ -582,14 +590,15 @@ class AgentSession:
     def _prompt_text(self, text: str) -> str:
         if self._is_command(text):
             return text
+        news = self._news()
         if (
             self._preamble
             and not self._spec.system_prompt
             and not self._preamble_sent
         ):
             self._preamble_sent = True
-            return f"{self._preamble}{_PROMPT_MARK}{text}"
-        return text
+            return f"{self._preamble}{news and f'\n\n{news}'}{_PROMPT_MARK}{text}"
+        return f"{news}{_NEWS_MARK}{text}" if news else text
 
     def _file_blocks(self, files: list[tuple[Path, str]]) -> list[ResourceContentBlock]:
         blocks = []
@@ -735,6 +744,8 @@ class AgentSession:
             text = _content_text(update.content)
             if not self._spec.system_prompt:
                 text = text.rpartition(_PROMPT_MARK)[2]  # the first one starts with the preamble
+            if text.startswith(GAINED):
+                text = text.rpartition(_NEWS_MARK)[2]
             if text:
                 self._emit(UserMessage(text))
         elif isinstance(update, (ToolCallStart, ToolCallProgress)):

@@ -269,6 +269,12 @@ in PRISM). Those a user can notice are listed below; the others are about speed 
   below the top is not set up with its tools.
 - Projects with a Makefile were tried on Linux only, with GNU make: never with the make 3.81 of a Mac, nor on Windows. The checks of the compiler for memory errors
   are not offered for them, valgrind is. A program whose link command make does not print is not listed. "Wipe and Rebuild" needs a `clean` command in the Makefile.
+- The build systems come and go with the files of an open folder, but the trust given to the folder, and a git repository made in it, count from the
+  next opening. The Output panel keeps its title until then too.
+- `free_pins` and `clock` of an `fpga.toml`: tried with the FPGA tools' own programs, never on a board. A design in Amaranth does not say its clock:
+  `clock` has to. The FPGA tools are the newest ones: a project cannot ask for a version.
+- What an agent reads of a window command is what the window said at once. What comes later, as the end of a simulation, is in the command of the group
+  (`fpga.simulate`).
 - What the first build of an automake project prints is longer than usual: the flags of each file are read from it.
 - "Check the Code" with clang-tidy was tried on Linux only, and never on firmware: clang may not find the C library of another processor. Its fixes are offered in Problems, one
   or all of a kind, as it proposes them; the other ways a note proposes are left out, and clippy's fixes are not offered this way.

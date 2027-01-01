@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 import prism
 
+from candide.core.build_system import build_systems
 from candide.core.last_word import LastWord
 from candide.core.location import Location, Position, Range
 from candide.core.vcd import Signal, Waves, WavesError
@@ -174,7 +175,8 @@ class WavesSide:
 
     @property
     def there(self) -> bool:
-        return self.w._meson.system == "fpga"
+        """An FPGA's design, alone or beside what another build system builds."""
+        return "fpga" in build_systems(self.w.core)
 
     def build(self, vb) -> None:
         w = self.w
@@ -264,13 +266,17 @@ class WavesSide:
 
     def simulate(self) -> None:
         """Runs the shown file's test bench, else the last one, and shows its waves."""
-        if not self.there:
-            self.w.status.value = "Nothing to simulate: no file here describes hardware in VHDL, Verilog, Amaranth or LiteX"
-            return
-        self._run("fpga.simulate", bench=self._bench_shown())
+        if self._has_hardware("simulate"):
+            self._run("fpga.simulate", bench=self._bench_shown())
 
     def prove(self) -> None:
-        self._run("fpga.prove", path=self.w.current_path or "")
+        if self._has_hardware("prove"):
+            self._run("fpga.prove", path=self.w.current_path or "")
+
+    def _has_hardware(self, to: str) -> bool:
+        if not self.there:
+            self.w.status.value = f"Nothing to {to}: no file here describes hardware in VHDL, Verilog, Amaranth or LiteX"
+        return self.there
 
     def _run(self, command: str, **args) -> None:
         before = self._last_run()
@@ -280,7 +286,7 @@ class WavesSide:
     @property
     def has_proofs(self) -> bool:
         if self._has_proofs is None:
-            self._has_proofs = self.there and any(test.name.startswith(PROVE) for test in self.w._meson.model().tests)
+            self._has_proofs = self.there and any(test.name.startswith(PROVE) for test in self.w.core.commands.run("fpga.model").tests)
         return self._has_proofs
 
     def _sources_changed(self) -> None:
@@ -290,6 +296,8 @@ class WavesSide:
 
     def new_bench(self) -> None:
         """For the module of the shown file, else the top one."""
+        if not self._has_hardware("test"):
+            return
         future = self.w._run_command("fpga.new_bench", path=self.w.current_path or "")
         future.add_done_callback(lambda done: self.w._post(lambda: self._written(done)))
 

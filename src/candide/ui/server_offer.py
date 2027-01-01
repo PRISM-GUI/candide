@@ -26,7 +26,7 @@ class ServerOffer:
         self._looked: set[str] = set()  # languages looked at once: the files change often
 
     def files_changed(self) -> None:
-        found = languages_to_serve(set(self.w.core.workspace.files()), self.w.core.languages)
+        found = languages_to_serve(set(self.w.core.own_files()), self.w.core.languages)
         new = {name: path for name, path in found.items() if name not in self._looked}
         self._looked |= new.keys()
         languages = [(language, path) for name, path in new.items() if (language := self.w.core.languages.get(name)) and language.servers]

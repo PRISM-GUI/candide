@@ -24,9 +24,6 @@ from candide.core import (
 from candide.core.build_system import (
     NO_TARGETS,
     NOTHING_TO_BUILD,
-    WITH_TARGETS,
-    WITH_TESTS,
-    title_of,
 )
 from candide.core.core import Core
 from candide.core.documents import NotTextError
@@ -38,13 +35,12 @@ from candide.core.mermaid import block_index_at, mermaid_blocks, parse
 from candide.core.on_save import tidied
 from candide.core.page_drawings import DIAGRAM, diagram_at, with_drawings
 from candide.core.page_notes import as_github
-from candide.core.panels import across, shown
+from candide.core.panels import across, shown, without
 from candide.core.recent import RecentFiles, RecentFolders
 from candide.core.workspace import is_network_path, names_a_project_file
 from candide.core.wrapping import wraps
 from candide.plugins import coverage_model
 from candide.plugins.hdl_project import is_source
-from candide.plugins.pytest_tests import has_tests
 from candide.ui import (
     breakpoint_marks,
     cell_exports,
@@ -144,6 +140,7 @@ from candide.ui.page_pictures import PagePictures
 from candide.ui.palette import PROMPT, summary
 from candide.ui.papers_side import PapersSide
 from candide.ui.peek_side import PeekSide
+from candide.ui.project_tools import ProjectTools
 from candide.ui.profile_tab import PROFILE_KEY, ProfileSide
 from candide.ui.project_changes import ProjectChanges
 from candide.ui.pull_review_window import PullReviewSide, is_pull_key
@@ -349,9 +346,7 @@ class _Window(NewProjectFields):
         self._tests: TestsSide | None = None
         self._meson = MesonSide(self)
         self._arduino = ArduinoSide(self)
-        system = self._meson.system
-        if system in WITH_TARGETS:
-            core.panels.add(system, title_of(system), self._meson.build_panel, area="right", icon=panel_icons.MESON)
+        self._project_tools = ProjectTools(self)
         self._waves = WavesSide(self)
         self._blocks = BlocksSide(self)
         self._chip = ChipSide(self)
@@ -367,9 +362,7 @@ class _Window(NewProjectFields):
         self._file_pages = FilePages(self)
         self._comparison = FileComparison(self)
         self._own_names = NamesOffered(self)
-        by_pytest = core.tests is not None and has_tests(core.workspace.root, core.workspace.files(), system)
-        if system in WITH_TESTS or by_pytest:
-            self._tests = TestsSide(self, copy_text, system if system in WITH_TESTS else None, by_pytest)
+        self._project_tools.start()
         self._terminals = TerminalSide(self)
         if prism.has_terminal:
             core.run_in_terminal = self._terminals.run
@@ -1098,14 +1091,20 @@ class _Window(NewProjectFields):
     def _move_talk(self) -> None:
         if self._pulls is not None:
             self._pulls.move_talk()
+        else:
+            self.status.value = "Not in a git repository you trust"
 
     def _step_talk(self, forward: bool) -> None:
         if self._pulls is not None:
             self._pulls.step_talk(forward)
+        else:
+            self.status.value = "Not in a git repository you trust"
 
     def _next_review_file(self) -> None:
         if self._pulls is not None:
             self._pulls.next_file()
+        else:
+            self.status.value = "Not in a git repository you trust"
 
     def _review_own(self, what: str) -> None:
         if self._pulls is not None:
@@ -1796,6 +1795,18 @@ class _Window(NewProjectFields):
             self._reopen_panel(name)
             self._menu_bar.refresh()
 
+    def put_away_panel(self, name: str) -> None:
+        """The project has no use for it any more."""
+        layout = self.layout
+        self.core.panels.leave_out(name)
+        if name in layout.closed:
+            return
+        layout.value = without(layout.value, name)
+        layout.auto_hidden = [entry for entry in layout.auto_hidden if entry["name"] != name]
+        layout.floating = [other for other in layout.floating if other != name]
+        layout.auto_open = "" if layout.auto_open == name else layout.auto_open
+        layout.closed = [*layout.closed, name]
+
     def _reopen_files(self, paths: list[str]) -> None:
         """So that the saved layout comes back as it was."""
         files = set(self.core.workspace.files())
@@ -2252,6 +2263,7 @@ class _Window(NewProjectFields):
         self._files.listed()
         self._menu_bar.files_changed()
         self._fitting.look()
+        self._project_tools.files_changed()
         self._start.project.refresh()
         self._git.refresh()
         self._versions.refresh()

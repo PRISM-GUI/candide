@@ -17,7 +17,8 @@ from collections.abc import Callable, Iterable
 
 from candide.core import machine, programs
 from candide.core.ansi import OWN_COLOURS
-from candide.core.build_system import build_system
+from candide.core.build_system import built_before
+from candide.core.by_files import ByFiles
 from candide.core.compile_flags import entry_words, is_compiler, split_command
 from candide.core.facts import Fact
 from candide.core.files import read_regular
@@ -464,7 +465,8 @@ def is_mostly_c(root: pathlib.Path, files: Iterable[str], others: tuple[str, ...
     return of_c > sum(path.endswith(others) for path in files) and is_make_project(root, files)
 
 
-def activate(core) -> Callable[[], None] | None:
-    if build_system(core) is not None or not is_make_project(core.workspace.root, core.workspace.files()):
-        return None
-    return MakePlugin(core).stop
+def _is_project(core) -> bool | None:
+    return not built_before(core, "make") and is_make_project(core.workspace.root, core.own_files()) or None
+
+
+activate = ByFiles(_is_project, lambda core, _wanted: MakePlugin(core).stop, ())

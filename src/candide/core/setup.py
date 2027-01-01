@@ -12,7 +12,7 @@ import sys
 from collections.abc import Collection
 from dataclasses import dataclass, replace
 
-from candide.core import debug_adapters, rust_coverage, rustup, server_choice
+from candide.core import debug_adapters, fpga_tools, rust_coverage, rustup, server_choice
 from candide.core.agents import AgentMissing, AgentSpec, load_agents, logged_in, resolve_command
 from candide.core.languages import Language, Server
 from candide.core.programs import find
@@ -61,6 +61,7 @@ class OwnCommand:
     name: str
 
 
+INSTALL_FPGA_TOOLS = "fpga.install_tools"
 Fix = Typed | ServerInstall | DebuggerInstall | FpgaTools | OwnCommand | Page
 
 
@@ -71,9 +72,20 @@ def how(fix: Fix | None) -> str:
             return command
         case Page(url):
             return url
+        case ServerInstall(language, server):
+            return _by_command(f'language.install_server(language="{language}", server="{server}")')
+        case DebuggerInstall(language, debugger):
+            return _by_command(f'debug.install_adapter(language="{language}", adapter="{debugger}")')
+        case FpgaTools():
+            return _by_command(f"{INSTALL_FPGA_TOOLS}()")
+        case OwnCommand(name):
+            return _by_command(f"{name}()")
         case None:
             return ""
-    return "File > Set Up Tools installs it"
+
+
+def _by_command(call: str) -> str:
+    return f"call {call}, which asks the user; they can do it in File > Set Up Tools"
 
 
 @dataclass(frozen=True)
@@ -171,6 +183,21 @@ _PAGES = {
     "nvim": "https://neovim.io/doc/install/",
     "riscv-gcc": "https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/docs/install/",
 }
+_GHDL_PAGE = "https://github.com/ghdl/ghdl/releases"
+_FOR_FPGA = (
+    ("yosys", "Yosys", "Makes the gates of a design, in Verilog or VHDL"),
+    ("nextpnr-himbaechel", "nextpnr", "Places a design on a chip"),
+    ("iverilog", "Icarus Verilog", "Simulates Verilog"),
+    ("verilator", "Verilator", "Simulates Verilog, fast"),
+    ("ghdl", "GHDL", "Simulates VHDL"),
+    ("tabbypy3", "cocotb", "Runs test benches in Python"),
+    ("sby", "SymbiYosys", "Proves the assertions of a design"),
+    ("openFPGALoader", "openFPGALoader", "Loads a board"),
+)
+_FOR_MICROCONTROLLERS = (
+    ("arm-none-eabi-gcc", "Arm compiler", "Builds for a Cortex-M"),
+    ("openocd", "OpenOCD", "Loads and debugs a board"),
+)
 INSTALLS = {
     "dnf": "sudo dnf install {}", "apt": "sudo apt install {}", "pacman": "sudo pacman -S {}",
     "brew": "brew install {}", "winget": "winget install --exact --id {}",
@@ -211,13 +238,27 @@ def checks(
 ) -> list[Check]:
     """For a project that has files of these languages, only `few` of some; the missing first, those it needs before the others.
     Runs programs: not on the window's thread."""
-    manager = package_manager()
+    asked = [_git(), *for_work(languages, few=few, build=build, python=python, project=project, trusted=trusted)]
+    if on_github:
+        asked.append(_github(package_manager()))
+    asked += agents(project, trusted=trusted)
+    return in_order(asked)
+
+
+def _git() -> Check:
+    return Check("Git", "Changes, history, agents in a copy of the project", shutil.which("git") or "", fix=install("git", package_manager()))
+
+
+def for_work(
+    languages: list[Language], *, few: Collection[str] = (), build: str | None = None, python: bool = False, project: pathlib.Path | None = None, trusted: bool = False
+) -> list[Check]:
+    """What code of these languages, built so, takes."""
+    manager, asked = package_manager(), []
     cpp = next((language for language in languages if language.name == "cpp"), None)
 
     def program(name: str, title: str, why: str, *, found: str | None, needed: bool = False) -> Check:
         return Check(title, why, found or "", needed, fix=install(name, manager))
 
-    asked = [program("git", "Git", "Changes, history, agents in a copy of the project", found=shutil.which("git"))]
     if build == "cmake":
         asked.append(program("cmake", "CMake", "Builds this project", found=shutil.which("cmake"), needed=True))
     if build == "make":
@@ -242,10 +283,24 @@ def checks(
     asked += [_debugger_check(language, manager) for language in languages if language is not cpp and language.debuggers and not debug_adapters.refusal(language)]
     if python:
         asked.append(program("uv", "uv", "Makes Python environments, fast, with any version of Python", found=uv_program()))
-    if on_github:
-        asked.append(_github(manager))
-    asked += agents(project, trusted=trusted)
-    return in_order(asked)
+    return asked
+
+
+def fpga_tool(name: str, title: str, why: str, root: pathlib.Path, needed: bool = True) -> Check:
+    if name == "ghdl" and sys.platform == "win32":  # the suite has none for Windows
+        fix = Page(_GHDL_PAGE)
+    else:
+        fix = FpgaTools() if fpga_tools.has_release() else Page(fpga_tools.PAGE)
+    return Check(title, why, fpga_tools.program(name, root) or "", needed=needed, fix=fix)
+
+
+def for_fpga(root: pathlib.Path) -> list[Check]:
+    return [fpga_tool(*tool, root) for tool in _FOR_FPGA]
+
+
+def for_microcontrollers(_root: pathlib.Path) -> list[Check]:
+    manager = package_manager()
+    return [Check(title, why, find(name) or "", needed=True, fix=install(name, manager)) for name, title, why in _FOR_MICROCONTROLLERS]
 
 
 def neovim(project: pathlib.Path) -> Check:

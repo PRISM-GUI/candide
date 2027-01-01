@@ -86,11 +86,13 @@ def _steps(project):
     return [line.split()[0] for line in (project / "asked").read_text().splitlines() if "candide-hdl-" not in line]
 
 
-def test_a_folder_without_its_file_or_built_by_another_system_is_left_alone(tmp_path):
-    assert fpga.activate(new_core(tmp_path)) is None
-    (tmp_path / "fpga.toml").write_text('top = "a"')
+def test_a_folder_built_by_another_system_is_left_alone_unless_it_says_what_its_design_is(tmp_path):
+    assert not fpga.activate.wanted(new_core(tmp_path))
     (tmp_path / "meson.build").write_text("")
-    assert fpga.activate(new_core(tmp_path)) is None
+    (tmp_path / "counter.v").write_text("module counter(input clk);\nendmodule\n")
+    assert not fpga.activate.wanted(new_core(tmp_path))
+    (tmp_path / "fpga.toml").write_text('top = "a"')
+    assert fpga.activate.wanted(new_core(tmp_path))
 
 
 def test_a_test_bench_that_passes_is_a_test_that_passes(project):
@@ -183,7 +185,8 @@ def test_an_agent_reads_the_waves_as_text(project):
     assert count.split()[1] == "5" and "│0" in count and "│5" in count
     part = core.commands.run("fpga.waves", signals=["state"], first="4 ns", last="6 ns")
     assert "From 4 ns to 6 ns of 80 ns." in part and "idle" in part and "clk " not in part
-    for wrong in ({"signals": ["nope"]}, {"first": "soon"}):
+    assert "From 4 ns to 80 ns of 80 ns." in core.commands.run("fpga.waves", first="4 ns", last="200 ns")
+    for wrong in ({"signals": ["nope"]}, {"first": "soon"}, {"first": "90 ns"}, {"first": "6 ns", "last": "4 ns"}):
         with pytest.raises(ValueError):
             core.commands.run("fpga.waves", **wrong)
 

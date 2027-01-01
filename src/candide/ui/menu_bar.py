@@ -57,11 +57,11 @@ class MenuBar:
 
     def files_changed(self) -> None:
         core = self.w.core
-        suffixes = {path.rpartition(".")[2] for path in core.workspace.files()}
+        suffixes = {path.rpartition(".")[2] for path in core.own_files()}
         languages = (core.languages.for_path(f"a.{suffix}") for suffix in suffixes)
-        self._has_presets = bool({"CMakePresets.json", "CMakeUserPresets.json"} & set(core.workspace.files()))
-        self._has_commit_checks = CONFIG in set(core.workspace.files())
-        self._has_examples = is_library(core.workspace.root) and bool(example_sketches(core.workspace.files()))
+        self._has_presets = bool({"CMakePresets.json", "CMakeUserPresets.json"} & set(core.own_files()))
+        self._has_commit_checks = CONFIG in set(core.own_files())
+        self._has_examples = is_library(core.workspace.root) and bool(example_sketches(core.own_files()))
         self._has_cpp = any(language is not None and language.name == "cpp" for language in languages)
         self._has_python = bool({"py", "ipynb"} & set(suffixes))
         self.w._window_tab.files_changed()
@@ -117,7 +117,7 @@ class MenuBar:
             "find_errors": w._meson.system in (*OF_C, "go", "cargo"),
             "checks": w._meson.system in CHECKED,
             "wipes": w._meson.system in WIPED,
-            "boards": w._meson.system in ("arduino", "platformio", "fpga"),
+            "boards": w._arduino.chosen_for is not None,
             "zephyr": w.core.firmware is not None and w.core.firmware.chooses_board(),
             "sketch": w._meson.system == "arduino",
             "examples": w._meson.system == "arduino" and self._has_examples,

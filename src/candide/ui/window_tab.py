@@ -66,7 +66,7 @@ class WindowSide:
         return self._project_uses or self._shown_script() is not None
 
     def files_changed(self) -> None:
-        self._project_uses = uses_prism(self.w.core.workspace.root, self.w.core.workspace.files())
+        self._project_uses = uses_prism(self.w.core.workspace.root, self.w.core.own_files())
 
     def choose(self) -> None:
         """The Python file that is shown, else a program of the build."""
@@ -169,7 +169,7 @@ class WindowSide:
 
     def _look_for(self, name: str) -> None:  # another thread: it reads the project's files
         core, program = self.w.core, self._program
-        sources = [path for path in core.workspace.files() if path.endswith(SOURCES) and not is_vendored(path)]
+        sources = [path for path in core.own_files() if path.endswith(SOURCES) and not is_vendored(path)]
         texts = core.documents.texts()
         place = place_of(name, sorted(sources, key=lambda path: path != program), lambda path: project_text(core.workspace.root, texts, path))
         self.w._post(lambda: self._go_to(name, place))

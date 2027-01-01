@@ -305,7 +305,7 @@ class SymbolGraphPlugin:
         self._on_ui(lambda: self._acquire(path), left())
         wait = getattr(provider, "wait_ready", None)
         if wait is not None and not wait(left()):
-            raise Unavailable(f"language server not ready: it did not start in {WAIT_SECONDS:g} s")
+            raise Unavailable(getattr(provider, "refusal", "") or f"language server not ready: it did not start in {WAIT_SECONDS:g} s")
 
     def _acquire(self, path: str) -> None:
         with self._holds_lock:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 import secrets
 import threading
@@ -10,13 +11,14 @@ from typing import Annotated, Any
 import pydantic
 
 import uvicorn
-from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver import Image
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.responses import Response
 
 from candide.core.commands import CALLER, CommandInfo
 from candide.core.core import Core
 from candide.core.picture import Picture
+from candide.mcp_tools import Tools
 
 _TYPES = {
     "integer": int,
@@ -27,7 +29,7 @@ _TYPES = {
     "object": dict,
 }
 
-_RUNNING: dict[str, tuple[uvicorn.Server, threading.Thread]] = {}
+_RUNNING: dict[str, tuple[uvicorn.Server, threading.Thread, Tools]] = {}
 
 
 def start_mcp(
@@ -36,26 +38,24 @@ def start_mcp(
     approve: Callable[[CommandInfo, dict], bool | str] | None = None,
     caller: int | None = None,
 ) -> tuple[str, str]:
-    server = MCPServer("candide")
-    for info in core.commands.list():
-        server.add_tool(
-            _tool(core, info, approve, caller),
-            name=info.name,
-            description=info.doc,
-            structured_output=False,
-        )
+    tools = Tools(core.commands, lambda info: _tool(core, info, approve, caller))
     token = secrets.token_urlsafe(32)
-    app = _BearerAuth(server.streamable_http_app(host="127.0.0.1"), token)
+    app = _BearerAuth(tools.server.streamable_http_app(host="127.0.0.1"), token)
     running = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     )
-    thread = threading.Thread(target=running.run, name="candide-mcp", daemon=True)
+    thread = threading.Thread(target=lambda: asyncio.run(_serve(running, tools)), name="candide-mcp", daemon=True)
     thread.start()
     _wait_until_started(running, thread)
     address = running.servers[0].sockets[0].getsockname()
     url = f"http://127.0.0.1:{address[1]}/mcp"
-    _RUNNING[url] = (running, thread)
+    _RUNNING[url] = (running, thread, tools)
     return url, token
+
+
+async def _serve(running: uvicorn.Server, tools: Tools) -> None:
+    tools.follow()
+    await running.serve()
 
 
 class _BearerAuth:
@@ -79,7 +79,8 @@ class _BearerAuth:
 
 
 def stop_mcp(url: str) -> None:
-    running, thread = _RUNNING.pop(url)
+    running, thread, tools = _RUNNING.pop(url)
+    tools.stop()
     running.should_exit = True
     thread.join(10)
 
@@ -104,6 +105,8 @@ def _tool(core: Core, info: CommandInfo, approve, caller: int | None):
                     return f"refused: {verdict}"
                 if not verdict:
                     return "refused by the user"
+            if info.name not in core.commands:
+                raise ToolError(f"{info.name} is gone: the project's files changed, and it has no use for it any more")
             answer = core.commands.run(info.name, **arguments)
         except (PermissionError, ValueError, RuntimeError) as error:  # else the agent is not told why
             raise ToolError(str(error)) from error

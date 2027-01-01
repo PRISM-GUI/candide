@@ -28,6 +28,7 @@ class _Core:
         self.settled.set()
         self.window = window
         self.workspace = type("W", (), {"root": root, "files": lambda _self: files})()
+        self.own_files = self.workspace.files
         from candide.core.languages import Languages
 
         self.languages = Languages.load_builtin()

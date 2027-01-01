@@ -26,7 +26,6 @@ from candide.plugins.pytest_model import Test, Tests, at_line, passed_since, sec
 from candide.plugins.pytest_tests import CHANNEL, is_configured
 from candide.plugins.run import language_of_build
 from candide.plugins.tests_left_out import tests_option
-from candide.ui import panel_icons
 from candide.ui.offers import Offer
 from candide.ui.meson_tests import TIMED_OUT, as_tests, suites_of
 from candide.ui.tests_view import SUITE, summary
@@ -66,10 +65,10 @@ class TestsSide:
 
     __test__ = False
 
-    def __init__(self, window, copy, system: str | None, by_pytest: bool):
+    def __init__(self, window, copy):
         self.w = window
-        self._system = system
-        self._pytest = by_pytest
+        self._system: str | None = None
+        self._pytest = self._follows_pytest = False
         self._model: BuildModel | None = None
         self._build_tests: Tests = {}
         self._seen: dict[str, tuple[object, Tests]] = {}  # by who has them: of which folder, and their results then
@@ -80,7 +79,7 @@ class TestsSide:
         self._wanted_again = False  # a file was saved while tests ran
         self._looking = False  # pytest is asked for the tests, none runs
         self._looked = False  # by itself, when the panel was first shown
-        self._configured = by_pytest and system in SET_UP and is_configured(window.core.workspace.root)
+        self._configured = False
         self._unfolded: set[int] = set()  # groups opened for a failure: the user may fold them again
         source = window.tests_source
         source.run, source.open = lambda key: self.run([key]), self._open
@@ -95,15 +94,26 @@ class TestsSide:
             (window.tests_stop, self.stop),
         ):
             button.observe(lambda _clicks, act=act: act())
-        window.core.panels.add(PANEL, "Tests", self.build_panel, area="right", icon=panel_icons.TESTS)
         self._unsubscribers = [window.core.output.observe(self._output_arrived)]
-        if by_pytest:
-            self._unsubscribers.append(window.core.tests.observe(lambda: window._post(self.refresh)))
-            if window.core.breaking is not None:
-                self._unsubscribers.append(window.core.breaking.observe(self._broke))
-            window.layout.observe_shown(self._panels_shown)
-            window.core.builder.submit(window.core.settled.wait).add_done_callback(lambda _done: window._post(lambda: self._panels_shown(window.layout.shown)))
         self._show_running()
+
+    def run_by(self, system: str | None, by_pytest: bool) -> None:
+        """Who has tests: the build system, None for one without any, and pytest."""
+        if (system, by_pytest) == (self._system, self._pytest):
+            return
+        self._system, self._pytest = system, by_pytest
+        self._configured = by_pytest and system in SET_UP and is_configured(self.w.core.workspace.root)
+        if by_pytest and not self._follows_pytest:
+            self._follows_pytest = True
+            self._follow_pytest()
+
+    def _follow_pytest(self) -> None:
+        window = self.w
+        self._unsubscribers.append(window.core.tests.observe(lambda: window._post(self.refresh)))
+        if window.core.breaking is not None:
+            self._unsubscribers.append(window.core.breaking.observe(self._broke))
+        window.layout.observe_shown(self._panels_shown)
+        window.core.builder.submit(window.core.settled.wait).add_done_callback(lambda _done: window._post(lambda: self._panels_shown(window.layout.shown)))
 
     def close(self) -> None:
         for unsubscribe in self._unsubscribers:

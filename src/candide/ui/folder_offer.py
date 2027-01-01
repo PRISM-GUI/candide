@@ -36,7 +36,7 @@ class FolderOffer:
 
     def files_changed(self) -> None:
         w = self.w
-        found = projects_below(w.core.workspace.files()) if w._meson.system is None else {}
+        found = projects_below(w.core.own_files()) if w._meson.system is None else {}
         self._folders = list(found)
         if not found:
             w._offers.withdraw(KEY)

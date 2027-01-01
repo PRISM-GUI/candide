@@ -7,6 +7,9 @@ Designs in VHDL, Verilog, Amaranth, Migen or LiteX.
 Open a folder with VHDL or Verilog files: that is enough. Candide finds the test benches (the modules without a port), the top module (the
 one no other uses), and the files each of them needs.
 
+A project that is also built by something else, as a firmware with Meson or CMake, needs an `fpga.toml`, even an empty one. Both then work
+side by side. A firmware may have its `meson.build` or `CMakeLists.txt` in a folder below. What git ignores is not read.
+
 - "Run > Simulate" (F5) runs the test bench. When there is none yet, one line offers to write it; "Run > New Test Bench" does it for the
   module of the shown file: its clock, its reset, all its ports, and where to say what you expect.
 - "Build > Board…" asks which board the design is for. It writes the file that says which pin is which port, by the ports' names: `clk`,
@@ -189,6 +192,17 @@ board = "ulx3s"  # or tangnano20k, gatemate_evb, icebreaker, icestick, ice40_hx8
 chip = "12F"  # for a board sold with several
 pins = "pins/ulx3s.lpf"  # which pin is which port of the top module: a .cst, .lpf, .ccf or .pcf file, as nextpnr reads it
 ```
+
+Two more lines, when the design needs them:
+
+```toml
+clock = 48  # MHz the chip must reach; without it, the board's own clock
+free_pins = ["mspi"]  # a chip of Gowin's: pins it keeps for itself, here the SPI flash's, that the design uses
+```
+
+`free_pins` takes `jtag`, `sspi`, `mspi`, `ready`, `done`, `reconfign`, `cpu` and `i2c`. A design in LiteX needs neither line: its `sys_clk_freq` and
+its platform's options, as `use_mspi_as_gpio`, are taken. So are the pins that an Amaranth platform frees with `gowin_pack_opts`. A `.lpf` or a
+`.pcf` file may say the speed of a clock itself, and that is what is checked.
 
 When the project already has one such file for the board's family of chips, "Board…" names it and writes none.
 

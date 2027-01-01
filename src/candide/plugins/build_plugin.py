@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Sequence
 from candide.core import build_limit, python_choice
 from candide.core.ansi import OWN_COLOURS
 from candide.core.commands import CALLER
-from candide.core.build_system import build_system
+from candide.core.build_system import with_folders
 from candide.core.facts import Fact
 from candide.core.files import read_json, write_atomic
 from candide.core.location import Location, Position, Range
@@ -83,6 +83,17 @@ class BuildPlugin:
 
     def stop(self) -> None:
         self._jobs.cancel_all()
+        self._give_back()
+
+    def _give_back(self) -> None:
+        """What the project lends to no plugin that left it."""
+        core = self._core
+        core.build_environments.pop(self._build.name, None)
+        core.tool_checks[:] = [each for each in core.tool_checks if getattr(each, "__self__", None) is not self]
+        if core.board.now is not None and core.board.now.build == f"{self._build.name}.build":
+            core.board.show(None)
+        if self._build in core.workspace.build_systems:
+            core.workspace.build_systems.remove(self._build)
 
     def _read_model(self, folder: pathlib.Path) -> BuildModel:
         raise NotImplementedError
@@ -351,7 +362,7 @@ class BuildPlugin:
 
     def _make_active(self, folder: BuildFolder) -> None:
         """Not for a part that another system builds, as the `package.json` of a CMake project: CMake would run in it. Posted, when all plugins are there."""
-        if build_system(self._core) in (self._build.name, None):
+        if with_folders(self._core) in (self._build.name, None):
             self._core.workspace.set_active_build(folder)
 
     def _restore(self, saved: dict) -> None:

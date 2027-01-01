@@ -45,7 +45,7 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
 
     def sources(self) -> tuple[str, ...]:
         """The folders of the project that can be set up: its top, or several below."""
-        return sources_of(self._core.workspace.root, self._core.workspace.files(), self.file)
+        return sources_of(self._core.workspace.root, self._core.own_files(), self.file)
 
     def _configured_again(self, folder: pathlib.Path, finished: Finished) -> None:
         self._say_configured(folder, finished, source_of(self._core.workspace, self._core.workspace.active_build) or TOP)
@@ -77,7 +77,7 @@ class SetUpPlugin(ClangTidyCheck, StackDepth, BuildPlugin):
 
     def library_asked(self, name: str) -> tuple[str, int] | None:
         """Where the build files look for a library: a path and a line, 0-based."""
-        return asks_for(name, self._core.workspace.files(), self._own_text)
+        return asks_for(name, self._core.own_files(), self._own_text)
 
     def links(self, target: str) -> Links:
         """What a target of the active folder uses (the libraries it is linked with, what is generated for it) and what uses it."""

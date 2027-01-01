@@ -28,7 +28,9 @@ def waves_text(
     if not chosen:
         raise WavesError(f"no signal named so; there are: {', '.join(signal.path for signal in waves.signals[:_MOST_ROWS])}")
     start = _time(first, waves) if first else 0
-    end = _time(last, waves) if last else waves.end
+    end = min(_time(last, waves), waves.end) if last else waves.end
+    if start > end:
+        raise WavesError(f"nothing from {first} to {last or 'the end'}: the waves end at {time_text(waves.end, waves.exponent)}")
     cursor = None if failed_at is None else failed_at.in_units_of(waves.exponent)
     view = View(tuple(map(Row, chosen[:_MOST_ROWS])), start, max(end - start, 1) / _COLUMNS, cursor)
     said = [f"From {time_text(start, waves.exponent)} to {time_text(end, waves.exponent)} of {time_text(waves.end, waves.exponent)}."]

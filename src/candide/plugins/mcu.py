@@ -19,11 +19,13 @@ from dataclasses import replace
 from candide.core import chip_files, download
 from candide.core.board import Board as ProjectsBoard
 from candide.core.board_addresses import BoardAddresses
-from candide.core.build_sources import TOP, source_of, sources_of
+from candide.core.build_sources import PROJECT_FILES, TOP, source_of, sources_of
 from candide.core.build_system import build_command
+from candide.core.by_files import ByFiles
 from candide.core.chip_registers import MOST_BYTES, Chip, RegistersError, file_for, read_chip
 from candide.core.files import is_own_file, read_regular, write_bytes_atomic
 from candide.core.programs import find
+from candide.core.serial_port import as_it_came
 from candide.core.setup import Check, Page, Typed, install, package_manager
 from candide.core.trust import Trust
 from candide.core.workspace import is_vendored
@@ -36,6 +38,7 @@ from candide.plugins.mcu_boards import (
     read_project, write_argv,
 )
 from candide.plugins.mcu_debug import adapter, arm_gdb, esp_gdb, launch, serve_argv
+from candide.plugins.hdl_project import FILE as FPGA_FILE
 from candide.plugins.meson_jobs import Jobs, RunResult
 from candide.plugins.build_compilers import compilers_said
 from candide.plugins.build_plugin import result_of
@@ -59,16 +62,17 @@ _NO_SDK = "the Pico SDK is not installed: File > Set Up Tools says how to get it
 _ZEPHYR_NAMES = {"rpi_pico": "pico", "rpi_pico2": "pico2", "blackpill_f411ce": "blackpill_f411"}
 
 
-def activate(core):
+def _wanted(core) -> tuple[str, tuple[str, ...]] | None:
+    """What builds the project, and from which folders."""
     plugin = McuPlugin(core)
-    if not plugin.is_one():
-        return None
-    return plugin.start()
+    if plugin.built_from[1] != (TOP,) and (core.workspace.root / FPGA_FILE).is_file():
+        return None  # the firmware of a processor that the FPGA's design makes: the board is the design's
+    return plugin.built_from if plugin.is_one() else None
 
 
 def _built_from(core) -> tuple[str, tuple[str, ...]]:
     """The command that builds the project, "" for none, and the folders it can be set up from."""
-    root, files = core.workspace.root, core.workspace.files()
+    root, files = core.workspace.root, core.own_files()
     for file, command in _BUILT_BY.items():
         if command == "make.build":
             sources = (TOP,) if (root / file).is_file() else ()
@@ -79,10 +83,15 @@ def _built_from(core) -> tuple[str, tuple[str, ...]]:
     return "", ()
 
 
+activate = ByFiles(
+    _wanted, lambda core, _wanted: McuPlugin(core).start(), (*PROJECT_FILES, FILE, "*.ioc", "*.ld", "prj.conf", "west.yml", "module.yml", "sdkconfig*", "*.cfg")
+)
+
+
 class McuPlugin:
     def __init__(self, core):
         self._core, self._root = core, core.workspace.root
-        self._builder, self._sources = _built_from(core)
+        self.built_from = self._builder, self._sources = _built_from(core)
         self._jobs = Jobs(core.runner, core.output)
         self._idf_lock = threading.Lock()
         self._idf: tuple[esp_idf.Install, dict[str, str]] | None = None  # the last one found, and its environment
@@ -93,7 +102,7 @@ class McuPlugin:
         if not self._builder:
             return False
         if self._sources != (TOP,):
-            return self._is_zephyr() or any(map(self._has_an_sdk, self._sources)) or any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.workspace.files())
+            return self._is_zephyr() or any(map(self._has_an_sdk, self._sources)) or any(path.endswith((".ld", ".ioc", f"/{FILE}")) for path in self._core.own_files())
         return (
             (self._root / FILE).is_file() or self._is_idf() or self._is_pico() or self._is_zephyr() or bool(self._own_boards())
             or bool(_CUBE_CHIP.search(self._cube_text()) or self._chip_of_scripts())
@@ -116,6 +125,9 @@ class McuPlugin:
             for each in unwatch:
                 each()
             self._leave_board()
+            core.firmware, core.environment_of_source, core.serial.explained = None, lambda _source: {}, as_it_came
+            core.board.show(None)
+            core.tool_checks.remove(self._tool_checks)
 
         return stop
 
@@ -223,7 +235,7 @@ class McuPlugin:
     def _scripts(self) -> list[str]:
         source = self._source()
         above = "" if source == TOP else f"{source}/"
-        return [path for path in self._core.workspace.files() if path.lower().endswith(".ld") and path.startswith(above)]
+        return [path for path in self._core.own_files() if path.lower().endswith(".ld") and path.startswith(above)]
 
     def _ram(self, chip: str) -> Memory:
         return linker_ram(self._script_of(chip))
