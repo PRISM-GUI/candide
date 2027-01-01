@@ -127,6 +127,24 @@ def test_a_change_row_opens_its_diff_in_a_tab(trusted):
         window.close()
 
 
+def test_gits_own_lines_stay_hidden_in_a_diff_that_opens_and_from_change_to_change(trusted):
+    """A fold opens when the caret is in it, and a document begins with its caret on the first line."""
+    window = build_window(open_workspace(trusted))
+    try:
+        with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: "  M a.py" in _labels(window), 5)
+            window.git_rows_source.activate(_labels(window).index("  M a.py"))
+            app.wait_until(lambda: window._git.parts.has("diff:a.py"), 5)
+            key = "diff:a.py"
+            diff, hidden = window._git.diffs[key], [fold[:2] for fold in window._git.parts._shown[key].folds]
+            app.wait_until(lambda: [tuple(fold[:2]) for fold in diff.folds] == hidden, 5)
+            window._post(lambda: (diff.set_caret(diff.text.count("\n"), 0), window._git.parts.step(False)))
+            app.wait_until(lambda: diff.caret[0] == hidden[0][1], 5)
+            assert [tuple(fold[:2]) for fold in diff.folds] == hidden and diff.phantom_lines[0][0] == 0  # Stage is above the fold
+    finally:
+        window.close()
+
+
 def test_stage_then_commit_empties_the_changes(trusted):
     window = build_window(open_workspace(trusted))
     try:

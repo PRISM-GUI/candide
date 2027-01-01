@@ -9,13 +9,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from candide.core import template_guide
 from candide.core.core import Core
+from candide.core.new_project import generate, taken
+from candide.core.templates import Template, prism_version
 from candide.core.trust import Trust
 from candide.manager.link import OWN_WINDOW
 from candide.manager.news import quoted
 from candide.manager.project_list import named
 
 ADD = "projects.add"
+NEW = "projects.new"
 _LONGEST_WAIT = 50.0  # seconds: an MCP client gives up on a tool after about a minute
 _LOOK_SECONDS = 0.3
 _MOST_SAID = 20_000  # characters
@@ -59,6 +63,8 @@ class ProjectCommands:
             core.commands.command(f"projects.{call.__name__}")(call)
         core.commands.command("projects.send", asks=self._nobody_else_asks)(self.send)
         core.commands.command(ADD, always_asks=True, shows=self._new_one)(self.add)
+        core.commands.command(NEW, always_asks=True, shows=self._made_one)(self.new)
+        core.commands.command("projects.templates")(self.templates)
 
     def _nobody_else_asks(self, arguments: dict) -> bool:
         """An agent on auto-approve does what it is told: then the user approves what it is told."""
@@ -89,6 +95,34 @@ class ProjectCommands:
         """What the user reads before; what cannot be added is refused without asking them."""
         where = self._wanted(**arguments)
         return {"folder": str(where), "agent": self._desk.run(self._desk.agents)[arguments["agent"]], "made": bool(arguments.get("create"))}
+
+    def templates(self) -> str:
+        """What projects.new can start a project from, with each one's questions, the answers they take and their defaults."""
+        return template_guide.guide()
+
+    def new(self, template: str, folder: str, agent: str, answers: dict[str, object] | None = None) -> str:
+        """Make a project from one of Candide's templates and add it to the list: the user reads what and where, and accepts
+        once. `folder`: the whole path of a folder that is not there yet, or is empty. `answers`: by the names
+        projects.templates gives; the others take their defaults. Then give its agent work with projects.send."""
+        where, chosen = self._wanted_new(template, folder, agent, answers)
+        made = generate(chosen, where, answers or {}, version=prism_version())
+        Trust().trust(where)
+        self._desk.run(lambda: self._desk.add(where, agent))
+        status = next(_line(each) for each in self._desk.run(self._desk.projects) if Path(each.folder) == where)
+        return " ".join(filter(None, [f"Made from {chosen.title}, and added: {status}", made.note]))
+
+    def _made_one(self, arguments: dict) -> dict:
+        where, chosen = self._wanted_new(**arguments)
+        agent = self._desk.run(self._desk.agents)[arguments["agent"]]
+        return {"template": chosen.title, "folder": str(where), "agent": agent, "answers": arguments.get("answers") or {}}
+
+    def _wanted_new(self, template: str, folder: str, agent: str, answers: dict[str, object] | None = None) -> tuple[Path, Template]:
+        chosen = template_guide.find(template)
+        template_guide.check_answers(chosen, answers or {})
+        where = self._wanted(folder, agent, create=not Path(folder).expanduser().exists())
+        if why := taken(where):
+            raise ValueError(why)
+        return where, chosen
 
     def _wanted(self, folder: str, agent: str, create: bool = False) -> Path:
         """Nothing is kept between the question and the answer: the folder is given by its own path, so that the arguments

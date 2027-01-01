@@ -27,6 +27,7 @@ from candide.core.symbol_graph import (
 from candide.plugins.code_tools import CodeTools
 from candide.plugins.function_sizes import FunctionSizes
 from candide.plugins.git import Git, inside_repository
+from candide.plugins.problem_list import ProblemList
 from candide.core.trust import Trust
 
 WAIT_SECONDS = 20.0
@@ -381,5 +382,6 @@ def activate(core: Core):
     plugin = SymbolGraphPlugin(core, open_git(core.workspace.root))
     core.symbol_graph = plugin
     CodeTools(core, plugin)
+    ProblemList(core, plugin)
     core.add_teardown(FunctionSizes(core, plugin, plugin.repository).stop)
     return plugin.stop

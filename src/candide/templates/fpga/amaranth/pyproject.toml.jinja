@@ -4,3 +4,6 @@ name = "{{ project_slug | replace('_', '-') }}"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = ["amaranth>=0.5.8,<0.6"]
+
+[tool.uv]
+managed = true  # its packages are written down in uv.lock, for the next one to have the same

@@ -130,21 +130,6 @@ def test_extra_paths_follow_the_active_build_folder(core, tmp_path):
     assert _wait(lambda: not unresolved())
 
 
-@pytest.mark.timeout(60)
-def test_diagnostics_list_returns_the_facts(core, tmp_path):
-    core, _plugin = core
-    (tmp_path / "a.py").write_text(BAD)
-    core.documents.open("a.py")
-    assert _wait(lambda: core.facts.of("a.py", "diagnostic"))
-
-    rows = core.commands.run("diagnostics.list", path="a.py")
-
-    assert rows
-    assert rows[0]["path"] == "a.py"
-    assert rows[0]["severity"] == "error"
-    assert core.commands.run("diagnostics.list") == rows
-
-
 class _FakeSession:
     last = None
 

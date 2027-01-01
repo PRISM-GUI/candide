@@ -53,12 +53,13 @@ def folds(raw: bytes) -> list[tuple[int, int, str]]:
     """What the document hides away, as `set_folds` takes it: git's own lines, which say nothing of the file,
     above the first change; and each change's head folded to its own words, so that it reads as a muted line
     and not as one removed. The lines behind them keep their places, so a line chosen in the diff is still the
-    one a patch takes."""
+    one a patch takes. Folds that meet are one: the first change's head has git's lines in its own."""
     lines = raw.split(b"\n")
     heads = [at for at, line in enumerate(lines) if _HUNK.match(line)]
     if not heads:  # no line to choose from: binary, a submodule, a mode alone
         return []
-    return [*([(0, heads[0], "")] if heads[0] else []), *((at, 1, _text(lines[at])) for at in heads)]
+    first, *others = heads
+    return [(0, first + 1, _text(lines[first])), *((at, 1, _text(lines[at])) for at in others)]
 
 
 def _text(line: bytes) -> str:

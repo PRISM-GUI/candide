@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
-from candide.core.compile_flags import entry_words, is_msvc, split_command, without_outputs
+from candide.core.compile_flags import entry_words, is_msvc, read_by_clang, split_command, without_outputs
 from candide.plugins.guessed_command import guessed
 
 if TYPE_CHECKING:
@@ -23,12 +23,33 @@ if TYPE_CHECKING:
 Users = Mapping[str, list[str]]  # file -> those that include it
 _ASK_SECONDS = 10.0
 _FEATURE = re.compile(r"^#define (_(?:POSIX|UNIX98|XOPEN|GNU|BSD|REENT)\w*) (\w*)$", re.MULTILINE)
+_LIST = "compile_commands.json"
+_BUILT_IN = re.compile(r"_?build|cmake-build|out$", re.IGNORECASE)
 SOURCES = (".c", ".cc", ".cpp", ".cxx", ".c++")
 
 
 def commands_file(core: Core) -> pathlib.Path:
-    build = core.workspace.active_build
-    return (build and build.compile_commands) or core.workspace.root / "compile_commands.json"
+    build, root = core.workspace.active_build, core.workspace.root
+    if build is not None and build.compile_commands is not None:
+        return build.compile_commands
+    there = root / _LIST
+    return there if build is not None or there.is_file() else left_by_a_build(root, core.workspace.files()) or there
+
+
+def left_by_a_build(root: pathlib.Path, files: Iterable[str]) -> pathlib.Path | None:
+    """The newest list in a build folder that no build system of Candide's made: of a script, or of a part of the project."""
+    parts = {pathlib.PurePosixPath(*pathlib.PurePosixPath(file).parts[:depth]) for file in files if file.endswith(SOURCES) for depth in range(4)}
+    homes = {root / part for part in parts if str(part) not in files}
+    found = [folder / _LIST for home in homes for folder in _build_folders(home) if (folder / _LIST).is_file()]
+    return max(found, key=lambda each: each.stat().st_mtime, default=None)
+
+
+def _build_folders(home: pathlib.Path) -> list[pathlib.Path]:
+    try:
+        with os.scandir(home) as entries:
+            return [home / each.name for each in entries if _BUILT_IN.match(each.name) and each.is_dir(follow_symlinks=False)]
+    except OSError:
+        return []
 
 
 def read_entries(core: Core) -> dict[str, dict]:
@@ -97,19 +118,34 @@ def said_features(compiler: str) -> list[str]:
     return [f"-D{name}={value}" for name, value in _FEATURE.findall(asked.stdout)]
 
 
+def _stamp(file: pathlib.Path) -> tuple[pathlib.Path, int] | None:
+    try:
+        return file, file.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _is_refused(entry: dict) -> bool:
+    flags = entry_words(entry)
+    return read_by_clang(flags) != flags
+
+
 class FileCommands:
     """Tells clangd how to compile the open files it is wrong about.
 
     - A header: by itself it borrows the command of a file with a similar name, which may be another target's. The header
       then shows errors that no build has.
     - A file whose compiler defines more than clang does.
+    - Each file whose command clang refuses, open or not: what the project defines and uses is read from all of them.
     - One of a project whose build compiles nothing, or not yet: clangd would find none of its headers.
 
     `tell`, called from any thread, is given commands by the whole path of their file. `may_ask`: the compilers that may be
-    run to ask them."""
+    run to ask them. `relisted`, called from a thread of its own: the list of commands is another than the last time it was read."""
 
-    def __init__(self, core: Core, tell: Callable[[dict[str, dict]], None], may_ask: Callable[[], Iterable[str]] = tuple):
+    def __init__(self, core: Core, tell: Callable[[dict[str, dict]], None], may_ask: Callable[[], Iterable[str]] = tuple,
+                 relisted: Callable[[], None] = lambda: None):
         self._core, self._tell, self._may_ask = core, tell, may_ask
+        self._relisted, self._list = relisted, _stamp(commands_file(core))
         self._lock = threading.Lock()  # a caller and the worker both read and tell: what is read below changes with what was told
         self._features: dict[str, list[str]] = {}  # by the real path of a compiler
         self._open: set[str] = set()
@@ -124,6 +160,7 @@ class FileCommands:
         with self._lock:
             self._open.add(path)
         self._start()
+        self.look_again()
         self._say()
 
     def closed(self, path: str) -> None:
@@ -150,6 +187,11 @@ class FileCommands:
         self._unsubscribe = [core.module_map.observe(self._read_soon), core.workspace.observe_model(self._read_soon)]
         self._read_soon()
 
+    def look_again(self) -> None:
+        """A script, or an agent in a shell, may have made a list since."""
+        if self._worker is not None and _stamp(commands_file(self._core)) != self._list:
+            self._read_soon()
+
     def _read_soon(self) -> None:
         try:
             self._worker.submit(self._read)
@@ -157,6 +199,9 @@ class FileCommands:
             return  # stopped
 
     def _read(self) -> None:
+        if (now := _stamp(commands_file(self._core))) != self._list:
+            self._list = now
+            self._relisted()
         try:
             entries = read_entries(self._core)
         except ValueError:
@@ -184,7 +229,8 @@ class FileCommands:
             return self._guessed()
         found = {path: nearest_compiled(path, entries, users) for path in list(self._open)}
         told = {path: for_header(root, path, entries[source]) if path != source else as_told(entries[source]) for path, source in found.items() if source}
-        needs = lambda path, command: path not in entries or str(root / path) in self._told or self._features_of(command)  # noqa: E731
+        told = {path: as_told(entry) for path, entry in entries.items() if _is_refused(entry)} | told
+        needs = lambda path, command: path not in entries or str(root / path) in self._told or self._features_of(command) or _is_refused(entries[path])  # noqa: E731
         return {str(root / path): self._with_features(command) for path, command in told.items() if needs(path, command)}
 
     def _guessed(self) -> dict[str, dict]:
@@ -201,4 +247,4 @@ class FileCommands:
 
     def _with_features(self, command: dict) -> dict:
         compiler, flags = split_command(command["compilationCommand"])
-        return {**command, "compilationCommand": [compiler, *self._features_of(command), *flags]}
+        return {**command, "compilationCommand": [compiler, *self._features_of(command), *read_by_clang(flags)]}

@@ -49,15 +49,14 @@ class ProjectList:
         return [Project(kept.folder, kept.agent, kept.name) for kept in self._kept]
 
     def add(self, folder: Path, agent: str) -> None:
-        """At the end; one that is listed gets `agent`."""
-        folder = Path(folder).resolve()
+        """At the end; one that is listed gets `agent`. `folder` is its own whole path, no link."""
         if any(kept.folder == folder for kept in self._kept):
             self._keep([replace(kept, agent=agent) if kept.folder == folder else kept for kept in self._kept])
         else:
             self._keep([*self._kept, _Kept(folder, agent, _free(folder, {MANAGER, *(_same(kept.name) for kept in self._kept)}))])
 
     def remove(self, folder: Path) -> None:
-        self._keep([kept for kept in self._kept if kept.folder != Path(folder).resolve()])
+        self._keep([kept for kept in self._kept if kept.folder != folder])
 
     def _keep(self, kept: list[_Kept]) -> None:
         self._kept = kept

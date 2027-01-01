@@ -122,9 +122,10 @@ def test_a_file_with_edits_not_saved_is_not_changed_under_them(repo):
 def test_the_next_change_of_a_diff(repo):
     with shown(repo) as (window, app):
         document = _diff(window, app)
-        first, second = (at for at, *_ in document.phantom_lines)
+        first, second = window._git.parts._shown[window.current_file.value].stops
+        assert document.caret[0] == first  # a diff opens at its first change
         document.focus()
-        for key, place in (("Alt+F5", first), ("Alt+F5", second), ("Shift+Alt+F5", first)):
+        for key, place in (("Alt+F5", second), ("Shift+Alt+F5", first)):
             app.press_keys([key])
             app.wait_until(lambda: document.caret[0] == place, 5)
 

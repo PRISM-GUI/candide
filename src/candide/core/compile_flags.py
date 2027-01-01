@@ -48,6 +48,7 @@ _WORD = re.compile(r"[\w.-]+")  # not a path: clang looks for programs named aft
 _PLAIN_WITH_WORD = {"-x": re.compile(r"c|c\+\+"), "-arch": _WORD, "-target": _WORD}  # clang gives other languages to a gcc it looks for
 _LEVEL = re.compile(r"-O.*")
 _EXECUTABLES = frozenset({".exe", ".com", ".bat", ".cmd"})  # what a program's file is called with on Windows
+_VERSION = re.compile(r"(?<=[a-z])\d+p\d+")
 _SAID = re.compile(r"-O.*|-std=.*|-m.*|--target=.*")
 
 
@@ -56,6 +57,12 @@ def words(command: str) -> list[str]:
     if os.name != "nt":
         return shlex.split(command)
     return [word.strip('"') for word in shlex.split(command, posix=False)]  # a path's \ is no escape there
+
+
+def read_by_clang(flags: Iterable[str]) -> list[str]:
+    """GCC takes the version of each extension of a RISC-V, as in -march=rv32i2p0_m; clang knows a few of them, refuses the
+    others, and then reads nothing of the file."""
+    return [_VERSION.sub("", flag) if flag.startswith("-march=rv") else flag for flag in flags]
 
 
 def entry_words(entry: dict) -> list[str]:

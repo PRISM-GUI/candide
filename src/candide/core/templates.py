@@ -4,6 +4,7 @@ used before. The list and the trust live in the user's settings, never in a proj
 from __future__ import annotations
 
 import dataclasses
+import importlib.metadata
 import json
 import os
 import pathlib
@@ -30,6 +31,14 @@ class Template:
     preset: dict[str, object]
     shipped: bool
     trusted: bool
+
+
+def prism_version() -> str | None:
+    """Which PRISM the projects made from a template use."""
+    try:
+        return importlib.metadata.version("prism-gui")
+    except importlib.metadata.PackageNotFoundError:
+        return None
 
 
 def own_templates() -> list[Template]:

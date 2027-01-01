@@ -8,3 +8,6 @@ dependencies = ["amaranth>=0.5.8,<0.6"]
 {% else %}
 dependencies = ["amaranth>=0.5.8,<0.6", "amaranth-boards>=0.0.21"]
 {% endif %}
+
+[tool.uv]
+managed = true  # its packages are written down in uv.lock, for the next one to have the same

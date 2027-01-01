@@ -357,3 +357,80 @@ def test_without_a_build_a_header_not_found_hides_the_errors_that_come_of_it(cor
     (tmp_path / "compile_commands.json").write_text("[]")
     language._publish_diagnostics("a.c", 1, [lacks, follows])
     assert seen == [[lacks.message], [follows.message, unused.message], [lacks.message, follows.message]]
+
+
+@needs_clangd
+@pytest.mark.timeout(60)
+def test_the_project_is_read_when_the_first_file_opened_is_a_header(tmp_path):
+    """A header's command is told to clangd, which then did not look for the others."""
+    (tmp_path / "part.hpp").write_text("int part();\n")
+    (tmp_path / "part.cpp").write_text('#include "part.hpp"\nint part() { return 1; }\n')
+    (tmp_path / "other.cpp").write_text("int far_away() { return 2; }\n")
+    commands = [{"directory": str(tmp_path), "file": name, "arguments": ["c++", "-c", name]} for name in ("part.cpp", "other.cpp")]
+    (tmp_path / "compile_commands.json").write_text(json.dumps(commands))
+    core = _core(tmp_path)
+    stop_map, stop = module_map.activate(core), activate(core)
+    try:
+        core.documents.open("part.hpp", lease=True)
+        assert _wait(lambda: core.module_map._scanned.is_set())
+        core.settled.set()  # the server starts when the header's command is known
+        found = lambda: [each.location.path for each in core.code_model.workspace_symbols_async("far_away").result(10)]  # noqa: E731
+        assert _wait(lambda: found() == ["other.cpp"], 20)
+    finally:
+        stop()
+        stop_map()
+
+
+@needs_clangd
+@pytest.mark.timeout(60)
+def test_a_note_is_under_its_error_and_no_problem_of_its_own(core, tmp_path):
+    (tmp_path / "a.cpp").write_text("int litres_needed();\nint main() { return litresneeded(); }\n")
+    core.documents.open("a.cpp")
+    (error,) = _wait(lambda: core.facts.of("a.cpp", "diagnostic"))
+    assert "declared here" not in error.message and error.data["notes"] == ["a.cpp:1:5: note: 'litres_needed' declared here"]
+
+
+@pytest.fixture
+def mapped(tmp_path):
+    """With the map of includes, as in a window."""
+    core = _core(tmp_path)
+    stop_map, stop = module_map.activate(core), activate(core)
+    core.settled.set()
+    yield core
+    stop()
+    stop_map()
+
+
+def _built_by_a_script(root, flags):
+    """A firmware that no build system of the project knows, as LiteX leaves it."""
+    build = root / "fw" / "build"
+    build.mkdir(parents=True)
+    (root / "fw" / "main.c").write_text("int twice(int a);\nint main(void) { return twice(3); }\nint other(void) { return nope; }\n")
+    (root / "fw" / "twice.c").write_text("int twice(int a) { return 2 * a; }\n")
+    (build / "compile_commands.json").write_text(json.dumps([
+        {"directory": str(root / "fw"), "file": name, "command": f"riscv64-unknown-elf-gcc {flags} -ffreestanding -c {name}"} for name in ("main.c", "twice.c")
+    ]))
+
+
+@needs_clangd
+def test_a_firmware_whose_script_names_its_processor_as_gcc_does_is_read(mapped, tmp_path):
+    core = mapped
+    _built_by_a_script(tmp_path, "-march=rv32i2p0_mac -mabi=ilp32")
+    core.documents.open("fw/main.c")
+    said = lambda: [fact.message for fact in core.facts.of("fw/main.c", "diagnostic")]
+    assert _wait(lambda: any("nope" in each for each in said())), said()
+    at = Position(1, 27)
+    place = Location("fw/main.c", Range(at, at))
+    found = lambda: [each.path for each in core.code_model.definition_async(place).result(10)]
+    assert _wait(lambda: found() == ["fw/twice.c"]), found()
+
+
+@needs_clangd
+def test_a_file_that_clangd_cannot_read_says_so(mapped, tmp_path):
+    core = mapped
+    _built_by_a_script(tmp_path, "-march=rv32im -mabi=nonsense")
+    core.documents.open("fw/main.c")
+    core.code_model.definition_async(Location("fw/main.c", Range(Position(1, 27), Position(1, 27)))).result(10)
+    said = lambda: [(fact.data["code"], fact.message) for fact in core.facts.of("fw/main.c", "diagnostic")]
+    ask = lambda: core.code_model.definition_async(Location("fw/main.c", Range(Position(1, 27), Position(1, 27)))).result(10)
+    assert _wait(lambda: ask() or any(code == "unread" and "-mabi" in message for code, message in said())), said()

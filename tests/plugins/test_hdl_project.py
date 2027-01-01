@@ -174,6 +174,8 @@ def test_the_time_of_a_failure_in_icarus_is_in_the_unit_of_its_waves(tmp_path):
         ("src/e.v:3: ERROR: syntax error, unexpected ';'", ("src/e.v", 2, "error", "syntax error, unexpected ';'")),
         ("src/e.v:4: Warning: Identifier `\\x' is implicitly declared.", ("src/e.v", 3, "warning", "Identifier `\\x' is implicitly declared.")),
         ("Warning: wire '\\a' is assigned in a block at src/e.v:2.13-2.21.", ("src/e.v", 1, "warning", "wire '\\a' is assigned in a block")),
+        ("Warning: Replacing memory \\m with list of registers. See src/e.v:2", ("src/e.v", 1, "warning", "Replacing memory \\m with list of registers")),
+        ("Warning: Limited support for tri-state logic. (src/e.v:3)", ("src/e.v", 2, "warning", "Limited support for tri-state logic")),
         ("ERROR: Unknown pin 'IO_X' in line 2.", ("pins/it", 1, "error", "Unknown pin 'IO_X' in line 2.")),
         ("ERROR: Unconstrained IO:led_OBUF_O", ("pins/it", 0, "error", "Unconstrained IO:led_OBUF_O")),
         ("ERROR: Pin 999 not found (pin# style)", ("pins/it", 2, "error", "Pin 999 not found (pin# style)")),

@@ -213,7 +213,7 @@ def test_the_text_shown_has_the_diffs_lines():
 def test_what_the_document_hides_is_gits_own_lines_and_each_changes_head():
     """A line's place stays what it is: what is staged by line still finds it."""
     raw = b"diff --git a/a b/a\nindex 1..2 100644\n--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n"
-    assert folds(raw) == [(0, 4, ""), (4, 1, "@@ -1,2 +1,2 @@")]
+    assert folds(raw) == [(0, 5, "@@ -1,2 +1,2 @@")]
     assert shown(raw).split("\n")[4] == "@@ -1,2 +1,2 @@" and len(shown(raw).split("\n")) == len(raw.split(b"\n"))
     assert folds(b"Binary files a/a and b/a differ\n") == []  # nothing to choose in it
 

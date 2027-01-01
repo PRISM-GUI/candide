@@ -190,6 +190,8 @@ def test_nothing_is_compiled_in_a_folder_that_is_not_trusted(tmp_path):
 def test_without_a_build_folder_it_is_said(tmp_path):
     core, assembler = _project(tmp_path)
     core.workspace.active_build = None
+    for made in tmp_path.rglob("compile_commands.json"):  # one that a script left would do
+        made.unlink()
     with pytest.raises(NoAssembly, match="set up a build folder"):
         assembler.compile(_asked(9))
 

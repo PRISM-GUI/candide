@@ -108,10 +108,15 @@ def folder_name(name: str) -> str:
     return re.sub(r'[/\\:*?"<>|\x00-\x1f]+', "_", name).strip(" .") or "project"
 
 
+def _is_content(path: Path) -> bool:
+    """Not what Candide itself keeps in a folder it has open."""
+    return path.name != ".candide"
+
+
 def taken(dest: Path) -> str:
     """Why no project can be made there; "" when one can."""
     try:
-        if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
+        if dest.exists() and (not dest.is_dir() or any(map(_is_content, dest.iterdir()))):
             return f"{dest} already exists and is not empty."
     except OSError as error:
         return f"{dest} cannot be read: {error.strerror or error}"
@@ -199,7 +204,7 @@ def _clean(dest: Path, existed: bool) -> None:
         if not existed:
             shutil.rmtree(dest, ignore_errors=True)
             return
-        for child in dest.iterdir():
+        for child in filter(_is_content, dest.iterdir()):
             shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
     except OSError:
         return

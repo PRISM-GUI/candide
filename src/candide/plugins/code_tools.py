@@ -62,7 +62,7 @@ class CodeTools:
         """Where `symbol`, used at the 1-based `line` of `path`, is defined: `path:line: code`."""
         with self._files.opened(path, WAIT_SECONDS):
             found = _answer(self._core.code_model.definition_async(self._at(path, line, symbol)))
-        return self._places(found, _MOST_LINES, "No definition")
+        return self._places(found, _MOST_LINES, self._why_none(path) or "No definition")
 
     def implementations(self, path: str, line: int, symbol: str) -> str:
         """What overrides the method or derives from the class `symbol` of the 1-based `line` of `path`, one `path:line: code` a line."""
@@ -78,13 +78,13 @@ class CodeTools:
         with self._files.opened(path, WAIT_SECONDS):
             found = _answer(self._core.code_model.references_async(self._at(path, line, symbol)))
         more = "\n(the language server still reads the project: ask again for the rest)" if self._files.indexing(path) else ""
-        return self._places(found, limit, "No reference") + more
+        return self._places(found, limit, self._why_none(path) or "No reference") + more
 
     def describe(self, path: str, line: int, symbol: str) -> str:
         """The type, signature and documentation of `symbol`, named at the 1-based `line` of `path`."""
         with self._files.opened(path, WAIT_SECONDS):
             said = _answer(self._core.code_model.hover_async(self._at(path, line, symbol)))
-        return said or "Nothing is known of it"
+        return said or self._why_none(path) or "Nothing is known of it"
 
     def rename(self, path: str, line: int, symbol: str, new_name: str) -> str:
         """Renames `symbol` (named at the 1-based `line` of `path`) everywhere in the project, and
@@ -112,6 +112,11 @@ class CodeTools:
         written = [name for name in by_path if name not in unwritten]
         said = f"Renamed {sum(len(by_path[name]) for name in written)} places in {', '.join(written) or 'no file'}"
         return said + (f"; not written: {', '.join(unwritten)}" if unwritten else "")
+
+    def _why_none(self, path: str) -> str:
+        """What its language server said when it could not read the file at all."""
+        facts = self._core.facts.of(self._files.key(path), "diagnostic")
+        return next((fact.message for fact in facts if (fact.data or {}).get("code") == "unread"), "")
 
     def _unsaved_notebooks(self, edits: list) -> list[str]:
         """The open ones whose cells are not as in the file: only the file is written, and the window reads it again."""

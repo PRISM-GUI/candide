@@ -7,6 +7,7 @@ import time
 import pytest
 
 from candide.core.commands import Commands
+from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.manager.project_commands import ProjectCommands, Status
 
@@ -176,13 +177,13 @@ def test_only_what_was_asked_of_the_user_is_approved(make):
 def test_nothing_asks_the_user_and_nothing_else_is_offered(make):
     _desk, _run, core = make(prism="idle")
     infos = core.commands.list()
-    assert {info.name for info in infos} == {f"projects.{name}" for name in ("list", "send", "wait", "read", "changes", "stop", "add")}
-    assert {info.name for info in infos if info.mutating} == {"projects.add"} and all(info.doc for info in infos)
+    assert {info.name for info in infos} == {f"projects.{name}" for name in ("list", "send", "wait", "read", "changes", "stop", "add", "new", "templates")}
+    assert {info.name for info in infos if info.mutating} == {"projects.add", "projects.new"} and all(info.doc for info in infos)
 
 
-def _asked(core, **arguments):
+def _asked(core, command="projects.add", **arguments):
     """What the user reads before it runs."""
-    info = next(each for each in core.commands.list() if each.name == "projects.add")
+    info = next(each for each in core.commands.list() if each.name == command)
     assert info.insists(arguments)  # also of an agent on auto-approve
     return info.shown(arguments)
 
@@ -238,3 +239,39 @@ def test_what_cannot_be_added_is_refused_without_asking(make, tmp_path, given):
         with pytest.raises(ValueError):
             ask(core, **given)
     assert not Trust().trusts(tmp_path / "a")
+
+
+LITEX = {"language": "litex", "design": "soc"}
+
+
+def test_a_project_is_made_from_a_template_with_one_question(make, tmp_path):
+    _desk, run, core = make()
+    assert "tangnano20k (Tang Nano 20K)" in run("projects.templates") and "litex" in run("projects.templates")
+    folder = tmp_path.resolve() / "soc"
+    given = {"template": "FPGA board", "folder": str(folder), "agent": "vibe", "answers": LITEX}
+    assert _asked(core, "projects.new", **given) == {"template": "FPGA board", "folder": str(folder), "agent": "Vibe", "answers": LITEX}
+    assert not folder.exists() and not Trust().trusts(folder)
+    assert "soc: not started" in run("projects.new", **given)
+    assert Trust().trusts(folder) and "litex" in (folder / "pyproject.toml").read_text()
+    opened = open_workspace(folder)  # its agent has the tools at once, and is told which ones are on this computer
+    try:
+        assert {"fpga.simulate", "fpga.build", "project.tools"} <= {info.name for info in opened.commands.list()}
+        assert {"Yosys", "openFPGALoader"} <= {check["tool"] for check in opened.commands.run("project.tools")}
+    finally:
+        opened.close()
+
+
+@pytest.mark.parametrize("wrong, said", [
+    ({"template": "gh:someone/else"}, "FPGA board"), ({"answers": {"lang": "litex"}}, "language"),
+    ({"answers": {"language": "basic"}}, "verilog"), ({"folder": "{}/full"}, "not empty"),
+])
+def test_a_project_that_cannot_be_made_is_refused_without_asking(make, tmp_path, wrong, said):
+    _desk, run, core = make()
+    (tmp_path / "full").mkdir()
+    (tmp_path / "full" / "a").write_text("")
+    given = {"template": "FPGA board", "folder": "{}/new", "agent": "vibe", **wrong}
+    given["folder"] = given["folder"].format(tmp_path.resolve())
+    for ask in (lambda: _asked(core, "projects.new", **given), lambda: run("projects.new", **given)):
+        with pytest.raises(ValueError, match=said):
+            ask()
+    assert not (tmp_path / "new").exists() and not Trust().trusts(tmp_path / "full")

@@ -753,6 +753,14 @@ def test_the_manager_proposes_a_project_and_the_user_reads_which(rig, tmp_path):
     assert app.rows()[-1][0] == "soc" and list(window.desk.agents()) == ["claude", "vibe"]
 
 
+def test_the_question_says_from_which_template_and_with_which_answers(rig, tmp_path):
+    app = rig("prism")
+    asked = {"template": "FPGA board", "folder": str(tmp_path / "soc"), "agent": "Vibe", "answers": {"language": "litex"}}
+    app.manager().seen(how="asks you", questions=({"session": 1, "kind": "approval", "id": 3, "command": "projects.new", "arguments": asked},))
+    shown = _question_shown(app.window)
+    assert "FPGA board" in shown and "language: litex" in shown and str(tmp_path / "soc") in shown and "trust" in shown
+
+
 def _question_shown(window):
     return window.ask_text.value + window.ask_whole.text if window.ask_has.value else ""
 
@@ -780,6 +788,11 @@ def test_a_folder_is_trusted_from_here(rig, tmp_path, how):
     window._answer(0)
     assert link.asked[-1] == ("trust",) and _question_shown(window) == ""
     assert "Trust this folder" in window.menu_items()
+    link.asked.clear()
+    window.menu_choice("Trust this folder")  # the list shows no path: the question does
+    assert ("trust",) not in link.asked and str(tmp_path / "prism") in _question_shown(window)
+    window._answer(0)
+    assert link.asked == [("trust",)]
     link.seen(how="not started")
     assert "Trust this folder" not in window.menu_items()
 

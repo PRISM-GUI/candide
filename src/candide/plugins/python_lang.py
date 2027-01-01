@@ -169,21 +169,6 @@ def _describes_hardware(core: Core) -> bool:
     return any(language_of(path) in (VHDL, VERILOG) for path in core.workspace.files())
 
 
-def _diagnostics_list(core: Core):
-    def diagnostics_list(path: str | None = None) -> list[dict]:
-        """List the diagnostics, optionally for one path."""
-        rows = core.facts.query(
-            "select path, start_line, start_char, end_line, end_char, version, message, "
-            "json_extract_string(data, '$.severity') as severity "
-            "from facts where kind = 'diagnostic' order by path, start_line, start_char"
-        )
-        if path is None:
-            return rows
-        return [row for row in rows if row["path"] == path]
-
-    return diagnostics_list
-
-
 def _choose_server_command(core: Core):
     def choose_language_server(language: str = "", server: str = "") -> str:
         """Choose Language Server\u2026: uses `server` for `language` and restarts its server."""
@@ -222,9 +207,8 @@ def _update_servers_command(core: Core):
 
 def activate(core: Core):
     plugin = PythonLanguage(core)
-    # simplify: the Python plugin owns the language-neutral commands (diagnostics.list and the
+    # simplify: the Python plugin owns the language-neutral commands (the
     # language.* server commands); move them to the core when a build has no Python plugin.
-    core.commands.command("diagnostics.list")(_diagnostics_list(core))
     core.commands.command("language.choose_server", mutating=True)(
         _choose_server_command(core)
     )

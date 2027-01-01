@@ -511,3 +511,9 @@ def test_the_launcher_of_windows_is_asked_for_its_list_only(monkeypatch):
 def test_the_python_that_runs_candide_needs_no_name_on_the_path(monkeypatch):
     monkeypatch.setattr(python_env.programs, "find", lambda _name, **_how: None)
     assert python_env._python_named("{0.major}.{0.minor}".format(sys.version_info)) == sys.executable
+
+
+def test_a_project_that_asks_for_uv_gets_its_lock(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "it"\nversion = "1"\n\n[tool.uv]\nmanaged = true\n')
+    made = creation(tmp_path, read_project(tmp_path), uv="uv")
+    assert made[-1][:2] == ["uv", "sync"]  # which writes uv.lock

@@ -7,7 +7,7 @@ import logging
 import pathlib
 from collections import Counter
 
-from candide.core import project_update, setup
+from candide.core import project_update, setup, template_guide
 from candide.core.build_system import build_system
 from candide.core.core import Core
 from candide.core.new_project import NeedsTrust, NewProjectError
@@ -66,6 +66,13 @@ def add_command(core: Core) -> None:
     def tools() -> list[dict]:
         """What this project needs on this computer: whether each tool is there, and how the user gets one that is not."""
         return [_told(check) for check in project_checks(core)]
+
+
+def add_templates_command(core: Core) -> None:
+    @core.commands.command("project.templates")
+    def templates() -> str:
+        """What project.new can start a project from: each template's questions, the answers they take and their defaults."""
+        return template_guide.guide()
 
 
 def add_update_command(core: Core) -> None:

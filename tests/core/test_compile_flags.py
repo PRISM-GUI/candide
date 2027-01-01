@@ -71,3 +71,10 @@ def test_an_everyday_command_is_plain_and_only_of_a_compiler():
     for compiler in ("/usr/bin/g++-14", "clang", "c++", "x86_64-conda-linux-gnu-g++", "arm-none-eabi-gcc"):
         assert is_plain(compiler, flags)
     assert not any(is_plain(program, flags) for program in ("bash", "/usr/bin/python3", "make", "gcc-ar", "clang-tidy"))
+
+
+def test_the_versions_gcc_gives_to_a_processors_extensions_are_left_out():
+    from candide.core.compile_flags import read_by_clang
+
+    flags = ["-march=rv32i2p0_mac", "-march=rv32im_zicsr2p0_zve32x1p0", "-march=armv8.1-m", "-DV=a2p0"]
+    assert read_by_clang(flags) == ["-march=rv32i_mac", "-march=rv32im_zicsr_zve32x", "-march=armv8.1-m", "-DV=a2p0"]

@@ -279,6 +279,8 @@ More of it:
   or a right click on the project and **Trust this folder**, trusts it from here.
 - Or ask the manager for one ("start a new project in ~/code/clock"): it proposes the folder, made when it is not there, and you
   press Allow or Reject above the prompt, also with auto-approve on. Allow adds it to the list and trusts the folder.
+  "Start a LiteX project for a Tang Nano 20K in ~/soc" is one question too: the manager makes it from the template of **File >
+  New Project…** that fits, and the question says which one, with which answers.
 - Write what you want: it goes to the **manager**, an agent of its own that gives the work to the projects' agents,
   waits for them and tells you. The first message asks which agent it is. You see all it writes to them; it reaches only
   the projects of the list, cannot answer their questions, and stops after 20 rounds without a word from you.

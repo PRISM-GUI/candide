@@ -34,7 +34,7 @@ _NAMED = {
     **dict.fromkeys(("stadium", "terminal", "pill", "circle", "circ", "start", "stop"), "terminal"),
 }
 _DATA_SHAPE = re.compile(r"\bshape:\s*\"?([\w-]+)")
-_PLAIN_SHAPES = ("[", "(")  # what may name a symbol; `{ok?}`, `([start])` or `[(db)]` do not
+_PLAIN_SHAPES = ("[", "(")  # what may name a symbol; `([start])` or `[(db)]` do not
 
 
 def read(b: Builder, stmt: str, line: int) -> bool:
@@ -103,6 +103,8 @@ def _drawn_as(node: re.Match) -> str:
 
 def _may_name_code(node: re.Match) -> bool:
     shape = node["shape"] or "["
+    if shape[0] == "{" and shape[1:2] != "{":  # a question, `{is_thirsty?}`: a word alone in one is a word
+        return "_" in shape
     return shape[0] in _PLAIN_SHAPES and shape[1:2] not in ("[", "(", "/", "\\")
 
 

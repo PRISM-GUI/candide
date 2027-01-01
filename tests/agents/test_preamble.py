@@ -93,8 +93,8 @@ def test_the_preamble_of_a_whole_project_stays_short(full_project):
 
     groups = {info.name.split(".")[0] for info in commands}
     assert {"git", "github", "meson", "agents", "window", "review", "debug", "facts"} <= groups
-    assert len(preamble(commands, "folder")) < 7500  # each session pays for it
-    assert len(preamble(commands, "worktree")) < 7500
+    assert len(preamble(commands, "folder")) < 7800  # each session pays for it
+    assert len(preamble(commands, "worktree")) < 7800
 
 
 def test_a_worktree_session_is_told_meson_results_come_back_in_the_answer():
@@ -122,3 +122,8 @@ def test_an_agent_that_hides_the_tools_from_its_model_is_told_how_to_reach_them(
     assert told.index("search_tool_functions") < told.index("## git")
     assert "search_tool_functions" not in preamble(commands, "folder", finds_tools=how["claude"])
     assert "search_tool_functions" not in preamble(commands, "folder", tools=False, finds_tools=how["vibe"])
+
+
+def test_an_empty_folder_is_told_what_it_can_start_from():
+    commands = [_command("project.templates"), _command("project.new")]
+    assert "FPGA board" in preamble(commands, "folder", empty=True) and "FPGA board" not in preamble(commands, "folder")

@@ -14,7 +14,8 @@ from candide.core.setup import Check, Fix, Page, Typed
 from candide.core.workspace import BuildFolder, written_at
 from candide.plugins.build_model import GOAL, BuildModel, Target, Test
 from candide.plugins.build_plugin import CHECK_SOURCE
-from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE, diagnostics
+from candide.plugins.chip_messages import build_diagnostics
+from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.declared_builds import DeclaredBuild, declared_builds, filled, kind_of, problems_in, project_of, results_in, target_names
 from candide.plugins.meson_jobs import NOT_INSTALLED, RunResult
 from candide.plugins.toolchain import ToolchainPlugin, ToolError
@@ -45,7 +46,7 @@ class _Output:
         return [line]
 
     def problems(self, failed: bool, text: list[str]) -> list[Fact]:
-        return _once([*diagnostics(text, self._root, self._root), *problems_in(self._declared, text, self._root, self._root)])
+        return _once([*build_diagnostics(text, self._root, self._root), *problems_in(self._declared, text, self._root, self._root)])
 
 
 class DeclaredBuildPlugin(ToolchainPlugin):

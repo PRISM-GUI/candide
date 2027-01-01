@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import attrs
 from lsprotocol import types
+from pygls.exceptions import JsonRpcException
 from pygls.lsp.client import LanguageClient
 from pygls.protocol import default_converter
 from pygls.uris import from_fs_path, to_fs_path
@@ -43,8 +44,11 @@ from candide.lsp.class_bases import class_bases
 from candide.lsp.text_change import text_change
 
 _LOGGER = logging.getLogger(__name__)
+_UNREAD = "invalid AST"  # clangd's word, when the command of a file is one it cannot follow
 
 _REQUEST_TIMEOUT = 10.0
+_CONTENT_MODIFIED = -32801  # LSPErrorCodes.ContentModified
+_ASKED_AGAIN_AFTER = (0.1, 0.4, 1.5)  # seconds: a server may take its copy of a file anew several times while it starts
 _SIGNATURE = 12  # characters: a shorter detail, a type or a module, is read whole in the list
 _MOST_NOTE = 200  # characters of what a function says of itself
 _KILL_SECONDS = 2.0
@@ -65,6 +69,7 @@ class Diagnostic:
     severity: str
     message: str
     code: str = ""  # the server's name for this kind of problem
+    notes: tuple[str, ...] = ()  # "path:line:column: note: text", as a compiler writes them
 
 
 _NOTEBOOK_FILTERS = (
@@ -181,8 +186,10 @@ class LspSession:
         cannot: Collection[str] = (),
         environment: Mapping[str, str] | None = None,
         on_crash: Callable[[LspSession, int | None], None] | None = None,
+        on_unread: Callable[[str], None] = lambda path: None,
     ):
-        """`on_crash`: told on this session's thread when a server that answered ends by itself, with its exit code."""
+        """Both told on this session's thread. `on_crash`: a server that answered ended by itself, with this exit code. `on_unread`: the
+        server could make nothing of this file, and answers no question about it."""
         self._command = list(command)
         self._on_crash = on_crash
         self._environment = dict(environment or {})  # besides Candide's own
@@ -194,6 +201,7 @@ class LspSession:
         self._language = language
         self._on_diagnostics = on_diagnostics
         self._on_status = on_status
+        self._on_unread = on_unread
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._client: _Client | None = None
@@ -379,6 +387,7 @@ class LspSession:
             ),
             lambda result: _locations(result, self._path),
             [],
+            about=loc.path,
         )
 
     def hover_async(self, loc: Location) -> concurrent.futures.Future[str | None]:
@@ -386,6 +395,7 @@ class LspSession:
             lambda client: client.text_document_hover_async(self._hover_params(loc)),
             lambda hover: _hover_text(hover) if hover is not None else None,
             None,
+            about=loc.path,
         )
 
     def completions_async(
@@ -446,7 +456,7 @@ class LspSession:
             found = await client.text_document_semantic_tokens_full_async(types.SemanticTokensParams(document))
             return _coloured(found.data, provider.legend.token_types) if found else []  # the server may have ended meanwhile
 
-        return self._request_async(request, lambda found: found, [])
+        return self._request_async(request, lambda found: found, [], about=path)
 
     def hints_async(self, path: str, lines: int) -> concurrent.futures.Future[list[Hint]]:
         async def request(client: _Client) -> list[types.InlayHint] | None:
@@ -487,6 +497,7 @@ class LspSession:
             self._if_offered("references_provider", lambda client: client.text_document_references_async(self._reference_params(loc))),
             lambda result: _locations(result, self._path),
             [],
+            about=loc.path,
         )
 
     def rename_async(
@@ -1104,7 +1115,7 @@ class LspSession:
                     synchronization=types.TextDocumentSyncClientCapabilities(
                         dynamic_registration=False, did_save=True
                     ),
-                    publish_diagnostics=types.PublishDiagnosticsClientCapabilities(),
+                    publish_diagnostics=types.PublishDiagnosticsClientCapabilities(related_information=True),
                     definition=types.DefinitionClientCapabilities(link_support=True),
                     hover=types.HoverClientCapabilities(
                         content_format=[
@@ -1209,13 +1220,19 @@ class LspSession:
         path = self._path(params.uri)  # not the address: a server may write it its own way
         self._published[path] = list(params.diagnostics)
         items = [
-            Diagnostic(_range(item), _severity(item.severity), item.message, str(item.code or ""))
+            Diagnostic(_range(item), _severity(item.severity), item.message, str(item.code or ""), self._notes(item))
             for item in params.diagnostics
         ]
         try:
             self._on_diagnostics(path, params.version, items)
         except Exception:
             _LOGGER.exception("diagnostics callback failed")
+
+    def _notes(self, item: types.Diagnostic) -> tuple[str, ...]:
+        return tuple(
+            f"{self._path(each.location.uri)}:{each.location.range.start.line + 1}:{each.location.range.start.character + 1}: note: {each.message}"
+            for each in item.related_information or ()
+        )
 
     def _server_exited(self, server: asyncio.subprocess.Process) -> None:
         crashed = self._client is not None and not self._stopping
@@ -1286,12 +1303,28 @@ class LspSession:
             if server is not None and server.returncode is None:
                 await _kill(server)
 
+    async def _answer_of(self, make: Callable[[_Client], Awaitable], client: _Client, asked_of: dict[str, int]):
+        """A server drops a question when its copy of a file changes meanwhile, also by what it was told of how the file is
+        compiled: asked again while the texts are the ones it was asked of. Who changes one asks anew."""
+        for wait in _ASKED_AGAIN_AFTER:
+            try:
+                return await make(client)
+            except JsonRpcException as error:
+                if error.code != _CONTENT_MODIFIED or self._versions() != asked_of:
+                    raise
+            await asyncio.sleep(wait)
+        return await make(client)
+
+    def _versions(self) -> dict[str, int]:
+        with self._documents_lock:
+            return {path: version for path, (_language, _text, version) in self._documents.items()}
+
     def _request(self, make: Callable[[_Client], Awaitable], default):
         client = self._client
         loop = self._loop
         if client is None or loop is None:
             return default
-        future = asyncio.run_coroutine_threadsafe(make(client), loop)
+        future = asyncio.run_coroutine_threadsafe(self._answer_of(make, client, self._versions()), loop)
         try:
             return future.result(_REQUEST_TIMEOUT)
         except concurrent.futures.TimeoutError:
@@ -1306,7 +1339,8 @@ class LspSession:
         if not self._stopping:
             _LOGGER.error(what, exc_info=error)
 
-    def _request_async(self, make, convert, default, errors=False):
+    def _request_async(self, make, convert, default, errors=False, about: str = ""):
+        """`about`: the file asked of, to tell when the server could not read it at all."""
         future: concurrent.futures.Future = concurrent.futures.Future()
         client = self._client
         loop = self._loop
@@ -1315,7 +1349,7 @@ class LspSession:
             return future
         with self._pending_lock:
             self._pending.append((future, default))
-        request = make(client)
+        request = self._answer_of(make, client, self._versions())
 
         def start() -> None:  # run_coroutine_threadsafe would send it a turn later: after a change that was made after it
             asyncio.eager_task_factory(loop, request).add_done_callback(finished)
@@ -1326,7 +1360,9 @@ class LspSession:
                 return
             error = done.exception()
             if error is not None:
-                if not isinstance(error, Unavailable):  # an answer ("not supported"), not a fault
+                if about and _UNREAD in str(error):
+                    self._on_unread(about)
+                elif not isinstance(error, Unavailable):  # an answer ("not supported"), not a fault
                     self._log_failure("language server request failed", error)
                 if errors:
                     self._settle(future, None, errors(str(error)))

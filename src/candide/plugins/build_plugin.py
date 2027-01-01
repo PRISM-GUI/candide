@@ -25,8 +25,9 @@ from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder, BuildSystem, environment_python, is_vendored
 from candide.plugins import coverage_model, gcov_coverage
 from candide.plugins.build_model import FAILED, PASSED, PROGRAMS_AND_LIBRARIES, BuildModel, TestResult, compiled_files
+from candide.plugins.chip_messages import build_diagnostics, chip_note
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
-from candide.plugins.compiler_output import diagnostics, shown
+from candide.plugins.compiler_output import shown
 from candide.plugins.failing_place import every_failure, what_failed, where_failed
 from candide.plugins.meson_jobs import Finished, Jobs, RunResult
 from candide.plugins.ninja_log import Step, longest, made, read_steps
@@ -170,13 +171,13 @@ class BuildPlugin:
         before = self._ninja_steps()
 
         def facts(folder: pathlib.Path, finished: Finished) -> RunResult:
-            found = diagnostics(finished.lines, folder, self._core.workspace.root)
+            found = build_diagnostics(finished.lines, folder, self._core.workspace.root)
             self._replace_facts(BUILD_SOURCE, found)
             took = self._record_build(folder, finished, found, before, whole)
             errors, warnings = ([fact for fact in told_once(found) if fact.data["severity"] == severity] for severity in ("error", "warning"))
             own = sum(not is_vendored(fact.location.path) for fact in warnings)
             others = f"{len(warnings) - own}{'' if own else ' warnings'} in its libraries" if len(warnings) > own else ""
-            return result_of(finished, errors=len(errors), warnings=own, note=", ".join(filter(None, [others, took, self._note(folder, finished)])))
+            return result_of(finished, errors=len(errors), warnings=own, note=", ".join(filter(None, [others, took, self._note(folder, finished), chip_note(finished.lines)])))
 
         return self._on_active(argv_of, True, facts)
 

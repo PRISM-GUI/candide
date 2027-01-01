@@ -46,6 +46,11 @@ class ShownDiff:
         """What the document hides: git's own lines, and each change's head."""
         return folds(self.raw)
 
+    @property
+    def stops(self) -> list[int]:
+        """Where the caret goes for each change: under its head, which opens when the caret is in it."""
+        return [at + 1 for at in self.places]
+
     def choice_at(self, selection) -> Choice | None:
         return choice_at(self.diff, selection)
 
@@ -75,6 +80,10 @@ class ShownCells:
         """A notebook's cells are its own: git's lines are not in what it shows."""
         return []
 
+    @property
+    def stops(self) -> list[int]:
+        return self.places
+
     def choice_at(self, selection) -> Choice | None:
         """The cell at the caret."""
         line = selected_lines(selection)[1] - 1
@@ -101,13 +110,23 @@ def read_shown(git: Git, path: str, staged: bool, known: Shown | None = None) ->
     return ShownCells(path, staged, raw, cells.text if cells else git.diff(path, staged), cells)
 
 
+def _under_folds(line: int, hidden: list[tuple[int, int, str]]) -> int:
+    """A fold opens when the caret is in it: the first line after it."""
+    return next((first + count for first, count, _label in hidden if first <= line < first + count), line)
+
+
+def _row_of(line: int, hidden: list[tuple[int, int, str]]) -> int:
+    """What is above a line inside a fold is hidden with it: the line the fold begins with."""
+    return next((first for first, count, _label in hidden if first <= line < first + count), line)
+
+
 def words_of(shown_diff: Shown) -> list[str]:
     return ["Unstage"] if shown_diff.staged else ["Stage", "Discard"]
 
 
 def headers(shown_diff: Shown) -> list[tuple[int, str, list[str], int]]:
     """What is above each change, as `set_phantom_lines` takes it."""
-    return [(line, "header", words_of(shown_diff), index) for index, line in enumerate(shown_diff.places)]
+    return [(_row_of(line, shown_diff.folds), "header", words_of(shown_diff), index) for index, line in enumerate(shown_diff.places)]
 
 
 def choice_at(diff: FileDiff | None, selection) -> Choice | None:
@@ -174,7 +193,7 @@ class DiffParts:
     def step(self, forward: bool) -> None:
         """To the next change of the tab shown, or the one before."""
         key = self.w.current_file.value
-        if (said := step_document(self._side.diffs[key], self._shown[key].places, forward, "change")) is not None:
+        if (said := step_document(self._side.diffs[key], self._shown[key].stops, forward, "change")) is not None:
             self.w.status.value = said
 
     def act_here(self, *words: str) -> None:
@@ -212,6 +231,7 @@ class DiffParts:
     def _keep(self, key: str, shown_diff: Shown) -> None:
         self._shown[key] = shown_diff
         document = self._side.diffs[key]
+        document.set_caret(_under_folds(document.caret[0], shown_diff.folds), 0)
         document.set_folds(shown_diff.folds)
         document.set_phantom_lines(headers(shown_diff))
         document.set_phantom_click(functools.partial(self._word_clicked, key))

@@ -52,7 +52,8 @@ def _table(value):
     if hasattr(value, "items"):
         return _of_dict(dict(value.items()))
     if isinstance(value, (str, bytes)) or not hasattr(value, "__iter__"):
-        raise _NoTable(f"a {type(value).__name__} is no table")
+        name = type(value).__name__
+        raise _NoTable(f"{'an' if name[0] in 'aeiouAEIOU' else 'a'} {name} is no table")
     if hasattr(value, "__next__"):
         raise _NoTable("reading an iterator would take its values from the program")
     return _of_rows(list(value))

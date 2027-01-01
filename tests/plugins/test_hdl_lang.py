@@ -12,6 +12,7 @@ from candide.core import server_choice
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
+from candide.lsp.session import Diagnostic
 from candide.plugins import hdl_lang
 from candide.plugins.hdl_check import SOURCE as CHECK
 from conftest import write_program
@@ -75,12 +76,11 @@ def test_a_line_the_check_speaks_of_is_not_said_twice(tmp_path):
     server = core.code_model.provider_of("verilog")
     shown = lambda: [fact.message for fact in core.facts.of("top.v", "diagnostic") if fact.source == "lsp:verilog"]
 
-    class Item:
-        def __init__(self, line, message):
-            self.range, self.message, self.severity, self.code = Range(Position(line, 0), Position(line, 1)), message, "error", ""
+    def item(line, message):
+        return Diagnostic(Range(Position(line, 0), Position(line, 1)), "error", message)
 
     core.facts.replace(CHECK, "top.v", [_fact("top.v", 1, "a ';' is missing", CHECK)])
-    server._publish_diagnostics("top.v", 1, [Item(0, "other"), Item(1, "expected ';'"), Item(3, "related: Previously defined here")])
+    server._publish_diagnostics("top.v", 1, [item(0, "other"), item(1, "expected ';'"), item(3, "related: Previously defined here")])
     assert shown() == ["other"]
     core.facts.replace(CHECK, "top.v", [])
     server.say_again(["top.v", "gone.v"])

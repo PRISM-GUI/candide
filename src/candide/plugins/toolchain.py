@@ -16,6 +16,7 @@ from candide.core.facts import Fact
 from candide.core.trust import Trust
 from candide.plugins.build_model import FAILED, Test, TestResult
 from candide.plugins.build_plugin import CHECK_SOURCE, BuildPlugin, result_of
+from candide.plugins.chip_messages import chip_note
 from candide.plugins.compiler_output import SOURCE as BUILD_SOURCE
 from candide.plugins.coverage_model import Counted, Lines, counted, coverage_facts, for_history, texts_unchanged_since
 from candide.plugins.gcov_coverage import SOURCE as COVERAGE_SOURCE
@@ -208,7 +209,7 @@ class ToolchainPlugin(BuildPlugin):
             if source == BUILD_SOURCE:
                 self._record(finished, messages, found, whole)
             severities = [fact.data["severity"] for fact in found]
-            return result_of(finished, errors=severities.count("error"), warnings=severities.count("warning"))
+            return result_of(finished, errors=severities.count("error"), warnings=severities.count("warning"), note=chip_note(finished.lines))
 
         result = self._on_active(argv_of, True, facts, read=messages.read, env={**self.env, **(env or {})}, cwd=cwd)
         return result, ended[0] if ended else None

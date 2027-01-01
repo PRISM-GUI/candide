@@ -33,7 +33,7 @@ from candide.manager.kept import Kept
 from candide.manager.link import Link
 from candide.manager.manager_agent import Manager, manager_project
 from candide.manager.news import BY_MANAGER, WAKE, said_by_user
-from candide.manager.project_commands import ADD, ProjectCommands
+from candide.manager.project_commands import ADD, NEW, ProjectCommands
 from candide.manager.project_list import MANAGER, Project, addressed
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
@@ -141,6 +141,14 @@ def _asked(question: dict) -> str:
         return (
             f"Add {new['folder']}{made} to your projects, with {new['agent']}?\n"
             "You then trust that folder: its agent works there, and building it runs the programs its files name."
+        )
+    if question["command"] == NEW:
+        new = question["arguments"]
+        answers = ", ".join(f"{name}: {answer}" for name, answer in new["answers"].items())
+        return (
+            f"Make {new['folder']} from Candide's template {new['template']}, and add it to your projects, with {new['agent']}?\n"
+            + (f"{answers}\n" if answers else "")
+            + "You then trust that folder: its agent works there, and building it runs the programs its files name."
         )
     return f"Run {question['command']}" + (f" {question['arguments']}" if question["arguments"] else "")
 
@@ -475,7 +483,7 @@ class ManagerWindow(prism.Model):
                 self.layout, [("projects", "Projects", self._build_list)], documents=self.chats, document=self._build_page,
                 title=self._title, tooltip=self._tooltip, start=(_START, "Chats", self._build_start), current=self.chat_shown,
             ),
-            vb.card(lambda: self._build_prompt(vb)),
+            vb.part(lambda: self._build_prompt(vb)),
             vb.status_bar(lambda: vb.widget(self.status)),
         ))
         vb.popup(self.add_popup, self._build_add)
@@ -1367,8 +1375,9 @@ class ManagerWindow(prism.Model):
             link.show()
         elif label == ITS_AGENT:
             self._ask_agent()
-        elif label == TRUST:
-            link.trust()
+        elif label == TRUST:  # asked with the folder's path, which the list does not show
+            self._question = (project.project.folder, _key(_TRUSTED))
+            self._want(project)
         elif label == CHANGES:
             self._show_changes(project)
         elif label == STOP_TURN:
@@ -1395,7 +1404,7 @@ class ManagerWindow(prism.Model):
             return
         self._offer([])
         self.add_popup.open = True
-        self._read_aside(self._recent.folders, self._offer_recent)
+        self._read_aside(lambda: [folder.resolve() for folder in self._recent.folders()], self._offer_recent)
 
     def _offer_recent(self, folders: list[pathlib.Path]) -> None:
         """After one picked meanwhile."""
@@ -1455,9 +1464,10 @@ class ManagerWindow(prism.Model):
         self.add_project(folder, agent)
 
     def add_project(self, folder: pathlib.Path, agent: str) -> None:
+        """`folder` is its own whole path: nothing is read from a disk here."""
         self._projects.add(folder, agent)
         self._list_changed()
-        self._want(next(each for each in self._followed.values() if each.project.folder == folder.resolve()))
+        self._want(next(each for each in self._followed.values() if each.project.folder == folder))
 
     def _want(self, project: _Followed) -> None:
         """The user wants it to work: it cannot in a folder they do not trust."""

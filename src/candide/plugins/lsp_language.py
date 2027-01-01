@@ -224,8 +224,9 @@ class LspLanguage:
         self._crashes: list[float] = []  # when it ended by itself, lately
         self._why_not = ""  # said once: why there is no server
         self._open: dict[str, Document] = {}
+        self._heard: set[str] = set()  # the files it has read since they were opened
         self._said: dict[str, list[Fact]] = {}  # by file, what the server says of it
-        self._saying = threading.Lock()  # around `_said` and what is shown of it
+        self._saying = threading.Condition()  # around `_said` and what is shown of it
         self._waking = threading.Lock()
         self._woken = False
         self._wake: concurrent.futures.Future | None = None  # the last one done for a search
@@ -567,6 +568,8 @@ class LspLanguage:
         if document is None or document.language != self._spec.language:
             return
         if event == "open":
+            with self._saying:
+                self._heard.discard(document.path)
             self._open[document.path] = document
             if not self._core.settled.is_set():
                 self._start_once_settled()
@@ -616,6 +619,7 @@ class LspLanguage:
     def _forget_said(self) -> None:
         with self._saying:
             self._said.clear()
+            self._heard.clear()
             self._core.facts.clear(self._spec.source)
 
     def _crashed(self, session: LspSession, code: int | None) -> None:
@@ -706,6 +710,7 @@ class LspLanguage:
             cannot=self._server().cannot,
             environment=self._spec.environment(),
             on_crash=self._crashed,
+            on_unread=self._could_not_read,
         )
         session.start()
         self._watch_idle(IDLE_SECONDS)
@@ -757,7 +762,7 @@ class LspLanguage:
                 source=self._spec.source,
                 version=version,
                 message=item.message,
-                data={"severity": item.severity, "code": item.code},
+                data={"severity": item.severity, "code": item.code, **({"notes": list(item.notes)} if item.notes else {})},
             )
             for item in items
         ]
@@ -766,6 +771,17 @@ class LspLanguage:
         with self._saying:
             self._said[path] = facts
             self._show(path)
+            self._heard.add(path)
+            self._saying.notify_all()
+
+    def _could_not_read(self, path: str) -> None:
+        """The server answers nothing about this file."""
+
+    def said_of(self, path: str, seconds: float) -> list[Fact] | None:
+        """What the server says of an open file, once it has read it; None when it did not in that time."""
+        with self._saying:
+            heard = self._saying.wait_for(lambda: path in self._heard, seconds)
+            return self._spec.sift(path, self._said.get(path, [])) if heard else None
 
     def say_again(self, paths: Iterable[str]) -> None:
         """What `sift` keeps of these files has changed."""

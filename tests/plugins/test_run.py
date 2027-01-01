@@ -9,6 +9,7 @@ import pytest
 from conftest import write_program
 
 from candide.core.python_env import names_its_needs
+from candide.plugins.run import python_env
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
 from candide.core.workspace import BuildFolder
@@ -87,6 +88,16 @@ def test_a_file_that_imports_its_own_package_by_its_name_finds_it(tmp_path):
     assert core.programs.program_of_file("rainfall/report.py").env["PYTHONPATH"].split(os.pathsep)[0] == str(tmp_path)
     core.commands.run("run.file", path="rainfall/report.py")
     assert _shown(events)[1:] == ["drizzle", "exited with code 0"]
+
+
+def test_the_modules_the_build_made_come_before_the_files_own_package(tmp_path):
+    (tmp_path / "rainfall").mkdir()
+    (tmp_path / "build").mkdir()
+    _script(tmp_path, "rainfall/__init__.py", "")
+    _script(tmp_path, "rainfall/report.py", "import rainfall\n")
+    core = _core(tmp_path)
+    core.workspace.set_active_build(BuildFolder(tmp_path / "build", "build", None, [tmp_path / "build"]))
+    assert python_env(core, "rainfall/report.py")["PYTHONPATH"].split(os.pathsep)[:2] == [str(tmp_path / "build"), str(tmp_path)]
 
 
 def test_a_web_application_is_served(tmp_path):

@@ -27,7 +27,8 @@ from candide.core.workspace import BuildFolder, CompileCommands, is_network_path
 from candide.plugins import make_goals
 from candide.plugins.clang_tidy_check import ClangTidyCheck
 from candide.plugins.build_model import GOAL, MAX_OUTPUT_CHARS, BuildModel, Target, Test, TestResult
-from candide.plugins.compiler_output import diagnostics, shown
+from candide.plugins.chip_messages import build_diagnostics
+from candide.plugins.compiler_output import shown
 from candide.plugins.make_dry_run import MOVES, Made, Planned, planned
 from candide.plugins.make_goals import Database, Goal
 from candide.plugins.meson_jobs import RunResult
@@ -140,7 +141,7 @@ class MakeMessages:
         return [line]
 
     def problems(self, failed: bool, text: list[str]) -> list[Fact]:
-        return [fact for folder, lines in self._said for fact in diagnostics(lines, folder, self._root)]
+        return [fact for folder, lines in self._said for fact in build_diagnostics(lines, folder, self._root)]
 
 
 class MakePlugin(ClangTidyCheck, StackDepth, ToolchainPlugin):

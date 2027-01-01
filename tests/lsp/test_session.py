@@ -2260,7 +2260,7 @@ def test_the_colours_of_a_server_that_ends_as_it_answers_are_those_it_said(proje
             server._capabilities = None
             return types.SemanticTokens(data=[0, 6, 4, 0, 0])
 
-    monkeypatch.setattr(server, "_request_async", lambda request, convert, _default: convert(asyncio.run(request(Client()))))
+    monkeypatch.setattr(server, "_request_async", lambda request, convert, _default, **_how: convert(asyncio.run(request(Client()))))
     assert server.colours_async("a.py") == [Coloured(0, (6, 10), "class")]
 
 
@@ -2453,3 +2453,44 @@ def test_a_server_is_never_sent_what_makes_it_end(project):
         assert _wait(lambda: len(log.read_text().splitlines()) == 2) and "ended" not in log.read_text()
     finally:
         server.stop()
+
+
+DROPPING_SERVER = FAKE_SERVER[: FAKE_SERVER.index("while True:\n    message = read_message()")] + """
+asked = 0
+while (message := read_message()) is not None:
+    method = message.get("method")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {"documentSymbolProvider": True}}})
+    elif method == "textDocument/documentSymbol":
+        asked += 1
+        with open(log, "w", encoding="utf-8") as opened:
+            opened.write(str(asked))
+        if asked < 3 or "always" in sys.argv:
+            send({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32801, "message": "the document was modified"}})
+        else:
+            place = {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}
+            send({"jsonrpc": "2.0", "id": message["id"], "result": [{"name": "f", "kind": 12, "range": place, "selectionRange": place}]})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": None})
+    elif method == "exit":
+        break
+"""
+
+
+@pytest.mark.parametrize("how, edited, names, asked", [((), False, ["f"], 3), (("always",), False, [], 4), (("always",), True, [], 1)])
+def test_a_question_the_server_dropped_is_asked_again_unless_the_text_changed(project, how, edited, names, asked):
+    """clangd drops those of a file whose command it is told: the Outline said that nothing was in it."""
+    (project / "dropping.py").write_text(DROPPING_SERVER)
+    log = project / "asked"
+    session = LspSession([sys.executable, str(project / "dropping.py"), str(log), *how], project, {}, lambda *_said: None, lambda _status: None)
+    session.start()
+    try:
+        session.open("a.py", "python", CONTENT, 1)
+        assert _wait(session._connected.is_set)
+        answer = session.document_symbols_async("a.py")
+        if edited:
+            session.change("a.py", CONTENT + "#", 2)
+        assert [each.name for each in answer.result(15)] == names
+        assert log.read_text() == str(asked)
+    finally:
+        session.stop()

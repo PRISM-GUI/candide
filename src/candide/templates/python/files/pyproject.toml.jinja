@@ -25,3 +25,6 @@ dev = ["pytest"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/{{ project_slug }}"]
+
+[tool.uv]
+managed = true  # its packages are written down in uv.lock, for the next one to have the same

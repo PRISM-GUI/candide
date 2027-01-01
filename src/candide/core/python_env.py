@@ -52,7 +52,7 @@ _UV_PLACES = ("~/.local/bin", "~/.cargo/bin", "/opt/homebrew/bin", "/usr/local/b
 
 @dataclass(frozen=True)
 class PythonProject:
-    by_uv: bool = False  # uv keeps its environment: it has a uv.lock
+    by_uv: bool = False  # uv keeps its environment: it has a uv.lock, or asks for one
     package: bool = False  # it can be installed
     declared: bool = False  # its pyproject.toml has a [project] table, of its own or as Poetry's says
     by_poetry: bool = False  # the file itself has no [project] table: [tool.poetry] says what it needs
@@ -149,6 +149,13 @@ def _written_at(path: pathlib.Path) -> tuple[int, int, int] | None:
     return now.st_mtime_ns, now.st_size, now.st_ino
 
 
+def _asks_for_uv(raw: dict) -> bool:
+    """`managed = true` is what uv does by itself: who writes it wants uv, and its uv.lock."""
+    tool = raw.get("tool")
+    uv = tool.get("uv") if isinstance(tool, dict) else None
+    return isinstance(uv, dict) and uv.get("managed") is True
+
+
 @functools.lru_cache(maxsize=16)
 def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> PythonProject | None:
     """Kept until a file comes, goes or changes: several parts of the window ask, each time any file of the project changes."""
@@ -162,7 +169,7 @@ def _read_project(root: pathlib.Path, _folder: object, *_said: object) -> Python
     declared = isinstance(table, dict)
     poetry_groups = _poetry_groups(said, raw)
     known_to_uv = (isinstance(raw.get("project"), dict) or workspace) and not poetry_groups  # what only Poetry says, uv does not read
-    by_uv = known_to_uv and (root / "uv.lock").is_file()
+    by_uv = known_to_uv and ((root / "uv.lock").is_file() or _asks_for_uv(raw))
     by_poetry = poetry.by_poetry(raw)
     system = said.get("build-system")
     backend = str(system.get("build-backend", "")) if isinstance(system, dict) else ""

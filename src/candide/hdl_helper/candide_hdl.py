@@ -290,7 +290,7 @@ def _watch_migen(waves, module):
 
     def closed(self):
         close(self)
-        _add_timescale(self.candide_file)
+        _add_timescale(self.candide_file, _states_of(getattr(self.vcd, "codes", {})))
         if self.candide_shown:
             waves.show(self.candide_file)
         if self.candide_theirs is not None:
@@ -299,14 +299,38 @@ def _watch_migen(waves, module):
     Simulator.__init__, Simulator.run, Simulator.close = begun, ran, closed
 
 
-def _add_timescale(path):
+def _states_of(codes):
+    """By a signal's code in the file, what each value of a state machine is called: LiteX writes its number, Migen its name as bits."""
+    named = {code: (len(signal), signal._enumeration) for signal, code in codes.items() if hasattr(signal, "_enumeration")}
+    return {code: _spellings(width, names) for code, (width, names) in named.items()}
+
+
+def _spellings(width, names):
+    numbers = {"{:0{}b}".format(number, width): name for number, name in names.items()}
+    return {**numbers, **{"".join("{:08b}".format(byte) for byte in name.encode()): name for name in names.values()}}
+
+
+def _with_names(line, states):
+    """A line of the file, with the name of a state for its number."""
+    words = line.split()
+    if line.startswith("$var") and len(words) > 4 and words[3] in states:
+        return "$var string 1 %s\n" % " ".join(words[3:])
+    bits, code = (words[0][1:], words[1]) if line.startswith("b") and len(words) == 2 else (line[:1], line[1:].strip())
+    name = states.get(code, {}).get(bits)
+    return line if name is None else "s%s %s\n" % (re.sub(r"\s", "_", name), code)
+
+
+def _add_timescale(path, states):
     file = pathlib.Path(path)
     with file.open(encoding="utf-8") as old, open(path + ".new", "w", encoding="utf-8") as new:
         first = old.readline()
         if not first.startswith("$timescale"):
             new.write("$timescale 1ns $end\n")
-        new.write(first)
-        shutil.copyfileobj(old, new)
+        new.write(_with_names(first, states))
+        if states:
+            new.writelines(_with_names(line, states) for line in old)
+        else:
+            shutil.copyfileobj(old, new)
     os.replace(path + ".new", path)
 
 

@@ -94,6 +94,14 @@ def plugin_with(tmp_path, lsp=None):
     return core, plugin
 
 
+def test_while_a_server_starts_the_project_is_still_being_read(tmp_path, monkeypatch):
+    core = _core(tmp_path)
+    lsp = CoreLsp(core)
+    assert not lsp.indexing("")
+    monkeypatch.setattr(type(core.code_model), "settling", True)
+    assert lsp.indexing("")
+
+
 def test_show_reports_counts_and_runs_the_checks(tmp_path):
     core, plugin = plugin_with(tmp_path)
     assert plugin.show(TWO_BOXES) == {"status": "ok", "errors": [], "boxes": 2, "arrows": 1}

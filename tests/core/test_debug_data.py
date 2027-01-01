@@ -41,7 +41,7 @@ def test_what_python_has(value, rows, tmp_path):
     assert _rows(value, tmp_path) == rows
 
 
-@pytest.mark.parametrize("value, why", [("text", "a str is no table"), (3, "a int is no table"), (iter([1]), "iterator"), (Run("a", 1), "a Run is no table")])
+@pytest.mark.parametrize("value, why", [("text", "a str is no table"), (3, "an int is no table"), (iter([1]), "iterator"), (Run("a", 1), "a Run is no table")])
 def test_what_is_no_table_says_why(value, why, tmp_path):
     said = write(value, str(tmp_path / "a.csv"))
     assert said.startswith("error") and why in said

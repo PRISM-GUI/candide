@@ -4,7 +4,6 @@ worker, open the new folder. The question fields are made per template, because 
 from __future__ import annotations
 
 import concurrent.futures
-import importlib.metadata
 import os
 import pathlib
 import subprocess
@@ -35,7 +34,7 @@ from candide.core.new_project import (
     user_name,
 )
 from candide.core.recent import RecentFolders
-from candide.core.templates import Template, TemplateStore, all_templates
+from candide.core.templates import Template, TemplateStore, all_templates, prism_version
 from candide.core.project_update import made_from, needs_trust
 from candide.core.trust import Trust
 
@@ -51,13 +50,6 @@ def update_question(source: str) -> str:
 
 def trust_question(source: str) -> str:
     return f"This template runs commands on your computer when it generates a project. Trust {source} and continue?"
-
-
-def _version() -> str | None:
-    try:
-        return importlib.metadata.version("prism-gui")
-    except importlib.metadata.PackageNotFoundError:
-        return None
 
 
 def _start_folder(store: TemplateStore, recent: RecentFolders) -> pathlib.Path:
@@ -229,7 +221,7 @@ class NewProjectSide:
         chosen = self._find(template)
         try:
             made = generate(chosen, destination_of(destination), answers or {}, unsafe=self._trusts(chosen),
-                            version=_version())
+                            version=prism_version())
         except NeedsTrust as error:
             raise NewProjectError(f"{error} is not trusted: make a project from it in File > New Project… once") from error
         return str(made.folder)
@@ -497,7 +489,7 @@ class NewProjectSide:
         self.w.np_message.value = "Generating…"
         self._status.value = "Generating…"
         token = self._token
-        future = self._worker.submit(generate, template, dest, answers, unsafe=unsafe, version=_version())
+        future = self._worker.submit(generate, template, dest, answers, unsafe=unsafe, version=prism_version())
         self._making = future
         future.add_done_callback(
             lambda done: self._post(lambda: self._generated(done, template, dest, answers, token))

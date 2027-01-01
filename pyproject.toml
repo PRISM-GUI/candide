@@ -44,6 +44,7 @@ test = ["pytest", "pytest-cov", "pytest-timeout", "pytest-xdist", "pycdfpp", "h5
 candide = "candide.__main__:main"
 
 [project.entry-points."candide.plugins"]
+help = "candide.plugins.help:activate"
 meson = "candide.plugins.meson:activate"
 cmake = "candide.plugins.cmake:activate"
 cargo = "candide.plugins.cargo:activate"
@@ -87,6 +88,9 @@ agents = "candide.plugins.agents:activate"
 
 [project.urls]
 Repository = "https://github.com/PRISM-GUI/candide"
+
+[tool.hatch.build.targets.wheel.force-include]
+"docs/manual" = "candide/manual"
 
 [tool.hatch.version]
 path = "src/candide/__init__.py"

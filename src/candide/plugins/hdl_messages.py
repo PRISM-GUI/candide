@@ -41,6 +41,10 @@ _LINES = [
     re.compile(rf"^{_FILE}:(?P<line>\d+): (?P<said>ERROR|Warning): ?(?P<message>.*)$"),
     # Yosys: Warning: wire '\foo' is assigned in a block at file.v:2.13-2.21.
     re.compile(rf"^(?P<said>ERROR|Warning): (?P<message>.*) at {_FILE}:(?P<line>\d+)\.(?P<col>\d+)-[\d.]+$"),
+    # Yosys: Warning: Replacing memory \\storage with list of registers. See file.v:88
+    re.compile(rf"^(?P<said>Warning): (?P<message>.*?)\.? See {_FILE}:(?P<line>\d+)(?:\.\d+-[\d.]+)?$"),
+    # Yosys: Warning: Yosys has only limited support for tri-state logic at the moment. (file.v:12)
+    re.compile(rf"^(?P<said>Warning): (?P<message>.*?)\.? \({_FILE}:(?P<line>\d+)(?:\.\d+-[\d.]+)?\)$"),
     # Icarus, as it runs: ERROR: file.v:13: expected 6, got 5
     re.compile(rf"^(?P<said>ERROR|FATAL|WARNING)(?P<ran>): {_FILE}:(?P<line>\d+): ?(?P<message>.*)$"),
 ]
@@ -84,8 +88,8 @@ class Said:
         return sum(fact.data["severity"] == severity for fact in self.facts)
 
 
-def read_messages(lines: Iterable[str], root: pathlib.Path, pins: str = "") -> Said:
-    """`pins`: the file that gives the board's pins, when it was read."""
+def read_messages(lines: Iterable[str], root: pathlib.Path, pins: str = "", folder: pathlib.Path | None = None) -> Said:
+    """`pins`: the file that gives the board's pins, when it was read. `folder`: where the tools ran, when it is not `root`."""
     lines = list(lines)
     facts, failed_at, placeless, instance = [], None, [], None
     for number, line in enumerate(lines):
@@ -96,7 +100,7 @@ def read_messages(lines: Iterable[str], root: pathlib.Path, pins: str = "") -> S
             continue
         if (severity := _WORDS.get(match["said"].lower())) is None:
             continue  # a note
-        fact = _fact(match, severity, root, pins)
+        fact = _fact(match, severity, root, pins, folder or root)
         if facts and _FOUND.fullmatch(fact.message) and facts[-1].location.path == fact.location.path:  # GHDL's "';' expected" goes on so
             facts[-1] = replace(facts[-1], message=f"{facts[-1].message} {fact.message}")
             continue
@@ -114,8 +118,8 @@ def read_messages(lines: Iterable[str], root: pathlib.Path, pins: str = "") -> S
     return Said(tuple(facts), failed_at, tuple(placeless))
 
 
-def _fact(match: re.Match, severity: str, root: pathlib.Path, pins: str) -> Fact:
-    path = shown(resolve(match.groupdict().get("file") or pins, root), root)
+def _fact(match: re.Match, severity: str, root: pathlib.Path, pins: str, folder: pathlib.Path) -> Fact:
+    path = shown(resolve(match.groupdict().get("file") or pins, folder), root)
     row = max(int(match["line"]) - 1, 0) if match["line"] else _row_of_pin(root / path, match["message"])
     said = match.groupdict()
     letter = said.get("letter")

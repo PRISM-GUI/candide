@@ -271,3 +271,8 @@ def test_an_invisible_link_is_no_arrow_but_keeps_its_boxes_apart():
     p = parse("flowchart LR\nA ~~~ B\nA ~~~~ g\nsubgraph g\nC\nend\n")
     assert p.errors == () and p.arrows == ()
     assert [(s.source, s.target, s.span) for s in p.spacers] == [("A", "B", 1), ("A", "C", 2)]
+
+
+def test_a_question_may_name_a_function_but_a_word_in_one_is_a_word():
+    boxes = parse("flowchart LR\nA{is_thirsty?} --> B{ok?}\nB --> C{{two_rows}}\n").boxes
+    assert {box.label: box.lookup for box in boxes} == {"is_thirsty?": True, "ok?": False, "two_rows": False}

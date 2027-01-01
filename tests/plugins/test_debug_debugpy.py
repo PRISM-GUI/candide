@@ -90,7 +90,7 @@ def test_values_of_python_are_written_as_tables(tmp_path):
         out = tmp_path / "out.csv"
         assert core.debugger.write_value("rows", out) == ""
         assert out.read_text().splitlines()[:3] == ["speed,it's", "0.0,a", "0.5,a"] and len(out.read_text().splitlines()) == 5001
-        with pytest.raises(ValueError, match="a int is no table"):
+        with pytest.raises(ValueError, match="an int is no table"):
             core.debugger.write_value("answer", out)
         with pytest.raises(Exception, match="nothere"):
             core.debugger.write_value("nothere", out)

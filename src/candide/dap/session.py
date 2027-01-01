@@ -128,6 +128,7 @@ class DebugSession:
         self._stops = 0
         self._starts_a_program = helper in ("gdb", "lldb") and self._request == "launch"
         self._nowhere_said = False
+        self._traced = False  # it stopped the program once: what is said of tracing after that is the program's own
         self._tracing_refused = False  # the debugger said the system refuses to trace the program
         self._program_seen = threading.Event()  # the adapter said which program it has
         self._program_started = False  # in a terminal, for an adapter that asked
@@ -653,6 +654,7 @@ class DebugSession:
         elif name == "process":
             self._program_seen.set()
         elif name == "stopped":
+            self._traced = True
             self._halted.set()
             self._submit(self._job, "Stop", self._stopped, body)
         elif name == "continued":
@@ -697,7 +699,7 @@ class DebugSession:
     def _help_if_not_tracing(self, lines: list[str]) -> None:
         """The debugger said the system does not let it trace the program: what helps goes in the output once,
         and in the status line until the end says it too."""
-        if self._tracing_refused or not any(said in line for line in lines for said in _REFUSED_TRACING):
+        if self._traced or self._tracing_refused or not any(said in line for line in lines for said in _REFUSED_TRACING):
             return
         self._tracing_refused = True
         with self._output_lock:

@@ -114,7 +114,7 @@ def python_env(core: Core, path: str = "") -> dict[str, str]:
     root = core.workspace.root
     own = package_root(root, path) if path else None
     inherited = os.environ.get("PYTHONPATH")
-    added = [*([str(own)] if own is not None else []), *paths]
+    added = [*paths, *([str(own)] if own is not None else [])]
     modules = {"PYTHONPATH": os.pathsep.join([*added, *([inherited] if inherited else [])])} if added else {}
     return {**(environment_of(root) if Trust().trusts(root) else {}), **modules}  # else its .venv could bring a program named as one of the system's
 
