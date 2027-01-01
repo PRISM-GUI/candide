@@ -104,8 +104,9 @@ def test_a_database_shows_its_tables_one_at_a_time(window, tmp_path):
     window.app.wait_until(lambda: page.note.value == "0 rows, 1 column" and page.has_tables.value, 20)
     page.tables.value = "slow"
     window.app.wait_until(lambda: page.note.value == "1 row, 2 columns" and page.source.header(1) == "note", 20)
+    before = page.source.file
     window._post(lambda: window._file_pages.files_changed({"a.db"}))  # read again: the same table
-    window.app.wait_until(lambda: page.source.file is not None and page.source.file.table == "slow", 20)
+    window.app.wait_until(lambda: page.source.file is not before and page.source.file.table == "slow", 20)
     assert page.tables.value == "slow"
     reads, read = [], page.read
     page.read = lambda: reads.append(1) or read()
