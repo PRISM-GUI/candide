@@ -89,10 +89,10 @@ class Git:
     def status(self) -> GitStatus:
         return within(self.status_of_all(), self.prefix())
 
-    def status_of_all(self) -> GitStatus:
-        """Of the repository, where the folder that is open may be only a part of it."""
+    def status_of_all(self, *more: str) -> GitStatus:
+        """Of the repository, where the folder that is open may be only a part of it. `more`: for `git status`."""
         code, out, err = self._run(
-            ["git", "status", "--porcelain=v2", "--branch", "-z"]
+            ["git", "status", "--porcelain=v2", "--branch", "-z", *more]
         )
         if code != 0:
             raise RuntimeError(err.strip() or f"git status exited with code {code}")

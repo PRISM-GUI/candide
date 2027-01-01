@@ -42,7 +42,7 @@ class Staging:
         """What a change of the index could lose, "" for nothing. Of the whole repository, whatever file is named: a path can
         name a folder, and staging all goes beyond the one that is open."""
         try:
-            status = self._git.status_of_all()
+            status = self._git.status_of_all("--ignore-submodules=dirty")  # whatever the repository says to hide
             ongoing = GitOngoing(self._git).now(status.branch, status.upstream)
         except (OSError, RuntimeError) as error:
             return f"git cannot say what is staged: {error}"

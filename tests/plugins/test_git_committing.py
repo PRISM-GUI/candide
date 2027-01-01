@@ -7,7 +7,7 @@ import pytest
 from candide.core.commands import CALLER
 from candide.core.core import open_workspace
 from candide.plugins.git import Git
-from git_help import git, made, write
+from git_help import configured, git, made, write
 
 
 @pytest.fixture
@@ -188,6 +188,54 @@ def test_staging_all_asks_for_a_part_staged_outside_of_the_folder(tmp_path):
     asks = {each.name: each.needs_approval({}) for each in core.commands.list() if each.name in ("git.stage_all", "git.unstage_all")}
     core.close()
     assert asks == {"git.stage_all": True, "git.unstage_all": True}
+
+
+@pytest.fixture
+def hidden(repo, tmp_path):
+    """A submodule that the repository itself says to tell nothing of, at a commit that is staged and not committed."""
+    root, commands = repo
+    library = made(tmp_path / "library", x_txt="1\n")
+    git(root, "-c", "protocol.file.allow=always", "submodule", "add", str(library), "library")
+    git(root, "config", "-f", ".gitmodules", "submodule.library.ignore", "all")
+    git(root, "config", "diff.ignoreSubmodules", "all")
+    git(root, "add", ".gitmodules")
+    git(root, "commit", "-m", "library")
+    _moved(root, "one")
+    return root, commands
+
+
+def _moved(root, message):
+    configured(root / "library")
+    git(root / "library", "commit", "--allow-empty", "-m", message)
+    commit = git(root / "library", "rev-parse", "HEAD").strip()
+    git(root, "update-index", "--cacheinfo", f"160000,{commit},library")
+    return commit
+
+
+def test_a_submodule_the_repository_hides_shows_in_the_question(hidden):
+    root, commands = hidden
+    shown, _go = _asked(commands, message="change")
+    assert shown["files"] == "M library" and "+Subproject commit" in shown["diff"]
+    write(root, a_txt="2\n")
+    shown, _go = _asked(commands, message="change", paths=["a.txt"])
+    assert shown["files"] == "M a.txt" and shown["stays staged, not in this commit"] == "1 file"
+
+
+def test_a_change_git_does_not_list_is_not_asked_about(repo, monkeypatch):
+    root, commands = repo
+    write(root, a_txt="2\n")
+    run = Git._run
+    monkeypatch.setattr(Git, "_run", lambda self, argv, *more, **how: (0, "", "") if "--name-status" in argv else run(self, argv, *more, **how))
+    with pytest.raises(RuntimeError, match="which files"):
+        _asked(commands, message="change", paths=["a.txt"])
+
+
+def test_unstaging_a_hidden_submodule_that_moved_on_asks(hidden):
+    root, commands = hidden
+    asks = next(each for each in commands.list() if each.name == "git.unstage_all").needs_approval
+    assert not asks({})
+    git(root / "library", "commit", "--allow-empty", "-m", "two")
+    assert asks({})
 
 
 def test_what_has_no_change_is_said_without_a_question(repo):

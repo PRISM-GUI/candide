@@ -17,6 +17,8 @@ from candide.plugins.git_ongoing import GitOngoing
 from candide.plugins.git_patch import shown
 
 _MOST_SHOWN = 60_000  # characters of the diff
+# A repository may say to hide what changed in its submodules: the user reads it all the same.
+_ALL_OF_IT = ("--no-relative", "--ignore-submodules=none", "--submodule=short")
 _AGAIN = "nothing was committed: ask again"
 
 
@@ -57,6 +59,8 @@ class Committing:
         wanted = self._wanted(arguments["message"], arguments.get("paths"))
         base = self._git._base()
         files = self._names(base, wanted.tree)
+        if not files and not wanted.place[2]:  # a merge may end with nothing of its own
+            raise RuntimeError(f"git does not say which files the commit has, and {_AGAIN}")
         left = [] if wanted.paths is None else [path for path in self._names("--cached", base) if path not in files]
         stays = {"stays staged, not in this commit": f"{len(left)} file{'s' if len(left) > 1 else ''}"} if left else {}
         listed = "\n".join(f"{letter} {path}" for path, letter in files.items())
@@ -118,12 +122,12 @@ class Committing:
 
     def _names(self, *what: str) -> dict[str, str]:
         """The letter of each file that differs, by its path from the repository's top."""
-        said = self._ran("diff", "--no-relative", "--no-renames", "--name-status", "-z", *what).split("\0")
+        said = self._ran("diff", *_ALL_OF_IT, "--no-renames", "--name-status", "-z", *what).split("\0")
         return dict(zip(said[1::2], said[::2]))
 
     def _diff(self, *what: str) -> str:
         code, out, err = self._git._run_bytes(
-            ["git", "diff", "--no-relative", "--no-ext-diff", "--no-textconv", "--no-color", *what], HOOK_SECONDS
+            ["git", "diff", *_ALL_OF_IT, "--no-ext-diff", "--no-textconv", "--no-color", *what], HOOK_SECONDS
         )
         if code != 0:
             raise RuntimeError(err.decode("utf-8", "replace").strip() or "git cannot say what changed")
