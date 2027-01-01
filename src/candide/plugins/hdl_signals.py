@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
-from candide.plugins.hdl_project import PYTHON, VERILOG, VHDL, language_of, simulates, without_comments
+from candide.plugins.hdl_project import PYTHON, VERILOG, VHDL, is_source, language_of, simulates, without_comments
 from candide.plugins.hdl_states import state_names
 
 MOST_PLACES = 50
@@ -46,12 +46,14 @@ class _Unit:
 def places_of(signal: str, texts: Mapping[str, str]) -> list[Place]:
     """`signal`: its modules and its name, as "counter_tb.dut.count"; `texts`: the sources, by their paths. One place when the
     labels lead to the module; else one in each module that has a signal of that name."""
-    return _places_in(signal, *_read(texts))
+    return _places_in(signal, *_read(_that_name(signal.split("."), texts)))
 
 
 def value_names(signals: Iterable[str], texts: Mapping[str, str]) -> dict[str, dict[int, str]]:
     """What the code calls the values of those of the signals whose one place is known, by their paths."""
-    code, units = _read(texts)
+    signals = list(signals)
+    shared = {path: text for path, text in texts.items() if not is_source(path) or "package" in text.lower()}
+    code, units = _read(_that_name({word for signal in signals for word in signal.split(".")}, texts) | shared)
     packages = _packages(code, units)
     found = {}
     for signal in signals:
@@ -60,6 +62,17 @@ def value_names(signals: Iterable[str], texts: Mapping[str, str]) -> dict[str, d
             of = [unit for unit in units if (unit.path, unit.module.lower()) == (places[0].path, places[0].module.lower())]
             found[signal] = state_names("\n".join(code[unit.path][unit.start : unit.end] for unit in of), signal.rpartition(".")[2], _shared_with(places[0].path, code, packages))
     return {signal: names for signal, names in found.items() if names}
+
+
+def _that_name(words: Iterable[str], texts: Mapping[str, str]) -> dict[str, str]:
+    """Each file on the way to a signal says the label or the name that follows. A project may hold a whole suite of tools, and reading the
+    code of its thousands of files takes minutes."""
+    wanted = [plain.lower() for word in words if (plain := re.match(r"\w*", word)[0])]  # "gen(0)" is written "gen"
+    return {path: text for path, text in texts.items() if _has_one(wanted, text.lower())}
+
+
+def _has_one(words: Iterable[str], text: str) -> bool:
+    return any(word in text for word in words)
 
 
 def _packages(code: Mapping[str, str], units: list[_Unit]) -> dict[str, str]:

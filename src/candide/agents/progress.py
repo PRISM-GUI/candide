@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from candide.agents.events import Led, Plan, Prompted, Reported, SessionEnded, ToolCall, TurnEnded
+from candide.agents.events import Led, Milestone, Plan, Prompted, Reported, SessionEnded, ToolCall, TurnEnded
 
 RUNNING = ("pending", "in_progress")  # a tool call's status before it ends
 
@@ -20,6 +20,14 @@ class Act:
     status: str
     began: float | None = None
     ended: float | None = None
+
+
+@dataclass(frozen=True)
+class Done:
+    """A milestone, and when."""
+
+    what: Milestone
+    time: float
 
 
 @dataclass
@@ -39,10 +47,14 @@ class Step:
         return self.ended - self.began if self.began is not None and self.ended is not None else None
 
 
+_MOST_MILESTONES = 100
+
+
 class Progress:
     def __init__(self) -> None:
         self.steps: list[Step] = []
         self.loose: list[Act] = []  # tool calls while no step runs
+        self.milestones: list[Done] = []
         self.began: float | None = None  # the first prompt that happened now
         self.led: float | None = None  # when another agent started it
         self.rested: float | None = None  # when its last turn ended; None while it works
@@ -72,6 +84,8 @@ class Progress:
             self._plan(event, now)
         elif isinstance(event, Reported) and not self._planned:
             self._reported(event, now)
+        elif isinstance(event, Milestone) and now is not None:
+            self.milestones = [*self.milestones, Done(event, now)][-_MOST_MILESTONES:]
         elif isinstance(event, ToolCall):
             self._act(event, now)
         elif isinstance(event, (TurnEnded, SessionEnded)):
@@ -119,13 +133,15 @@ _MOST_SAID = 40
 
 
 def progress_line(progress: Progress, subs: list[Progress], now: float | None) -> str:
-    """"3/6 · Run the tests · 4 min": the steps done, the one that runs and its minutes, then the steps of the sub-agents
+    """"3/6 · Run the tests · 4 min": the steps done, the one that runs and its minutes, what it did last, then the steps of the sub-agents
     it leads, all together; "" without a plan. `now`: None leaves the minutes out."""
     said = [f"{progress.done}/{progress.total}"] if progress.total else []
     if (step := progress.current) is not None:
         said.append(_short(step.doing or step.text))
         if now is not None and step.began is not None:
             said.append(minutes(now - step.began))
+    if progress.milestones and progress.rested is None:
+        said.append(_short(progress.milestones[-1].what.text))
     planned = [each for each in subs if each.total]
     if planned:
         said.append(f"sub-agents {sum(each.done for each in planned)}/{sum(each.total for each in planned)}")

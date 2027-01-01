@@ -199,6 +199,15 @@ class Reported:
 
 
 @dataclass(frozen=True)
+class Milestone:
+    """What an agent did that says by itself how far it is: a build, a run of the tests, a program, a commit."""
+
+    text: str
+    failed: bool = False
+    is_commit: bool = False  # the timeline reads those from git
+
+
+@dataclass(frozen=True)
 class Plan:
     """The agent's to-do list: (what, "pending", "in_progress" or "completed")."""
 

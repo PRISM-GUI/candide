@@ -9,8 +9,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from candide.core.ansi import look_left_open, strip_ansi, with_colours
+from candide.core.call_times import waiting
 from candide.core.output import KEPT_LINES, Output
 from candide.core.runner import RunHandle, Runner
+from candide.core.typed_program import TypedProgram
 
 _FLUSH_SECONDS = 0.05
 _REST = 4  # times what showing the last lines took
@@ -85,6 +87,7 @@ class Finished:
     cancelled: bool
     seconds: float
     lines: tuple[str, ...]
+    run: int = 0  # its number in the output, 0 for one that printed nowhere
 
 
 class _Ends:
@@ -226,10 +229,12 @@ class Jobs:
         read: Callable[[str], list[str]] | None = None,
         before: Sequence[str] = (),
         wanted: Callable[[], bool] = lambda: True,
+        typed: TypedProgram | None = None,
+        begun: Callable[[int], None] = lambda _run: None,
     ) -> Finished:
         """`wanted`: for one of several commands that are stopped together, asked once a cancel reaches this one: none is lost between two.
         `title`: the command as it is shown. `read`: what to show of each line it prints. `before`: our own lines, shown before it
-        starts. `env`: OWN_COLOURS among it for tests."""
+        starts. `env`: OWN_COLOURS among it for tests. `typed`: who writes to it; `begun(run)`: it runs."""
         slot = _Slot(cancellable)  # before the lock: a newer command can cancel this one while it waits
         for handle in self._enter(folder, slot):
             handle.cancel(self._grace)
@@ -237,7 +242,7 @@ class Jobs:
             with self._turn(folder, slot, title := title or " ".join(argv)):
                 if slot.cancel_requested or not wanted():
                     return Finished(-1, True, 0.0, ())  # replaced while it waited: never starts
-                return self._run_here(slot, argv, cwd, env, channel or self._channel, title, read, before)
+                return self._run_here(slot, argv, cwd, env, channel or self._channel, title, read, before, typed, begun)
         finally:
             self._leave(folder, slot)
 
@@ -246,7 +251,8 @@ class Jobs:
         lock = self._lock_of(folder)
         if not lock.acquire(blocking=False):
             self._say_next(folder, slot, title)
-            lock.acquire()
+            with waiting("in_line"):
+                lock.acquire()
         try:
             yield
         finally:
@@ -261,7 +267,8 @@ class Jobs:
                 self._output.write(run, [f"Next, once this is done: {title}"])
 
     def _run_here(
-        self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str, title: str, read, before: Sequence[str]
+        self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str, title: str, read, before: Sequence[str],
+        typed: TypedProgram | None, begun: Callable[[int], None],
     ) -> Finished:
         run = slot.output_run = self._output.start(title, channel, cwd)
         if before:
@@ -269,16 +276,18 @@ class Jobs:
         batcher = _Batcher(self._output, run)
         start = time.monotonic()
         try:
-            handle = self._runner.run(argv, cwd, _reading(read, batcher.add), env=with_colours({**self._environment(), **(env or {})}))
+            more = {} if typed is None else {"typed": typed}
+            handle = self._runner.run(argv, cwd, _reading(read, batcher.add), env=with_colours({**self._environment(), **(env or {})}), **more)
         except OSError as error:  # not installed, not executable: said in the output
             batcher.add(_not_started(argv[0], error))
             batcher.close()
-            finished = Finished(-1, False, time.monotonic() - start, tuple(batcher.all))
+            finished = Finished(-1, False, time.monotonic() - start, tuple(batcher.all), run)
             self._output.finish(run, self._summarize(finished), _tone(finished))
             return finished
         with self._guard:
             slot.handle = handle
             cancel_now = slot.cancel_requested
+        begun(run)
         if cancel_now:
             handle.cancel(self._grace)
         try:
@@ -286,7 +295,7 @@ class Jobs:
         finally:
             batcher.close()
         seconds = time.monotonic() - start
-        finished = Finished(code, handle.cancelled, seconds, tuple(batcher.all))
+        finished = Finished(code, handle.cancelled, seconds, tuple(batcher.all), run)
         self._output.finish(run, self._summarize(finished), _tone(finished))
         return finished
 

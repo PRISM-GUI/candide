@@ -18,7 +18,7 @@ from candide.core.files import is_own_file
 from candide.core.location import Location, Position, Range
 from candide.core.trust import Trust
 from candide.core.workspace import names_a_project_file
-from candide.plugins.run import Program, exit_line
+from candide.plugins.run import Program, answer_of
 
 SOURCE = "image"
 _LANGUAGE = "dockerfile"
@@ -73,7 +73,7 @@ class ImagesPlugin:
         if known and not by_agent:  # an agent's image is not the user's to run
             for told in tuple(self._core.made_images):
                 told(path)
-        return f"The image {name} is made" if ok else f"{path}: {exit_line(finished)}"
+        return f"The image {name} is made" if ok else f"{path}: {answer_of(finished)}"
 
     def run_image(self, path: str) -> str:
         """Run the image that `build` made of a Dockerfile, in the Run panel and as the user's program: Stop ends it. The ports it
@@ -91,7 +91,7 @@ class ImagesPlugin:
         finished = self._core.programs.run(Program(argv, self._root, {}), lines)
         if finished.cancelled:
             self._remove(program, container)
-        return exit_line(finished)
+        return answer_of(finished)
 
     def _ports_of(self, program: str, id: str) -> list[images.Port]:
         """Asked of the image: the base it was made from has some too. What the program warns of beside its answer is passed over."""

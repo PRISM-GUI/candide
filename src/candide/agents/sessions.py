@@ -33,6 +33,7 @@ from candide.agents.history import History, Past
 from candide.agents.known_options import offered_anywhere
 from candide.agents.preamble import preamble
 from candide.agents.preferences import Preferences
+from candide.agents.milestones import Quiet, commit_of, follow_runs
 from candide.agents.progress import RUNNING
 from candide.agents.remote import Machine
 from candide.agents.worktree import AgentWorktree
@@ -80,6 +81,7 @@ class Running:
     tools: set[str] = field(default_factory=set)  # its tool calls going on
     hurried: bool = False  # what waits goes as soon as no tool call is going on
     interrupted: bool = False  # the turn was stopped for it
+    quiet: Quiet = field(default_factory=Quiet)
     talk: Conversation = field(default_factory=Conversation)
 
 
@@ -144,6 +146,7 @@ class Sessions:
         self._followers: list[Callable[[int, object], None]] = []
         self._closed = False
         self._lock = threading.RLock()
+        self._unfollow = follow_runs(core.output, self._emit)
 
     def connect(
         self,
@@ -501,6 +504,8 @@ class Sessions:
                 session_core = opened_core
             else:
                 session_core, cwd = self._core, root
+            if opened_core is not None:
+                follow_runs(opened_core.output, self._emit)  # it goes with the session
             url, token = self._start_mcp(session_id, session_core)
             session = self._make_session(
                 session_id, spec, cwd, auto, url, token, session_core, place, past, (root, own)
@@ -644,7 +649,17 @@ class Sessions:
                 sid, info, arguments
             ),
             caller=session_id,
+            told=lambda name, arguments, answer: self._answered(session_id, session_core, name, arguments, answer),
         )
+
+    def _answered(self, session_id: int, core: Core, name: str, arguments: dict, answer: object) -> str:
+        """What to add to a tool's answer."""
+        if (commit := commit_of(name, arguments, answer)) is not None:
+            self._emit(session_id, commit)
+        with self._lock:
+            running = self._running.get(session_id)
+        reports = any(info.name == "agents.report_progress" for info in core.commands.list())
+        return running.quiet.reminder() if running is not None and reports else ""
 
     def _make_session(
         self, session_id, spec, cwd, auto, url, token, session_core, place, past, projects
@@ -830,6 +845,7 @@ class Sessions:
     def close(self) -> None:
         with self._lock:
             self._closed = True
+            self._unfollow()
             ids = list(self._running)
             pending = [
                 entry for group in self._approvals.values() for entry in group
@@ -919,6 +935,7 @@ class Sessions:
             running = self._running.get(session_id)
             if running is not None and not isinstance(event, WaitingChanged):
                 running.talk.add(event)
+                running.quiet.heard(event)
             for listener in (self._on_event, *self._followers):
                 if listener is not None:
                     _call(listener, session_id, event)

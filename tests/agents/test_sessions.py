@@ -14,7 +14,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from candide.agents import sessions, worktree
-from candide.agents.events import Answered, ApprovalAsk, MessageChunk, Notice, Prompted, SessionEnded, ToolCall, TurnEnded
+from candide.agents.events import Answered, ApprovalAsk, MessageChunk, Milestone, Notice, Prompted, SessionEnded, ToolCall, TurnEnded
 from candide.agents.conversation import Waiting
 from candide.agents.sessions import Running, Sessions
 from candide.agents.worktree import AgentWorktree
@@ -394,8 +394,8 @@ def test_close_during_a_slow_open_leaves_nothing_running(window, monkeypatch):
         release.wait(10)
         return real_open(path, **told)
 
-    def recording_start(core, approve=None, caller=None):
-        url, token = real_start(core, approve=approve, caller=caller)
+    def recording_start(core, **how):
+        url, token = real_start(core, **how)
         servers.append((url, token))
         return url, token
 
@@ -1200,6 +1200,25 @@ def test_a_message_held_after_a_stopped_turn_is_delivered_when_asked(window):
     rig.sessions.deliver_now(id)
     rig.wait_event(id, TurnEnded, count=2)
     assert "echo: then this" in rig.text(id) and rig.sessions.waiting(id) == ()
+
+
+def test_what_an_agent_runs_and_commits_moves_its_timeline(window):
+    def build():
+        window["core"].output.finish(window["core"].output.start("ninja"), "done in 1.0 s")
+        return "built"
+
+    window["core"].commands.command("demo.build")(build)
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    _call(rig.sessions.get(id).mcp_url, rig.sessions._tokens[id], "demo.build", {})
+    assert rig.wait_event(id, Milestone).text == "ninja: done in 1.0 s"
+
+
+def test_a_quiet_agent_is_reminded_in_a_tools_answer(window, monkeypatch):
+    monkeypatch.setattr("candide.agents.milestones._QUIET_SECONDS", 0.0)
+    rig = window["make"]()
+    id = rig.sessions.open("fake", "folder", False)
+    assert "nothing of your progress" in _text(_call(rig.sessions.get(id).mcp_url, rig.sessions._tokens[id], "demo.hello", {}))
 
 
 def test_a_message_to_an_ended_session_is_refused_with_a_notice(window):

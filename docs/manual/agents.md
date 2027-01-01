@@ -117,6 +117,12 @@ A command that changes something asks you first, unless auto mode is on. What ha
 is committed is what you read, even when a file changes meanwhile. Staging asks nothing, since it changes no file and a click undoes it, except during
 a merge or a rebase, for a file in conflict, or when only a part of a file is staged: what you chose there could be lost.
 
+- **A program that fails** gives the agent the last lines it printed, and the output of its last runs can be read again by their number.
+- **It can talk to a program it starts**: you allow the start, and the agent then writes lines to it and reads the answers. To the board, on the serial
+  port you opened in the Board panel, each line it writes asks you, also in auto mode.
+- **The timeline moves by itself** with each build, test run, program and commit of the agent. One that says nothing of its progress for five minutes is reminded.
+- **A call that takes long** tells the agent where its time went: waiting for you, in line behind another build, or at work.
+
 ## Review
 
 Read what an agent changed in its own copy, and take only what you like.

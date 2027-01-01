@@ -174,3 +174,15 @@ def test_of_runs_together_the_first_that_failed_is_shown():
     assert output.last("build")[0].title == "d"
     ran("e", "muted")
     assert not output.failed("build") and output.shown("build")[0].title == "e"
+
+
+def test_the_runs_before_the_last_one_are_kept(monkeypatch):
+    """Seen on 2027-01-01: a build's error was gone once the tests had begun."""
+    monkeypatch.setattr("candide.core.output.KEPT_RUNS", 3)
+    output = Output()
+    runs = [output.start(f"run {number}") for number in range(5)]
+    output.write(runs[2], ["an older one still prints"])
+    output.finish(runs[2], "failed", "error")
+    assert [start.title for start, _lines, _end in output.runs()] == ["run 2", "run 3", "run 4"]
+    assert output.runs()[0][1:] == (["an older one still prints"], "failed")
+    assert output.last("build")[1:] == ([], "") and not output.failed("build")

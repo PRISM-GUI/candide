@@ -43,7 +43,7 @@ HINTS = {
     ),
     "make": "Build and test with these, not by running make yourself: the results show in the user's Build panel.",
     "node": "Run the tests with node.test and the scripts of package.json with run.target, not npm yourself: the user sees the results.",
-    "fpga": "Simulate with fpga.simulate, not by running a simulator yourself, then read fpga.waves; fpga.prove looks for any way to break the assert lines of a module, a check worth writing with new logic; fpga.blocks says how the design is wired, fpga.soc the addresses of a LiteX system's memories and registers, and fpga.chip, after a build, what each module takes of the chip and the slowest path.",
+    "fpga": "Simulate with fpga.simulate, not yourself, then read fpga.waves; fpga.prove looks for any way to break the assert lines of a module, a check worth writing with new logic; fpga.blocks says how the design is wired, fpga.soc the addresses of a LiteX system's memories and registers, and fpga.chip, after a build, what each module takes of the chip and the slowest path.",
     "mcu": "The project runs on a microcontroller board: build it with the tools above. mcu.load writes it to the board: only when the user asks.",
     "diagram": (
         "To show a design, draw it with diagram.show, look at it with diagram.picture and redraw what reads badly. "
@@ -51,7 +51,7 @@ HINTS = {
         'Link boxes to code with click Id "path#symbol".'
     ),
     "run": "To look for wrong uses of memory, leaks or data races in C and C++, use meson.find_errors or cmake.find_errors (the tests, in a build folder of their own) or run.find_errors (one program, valgrind) or run.find_test_errors (one test, valgrind), then read the problems. run.options says the arguments and variables the user keeps for a program. To see why a program is slow, run.profile_file or run.profile_target, then run.hottest.",
-    "facts": "What Candide knows of the project, for SQL: problems, test results, compile times, changes by file.",
+    "facts": "For SQL: problems, test results, compile times, changes by file.",
     "change": "The change the user is reading in Candide's review: discuss it there, line by line.",
     "code": (
         "To find where a name is defined or used, and to rename it, ask these before searching text: they know "

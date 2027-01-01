@@ -10,7 +10,7 @@ from candide.core.core import Core
 from candide.core.files import is_own_file
 from candide.core.trust import Trust
 from candide.core.workspace import environment_python, names_a_project_file
-from candide.plugins.run import Program, environment_of, exit_line
+from candide.plugins.run import Program, answer_of, environment_of
 
 _LANGUAGE = "qml"
 _PYSIDE = "pyside6-qml"
@@ -32,7 +32,7 @@ class QmlPlugin:
             return f"{path} is no file of the project"
         if (viewer := self._viewer()) is None:
             return _NONE
-        return exit_line(self._core.programs.run(Program([viewer, str(file)], self._root, environment_of(self._root))))
+        return answer_of(self._core.programs.run(Program([viewer, str(file)], self._root, environment_of(self._root))))
 
     def _viewer(self) -> str | None:
         if (python := environment_python(self._root)) is not None and (own := _beside(python)) is not None:
