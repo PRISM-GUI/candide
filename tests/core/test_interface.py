@@ -96,6 +96,12 @@ extern "C" { int plain(void); }
     ("const T f();", "[[nodiscard]] constexpr T f();", None),
     ("const T* f();", "T* f();", "it gives T*, it gave const T*"),
     ("T* f(int a);", "template <class U> U* f(int a); T* f(int a, int b = 0);", None),
+    ("DWORD WINAPI f();", "HANDLE WINAPI f();", "it gives HANDLE, it gave DWORD"),
+    ("DWORD WINAPI f();", "DWORD f();", None),
+    ("API f();", "API f();", None),
+    ("void f(char*& p);", "void f(const char*& p);", "p is const char*&, it was char*&"),
+    ("void f(const T&& p);", "void f(T&& p);", "p is T&&, it was const T&&"),
+    ('#if A\nauto a = "{";\n#else\nvoid f();\n#endif', "void f();", None),
     ("// a/*\nvoid f();", "void f(); // }", None),
     ('#if A // {\n#else\nvoid f();\n#endif', "void f();", None),
     ("void f(int a); void f();", "void f();", "these arguments are no longer taken"),
@@ -136,6 +142,13 @@ def test_what_moves_to_a_base_is_still_there():
     assert _cpp("struct A : B, C {};", "struct A : B {};")["A"] == ("changed", "it no longer derives from C")
 
 
+def test_a_base_is_the_one_its_name_means_there():
+    bases = "namespace a { struct B { MEMBER }; } namespace b { struct B { void m(); }; } namespace a { struct A : B { OWN }; }"
+    old = bases.replace("MEMBER", "").replace("OWN", "void m();")
+    assert _cpp(old, old.replace("struct A : B { void m(); }", "struct A : B {}"))["a::A::m"][1] == "it is gone"
+    assert _cpp(old, bases.replace("MEMBER", "void m();").replace("OWN", ""))["a::A::m"][1] == ""
+
+
 def test_branches_that_each_open_a_brace_are_read_once():
     text = "#ifdef GL\nclass A : public B {\n#else\nclass A : public C {\n#endif\npublic:\n  void m();\n#if X\n  void n();\n#else\n  void o();\n#endif\n};\nvoid after();"
     assert _names(text) == ["A", "A::m", "A::n", "A::o", "after"]
@@ -166,7 +179,14 @@ def test_a_python_function_that_changed(old, new, why):
 def test_a_python_class():
     old = "class A:\n    size = 1\n    def m(self, a): pass\n    @property\n    def p(self): pass\n    @staticmethod\n    def s(a): pass"
     new = "class A:\n    def m(self, a, b): pass\n    p = 1\n    @staticmethod\n    def s(a): pass"
-    assert _python(old, new) == {"pkg.a.A.m": ("changed", "b must be given too"), "pkg.a.A.size": ("removed", "it is gone")}
+    assert _python(old, new) == {"pkg.a.A.m": ("changed", "b must be given too"), "pkg.a.A.size": ("removed", "it is gone"), "pkg.a.A.p": ("changed", "")}
+
+
+def test_an_attribute_that_can_no_longer_be_set():
+    attribute, property_ = "class A:\n    p = 1", "class A:\n    @property\n    def p(self): pass"
+    settable = f"{property_}\n    @p.setter\n    def p(self, value): pass"
+    assert _python(attribute, property_)["pkg.a.A.p"] == ("changed", "it can no longer be set")
+    assert not _python(attribute, settable) and not _python(property_, settable)["pkg.a.A.p"][1]
 
 
 def test_a_private_module_offers_only_what_its_package_takes_from_it():

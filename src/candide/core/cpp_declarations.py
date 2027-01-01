@@ -27,6 +27,7 @@ _BLANKED = re.compile(r"[^\n]")
 _DIRECTIVE = re.compile(r"[ \t]*#[ \t]*(\w+)")
 _HIDDEN = re.compile(r"(\w+_)?(detail|details|impl|internal|private)(_\w+)?", re.IGNORECASE)
 _MACRO = re.compile(r"[A-Z][A-Z0-9_]+")
+_HOW_IT_IS_CALLED = re.compile(r"\w*(API|APIENTRY|CALLBACK|CALLTYPE|CALL|CDECL|STDCALL|EXPORTS?|DECL|DLL|PUBLIC|INLINE|NODISCARD|DEPRECATED)")
 _ACCESS = {"public", "protected", "private", "signals", "slots", "Q_SIGNALS", "Q_SLOTS"}
 _CLASSES = {"class", "struct", "union"}
 _NOT_A_NAME = {"noexcept", "alignas", "decltype", "__attribute__", "__declspec", "explicit", "requires", "throw", "typeof", "__typeof__"}
@@ -104,7 +105,8 @@ def _conditional(lines: list[str], at: int) -> tuple[list[str], int]:
 
 
 def _closes_what_it_opens(text: str) -> bool:
-    return text.count("{") == text.count("}")
+    bare = _QUOTED_OR_COMMENT.sub("", text)
+    return bare.count("{") == bare.count("}")
 
 
 def _tokens(text: str) -> list[_Token]:
@@ -488,7 +490,8 @@ def _type_of(tokens: list[_Token]) -> list[_Token]:
             others = others or (token.word and token.text not in _ONLY_QUALIFIES)
         else:
             macros.append(token)
-    dropped = {token.at for token in (macros if others else macros[:-1])}
+    known = [token for token in macros if _HOW_IT_IS_CALLED.fullmatch(token.text)]
+    dropped = {token.at for token in (macros if others else known if len(known) < len(macros) else [])}
     return [token for token in tokens if token.at not in dropped]
 
 

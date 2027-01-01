@@ -48,7 +48,9 @@ def _of_packages(modules: set[str], alone: bool) -> set[str]:
 
 def releases(git: Git) -> list[str]:
     """The tags, the newest first."""
-    _, out, _ = git._run(["git", "for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags"])
+    code, out, error = git._run(["git", "for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags"])
+    if code != 0:
+        raise ValueError(f"git cannot list the tags: {error.strip()}")
     return out.split()
 
 

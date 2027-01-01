@@ -7,7 +7,7 @@ import pathlib
 import warnings
 from collections.abc import Iterator
 
-from candide.core.interface import EXPORT, Declared, Parameter
+from candide.core.interface import EXPORT, READ_ONLY, Declared, Parameter
 
 _A_CALL, _A_COROUTINE = "a value", "a coroutine"
 
@@ -32,10 +32,10 @@ def python_declarations(text: str, path: str) -> list[Declared]:
 
 def _module(path: str) -> str | None:
     parts = list(pathlib.PurePosixPath(path).with_suffix("").parts)
-    if parts[0] in ("src", "python", "lib") and len(parts) > 1:
-        parts = parts[1:]
     if parts[-1] == "__init__":
         parts = parts[:-1]
+    if parts[:1] in (["src"], ["python"], ["lib"]) and len(parts) > 1:
+        parts = parts[1:]
     return None if any(part.startswith("_") for part in parts) else ".".join(parts)
 
 
@@ -59,12 +59,13 @@ def _exports(tree: ast.Module, module: str, path: str) -> Iterator[Declared]:
 
 
 def _body(nodes: list[ast.stmt], scope: str, path: str, in_class: bool) -> Iterator[Declared]:
+    settable = {node.name for node in nodes if isinstance(node, ast.FunctionDef) and any(ast.unparse(mark) == f"{node.name}.setter" for mark in node.decorator_list)}
     for node in nodes:
         if isinstance(node, (ast.If, ast.Try)):  # as for an older Python
             yield from _body([*node.body, *node.orelse, *(each for handler in getattr(node, "handlers", []) for each in handler.body)], scope, path, in_class)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if node.name == "__init__" or not node.name.startswith("_"):
-                yield from _function(node, scope, path, in_class)
+                yield from _function(node, scope, path, in_class, node.name in settable)
         elif isinstance(node, ast.ClassDef):
             if not node.name.startswith("_"):
                 yield Declared("class", _within(scope, node.name), _class_said(node), path, node.lineno, bases=tuple(map(ast.unparse, node.bases)))
@@ -88,14 +89,14 @@ def _class_said(node: ast.ClassDef) -> str:
     return f"class {node.name}({', '.join(map(ast.unparse, node.bases))})" if node.bases else f"class {node.name}"
 
 
-def _function(node: ast.FunctionDef | ast.AsyncFunctionDef, scope: str, path: str, in_class: bool) -> Iterator[Declared]:
+def _function(node: ast.FunctionDef | ast.AsyncFunctionDef, scope: str, path: str, in_class: bool, is_settable: bool) -> Iterator[Declared]:
     marks = {ast.unparse(each).rpartition(".")[2] for each in node.decorator_list}
     if "overload" in marks or marks & {"setter", "deleter"}:
         return
     said = f"{'async ' if isinstance(node, ast.AsyncFunctionDef) else ''}def {node.name}({ast.unparse(node.args)})"
     said += f" -> {ast.unparse(node.returns)}" if node.returns else ""
     if marks & {"property", "cached_property"}:
-        yield Declared("variable", _within(scope, node.name), said, path, node.lineno)
+        yield Declared("variable", _within(scope, node.name), said, path, node.lineno, qualifiers=() if is_settable else (READ_ONLY,))
         return
     parameters = _parameters(node.args)
     if in_class and "staticmethod" not in marks and node.args.posonlyargs + node.args.args:

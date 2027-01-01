@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 
 EXPORT = "export"  # a name a Python package takes from one of its modules
+READ_ONLY = "read only"  # a Python property without a setter
 GONE = "it is gone"
 _MOST_OVERLOADS = 200  # compared with each other
 _INSIDE = re.compile(r"<.*>")
@@ -125,22 +126,35 @@ def _of_one_name(name: str, before: _Library, after: _Library) -> Iterable[Chang
 def _inherited(name: str, library: _Library) -> list[Declared]:
     """What the bases of the class of `name` have under the same name."""
     owner = _outer(name)
-    bases = [base for each in library.named.get(owner, []) for base in each.bases]
-    return [each for one in _classes_of(bases, library) for each in library.named.get(one.name + name[len(owner) :], [])]
+    classes = [each for each in library.named.get(owner, []) if each.kind == "class"]
+    return [each for one in _classes_of(classes, library) for each in library.named.get(one.name + name[len(owner) :], [])]
 
 
-def _classes_of(bases: Iterable[str], library: _Library) -> list[Declared]:
-    """The classes these bases are, and those they derive from themselves."""
+def _classes_of(derived: Iterable[Declared], library: _Library) -> list[Declared]:
+    """The classes these derive from, and those they derive from themselves."""
     found: dict[str, Declared] = {}
-    waiting = [_base_name(base) for base in bases]
-    seen = set(waiting)
-    while waiting:
-        for each in library.classes.get(waiting.pop(), ()):
-            found[each.name] = each
-            more = {_base_name(base) for base in each.bases} - seen
-            seen |= more
-            waiting += more
+    waiting = list(derived)
+    seen = {(_outer(each.name), base) for each in waiting for base in each.bases}
+    asked = list(seen)
+    while asked:
+        for each in _named_from(*asked.pop(), library):
+            if each.name not in found:
+                found[each.name] = each
+                more = {(_outer(each.name), base) for base in each.bases} - seen
+                seen |= more
+                asked += more
     return list(found.values())
+
+
+def _named_from(scope: str, base: str, library: _Library) -> list[Declared]:
+    """The class that `base` is for who writes it in `scope`; all of that short name when none is there by its whole one, as after a `using`."""
+    written = base.partition("<")[0].split(" ")[-1].removeprefix("::")
+    while True:
+        names = (f"{scope}::{written}", f"{scope}.{written}") if scope else (written,)
+        whole = [each for name in names for each in library.named.get(name, ()) if each.kind == "class"]
+        if whole or not scope:
+            return whole or library.classes.get(_short(written), [])
+        scope = _outer(scope)
 
 
 def _distance(one: Declared, other: Declared) -> tuple:
@@ -167,6 +181,8 @@ def _why(one: Declared, other: Declared, library: _Library) -> str:
         return "it can no longer be overridden"
     if one.virtual and not one.overrides and _overridden_as(one) != _overridden_as(other):
         return "those that override it no longer do"
+    if READ_ONLY in other.qualifiers and READ_ONLY not in one.qualifiers:
+        return "it can no longer be set"
     if one.kind != "function":
         return "" if one.result == other.result or one.kind in ("class", "enum", "value") else "its type or value is another"
     return _why_not_called(one, other)
@@ -175,7 +191,7 @@ def _why(one: Declared, other: Declared, library: _Library) -> str:
 def _lost_bases(one: Declared, other: Declared, library: _Library) -> list[str]:
     still = {_base_name(base) for base in other.bases}
     missing = [name for base in one.bases if (name := _base_name(base)) not in still]
-    still |= {_short(each.name) for each in _classes_of(other.bases, library)} if missing else set()
+    still |= {_short(each.name) for each in _classes_of([other], library)} if missing else set()
     return [name for name in missing if name not in still]
 
 
@@ -209,14 +225,14 @@ def _returned(type_name: str) -> str:
 def _given(type_name: str) -> str:
     """What a caller gives: `const T&`, `const T` and `T` take the same, `const T*` and `T*` do not."""
     bare = type_name.removesuffix(" const")
-    if not bare.startswith("const ") or "*" in _INSIDE.sub("", bare):
+    if not bare.startswith("const ") or bare.endswith("&&") or "*" in _INSIDE.sub("", bare):
         return bare
-    return bare.removeprefix("const ") if bare.endswith("&&") else bare.removeprefix("const ").removesuffix("&")
+    return bare.removeprefix("const ").removesuffix("&")
 
 
 def _takes(now: str, was: str) -> bool:
     """Whether what was given for `was` can be given for `now`."""
-    return _given(now) == _given(was) or (now == f"const {was}" and was.count("*") <= 1)
+    return _given(now) == _given(was) or (now == f"const {was}" and was.count("*") + was.endswith("&") <= 1)
 
 
 def _overridden_as(each: Declared) -> tuple:

@@ -25,6 +25,9 @@ class InterfacePage(FilePage):
 
     def chosen(self) -> None:
         """Read again each time it is shown: the files change meanwhile."""
+        self.read()
+
+    def read(self) -> None:
         git = self.w._git.git
         self.note.value = f"Reading what the library offered at {self.path}\u2026"
         self.later(lambda: _read(git, self.path), self._shown)
@@ -54,6 +57,7 @@ def choose_release(window) -> None:
         if (error := done.exception()) is not None:
             window.status.value = str(error)
             return
+        window._tabs.save_edited()  # what is compared is on the disk
         open_it = window._file_pages.open_interface
         rows = [(tag, functools.partial(open_it, tag)) for tag in done.result()]
         window._quick.choose([*rows, (_NOT_COMMITTED[0], functools.partial(open_it, _NOT_COMMITTED[1]))], "What the library offers, compared with\u2026")

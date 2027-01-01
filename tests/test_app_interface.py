@@ -41,6 +41,8 @@ def test_a_release_is_chosen_and_the_tab_says_what_breaks(window):
         assert "b must be given too" in page.document.text
         window._post(lambda: window._follow_in_page("", "a.h#L2"))
         app.wait_until(lambda: window.current_path == "a.h" and window._documents["a.h"].caret[0] == 1, 10)
-        (window.core.workspace.root / "a.h").write_text("")
-        window._post(lambda: setattr(window.current_file, "value", "interface:v1"))
+        window._documents["a.h"].set_text("")  # not saved
+        window._post(lambda: window._menu_bar._choose("git_menu", "Interface Since a Release\u2026"))
+        app.wait_until(lambda: window.quick_open.open, 10)
+        window._post(lambda: window._quick.open_row(0))  # the same one again
         app.wait_until(lambda: "(1 removed)" in page.document.text, 10)  # read again
