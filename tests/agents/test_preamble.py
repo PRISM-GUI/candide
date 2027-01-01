@@ -162,3 +162,9 @@ def test_a_session_hears_of_new_tools_once():
     commands.command("fpga.simulate")(lambda: None)
     assert "## fpga\nsimulate" in news()
     assert news() == ""
+
+
+def test_that_candide_keeps_tools_is_said_before_the_groups():
+    told = preamble([_command("git.log"), _command("project.tools")], "folder")
+    assert told.index("before you download") < told.index("## git")
+    assert "before you download" not in preamble([_command("git.log")], "folder")

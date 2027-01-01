@@ -28,6 +28,10 @@ TOOLS = (
     "says what it does, takes and answers."
 )
 
+KEEPS_TOOLS = (
+    'Candide installs and keeps development tools: before you download or install any, call project.tools, with need="fpga" or the like for '
+    "work that is new here."
+)
 GAINED = "The project changed, and Candide has more tools for it than when it last told you:"
 # By group, sentences: one that names a tool the session does not have is left out.
 HINTS: dict[str, tuple[str, ...]] = {
@@ -63,9 +67,6 @@ HINTS: dict[str, tuple[str, ...]] = {
     "mcu": (
         "The project runs on a microcontroller board: build it with its build system's tools.",
         "mcu.load writes it to the board: only when the user asks.",
-    ),
-    "project": (
-        'Candide keeps development tools: before you download one, read project.tools, with need="fpga" or the like for work that is new here.',
     ),
     "diagram": (
         "To show a design, draw it with diagram.show, look at it with diagram.picture and redraw what reads badly.",
@@ -140,8 +141,9 @@ def preamble(
     intro = "\n".join([opening, *([WORKTREE] if place == "worktree" else []), *([ELSEWHERE.format(machine)] if machine else [])])
     if not tools:
         return intro
+    keeps = [KEEPS_TOOLS] if any(info.name == "project.tools" for info in commands) else []
     template = [_empty()] if empty and any(info.name == "project.new" for info in commands) else []
-    return "\n\n".join([intro, TOOLS, *([finds_tools.strip()] if finds_tools else []), *template, *_groups(commands, commands, place)])
+    return "\n\n".join([intro, TOOLS, *([finds_tools.strip()] if finds_tools else []), *keeps, *template, *_groups(commands, commands, place)])
 
 
 def gained(commands: list[CommandInfo], known: Collection[str], place: Place) -> str:
