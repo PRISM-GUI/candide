@@ -13,6 +13,7 @@ from candide.core.kernel_variables import ALL, Variable, read, written, written_
 from tests.core.test_notebook_session import _cells, _text, real, window  # noqa: F401
 
 HELPER = runpy.run_path(str(kernel_variables._LISTS))
+WRITER = runpy.run_path(str(kernel_variables._WRITES))
 
 
 def _of(**names):
@@ -96,6 +97,14 @@ def test_only_a_name_is_written():
     assert written_said("done the first 2 rows of 3") == "the first 2 rows of 3" and written_said("done ") == ""
     with pytest.raises(ValueError, match="TypeError: no"):
         written_said("error TypeError: no")
+
+
+def test_a_value_that_is_no_table_says_so_in_plain_words(tmp_path):
+    said = WRITER["write"]("rain", tmp_path / "a.csv")
+    assert said == "error a str is no table" and not (tmp_path / "a.csv").exists()
+    with pytest.raises(ValueError, match="^a str is no table$"):
+        written_said(said)
+    assert WRITER["write"]([1], tmp_path / "no" / "a.csv").startswith("error FileNotFoundError: ")
 
 
 def test_a_real_kernel_says_what_it_has_and_writes_it(real, tmp_path):  # noqa: F811

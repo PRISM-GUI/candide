@@ -256,6 +256,15 @@ class SymbolGraphPlugin:
             found = self._core.code_model.definition_async(Location(key, Range(at, at))).result(left())
         return found[0] if found else None
 
+    def document_symbols(self, path: str) -> list:
+        """The symbols of `path`, which it opens first: a language server says nothing about a file
+        nobody opened. Blocks until the server answers: call it from a worker thread."""
+        left = _timer(WAIT_SECONDS)
+        key = self._key(path)
+        with contextlib.ExitStack() as stack:
+            self._use(stack, key, left)
+            return self._core.code_model.document_symbols_async(key).result(left())
+
     @contextlib.contextmanager
     def opened(self, path: str, seconds: float):
         """Keeps `path` open as a document, with its language server ready, for the `with` block.

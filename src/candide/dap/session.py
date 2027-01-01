@@ -57,6 +57,12 @@ _OF_WINDOWS = {  # its exceptions, by what gdb and the documentation of Windows 
 _MOVES = {"continue": "Continue", "next": "Step over", "stepIn": "Step into", "stepOut": "Step out"}
 _SETTLED = 1.5  # seconds after which the breakpoints of a program that starts are known to be in it or not
 _NOWHERE = "no breakpoint is in the program so far: is it built with debug information (the build type debug), and from these files?"
+# What gdb writes when the system, or a container, does not let it trace the program it starts.
+_REFUSED_TRACING = ("Could not trace the inferior process", "ptrace: Operation not permitted")
+_NO_TRACING_SAID = (
+    "The system does not let the debugger trace the program: in a container, allow ptrace "
+    "(podman or docker: --cap-add=SYS_PTRACE)"
+)
 # gdb is told the breakpoints before it reads the program, and says so of each, though it finds them a moment later.
 _WAITS_FOR_THE_PROGRAM = re.compile(r"\W*(?:No source file named .*\.|Function \".*\" not defined\.|Breakpoint \d+ \(.*\) pending\.)\n")
 # What a breakpoint may hold, the capability that lets the adapter take it, and how to say it
@@ -122,6 +128,7 @@ class DebugSession:
         self._stops = 0
         self._starts_a_program = helper in ("gdb", "lldb") and self._request == "launch"
         self._nowhere_said = False
+        self._tracing_refused = False  # the debugger said the system refuses to trace the program
         self._program_seen = threading.Event()  # the adapter said which program it has
         self._program_started = False  # in a terminal, for an adapter that asked
         self._program_ended = False  # the adapter said the program is over: its exit is no crash
@@ -670,18 +677,32 @@ class DebugSession:
         The owner's callback only writes them out: it never calls back into the session."""
         with self._output_lock:
             self._on_output(lines)
+        self._help_if_not_tracing(lines)
 
     def _output_chunk(self, text: str) -> None:
         with self._output_lock:
             *whole, self._partial = (self._partial + text).split("\n")
-            if whole:
-                self._on_output([line.removesuffix("\r") for line in whole])
+            lines = [line.removesuffix("\r") for line in whole]
+            if lines:
+                self._on_output(lines)
+        self._help_if_not_tracing(lines)
 
     def _flush_output(self) -> None:
         with self._output_lock:
             tail, self._partial = self._partial, ""
             if tail:
                 self._on_output([tail])
+        self._help_if_not_tracing([tail])
+
+    def _help_if_not_tracing(self, lines: list[str]) -> None:
+        """The debugger said the system does not let it trace the program: what helps goes in the output once,
+        and in the status line until the end says it too."""
+        if self._tracing_refused or not any(said in line for line in lines for said in _REFUSED_TRACING):
+            return
+        self._tracing_refused = True
+        with self._output_lock:
+            self._on_output([_NO_TRACING_SAID])
+        self._note(_NO_TRACING_SAID)
 
     def _adapter_closed(self) -> None:
         if self._ended.is_set():
@@ -845,8 +866,12 @@ class DebugSession:
                 pass
             self._client.close()
         code = "" if self._exit_code is None else f" (code {self._exit_code})"
-        self._publish("ended", f"Debug ended{code}", failed=self._exit_code not in (None, 0))
+        self._publish("ended", self._ended_text(f"Debug ended{code}"), failed=self._exit_code not in (None, 0))
         self._work.shutdown(wait=False)
+
+    def _ended_text(self, text: str) -> str:
+        """What ended the session, and what helps when the system refused to trace the program."""
+        return f"{text}: {_NO_TRACING_SAID}" if self._tracing_refused else text
 
     def _died(self) -> None:
         """The adapter is gone and the program was not over: say so, with its exit code and the
@@ -865,7 +890,7 @@ class DebugSession:
         if not self._begin_end():
             return
         detail = ("" if code is None else f" (code {code})") + (f": {tail[-1]}" if tail else "")
-        self._publish("ended", f"Debugger stopped unexpectedly{detail}", failed=True)
+        self._publish("ended", self._ended_text(f"Debugger stopped unexpectedly{detail}"), failed=True)
         self._work.shutdown(wait=False, cancel_futures=True)
 
     def _note(self, text: str) -> None:
@@ -881,7 +906,7 @@ class DebugSession:
             return
         if self._client is not None:
             self._client.close()
-        self._publish("ended", f"Debug failed: {reason}", failed=True)
+        self._publish("ended", self._ended_text(f"Debug failed: {reason}"), failed=True)
         self._work.shutdown(wait=False, cancel_futures=True)
 
     def _begin_end(self) -> bool:

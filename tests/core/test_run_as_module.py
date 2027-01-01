@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from candide.core.run_as_module import as_module
+from candide.core.run_as_module import as_module, package_root
 
 RELATIVE = "from . import said\nprint(said, __name__)\n"
 
@@ -37,6 +37,25 @@ def test_the_module_of_a_file(tmp_path, path, text, name, folder):
     (tmp_path / path).write_text(text)
     module = as_module(tmp_path, path)
     assert (module and (module.name, module.folder)) == (name and (name, tmp_path / folder))
+
+
+@pytest.mark.parametrize(
+    ("path", "says", "root"),
+    [
+        ("rainfall/report.py", True, "."),  # a package: `import rainfall` needs the project's folder
+        ("rainfall/report.py", False, "."),  # no `__init__.py`, and imported by its name all the same
+        ("src/rainfall/report.py", True, "src"),
+        ("src/rainfall/report.py", False, "src"),
+        ("rainfall/deep/report.py", True, None),  # simplify: `deep` says it is no package
+        ("app.py", True, None),  # in no folder
+    ],
+)
+def test_the_folder_that_makes_a_files_own_package_importable(tmp_path, path, says, root):
+    for package in ("rainfall", "src/rainfall"):
+        (tmp_path / package).mkdir(parents=True, exist_ok=True)
+        if says:
+            (tmp_path / package / "__init__.py").touch()
+    assert package_root(tmp_path, path) == (tmp_path / root if root else None)
 
 
 def test_python_runs_it(tmp_path):

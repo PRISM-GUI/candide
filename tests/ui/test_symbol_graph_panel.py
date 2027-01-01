@@ -669,3 +669,19 @@ def test_a_server_that_is_not_ready_is_said(project, monkeypatch):
     env.provider.wait_ready = lambda timeout: False
     env.panel.show("a.py", 3, 4)
     assert "not ready" in env.said[-1]
+
+
+def test_the_file_of_a_definition_is_opened_before_it_is_described_and_let_go(project):
+    (project / "b.py").write_text(SOURCE)
+    env = make(project)
+    asked, symbols = [], env.provider.symbols
+
+    def document_symbols_async(path):
+        asked.append((path, env.core.documents.get(path) is not None))
+        return done(symbols)
+
+    env.provider.document_symbols_async = document_symbols_async
+    env.provider.definitions = [Location("b.py", Range(Position(3, 4), Position(3, 5)))]
+    env.panel.show("a.py", 3, 4)
+    assert asked == [("b.py", True)]
+    assert env.plugin._holds == {"b.py": 1}

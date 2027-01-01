@@ -121,14 +121,16 @@ def _in_file(path: str, name: str, lsp: Lsp) -> Resolution:
     if not lsp.has_server(path):
         return Resolution("unknown", reason=f"no language server for {path}")
     parts = _split_name(name)
+    indexing = lsp.indexing(path)  # asked before too: it may end between the answer and a question after it
     candidates = [s for s in lsp.symbols(path) if _matches(s, parts)]
-    return _found(candidates, lsp) if candidates else _not_found(parts, path, lsp.indexing(path))
+    return _found(candidates, lsp) if candidates else _not_found(parts, path, indexing or lsp.indexing(path))
 
 
 def _in_workspace(name: str, lsp: Lsp) -> Resolution:
     parts = _split_name(name)
+    indexing = lsp.indexing("")
     candidates = [s for s in lsp.workspace_symbols(parts[-1]) if _matches(s, parts)]
-    return _found(candidates, lsp) if candidates else _not_found(parts, "the workspace", lsp.indexing(""))
+    return _found(candidates, lsp) if candidates else _not_found(parts, "the workspace", indexing or lsp.indexing(""))
 
 
 def _whole_file(path: str, lsp: Lsp) -> Resolution:
@@ -149,9 +151,14 @@ def _resolve_anchor(anchor: str, lsp: Lsp) -> Resolution:
     return _in_file(path, name, lsp) if path else _in_workspace(name, lsp)
 
 
-def _named_by_label(box: Box, lsp: Lsp) -> Resolution:
+def _asked_name(box: Box) -> str:
+    """The name a box asks for: the `?` a question ends with is no part of it, so `is_thirsty?` names `is_thirsty`."""
+    return box.label.strip().removesuffix("?").strip()
+
+
+def _named_by_label(box: Box, name: str, lsp: Lsp) -> Resolution:
     """A class of a class diagram is one of the code; a word in a step ("miss") only when a symbol has that name."""
-    found = _in_workspace(box.label, lsp)
+    found = _in_workspace(name, lsp)
     return found if box.is_class or found.status != "broken" else Resolution("unanchored")
 
 
@@ -159,8 +166,9 @@ def resolve(box: Box, lsp: Lsp) -> Resolution:
     try:
         if box.anchor is not None:
             return _resolve_anchor(box.anchor, lsp)
-        if box.is_class or (box.lookup and is_identifier(box.label)):
-            return _named_by_label(box, lsp)
+        name = _asked_name(box)
+        if box.is_class or (box.lookup and is_identifier(name)):
+            return _named_by_label(box, name, lsp)
         return Resolution("unanchored")
     except FAILURES as e:
         return Resolution("unknown", reason=_failure_reason(e))

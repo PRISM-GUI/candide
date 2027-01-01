@@ -161,7 +161,7 @@ class DebugPlugin:
             if isinstance(program := self._core.programs.compiled(path, language), str):
                 return program
             launch = debug_adapters.fill(adapter.launch, {"exe": str(program), "build": str(root), "root": str(root)})
-        env = {} if of_its_own else python_env(self._core)
+        env = {} if of_its_own else python_env(self._core, path)
         served = web_app(root, path) if language.name == "python" and not of_its_own and not self._core.run_options.of(path).arguments.strip() else None
         if served is not None:
             launch["args"] = [*served.words, *served.alone]

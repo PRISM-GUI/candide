@@ -32,6 +32,27 @@ def as_module(root: pathlib.Path, path: str) -> Module | None:
     return name_and_folder(root, file, above) if above else None
 
 
+_SOURCE_ROOTS = ("src", "lib")  # a folder in one of them is a package, whether it says so or not
+
+
+# simplify: a folder without `__init__.py` inside one that has it is taken for the top of a package; upgrade by reading what the project's modules import.
+def package_root(root: pathlib.Path, path: str) -> pathlib.Path | None:
+    """The folder to put before the others on PYTHONPATH for the file's own package to be imported by its name, as the project's
+    tests import it (`import rainfall`, in `rainfall/report.py`); None for a file in no package, whose own folder Python has already."""
+    file = pathlib.PurePosixPath(path)
+    if file.suffix != ".py" or file.is_absolute() or not file.parent.parts:
+        return None
+    folders = file.parent.parts
+    packages = _packages(root, folders) or _below_a_source_root(folders)
+    return root.joinpath(*folders[: len(folders) - packages]) if packages else None
+
+
+def _below_a_source_root(folders: tuple[str, ...]) -> int:
+    """1 for the folder of a package that has no `__init__.py`, which the project's own modules import by its name all the same: the
+    folder of a file just below the project's top, or below `src` or `lib`."""
+    return 1 if len(folders) == 1 or folders[-2] in _SOURCE_ROOTS else 0
+
+
 def name_and_folder(root: pathlib.Path, file: pathlib.PurePosixPath, above: int = 0) -> Module | None:
     """None when its name is none for `import`. `above`: how many folders up are packages at least, whether they say so or not."""
     folders = file.parent.parts

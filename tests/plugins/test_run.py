@@ -78,6 +78,17 @@ def test_a_file_that_imports_from_its_own_package_runs_as_a_part_of_it(tmp_path)
     assert _shown(events) == [f"$ {sys.executable} -u -m pkg.app a b", "hello ['a', 'b']", "exited with code 0"]
 
 
+def test_a_file_that_imports_its_own_package_by_its_name_finds_it(tmp_path):
+    (tmp_path / "rainfall").mkdir()
+    _script(tmp_path, "rainfall/__init__.py", "said = 'drizzle'\n")
+    _script(tmp_path, "rainfall/report.py", "import rainfall\nprint(rainfall.said)\n")
+    core = _core(tmp_path)
+    events = _capture(core)
+    assert core.programs.program_of_file("rainfall/report.py").env["PYTHONPATH"].split(os.pathsep)[0] == str(tmp_path)
+    core.commands.run("run.file", path="rainfall/report.py")
+    assert _shown(events)[1:] == ["drizzle", "exited with code 0"]
+
+
 def test_a_web_application_is_served(tmp_path):
     """Run by its path, it would end at once."""
     (tmp_path / "flask.py").write_text("import sys\nprint(sys.argv[1:])\n")

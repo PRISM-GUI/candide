@@ -8,9 +8,15 @@ MOST_ROWS = 2_000_000
 MOST_COLUMNS = 1000
 
 
+class _NoTable(Exception):
+    """In words for the user."""
+
+
 def write(value, path):
     try:
         return "done " + _write(value, path)
+    except _NoTable as why:
+        return f"error {why}"
     except Exception as error:
         return f"error {type(error).__name__}: {error}"
 
@@ -46,9 +52,9 @@ def _table(value):
     if hasattr(value, "items"):
         return _of_dict(dict(value.items()))
     if isinstance(value, (str, bytes)) or not hasattr(value, "__iter__"):
-        raise TypeError(f"a {type(value).__name__} has no rows")
+        raise _NoTable(f"a {type(value).__name__} is no table")
     if hasattr(value, "__next__"):
-        raise TypeError("reading an iterator would take its values from the program")
+        raise _NoTable("reading an iterator would take its values from the program")
     return _of_rows(list(value))
 
 
@@ -62,9 +68,9 @@ def _of_array(value):
         names = list(array.dtype.names)
         return names, (list(row) for row in array.ravel().tolist()), array.size
     if array.ndim == 0:
-        raise TypeError("it is one value")
+        raise _NoTable("it is one value")
     if array.ndim > 2:
-        raise TypeError(f"it has {array.ndim} axes {array.shape}: look at a part, as name[0]")
+        raise _NoTable(f"it has {array.ndim} axes {array.shape}: look at a part, as name[0]")
     if array.dtype.kind in "mM":
         array = array.astype(str)
     if array.ndim == 1:
@@ -72,7 +78,7 @@ def _of_array(value):
             return ["real", "imaginary"], zip(array.real.tolist(), array.imag.tolist()), array.size
         return ["value"], ([each] for each in _listed(array)), array.size
     if array.shape[1] > MOST_COLUMNS:
-        raise TypeError(f"it has {array.shape[1]} columns: look at a part, as name[:, :{MOST_COLUMNS}]")
+        raise _NoTable(f"it has {array.shape[1]} columns: look at a part, as name[:, :{MOST_COLUMNS}]")
     if array.dtype.kind == "c":
         array = abs(array)
     return [f"column {n}" for n in range(array.shape[1])], (_listed(array[n]) for n in range(array.shape[0])), array.shape[0]
@@ -111,7 +117,7 @@ def _of_rows(rows):
     if isinstance(first, (list, tuple)) or getattr(first, "ndim", 0) == 1:
         width = max(len(row) for row in rows if row is not None)
         if width > MOST_COLUMNS:
-            raise TypeError(f"a row has {width} values: look at one, as name[0]")
+            raise _NoTable(f"a row has {width} values: look at one, as name[0]")
         names = list(getattr(first, "_fields", ())) or [f"column {n}" for n in range(width)]
         return names, (list(row) + [None] * (width - len(row)) if row is not None else [None] * width for row in rows), len(rows)
     fields = list(getattr(first, "__dict__", ())) or [name for name in getattr(type(first), "__slots__", ()) if not name.startswith("__")]

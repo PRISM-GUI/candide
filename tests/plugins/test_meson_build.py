@@ -19,8 +19,10 @@ from candide.core.languages import Languages
 from candide.core.panels import Panels
 from candide.core.trust import Trust
 from candide.core.workspace import Workspace
+from candide.plugins.build_model import BuildModel, Test as BuildTest, TestResult
 from candide.plugins.configure_messages import first_reason
 from candide.plugins import meson
+from candide.ui.meson_tests import as_tests
 
 FIXTURE = pathlib.Path(__file__).parent.parent / "fixtures" / "c_project"
 needs_meson = pytest.mark.skipif(
@@ -176,6 +178,49 @@ def test_a_build_target_and_a_reconfigure_run(project):
     core = _built(project)
     assert core.commands.run("meson.build_target", target="hello").exit_code == 0
     assert core.commands.run("meson.reconfigure").exit_code == 0
+
+
+KILLED = "/usr/include/c++/15/bits/stl_vector.h:1263: int std::vector<int>::operator[](size_type) const: Assertion '__n < this->size()' failed.\n"
+
+
+def _killed(project, **place) -> BuildModel:
+    """A test killed by libstdc++'s own assertion, in a file the project does not have."""
+    return BuildModel(
+        folder=project / "builddir",
+        tests=(BuildTest("vector", **place),),
+        results=(TestResult("vector", "FAIL", 0.2, KILLED),),
+    )
+
+
+def _unplugged(project):
+    """The core, and Meson's plugin on it: reading what tests said starts nothing."""
+    workspace = Workspace(project)
+    languages = Languages.load_builtin()
+    documents = Documents(languages, workspace=workspace)
+    core = Core(workspace, documents, CodeModel(documents), Facts(None), Panels(), Commands(), languages)
+    core.persist_dir = project / ".candide"
+    core.persist_dir.mkdir(exist_ok=True)
+    return core, meson.MesonPlugin(core)
+
+
+def _failures(core):
+    return [(fact.location.path, fact.location.range.start.line, fact.message) for fact in core.facts.all("diagnostic") if fact.source == "build.failures"]
+
+
+def test_a_test_killed_by_an_assertion_of_a_library_is_a_problem_at_the_line_it_is_declared_on(project):
+    core, plugin = _unplugged(project)
+    plugin._replace_test_facts(_killed(project, path="t.cpp", line=4))
+
+    assert _failures(core) == [("t.cpp", 4, "vector: Assertion '__n < this->size()' failed")]
+
+
+def test_a_test_killed_by_an_assertion_of_a_library_with_no_place_says_it_in_its_message(project):
+    core, plugin = _unplugged(project)
+    model = _killed(project)
+    plugin._replace_test_facts(model)
+
+    assert _failures(core) == []  # no place of the project is made up
+    assert as_tests(model, {}, project)["vector"].message.startswith("Assertion '__n < this->size()' failed")
 
 
 @needs_meson

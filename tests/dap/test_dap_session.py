@@ -916,6 +916,35 @@ def test_the_adapters_console_output_goes_to_the_output_callback(rig):
     assert r.output == ["hello", "i is 3"]
 
 
+REFUSED_TRACING = ("Could not trace the inferior process.\n", "ptrace: Operation not permitted.\n")
+
+
+def test_a_debugger_the_system_does_not_let_trace_says_what_helps(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+    for said in (*REFUSED_TRACING, *REFUSED_TRACING):
+        r.session._event("output", {"category": "stderr", "output": said})
+
+    assert r.output.count(dap_session._NO_TRACING_SAID) == 1  # said once, in the Run panel
+    assert r.last().text == dap_session._NO_TRACING_SAID  # and in the status bar
+
+    r.session.resume()
+    r.wait_status("ended")
+    assert r.last().text == f"Debug ended (code 0): {dap_session._NO_TRACING_SAID}"
+
+
+def test_a_program_whose_output_says_nothing_of_tracing_is_left_alone(rig):
+    r = rig()
+    r.session.start()
+    r.wait_status("paused")
+    r.session.resume()
+    r.wait_status("ended")
+
+    assert dap_session._NO_TRACING_SAID not in r.output
+    assert r.last().text == "Debug ended (code 0)"
+
+
 def test_a_program_with_one_thread_stops_with_that_one_thread(rig):
     r = rig()
     r.session.start()
