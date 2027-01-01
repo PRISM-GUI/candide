@@ -66,4 +66,5 @@ jobs:
             window) what=$(ls tests/test_*.py) ;;
             rest) what=$(ls -d tests/*/ | grep -v __pycache__) ;;
           esac
-          python -m pytest $what -n auto --timeout 180 --log-level=INFO -v -rfE --durations=40
+          # Where each thread is, also of a test stuck in C++ with Python's lock: its own limit cannot stop that one.
+          python -m pytest $what -n auto --timeout 180 -o faulthandler_timeout=150 --log-level=INFO -v -rfE --durations=40

@@ -71,6 +71,8 @@ def test_the_folder_chosen_in_the_start_window_opens(tmp_path):
     ours = [line for line in running.splitlines() if str(tmp_path) in line and "swift" not in line]
     print("LOG", log.read_text() if log.exists() else "none", "WINDOWS", seen, "PROCESSES", *ours, sep="\n")
     print(subprocess.run(["lsappinfo", "list"], capture_output=True, text=True).stdout[-3000:])
+    for line in ours if "chosen-project" not in seen else []:  # where each is stuck
+        print(subprocess.run(["sample", line.split()[0], "2", "-mayDie"], capture_output=True, text=True).stdout[:20000])
     for line in ours:
         os.kill(int(line.split()[0]), 15)
     assert "chosen-project" in seen
