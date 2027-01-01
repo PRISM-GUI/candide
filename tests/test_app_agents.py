@@ -281,6 +281,25 @@ def test_deny_on_an_approval_refuses_the_mcp_call(window):
         assert not window.ag_ask_has.value
 
 
+def test_a_question_with_a_long_text_shows_it_whole(window):
+    """A commit's diff: nothing is allowed unseen."""
+    with prism.headless(window, timeout=20) as app:
+        _start(window, app)
+        running = window.core.agents.running()[0]
+        from agents.test_sessions import _call
+
+        caller = threading.Thread(
+            target=lambda: _call(running.mcp_url, window.core.agents._tokens[running.id], "demo.delete", {"path": "a.txt\n-one\n+two"}), daemon=True,
+        )
+        caller.start()
+        app.wait_until(lambda: window.ag_ask_has.value, 10)
+        assert window.ag_ask_whole_has.value and "-one\n  +two" in window.ag_ask_whole.text
+        assert "+two" not in window.ag_ask_text.value
+        _click(window, app, window.ag_ask_1)
+        caller.join(10)
+        assert not window.ag_ask_whole_has.value
+
+
 def test_a_session_opened_elsewhere_is_selected_on_its_first_event(window):
     with prism.headless(window, timeout=20) as app:
         session_id = window.core.agents.open("fake", "folder", False)

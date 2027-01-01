@@ -110,7 +110,11 @@ Candide gives each session its own tools, over a protocol called MCP: build, tes
 diagrams, git, GitHub's issues and failed runs, what a data file or a PDF holds, what you are looking at in the window, and every other Candide
 command. A text at the beginning tells the agent what they are for and when to use them.
 
-A command that changes something asks you first, unless auto mode is on.
+A command that changes something asks you first, unless auto mode is on. What has a long text shows it whole under the question.
+
+**A commit is one question.** You read its message, its files and what changed in them, then allow it or not. The agent names the files
+(`git.commit` with `paths`): what you staged yourself and the agent did not name stays staged, out of the commit, and the question says so. When a
+file changes while you read, nothing is committed and the agent has to ask again. Staging asks nothing: it changes no file, and a click undoes it.
 
 ## Review
 

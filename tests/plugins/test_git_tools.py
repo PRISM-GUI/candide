@@ -24,7 +24,10 @@ def test_what_may_ask_the_user(run):
     known = {info.name: info for info in commands.list()}
     assert not known["git.blame"].needs_approval({}) and not known["git.conflicts"].needs_approval({})
     assert not known["git.stash"].needs_approval({}) and not known["git.stash"].needs_approval({"do": "list"})
-    assert known["git.stash"].needs_approval({"do": "take_back"}) and known["git.stage_lines"].needs_approval({})
+    assert known["git.stash"].needs_approval({"do": "take_back"}) and known["git.commit"].needs_approval({})
+    for name in ("stage", "unstage", "stage_all", "unstage_all", "stage_lines"):  # of this computer, and undone in a click
+        assert not known[f"git.{name}"].needs_approval({})
+    assert known["git.discard"].needs_approval({})
 
 
 def test_lines_are_staged_with_what_they_replace(run):

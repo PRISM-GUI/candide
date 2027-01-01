@@ -726,6 +726,8 @@ def with_fields(base: type, core: Core, source: FileTree, keys) -> type:
         ag_usage_show = prism.field(False)
         ag_ask_has = prism.field(False)
         ag_ask_text = prism.label("", wrap=True)
+        ag_ask_whole = prism.document("")
+        ag_ask_whole_has = prism.field(False)
         ag_ask_0 = prism.button("")
         ag_ask_1 = prism.button("", primary=False)
         ag_ask_2 = prism.button("", primary=False)

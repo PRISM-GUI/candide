@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 import prism
 from prism import icons
 
+from candide.agents.asked import approval_line, approval_whole
 from candide.agents.events import Option, OptionsChanged, Prompted, SessionEnded, TurnEnded
 from candide.agents.history import History, Past
 from candide.agents.progress import Progress, progress_line
@@ -142,7 +143,8 @@ def _asked(question: dict) -> str:
             f"Add {new['folder']}{made} to your projects, with {new['agent']}?\n"
             "You then trust that folder: its agent works there, and building it runs the programs its files name."
         )
-    return f"Run {question['command']}" + (f" {question['arguments']}" if question["arguments"] else "")
+    line, whole = f"Run {approval_line(question['command'], question['arguments'])}", approval_whole(question["arguments"])
+    return f"{line}\n\n{whole}" if whole else line
 
 
 def _ask_trust(folder: str) -> str:

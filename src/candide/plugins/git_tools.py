@@ -37,7 +37,7 @@ class GitTools:
         command("git.branch", asks=_changes)(self.branch)
         command("git.tag", asks=_changes)(self.tag)
         command("git.delete_on_server", always_asks=True)(self.delete_on_server)
-        command("git.stage_lines", mutating=True)(self.stage_lines)
+        command("git.stage_lines")(self.stage_lines)
 
     def pull(self, how: str = "") -> tuple[bool, str]:
         """Bring the upstream's commits into the branch. `how`: "merge" or "rebase", needed when both have commits of

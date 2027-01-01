@@ -413,15 +413,15 @@ class GitPlugin:
 
     def __init__(self, core, git: Git):
         self._git = git
+        # Staging asks nothing: nothing leaves the user's files, and a click undoes it. What is committed is asked.
         for name, function, mutating in (
             ("git.status", self.status, False),
             ("git.fetch", self.fetch, True),
             ("git.push", self.push, True),
-            ("git.stage", self.stage, True),
-            ("git.unstage", self.unstage, True),
-            ("git.stage_all", self.stage_all, True),
-            ("git.unstage_all", self.unstage_all, True),
-            ("git.commit", self.commit, True),
+            ("git.stage", self.stage, False),
+            ("git.unstage", self.unstage, False),
+            ("git.stage_all", self.stage_all, False),
+            ("git.unstage_all", self.unstage_all, False),
             ("git.discard", self.discard, True),
         ):
             core.commands.command(name, mutating=mutating)(function)
@@ -442,7 +442,7 @@ class GitPlugin:
         return self._git.push(remote)
 
     def stage(self, path: str) -> tuple[bool, str]:
-        """Stage the file."""
+        """Stage the file. To commit it, git.commit takes its path: no need to stage it first."""
         return self._git.stage(path)
 
     def unstage(self, path: str) -> tuple[bool, str]:
@@ -456,10 +456,6 @@ class GitPlugin:
     def unstage_all(self) -> tuple[bool, str]:
         """Unstage every change, leaving the work tree alone."""
         return self._git.unstage_all()
-
-    def commit(self, message: str) -> tuple[bool, str]:
-        """Commit the staged changes with this message."""
-        return self._git.commit(message)
 
     def discard(self, path: str) -> tuple[bool, str]:
         """Revert the file's changes; a new file is deleted."""
@@ -488,6 +484,7 @@ def activate(core):
     if not git.available():
         return None
     from candide.plugins.change_review import ChangeReview, add_commands  # they run git through this module
+    from candide.plugins.git_committing import Committing
     from candide.plugins.git_facts import GitFacts
     from candide.plugins.git_log import GitLog, GitLogCommands
     from candide.plugins.git_tools import GitTools
@@ -496,6 +493,7 @@ def activate(core):
 
     add_tools(core)
     GitTools(core, git)
+    Committing(core, git)
     InterfaceCommands(core, git)
     GitLogCommands(core, GitLog(git))
     GitFacts(core, git)
