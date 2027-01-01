@@ -1,5 +1,10 @@
 # Languages
 
+Completion, errors, renaming and formatting come from a program made for each language, its *language server*.
+
+1. Open a file. When its server is not installed, one line above the files offers to install it.
+2. Accept, and wait a moment: completions and errors begin to show.
+
 What each language needs is in the table, and "Language: Choose Language Server…" in the command palette changes the server of the shown file; what is particular to some of them is in the sections below.
 
 | Language | Language server | Formatter | Builds and runs |

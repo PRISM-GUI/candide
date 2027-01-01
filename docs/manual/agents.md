@@ -1,49 +1,141 @@
 # Agents
 
-The Agents panel runs Claude Code, opencode and Mistral Vibe side by side. Each session is a separate agent
-process.
+An agent is an AI program that reads your project, changes files and runs commands to do what you ask. Candide runs Claude Code, opencode and
+Mistral Vibe beside your code, several at once if you like. You see what each one does, and you decide what stays.
 
-In the chat, what you wrote is a bubble on the right, on blue, as wide as its text, with the time it went in its
-corner. What Candide sent for you is a bubble on another tone, with "Candide" in it. The agent's name is above its first
-words of each turn, which have no background. What it ran is in italics after a ⚙, with a link to the diff of a file
-it changed. A shell command is a block of its own, coloured, under what the agent said it is for; what it printed is
-below it, apart, on grey, and "▸ Output" opens it when it is longer than six lines. "▸ Thinking" opens what it thought, in italics on grey, and closes it again. Settings > "Your messages
-to agents" and the two choices under it set each tone, or none: a message without one is set apart by the bar of a quote.
-Each session has a tab, whose dot says what its agent does: blue while it works, orange when it waits for your answer,
-red when its turn failed, grey once it ended, green on another tab for an answer you have not read. The line under the chat says what
-the shown agent does and since when ("Running meson compile… (32 s)", "Thinking…"), then how its turn ended ("Done in
-1 min 4 s"). When you are in another program, the desktop tells you that an agent asks or is done. Drag a tab to put it elsewhere; Ctrl+1 to Ctrl+9 (Cmd on a Mac) go to the tab of that place. An agent that keeps a plan (Claude Code's to-do list) says how far it is in its tab: "3/6 · Run the tests · 4 min", the steps done, the one it is on and for how long, then the steps of the sub-agents it leads ("sub-agents 2/5"). The manager's list says the same before each project and worker, without the minutes. An agent that keeps no plan is asked to say where it is with `agents.report_progress` (step, total, what it does, and whether it works, waits for you, for another agent, or is blocked): its steps show the same way. ⋯ > Timeline opens a tab with the agent shown: its steps drawn as a git log draws commits, the newest on top, those to come hollow, the one it is on marked "now" with a dot that pulses, a stopped or blocked one on the tone of a warning or an error, when each began and how long it took; the arrow before a step, or Right and Left, unfold and fold the tool calls it made. Each sub-agent it leads is a branch of its own, off its line where it was started and back into it where it returned; what it committed on its branch is a node with its hash. Above it, how many steps are done and since when, then the time left: an estimate that Candide makes, never the agent, as a range ("about 5–15 min left") from how long its steps done took, the middle half of them; a step whose words say it runs the tests or the build takes at least as long as they last took here. It shows once two steps were timed. Closing a tab closes its session, after a question when its agent is
-still working; a worktree it leaves stays in the list.
+![An agent asks before it changes a file: what it found so far, its plan of three steps, and the buttons Allow and Reject](../pictures/agents-asks.png)
 
-What goes with your next message shows above the prompt, each a chip with a cross that takes it out, and a picture
-with its thumbnail: a picture you paste (a screenshot), files copied in your file manager and pasted, a picture file
-dropped on the window, a file dropped on the prompt, a file dragged from the file tree onto the prompt, or one whose
-right-click menu says **Attach to Agent Prompt**. They wrap onto lines, which scroll past three. A picture goes as a picture, unless the agent takes none or it weighs
-more than 20 MB; any other file goes as its path, which the agent reads itself, so a large file or one that is not
-text does not fill the message. They go even with nothing written.
+*The agent in these pictures is a small program written for them, so that they can be taken again. No model is behind it.*
 
-Candide gives each session its own tools over MCP: build, test, finding and renaming names, the symbol
-graph, the debugger, diagrams, git, GitHub's issues and failed runs, what a data file or a PDF holds, what you are looking at in the window,
-and every other Candide command. A preamble tells the agent what they are for and when to use
-them. A command that changes something asks you first, unless auto mode is on.
+## The first conversation
 
-A session works in the open folder ("This folder") or on "Its own copy": a git worktree on a new branch, from your last commit. Merge
-commits whatever the agent left and merges its branch into yours. Discard removes the worktree and
-its branch. Leftover worktrees stay on disk when you close Candide; one line at the top of the panel, "Leftover:", names
-them, with Merge, Discard and Review; with several, choose one there first.
+1. Install the agent and log in to it: [Claude Code](#claude-code), [opencode](#opencode) or [Mistral Vibe](#mistral-vibe).
+2. Open a folder you trust: agents work in no other.
+3. Open the Agents panel, on the right, and press "+".
+4. Choose the agent, and where it works: "This folder", or "Its own copy".
+5. Write what you want under the chat, and press Enter.
+6. When it asks whether it may change a file or run a command, press "Allow" or "Reject".
+
+![The same conversation at its end: the file is corrected, the tests ran, and ten passed](../pictures/agents-done.png)
+
+## This folder, or its own copy
+
+In "This folder", the agent changes your files while you look.
+
+With "Its own copy", it works in a git worktree: a second folder of the same project, on a new branch that starts at your last commit. Your
+own files do not move. When it is done, the session's ⋯ menu has three ways to go on:
+
+- **Review** shows each change, to keep or drop ([below](#review)).
+- **Merge** commits whatever the agent left and merges its branch into yours.
+- **Discard** removes the worktree and its branch.
+
+Leftover worktrees stay on disk when you close Candide. One line at the top of the panel, "Leftover:", names them, with Merge, Discard and
+Review; with several, choose one there first.
+
+## Reading the chat
+
+- What you wrote is a bubble on the right, on blue, with the time it went in its corner. What Candide sent for you is a bubble on another
+  tone, with "Candide" in it.
+- The agent's name is above its first words of each turn. Its words have no background.
+- What it ran is in italics after a ⚙. A file it changed has a link to its diff.
+- A shell command is a block of its own, coloured, under what the agent said it is for. What it printed is below it, on grey; "▸ Output"
+  opens it when it is longer than six lines.
+- "▸ Thinking" opens what it thought, in italics on grey, and closes it again.
+
+Settings > "Your messages to agents" and the two choices under it set each tone, or none: a message without one is set apart by the bar of a
+quote.
+
+### What the agent does now
+
+Each session has a tab, and its dot says how the agent is:
+
+| Dot | The agent |
+| --- | --- |
+| blue | works |
+| orange | waits for your answer |
+| red | failed in its turn |
+| green | has an answer you have not read |
+| grey | has ended |
+
+The line under the chat says what the shown agent does and since when ("Running meson compile… (32 s)", "Thinking…"), then how its turn ended
+("Done in 1 min 4 s"). When you are in another program, the desktop tells you that an agent asks or is done.
+
+Drag a tab to put it elsewhere. Ctrl+1 to Ctrl+9 (Cmd on a Mac) go to the tab of that place. Closing a tab closes its session, after a
+question when its agent is still working; a worktree it leaves stays in the list.
+
+### Its plan, in its tab
+
+An agent that keeps a plan (Claude Code's to-do list) says in its tab how far it is: "3/6 · Run the tests · 4 min" is the steps done, the one
+it is on, and for how long. The steps of the sub-agents it leads come after ("sub-agents 2/5"). The manager's list says the same before each
+project and worker, without the minutes.
+
+An agent that keeps no plan is asked to say where it is with `agents.report_progress`: the step, how many there are, what it does, and whether
+it works, waits for you, waits for another agent, or is blocked. Its steps show the same way.
+
+## The timeline of a session
+
+See what the agent did, step by step, and how long each step took.
+
+![The Timeline tab: three steps, when each began and how long it took, drawn as a line of commits](../pictures/agents-timeline.png)
+
+Choose ⋯ > Timeline: it opens a tab with the agent shown.
+
+- The steps are drawn as a git log draws commits, the newest on top. Those to come are hollow. The one it is on is marked "now", with a dot
+  that pulses. A stopped or blocked one has the tone of a warning or an error.
+- The arrow before a step, or Right and Left, unfolds and folds the tool calls it made.
+- Each sub-agent it leads is a branch of its own: off the line where it was started, and back into it where it returned.
+- What the agent committed on its branch is a node with its hash.
+
+Above the steps is how many are done and since when, then the time left ("about 5–15 min left"). That is an estimate that Candide makes,
+never the agent. It comes from how long the steps done took: the middle half of them. A step whose words say it runs the tests or the build
+takes at least as long as they last took here. It shows once two steps were timed.
+
+## Files and pictures with a message
+
+What goes with your next message shows above the prompt. Each thing is a chip, with a cross that takes it out; a picture has its thumbnail.
+To add one:
+
+- paste a picture (a screenshot), or files copied in your file manager;
+- drop a picture on the window, or a file on the prompt;
+- drag a file from the Files panel onto the prompt, or right-click it and choose **Attach to Agent Prompt**.
+
+The chips wrap onto lines, which scroll past three. They go even with nothing written.
+
+A picture goes as a picture, unless the agent takes none or it weighs more than 20 MB. Any other file goes as its path, which the agent reads
+itself: a large file, or one that is not text, does not fill the message.
+
+## What an agent can do here
+
+Candide gives each session its own tools, over a protocol called MCP: build, test, finding and renaming names, the symbol graph, the debugger,
+diagrams, git, GitHub's issues and failed runs, what a data file or a PDF holds, what you are looking at in the window, and every other Candide
+command. A text at the beginning tells the agent what they are for and when to use them.
+
+A command that changes something asks you first, unless auto mode is on.
 
 ## Review
 
-Instead of merging a worktree session at once, choose Review in its ⋯ menu (or R on a
-leftover). The panel lists the changed files. Each opens in a review tab: the agent's version,
-with "Keep · Drop" above each change and the removed lines struck through. Keep copies the change
-into your file; Drop takes it out of the agent's. The Git menu does the same from the keyboard
-on the change at the caret: Keep Change (Ctrl+Alt+K), Drop Change (Ctrl+Alt+R), Next Change
-(Alt+F5) and Previous Change (Shift+Alt+F5), which go on to the next or previous file, and Keep
-All Changes (Ctrl+Alt+Shift+K), which leaves the changes that conflict with yours. You can edit a
-review tab and save it into the worktree. While the agent is working, Drop and saving are refused;
-the list refreshes when its turn ends.
-In the list, K keeps every change of a file and D drops them. A notebook shows its cells, not its
+Read what an agent changed in its own copy, and take only what you like.
+
+![The review of one change: the old line in red, the new one in blue, "Keep · Drop" above them, and the list of files in the Agents panel](../pictures/agents-review.png)
+
+1. Choose Review in the session's ⋯ menu, or press R on a leftover. The panel lists the changed files.
+2. Open one: it is the agent's version, with "Keep · Drop" above each change, and the lines it removed.
+3. "Keep" copies the change into your file. "Drop" takes it out of the agent's.
+
+The Git menu does the same on the change at the caret:
+
+| To do this | Keys |
+| --- | --- |
+| Keep Change | Ctrl+Alt+K |
+| Drop Change | Ctrl+Alt+R |
+| Next Change, and on to the next file | Alt+F5 |
+| Previous Change, and back to the previous file | Shift+Alt+F5 |
+| Keep All Changes, but those that conflict with yours | Ctrl+Alt+Shift+K |
+
+You can edit a review tab and save it into the worktree. While the agent is working, Drop and saving are refused; the list refreshes when its
+turn ends. In the list, K keeps every change of a file and D drops them.
+
+A notebook shows its cells, not its
 JSON: new results of a cell are one change, named, and a change that would leave the notebook
 unreadable without the others is refused.
 
@@ -110,26 +202,42 @@ Install it with `uv tool install --python 3.13 mistral-vibe`, then run `vibe --s
 once. Vibe starts in its own Accept Edits mode: it edits files without asking. The Mode menu under the
 prompt changes that.
 
-## A manager and its workers
+## An agent that leads others
 
-Ask an agent to split a job: it can
-start other agents (`agents.start`), each in a worktree of its own, wait for them and read what they changed.
-Starting one asks you first, and one on another machine always does, even with auto mode on. Each worker shows in the panel like any session, asks you its questions, and
-its branch is yours to review and merge; at most four run at once ("Agents started by agents" in File > Settings…).
+Ask an agent to split a job. It can start other agents (`agents.start`), each in a worktree of its own, wait for them and read what they
+changed.
 
-A worker can split its part again: the agents it starts are its sub-agents. Each works in a worktree of its own, and is reviewed
-and merged as any worker. The agent that starts one chooses where its worktree begins (`base` of `agents.start`): the project's
-branch, for a task of its own, which is the default; its own work as it is, commits and changes not committed yet, to go on with it or
-split it; or a branch, tag or commit of the project. The leader's uncommitted changes are copied, staged, into the new worktree, and
-the leader's own files, index and branch stay as they were. A sub-agent's changes are reviewed against where it began, not against
-the project's branch. Its tab comes after its leader's and says "for 3"; the leader's says how many it leads. The line under its
-chat and its row in the manager's list say where it began: "from main", "from the leader's work (1a2b3c4)". In the manager's list, a
-sub-agent is under its leader. Stopping or closing an
-agent stops its sub-agents; their work stays for you. They go two levels below the agent you started ("Sub-agents go down" in
-File > Settings…). An agent may start one of another kind, Vibe under Claude for example: the first time it does, you are asked, even
-with auto mode on, since it may use another of your accounts. Each kind signs in as it does in a terminal, with what is in your
-configuration or environment: Candide keeps no key. The "+" popup also starts a
-session of yours in another project you opened lately and trust. For work in several projects, see
+- Starting one asks you first. One on another machine always does, even with auto mode on.
+- Each of these workers shows in the panel like any session and asks you its questions. Its branch is yours to review and merge.
+- At most four run at once ("Agents started by agents" in File > Settings…).
+
+### Sub-agents
+
+A worker can split its part again: the agents it starts are its sub-agents. Each works in a worktree of its own, and is reviewed and merged as
+any worker. They go two levels below the agent you started ("Sub-agents go down" in File > Settings…).
+
+Its tab comes after its leader's and says "for 3"; the leader's says how many it leads. In the manager's list, a sub-agent is under its leader.
+Stopping or closing an agent stops its sub-agents; their work stays for you.
+
+### Where its work begins
+
+The agent that starts another chooses where its worktree begins (`base` of `agents.start`):
+
+- **The project's branch**, for a task of its own. This is the default.
+- **The leader's own work as it is**, commits and changes not committed yet, to go on with it or split it. The uncommitted changes are copied,
+  staged, into the new worktree; the leader's files, index and branch stay as they were.
+- **A branch, tag or commit** of the project.
+
+A sub-agent's changes are reviewed against where it began, not against the project's branch. The line under its chat and its row in the
+manager's list say where that was: "from main", "from the leader's work (1a2b3c4)".
+
+### Another kind of agent, another project
+
+An agent may start one of another kind, Vibe under Claude for example. The first time it does, you are asked, even with auto mode on, since it
+may use another of your accounts. Each kind signs in as it does in a terminal, with what is in your configuration or environment: Candide
+keeps no key.
+
+The "+" popup also starts a session of yours in another project you opened lately and trust. For work in several projects, see
 [Several projects at once](#several-projects-at-once).
 
 ## Agents on other machines
@@ -158,6 +266,14 @@ A folder is open in one Candide at a time: a second one says so.
 ## Several projects at once
 
 `candide --manager`, or **Several Projects…** in the start window, is one window for the agents of several projects.
+
+![The manager window: two projects on the left; the agent of one asks whether it may edit a file, with Allow and Reject above the prompt](../pictures/agents-manager.png)
+
+1. Press **+** and choose a folder you already trust, and the agent that works there.
+2. Write `@rainfall`, then what you want: the agent of the project "rainfall" starts and does it.
+3. Answer what it asks above the prompt.
+
+More of it:
 
 - **+** adds a project and says which agent works there. It must be a folder you already trust.
 - Write what you want: it goes to the **manager**, an agent of its own that gives the work to the projects' agents,

@@ -64,6 +64,23 @@ python -m pytest -n 8
 - A test waits for something to be true, not for some time. It passes on a slow computer.
 - Lint: `ruff check --isolated --select F,E9 --ignore F811,F401 src/candide tests`.
 
+## The pictures of the manual
+
+`docs/pictures/take.py` takes them: it opens the real Candide on a display of its own, does what the picture shows, and grabs the window.
+
+```sh
+python docs/pictures/take.py                    # all of them, some minutes
+python docs/pictures/take.py debugging-stop     # one
+python docs/pictures/take.py --list
+```
+
+- It needs Linux with Xvfb, git, uv, a C++ compiler, Meson, clangd and gdb, and `pip install pillow python-xlib` beside Candide.
+- A scene of `docs/pictures/scenes.py` is one picture: its project, its size, and what is done in the window. The projects are in
+  `docs/pictures/demo`. A new picture is a new scene.
+- Take them again at a release, when the window changed. Look at each one before you commit it: no panel is empty, no word is cut, and
+  nothing tells of your own computer. One that fails is saved as `failed-NAME.png`.
+- `data.png`, `editor.png` and `review.png` are older and were taken by hand. The pages of old releases on PyPI show them: leave them there.
+
 ## With a change
 
 - What the user sees is in `docs/release-notes/next.md`, a line or two, and on its page of the manual.

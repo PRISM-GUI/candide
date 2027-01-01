@@ -6,6 +6,14 @@ Open a picture or a data file to look inside: a picture opens as one, with its s
 
 ### Tables
 
+Look in a data file without writing a program.
+
+![A CSV file open as a table: a plot of its temperature over the year, above its rows](../pictures/data-table.png)
+
+1. Open the file from the Files panel.
+2. Choose a column after "Plot", and what to draw it against.
+3. To see only some rows, type a condition in the field above.
+
 A CSV, TSV, JSON lines or Parquet file opens as a table. Type `speed > 400 order by time` to see only those rows (it is SQL's
 WHERE), and choose the columns to plot; millions of rows are read in the background. "Open as text" is there too.
 
@@ -16,6 +24,8 @@ them.
 
 A CDF, HDF5, NetCDF or FITS file shows its variables, with what they are and their units. The one you select is drawn against its
 time, as curves or as a spectrogram.
+
+![A CDF file of the MMS mission: a spectrogram, a density and a velocity over the same time, above the list of the variables](../pictures/data.png)
 
 Ctrl+click draws several: together when they have the same unit, else one below the other over the same time. A variable with more
 axes (a particle distribution) has a choice of the two that are drawn, and of where the others are cut.
@@ -43,6 +53,8 @@ A [LaTeX paper](languages.md#latex) has its PDF beside its text.
 Agents: they can read the text of the file.
 
 ## Jupyter notebooks
+
+![A notebook: a text cell, a code cell with its result, and another with a bar plot of the rain of each season](../pictures/data-notebook.png)
 
 Open an `.ipynb` file and press Shift+Enter: it runs a cell and goes to the next one. The
 file opens as a page, its text, code, tables, pictures and errors, each cell edited in its place. A picture of Qt (a `QPixmap` or a
@@ -86,6 +98,13 @@ it takes the answer.
 Nothing runs, and nothing is loaded from the web, when a notebook opens. A saved file only changes where you changed it.
 
 ### Running a script part by part
+
+Work in a plain Python file as you would in a notebook.
+
+![A script of two cells, and beside it what each gave: two numbers, and a plot of the temperature](../pictures/data-cells.png)
+
+1. Write `# %%` on a line of its own, above each part.
+2. Put the caret in a part and press Ctrl+Enter, or Ctrl+Shift+Enter to go on to the next one.
 
 A line `# %%` begins a cell, as in Spyder and VS Code, and what follows it on the line
 is its name (`# %% Plot`). "Run Cell", "Run Above" and "Debug Cell" are written over each cell; the Cells menu has the rest.

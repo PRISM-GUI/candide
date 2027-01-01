@@ -1,14 +1,35 @@
 # Editing
 
-Text, pages, search, and what changes the code for you.
+Write code with the help of the language, find what you look for, and let Candide make the changes that are all alike.
+
+![A list of completions under the caret in a C++ file: the fields of a garden bed, with their types, and what the chosen one is](../pictures/editing-completion.png)
+
+The first five minutes:
+
+1. Press Ctrl+P, type a part of a file's name, and press Enter.
+2. Type. The completions open by themselves; Enter or Tab takes one.
+3. Press F12 on a name to go where it is defined, and F4 to go to the next error.
+4. Press Ctrl+Shift+P when you do not know a key: every command is there, by its words.
+5. Press Ctrl+S to save.
 
 ## Files and keys
 
-Open a file with Ctrl+P, or drop it on the window: files open in tabs you can move and split, and each opens again where its
+Open a file by typing a part of its name.
+
+![Go to File: "bed" typed in the field finds three files](../pictures/editing-go-to-file.png)
+
+1. Press Ctrl+P and type a few letters of the name.
+2. Choose with Up and Down, then press Enter. With `:42` after the name, it opens at that line.
+
+You can also drop a file on the window, or double-click it in the Files panel. Files open in tabs you can move and split, and each opens again where its
 caret was. Drop a picture on the window to show it to the agent. Syntax is coloured for 280 languages (KDE's definitions), and
 code folds with the triangles beside the lines.
 
 ### Markdown pages
+
+Write a page and see what it becomes.
+
+![A Markdown file on the left, and on the right its page: a title, a diagram and a table](../pictures/editing-page.png)
 
 A Markdown page is shown beside its source, as on GitHub, with its pictures and badges; one that cannot be shown is in Problems.
 The settings above a page (`title: ...` between two `---`) are a block of code there. Issues, pull requests and releases show the
@@ -51,6 +72,18 @@ named by its line, and the project's `conf.py` is never run.
 "Edit > Lines" sorts the selected lines, joins them, and makes the selection (or the word at the caret) upper or lower case. The
 status bar says how much is selected.
 
+## Several carets
+
+Change the same word in many places at once.
+
+![Ten carets in a C++ file, one at each place where "bed" is written](../pictures/editing-carets.png)
+
+1. Put the caret on a word, or select some text.
+2. Press Ctrl+Shift+L (Edit > Selection > Select All Matches). The status bar says how many carets there are.
+3. Type: it is written at each of them. Escape goes back to one caret.
+
+Ctrl+Alt+Up and Ctrl+Alt+Down add a caret on the line above or below, and Alt+click adds one where you click.
+
 ## Writing pages
 
 In a Markdown file, Enter goes on with a list, a task list or a quote, and leaves it when the item is empty. Tab puts an empty item
@@ -78,9 +111,16 @@ you copied: against the selected lines, or the whole file when none is.
 
 ## Search
 
-Search the project's files with Ctrl+Shift+F, as you type: whole words, case, regular expressions, in the folders or file patterns
-you name. Ctrl+Shift+H replaces too, in one go; lines you leave out stay as they are. Files git ignores are skipped unless you give
-a path to them (`./build`).
+Find a word in all the files of the project, and replace it if you want.
+
+![The Search panel: "moisture" is found 8 times in 3 files, each line under its file](../pictures/editing-search.png)
+
+1. Press Ctrl+Shift+F and type. The lines are listed as you type, under their files.
+2. Double-click a line to go there.
+3. To replace, press Ctrl+Shift+H or "Replace", type the new text, and take out the lines that should stay as they are.
+
+The buttons beside the field are for case (Aa), whole words (ab) and regular expressions (.*). The second field says where to look: folders, or file
+patterns. Files git ignores are skipped unless you give a path to them (`./build`).
 
 ## Help from the language
 
@@ -122,8 +162,10 @@ at the top of the file. In a notebook the import goes to the cell that has the o
 
 ### Moving around
 
-"Go > Show Definition Here" opens the definition of the name at the caret in a window over the file, to read it without leaving where
-you are; "Go There" goes to it. "Go > Last Edit" goes back to where you typed last, and again to the place before. "Go > Go to
+![The definition of a function, in a window over the file that calls it](../pictures/editing-peek.png)
+
+"Go > Show Definition Here" (Alt+F12) opens the definition of the name at the caret in a window over the file, to read it without leaving
+where you are; "Go There" goes to it. "Go > Last Edit" goes back to where you typed last, and again to the place before. "Go > Go to
 Matching Bracket" goes from a bracket to the other of the pair, or to the one open around the caret; "Edit > Selection > Select to
 Matching Bracket" selects all that is between.
 

@@ -2,8 +2,16 @@
 
 ## Tests
 
-You run the project's tests from the Tests panel: "Run all" runs them all, with the project's own Python (its virtualenv, else the one
-Candide runs on, which needs pytest). Results show while they come.
+Run the project's tests, and go to the line that failed.
+
+![The Tests panel beside a test file: nine tests passed, and "test_december_is_in_winter" failed](../pictures/tests-failed.png)
+
+1. Open the Tests panel, on the right.
+2. Press "Run all", or Ctrl+T. Results show while they come.
+3. Double-click a test that failed: the editor goes to the line.
+4. Correct it, then press "Run failed".
+
+Python tests run with the project's own Python (its virtualenv, else the one Candide runs on, which needs pytest).
 
 ### Which projects have the panel
 
@@ -101,8 +109,12 @@ take the tick away or close Candide. A page of text does not count.
 
 ### Coverage
 
-Tick "Coverage" to also see which lines the tests ran (the project's Python needs pytest-cov). The line numbers turn green for the lines
-run and red, with a stripe, for those no test ran.
+See which lines no test ran.
+
+![The same project with Coverage ticked: the line numbers are green where a test ran the line, and red with a stripe where none did](../pictures/tests-coverage.png)
+
+Tick "Coverage" in the Tests panel, then run the tests (the project's Python needs pytest-cov). The line numbers turn green for the lines run
+and red, with a stripe, for those no test ran.
 
 They show the last run: run one test and you see what it alone covers. A line you edit loses its colour, and a file changed since shows
 none. The Trends tab has the total over time and the files with the most lines no test ran.
@@ -152,7 +164,14 @@ Agents: `run.time` and `run.timings`, once you agree.
 
 ## Profiles
 
-You profile the shown Python file with "Run > Profile > Profile File". You profile a compiled program with "Run > Profile > Profile Target…".
+See which functions take the time.
+
+![The Profile tab: each function is a bar as wide as the time it took, and the table below says that "_mean" took 82 % of it](../pictures/profile-flame.png)
+
+1. For the shown Python file, choose "Run > Profile > Profile File". For a compiled program, "Run > Profile > Profile Target…".
+2. Wait for the program to end, or press "Stop".
+3. Look for the widest bars. A bar lies under the function that called it.
+4. Double-click a row of the table to open its code.
 
 ### A Python file
 
@@ -260,7 +279,14 @@ Agents: they can read all of it.
 
 ## Trends
 
-You see how the project changes with "View > Trends": it opens on the first chart that has something, and a double-click on a row follows
+See how long builds and tests take, and how that changes.
+
+![The Trends tab: the steps of the last build along the time, in rows for what ran at once; the links of the four programs took the longest](../pictures/trends.png)
+
+1. Build the project or run its tests a few times: Candide keeps each result.
+2. Choose "View > Trends", then a chart in the list.
+
+It opens on the first chart that has something, and a double-click on a row follows
 one test or one file over time. Candide keeps the result of each build and of each test run in `.candide/facts.duckdb`; the command
 `facts.snapshot` keeps the current problems too.
 

@@ -1,6 +1,12 @@
 # Candide's manual
 
-Start with [what Candide does](features.md), a page.
+![Candide with a small project open: files, code, tests and an agent](../pictures/overview.png)
+
+New here? Read [opening, building and running a project](building.md), then [editing](editing.md). [What Candide does](features.md) names
+everything in a page.
+
+Each page says what a thing is good for and how to do it in a few steps, then the details. The pictures show two small projects made for this
+manual, [garden](../pictures/demo/garden) in C++ and [rainfall](../pictures/demo/rainfall) in Python.
 
 **Writing code**
 
