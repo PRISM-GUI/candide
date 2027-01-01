@@ -11,6 +11,8 @@ from candide.core.facts import Fact
 
 _CODE = re.compile(r" \[[^\[\]]+\]$")  # the warning's name, which a compiler adds and a server does not
 _DIRECTIVE = re.compile(r"^#(?:warning|error) ")  # a compiler says it, and clangd only what follows
+# The shapes a compiler gives quotes, where a server writes plain ones: the same mistake said twice.
+_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
 _TYPES = re.compile(r"(?<=['\u2018])([^'\u2018\u2019<\[]+)[<\[][^'\u2018\u2019]*(?=['\u2019])")  # of 'mask<int, 3>', what follows the name
 _MOST_NOTES = 200  # below one problem
 
@@ -45,7 +47,7 @@ def _together(facts: list[Fact]) -> Fact:
 
 
 def _said(fact: Fact) -> str:
-    return _DIRECTIVE.sub("", _CODE.sub("", (fact.message or "").partition("\n")[0]))
+    return _DIRECTIVE.sub("", _CODE.sub("", (fact.message or "").partition("\n")[0])).translate(_QUOTES)
 
 
 def _what(fact: Fact, said: str) -> tuple:

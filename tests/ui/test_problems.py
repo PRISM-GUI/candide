@@ -94,3 +94,33 @@ def test_what_a_compiler_notes_elsewhere_is_below_the_problem():
     assert places == [("src/a.h", 2), ("/usr/include/v.h", 11)] and opened == [fact]
     tree.set_all([])
     assert tree.label(notes[0]) == ""
+
+
+def test_a_note_that_its_error_names_is_no_row_of_its_own():
+    """The build names the note in the error's data; a server says it again as a problem of its own, with its
+    own column."""
+    tree = ProblemsTree()
+    error = _fact("src/a.cpp", 4, "no matching function for call to 'f(int)'")
+    error.data["notes"] = ["src/a.h:3:6: candidate: 'void f(char*)'"]
+    note = _fact("src/a.h", 2, "candidate: 'void f(char*)'", "info")
+    tree.set_all([error, note])
+    assert _rows(tree) == ["a.cpp (1)", "  5:5  no matching function for call to 'f(int)'"]
+    problem = tree.child_at(tree.root_at(0), 0)
+    assert tree.label(tree.child_at(problem, 0)) == "a.h:3 candidate: 'void f(char*)'"
+    tree.set_file("src/a.cpp", [])  # the error is gone: nothing else says the note
+    assert _rows(tree) == ["a.h (1)", "  3:5  candidate: 'void f(char*)'"]
+    tree.set_file("src/a.cpp", [error])
+    assert _rows(tree) == ["a.cpp (1)", "  5:5  no matching function for call to 'f(int)'"]
+
+
+def test_a_hint_that_no_error_names_keeps_its_row():
+    tree = ProblemsTree()
+    error = _fact("src/a.cpp", 4, "no matching function for call to 'f(int)'")
+    error.data["notes"] = ["on by default"]
+    tree.set_all([error, _fact("src/a.h", 2, "another candidate", "info")])
+    assert _rows(tree) == [
+        "a.cpp (1)",
+        "  5:5  no matching function for call to 'f(int)'",
+        "a.h (1)",
+        "  3:5  another candidate",
+    ]

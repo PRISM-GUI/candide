@@ -3703,13 +3703,20 @@ def test_the_offline_message_shows_when_the_network_fails_with_an_os_error(tmp_p
     if not prism.has_syntax:
         pytest.skip("built without prism-syntax")
 
+    opened = threading.Event()
+
     def no_route(url: str) -> bytes:
+        opened.wait(10)
         raise OSError("no route to host")
 
     monkeypatch.setattr(syntax_download, "fetch_url", no_route)
-    window = window_with_syntax(tmp_path, monkeypatch)
+    (tmp_path / "a.toy").write_text("kw other\n", encoding="utf-8")
+    monkeypatch.setattr(prism, "has_syntax", True)
+    window = build_window(open_workspace(tmp_path), initial="a.toy")
     try:
         with prism.headless(window, timeout=10) as app:
+            app.wait_until(lambda: window._path == "a.toy", 10)
+            opened.set()
             app.wait_until(
                 lambda: window.status.value
                 == "Syntax definitions: offline (built-in highlighting)",
@@ -4555,5 +4562,35 @@ def test_a_failure_while_showing_facts_does_not_stop_the_rest(tmp_path, monkeypa
             window._marks.apply_facts_changes()
         again = [call for call in posted if call == window._marks.apply_facts_changes]
         assert len(again) == 2 and list(window._facts_waiting) == ["b.py"]
+    finally:
+        window.close()
+
+
+def test_the_download_of_the_syntax_definitions_is_not_said_with_no_file_open(tmp_path, monkeypatch):
+    """The Start page says nothing of what downloads; the file whose colours wait for it is told."""
+    (tmp_path / "a.py").write_text("x = 1\n")
+    window = build_window(open_workspace(tmp_path))
+    started, go = threading.Event(), threading.Event()
+    monkeypatch.setattr("candide.ui.syntax_side.prism.has_syntax", True)
+    monkeypatch.setattr("candide.ui.syntax_side.default_folder", lambda: tmp_path / "syntax")
+    monkeypatch.setattr("candide.ui.syntax_side.is_complete", lambda folder: False)
+    monkeypatch.setattr("candide.ui.syntax_side.download", lambda folder: started.set() or go.wait(20))
+    try:
+        with prism.headless(window, timeout=20) as app:
+            window._post(lambda: setattr(window.status, "value", "the Start page"))
+            window._post(window._syntax.update_syntax)
+            assert started.wait(10)  # the download runs, and says nothing with no file open
+            go.set()
+            app.wait_until(lambda: not window._syntax_downloads, 10)
+            assert window.status.value == "the Start page"
+
+            window._post(lambda: window._open("a.py"))
+            app.wait_until(lambda: window._path == "a.py", 10)
+            started.clear()
+            window._post(window._syntax.update_syntax)
+            assert started.wait(10)
+            app.wait_until(lambda: window.status.value == "Downloading syntax definitions\u2026", 10)
+            go.set()
+            app.wait_until(lambda: not window._syntax_downloads, 10)
     finally:
         window.close()

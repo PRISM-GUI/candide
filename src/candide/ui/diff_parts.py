@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from candide.core.notebook import is_notebook
 from candide.plugins.git import DISCARD, STAGE, UNSTAGE, Git
-from candide.plugins.git_patch import FileDiff, PatchHunk, changed_lines, hunk_at, parse, shown
+from candide.plugins.git_patch import FileDiff, PatchHunk, changed_lines, folds, hunk_at, parse, shown
 from candide.plugins.notebook_parts import CellDiff
 from candide.ui.clipboard import copy_text
 from candide.ui.context_menus import selected_lines, selected_text
@@ -41,6 +41,11 @@ class ShownDiff:
         """The line of each change, from 0."""
         return [hunk.at for hunk in self.diff.hunks] if self.diff else []
 
+    @property
+    def folds(self) -> list[tuple[int, int, str]]:
+        """What the document hides: git's own lines, and each change's head."""
+        return folds(self.raw)
+
     def choice_at(self, selection) -> Choice | None:
         return choice_at(self.diff, selection)
 
@@ -64,6 +69,11 @@ class ShownCells:
     @property
     def places(self) -> list[int]:
         return list(self.cells.places) if self.cells else []
+
+    @property
+    def folds(self) -> list[tuple[int, int, str]]:
+        """A notebook's cells are its own: git's lines are not in what it shows."""
+        return []
 
     def choice_at(self, selection) -> Choice | None:
         """The cell at the caret."""
@@ -202,6 +212,7 @@ class DiffParts:
     def _keep(self, key: str, shown_diff: Shown) -> None:
         self._shown[key] = shown_diff
         document = self._side.diffs[key]
+        document.set_folds(shown_diff.folds)
         document.set_phantom_lines(headers(shown_diff))
         document.set_phantom_click(functools.partial(self._word_clicked, key))
 

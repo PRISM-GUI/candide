@@ -245,8 +245,10 @@ class SessionView:
         if isinstance(event, Prompted):
             self.busy = True
         elif isinstance(event, ToolCall):
-            self.changed |= {diff.path for diff in event.diffs}
-            self.diffs[event.id] = event.diffs
+            # An update may tell only the state: what it would change was told before, with the question.
+            self.diffs[event.id] = event.diffs or self.diffs.get(event.id, ())
+            if event.status == "completed":  # what it wrote, not what it asked to write
+                self.changed |= {diff.path for diff in self.diffs[event.id]}
         elif isinstance(event, PermissionAsk):
             self._permission(event)
         elif isinstance(event, ApprovalAsk):

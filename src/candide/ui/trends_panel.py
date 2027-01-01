@@ -17,7 +17,7 @@ from candide.core.trust import user_settings
 TRENDS_KEY = "trends:"  # its tab among the files; no file in the workspace is named so
 _READING = "Reading the project\u2026"
 _NOTHING_KEPT = "Nothing kept yet: build the project or run its tests, then look here."
-_ONE_POINT = "One run so far: the line starts with the second."
+_ONE_POINT = "One run so far: a line needs two, the second starts it."
 
 
 class TrendRows:
@@ -230,13 +230,17 @@ class TrendsSide:
         w.tr_title.value = key or chart.name
         # A detail, or a query no list entry stands for: Back returns to the picked chart.
         w.tr_in_detail.value = w.tr_chart.value in self._charts and chart.name != w.tr_chart.value
+        one = _is_one_point(chart, rows)
         w.tr_note.value = wrong or self._unread or self._said(chart, rows)
-        w.tr_has_plot.value = bool(drawn.rows if isinstance(drawn, (Bars, Spans)) else drawn)
+        w.tr_has_plot.value = not one and bool(drawn.rows if isinstance(drawn, (Bars, Spans)) else drawn)
         actions = [self._action(chart, row) for row in rows]
         if key is not None:  # one file's history: the title names the file, its rows need not
             rows = [{name: value for name, value in row.items() if name != chart.open} for row in rows]
         if isinstance(drawn, (Bars, Spans)):
             self._draw_items(chart, len(rows), drawn, actions)
+        elif one:  # one point is no line: an empty plot would say nothing of it
+            self._point_actions = actions
+            w.tr_plot.clear_graph()
         else:
             self._draw_lines(chart, rows, drawn, actions)
         self._list(chart, key, rows, actions)
@@ -253,7 +257,9 @@ class TrendsSide:
         if isinstance(shown, Bars):
             plot.set_bars(shown.names, shown.values, horizontal=True, unit=unit(chart))
         else:
-            plot.set_spans(shown.starts, shown.ends, lanes=shown.lanes, labels=shown.names, unit=unit(chart))
+            plot.set_spans(
+                shown.starts, shown.ends, lanes=shown.lanes, labels=shown.names, lane_names=list(shown.lane_names), unit=unit(chart)
+            )
         self._point_actions = [actions[row] for row in shown.rows]
         plot.set_labels(x=f"the first {MOST_BARS}" if chart.kind == "bars" and count > MOST_BARS else "", y="")
         plot.reset_view()

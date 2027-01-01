@@ -16,6 +16,7 @@ from candide.core.files import read_regular
 from candide.core.notebook import is_notebook
 from candide.core.ssh import SshError
 from candide.ui.cell_colours import colour
+from candide.ui.fitted_lists import fitted_tree
 from candide.ui.review_view import Shown, change_block, hunk_at, line_changes, phantoms, shown
 
 PREFIX = "review:"
@@ -23,6 +24,7 @@ ALL_REVIEWED = "All reviewed"
 _TABBED = {"modified", "new", "deleted"}
 _BINARY_ACTIONS = "[K keep] [D drop]"
 WORKING = "the agent is working"
+_MOST_FILES = 12  # rows of the changed files' list: as many as it has, up to what it had, for the chat to keep its own
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,7 @@ class ReviewSide:
         vb.vstack(
             lambda: (
                 vb.hstack(lambda: (vb.widget(w.rv_title), vb.spacer(), vb.widget(w.rv_keep_all))),
-                vb.tree(w.rv_rows, detail=False),
+                fitted_tree(vb, w.rv_rows, _MOST_FILES, detail=False),
                 vb.visible_if(
                     w.rv_done,
                     lambda: vb.hstack(lambda: (vb.widget(w.rv_done_text), vb.widget(w.rv_discard))),

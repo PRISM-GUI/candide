@@ -42,7 +42,8 @@ class SyntaxSide:
             return
         self.w._syntax_downloads = True
         folder = default_folder()
-        self.w.status.value = "Downloading syntax definitions\u2026"
+        if self.w._path is not None:  # with no file open, nothing waits for these colours
+            self.w.status.value = "Downloading syntax definitions\u2026"
         threading.Thread(
             target=self.fetch_syntax, args=(folder,), name="candide-syntax", daemon=True
         ).start()
@@ -70,7 +71,7 @@ class SyntaxSide:
             self.w.status.value = f"{count} syntax definition{'s' if count != 1 else ''}"
         elif _has_definitions(folder):
             self.w._refresh_status()
-        else:
+        elif self.w._path is not None:  # it matters to the file that would be coloured
             self.w.status.value = "Syntax definitions: offline (built-in highlighting)"
 
     def reapply_languages(self) -> None:

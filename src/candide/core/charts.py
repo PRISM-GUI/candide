@@ -96,6 +96,7 @@ class Spans(NamedTuple):
     ends: list[float]
     lanes: list[int]
     rows: list[int]
+    lane_names: tuple[str, ...] = ()  # what each row of the plot is, in the words of its first span
 
 
 def spans(chart: Chart, rows: list[dict]) -> Spans:
@@ -109,7 +110,18 @@ def spans(chart: Chart, rows: list[dict]) -> Spans:
         lane = next((lane for lane, ended in enumerate(free) if ended <= start), len(free))
         free[lane : lane + 1] = [end]
         shown.append((_text(*next(iter(row.items()))), float(start), float(end), lane, index))
-    return Spans(*map(list, zip(*shown))) if shown else Spans([], [], [], [], [])
+    if not shown:
+        return Spans([], [], [], [], [])
+    drawn = Spans(*map(list, zip(*shown)))
+    return drawn._replace(lane_names=tuple(lane_names(drawn)))
+
+
+def lane_names(shown: Spans) -> list[str]:
+    """What each row holds, by the first span that began there: a row numbered alone says nothing."""
+    names = [""] * (max(shown.lanes) + 1)
+    for name, lane in zip(shown.names, shown.lanes):
+        names[lane] = names[lane] or name
+    return names
 
 
 def unit(chart: Chart) -> str:

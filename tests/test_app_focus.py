@@ -58,6 +58,37 @@ def test_what_a_run_prints_takes_the_place_of_another_panel_below(window, open_o
         assert _printed(window, app, channel, by_agent) == then
 
 
+def _stopped(window, app, frame, stop=1):
+    _on_logic_thread(window, app, lambda: window._debug._apply(DebugState("starting")))
+    _on_logic_thread(window, app, lambda: window._debug._apply(DebugState("paused", frames=(frame,), stop=stop, thread=1)))
+
+
+def _docked(window, name):
+    """The user dragged the panel into the dock: it is no longer folded on its side bar."""
+    window.layout.auto_hidden = [entry for entry in window.layout.auto_hidden if entry["name"] != name]
+    window.layout.value = {**window.layout.value, "panels": [*window.layout.value.get("panels", []), name]}
+
+
+def test_the_run_panel_a_program_slid_out_goes_back_at_the_first_stop(window):
+    """It covered the editor: the stop shows the file, and the Debug panel."""
+    frame = Frame(1, "f", "a.py", 0, 1)
+    with prism.headless(window, timeout=20) as app:
+        _on_logic_thread(window, app, lambda: window._consoles._reveal(OutputEvent(1, "start", title="python a.py", channel="run")))
+        assert window.layout.auto_open == "run"  # it slid over the files by itself
+        _stopped(window, app, frame)
+        assert window.layout.auto_open == "debug"
+
+
+def test_the_run_panel_the_user_opened_or_docked_stays_at_a_stop(window):
+    frame = Frame(1, "f", "a.py", 0, 1)
+    with prism.headless(window, timeout=20) as app:
+        _docked(window, "debug")  # the Debug panel a user dragged below the files
+        _on_logic_thread(window, app, lambda: window._menu_bar._view_chosen("Run"))
+        assert window.layout.auto_open == "run"
+        _stopped(window, app, frame)
+        assert window.layout.auto_open == "run"
+
+
 def test_the_debug_panel_shows_at_the_first_stop_only(window):
     frame = Frame(1, "f", "a.py", 0, 1)
 

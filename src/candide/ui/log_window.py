@@ -26,6 +26,7 @@ MOST_SEARCHED = 200_000  # commits: a search stops reading older ones there
 _NEAR_THE_END = 200  # rows: the next page is asked when one this close to the last is shown
 _REF_COLORS = {"head": 0, "branch": 2, "remote": 4, "tag": 1}
 _BRANCH_ITEMS = 4
+_MESSAGE_ROWS = 6  # lines of the chosen commit's message: its box shows whole ones, also in a short window
 _COLUMNS = (("Commit", 210), ("Date", 84), ("Author", 120), ("Hash", 64))
 
 
@@ -213,7 +214,7 @@ class LogSide:
                             vb.table(w.log_rows, stretch=0),
                             vb.context_menu(w.log_menu),
                         ),
-                        lambda: vb.text_view(w.log_text),
+                        lambda: vb.text_view(w.log_text, rows=_MESSAGE_ROWS),  # whole lines, never one and a half
                         lambda: vb.tree(w.log_files, detail=False),
                     ],
                     sizes=[120, 430, 150, 150],

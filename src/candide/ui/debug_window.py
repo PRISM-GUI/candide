@@ -409,9 +409,12 @@ class DebugSide:
             self.w.status.value = deadlock
 
     def _reveal_first_stop(self) -> None:
-        """The panel, at the first stop of a run: after that, whether it shows is the user's choice."""
-        if not self._stopped_before and self.w.layout.auto_open in ("", "run", "build"):
-            self.w._reveal_panel("debug")
+        """The panel, at the first stop of a run: after that, whether it shows is the user's choice. What a
+        program's output slid over the files goes back first, unless the user unfolded that one."""
+        if not self._stopped_before:
+            self.w._slide_back()
+            if self.w.layout.auto_open in ("", "run", "build"):
+                self.w._reveal_panel("debug")
         self._stopped_before = True
 
     def _open_threads(self) -> list[int]:

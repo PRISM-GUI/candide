@@ -173,6 +173,7 @@ def test_what_went_on_at_once_is_in_lanes_of_its_own():
     shown = spans(chart, [{"path": name, "start": start, "seconds": seconds} for name, start, seconds in steps])
     assert shown.names == ["a", "b", "c", "d", "e"] and shown.lanes == [0, 1, 1, 1, 0]
     assert shown.ends == [3, 1, 2, 3.5, 4] and shown.rows == [0, 1, 2, 4, 5]
+    assert shown.lane_names == ("a", "b")  # each row named by what began there, never numbered
 
 
 def test_a_column_of_long_words_is_wider_within_reason():

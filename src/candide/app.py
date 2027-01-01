@@ -322,6 +322,7 @@ class _Window(NewProjectFields):
         self._jumps = navigation.History()
         self._quick = QuickOpenSide(self)
         self._last_panel = "files"  # folded out last
+        self._slid_over = ""  # the panel a program's output unfolded over the files, by itself
         self._leaving = threading.Lock()  # between a call posted and the window that stops running them
         core.set_poster(self._post_for_core)
         core.on_ui_thread = lambda: threading.get_ident() == self._logic_thread
@@ -1124,7 +1125,8 @@ class _Window(NewProjectFields):
 
     def _reveal_panel(self, name: str) -> None:
         """Brings panel `name` to the front: reopens it if closed, opens it over the dock if it
-        sits on a side bar, else shows its tab."""
+        sits on a side bar, else shows its tab. One the user asks for is not one a program slid out."""
+        self._slid_over = ""
         self.let_in_panel(name)
         if name in self.layout.closed:
             self._reopen_panel(name)
@@ -1132,6 +1134,13 @@ class _Window(NewProjectFields):
             self.layout.auto_open = name
             return
         self._raise_panel(name)
+
+    def _slide_back(self) -> None:
+        """The panel a program's output unfolded over the files, if the user did not unfold it: it goes back,
+        the file being what one looks at when the program stops."""
+        if self._slid_over and self.layout.auto_open == self._slid_over:
+            self.layout.auto_open = ""
+        self._slid_over = ""
 
     def _reopen_panel(self, name: str) -> None:
         closed = [other for other in self.layout.closed if other != name]

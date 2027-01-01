@@ -124,6 +124,8 @@ class ConsoleSide:
             gives_way = {other for other, side in sides.items() if side == sides.get(name)} - ({"problems"} if name == "build" else set())
         if name not in sides or layout.auto_open in {"", *gives_way}:
             self.w._reveal_panel(name)
+            if layout.auto_open == name:
+                self.w._slid_over = name  # it slid over the files by itself: a stop slides it back
 
     def _build_bases(self) -> list[pathlib.Path]:
         folder = self.w.core.workspace.active_build

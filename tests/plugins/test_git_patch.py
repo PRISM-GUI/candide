@@ -8,7 +8,7 @@ import subprocess
 import pytest
 
 from candide.plugins.git import DISCARD, STAGE, UNSTAGE, Git
-from candide.plugins.git_patch import changed_lines, hunk_at, parse, partial, quoted, shown
+from candide.plugins.git_patch import changed_lines, folds, hunk_at, parse, partial, quoted, shown
 
 
 def _git(root, *args):
@@ -208,6 +208,14 @@ def test_a_removed_line_that_looks_like_a_head_is_only_a_line():
 def test_the_text_shown_has_the_diffs_lines():
     raw = b"@@ -1 +1,2 @@\n one\r\n+t\rw\xffo\r\n"
     assert shown(raw) == "@@ -1 +1,2 @@\n one\n+t\u240dw\ufffdo\n"
+
+
+def test_what_the_document_hides_is_gits_own_lines_and_each_changes_head():
+    """A line's place stays what it is: what is staged by line still finds it."""
+    raw = b"diff --git a/a b/a\nindex 1..2 100644\n--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n"
+    assert folds(raw) == [(0, 4, ""), (4, 1, "@@ -1,2 +1,2 @@")]
+    assert shown(raw).split("\n")[4] == "@@ -1,2 +1,2 @@" and len(shown(raw).split("\n")) == len(raw.split(b"\n"))
+    assert folds(b"Binary files a/a and b/a differ\n") == []  # nothing to choose in it
 
 
 def test_the_hunk_of_a_line_and_nothing_chosen():
