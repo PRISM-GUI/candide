@@ -581,21 +581,23 @@ class AgentSession:
         if self._ended or self._session_id is None or self._conn is None:
             return None
         self._on_prompt(self._session_id, text)
-        note = _GO_ON if goes_on and not self._is_command(text) else ""
+        note = _GO_ON if goes_on and not self.is_command(text) else ""
         blocks = [TextContentBlock(type="text", text=self._prompt_text(text) + note)]
-        if not self._is_command(text):
+        if not self.is_command(text):
             blocks.extend(self._file_blocks(files))
+        elif left := [Path(path).name for path, _selection in files if Path(path).name not in text]:
+            self._emit(Notice(f"A command of the agent takes no files: it went without {', '.join(left)}"))
         blocks.extend(self._image_blocks(images))
         response = await self._conn.prompt(session_id=self._session_id, prompt=blocks)
         return response.stop_reason
 
-    def _is_command(self, text: str) -> bool:
+    def is_command(self, text: str) -> bool:
         """One of the agent's own /commands: it only sees one that comes first, and alone."""
         name = text[1:].split(maxsplit=1)[:1]
         return text.startswith("/") and bool(name) and name[0] in self._commands
 
     def _prompt_text(self, text: str) -> str:
-        if self._is_command(text):
+        if self.is_command(text):
             return text
         news = self._news()
         if (

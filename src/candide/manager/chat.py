@@ -12,12 +12,25 @@ from typing import Literal
 
 import pydantic
 
-from candide.agents.events import MessageChunk, Prompted, SessionEnded, ThoughtChunk, ToolCall, TurnEnded, UserMessage
+from candide.agents.events import MessageChunk, Prompted, SessionEnded, ThoughtChunk, ToolCall, TurnEnded, UserMessage, WentWith
 from candide.core.files import read_json, write_atomic
 from candide.core.trust import user_state
 
 Kind = Literal["you", "agent", "failed", "waiting", "unsent"]  # the last two: not in the conversation, or not yet
-Words = tuple[Kind, str]
+Words = tuple[Kind, str]  # for "you", a Prompt
+
+
+class Prompt(str):
+    """The words of a prompt, and what went with them: another prompt of the same words may have other files."""
+
+    attached: tuple[WentWith, ...]
+
+    def __new__(cls, text: str, attached: tuple[WentWith, ...] = ()) -> Prompt:
+        made = super().__new__(cls, text)
+        made.attached = attached
+        return made
+
+
 _KEPT = 200  # of each project
 _LONGEST = 20_000  # characters of one entry
 _MAX_BYTES = 64 * 1024 * 1024
@@ -32,6 +45,7 @@ class Said:
     id: str = ""  # of a message sent from here
     why: str = ""  # it was not sent
     turn: int = 0  # of its project, counted from 1 as the messages are taken up
+    attached: tuple[WentWith, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -69,7 +83,8 @@ class Turns:
                 self._step()
         elif isinstance(event, (Prompted, UserMessage)):
             text = self._read(event.text)  # nothing when Candide woke the agent
-            return [*self.rest(), *([("you", cut(text))] if text else [])]
+            attached = getattr(event, "attached", ())
+            return [*self.rest(), *([("you", Prompt(cut(text), attached))] if text or attached else [])]
         elif isinstance(event, TurnEnded):
             failed = _ENDINGS.get(event.stop_reason)
             return [*self.rest(), *([("failed", failed)] if failed else [])]

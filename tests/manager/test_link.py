@@ -9,8 +9,9 @@ import time
 
 import pytest
 
+from candide.agents.attachments import Attached
 from candide.agents.door import Client, DoorError
-from candide.agents.events import MessageChunk, Prompted
+from candide.agents.events import MessageChunk, PromptImage, Prompted
 from candide.core.registry import claim, entries
 from candide.core.trust import Trust
 from candide.manager.link import Link
@@ -86,6 +87,23 @@ def make(folder, tmp_path, monkeypatch):
     for entry in entries():
         if entry.pid != os.getpid():
             os.kill(entry.pid, signal.SIGKILL)
+
+
+def test_files_and_pictures_go_with_a_message(make, tmp_path):
+    (tmp_path / "notes.txt").write_text("far\n")
+    (tmp_path / "shot.png").write_bytes(b"one")
+    rig = make()
+    rig.link.send("look", "m1", attached=[
+        Attached("notes.txt", path=tmp_path / "notes.txt"), Attached("Picture 1", PromptImage("image/png", b"two")),
+        Attached("shot.png", PromptImage("image/png", b"one"), tmp_path / "shot.png"),
+    ])
+    _until(lambda: "picture: image/png b25l" in rig.text() and rig.how == "idle")
+    assert "file: notes.txt" in rig.text() and "picture: image/png dHdv" in rig.text() and not rig.of("unsent")
+    (prompted,) = [event for _id, event, _past in rig.of("event") if isinstance(event, Prompted)]
+    assert [(each.name, bool(each.path)) for each in prompted.attached] == [("notes.txt", True), ("Picture 1", False), ("shot.png", True)]
+    rig.link.send("large", "m2", attached=[Attached("Picture 1", PromptImage("image/png", bytes(12 * 1024 * 1024)))])
+    _until(lambda: rig.of("unsent"))
+    assert "too large" in rig.of("unsent")[0][1] and rig.how == "idle"
 
 
 def test_a_message_starts_the_project_and_is_answered(make):

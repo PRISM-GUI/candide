@@ -16,11 +16,20 @@ class UserMessage:
 
 
 @dataclass(frozen=True)
+class WentWith:
+    """A file or a picture that went with a prompt, as the chat names it. Not its bytes: every window gets each event."""
+
+    name: str
+    path: str = ""  # "" for a picture that was pasted
+
+
+@dataclass(frozen=True)
 class Prompted:
     """A prompt the agent got, from the user or from a manager agent: it works on it from now on."""
 
     text: str
     at: str = ""  # the time it went, as 14:02; "" when not known
+    attached: tuple[WentWith, ...] = ()
 
 
 @dataclass(frozen=True)

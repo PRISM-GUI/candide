@@ -177,7 +177,7 @@ def test_a_command_is_allowed_or_not_through_the_door(opened):
 
 _EVENTS = [
     each for _name, each in inspect.getmembers(events, dataclasses.is_dataclass)
-    if each not in (events.Diff, events.PromptImage, events.OptionValue, events.Option, events.Limit, events.Command)
+    if each not in (events.Diff, events.PromptImage, events.WentWith, events.OptionValue, events.Option, events.Limit, events.Command)
 ]
 
 
@@ -187,6 +187,7 @@ def test_every_event_can_be_told(kind):
         "options": (events.Option("m", "Model", "model", "a", (events.OptionValue("a", "A"),)),),
         "diffs": (events.Diff("a", None, "b"),), "limits": (events.Limit("5h", 3.0, None),),
         "commands": (events.Command("a", "b"),), "arguments": {"path": pathlib.Path("a")}, "entries": (("a", "pending"),),
+        "attached": (events.WentWith("a.txt", "/a.txt"),),
     }
     event = kind(**{field.name: made.get(field.name, "x") for field in dataclasses.fields(kind)})
     told = json.loads(json.dumps(event_data(event)))
@@ -282,7 +283,8 @@ def test_a_slow_start_holds_no_other_call(window):  # noqa: F811
 
 
 _SAID = [
-    events.UserMessage("a"), events.Prompted("a"), events.Led(1, "Claude"), events.ApprovalAsk(3, "build", {"path": "a"}),
+    events.UserMessage("a"),
+    events.Prompted("a", "14:02", (events.WentWith("a.txt", "/a.txt"), events.WentWith("Picture 1"))), events.Led(1, "Claude"), events.ApprovalAsk(3, "build", {"path": "a"}),
     events.Answered("permission-1", "allowed"), events.WaitingChanged(), events.MessageChunk("a"), events.ThoughtChunk("a"),
     events.ToolCall("t", "Edit", "edit", "completed", ("a",), (events.Diff("a", None, "b"),)),
     events.PermissionAsk(1, "Edit", (("yes", "Allow", "allow_once"),), False), events.TurnEnded("end_turn"),

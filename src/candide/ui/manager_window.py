@@ -13,7 +13,7 @@ import string
 import textwrap
 import threading
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 
@@ -21,6 +21,7 @@ import prism
 from prism import icons
 
 from candide.agents.asked import approval_line, approval_whole
+from candide.agents.attachments import Attached
 from candide.agents.events import Option, OptionsChanged, Prompted, SessionEnded, TurnEnded
 from candide.agents.history import History, Past
 from candide.agents.progress import Progress, progress_line
@@ -28,16 +29,17 @@ from candide.core.agents import AgentSpec, load_agents
 from candide.core.last_word import LastWord
 from candide.core.recent import RecentFolders
 from candide.core.settings import Settings, user_only
-from candide.manager.chat import Report, Said, Words, cut, report
+from candide.manager.chat import Prompt, Report, Said, Words, cut, report
 from candide.manager.kept import Kept
 from candide.manager.link import Link
 from candide.manager.manager_agent import Manager, manager_project
 from candide.manager.news import BY_MANAGER, WAKE, said_by_user
 from candide.manager.project_commands import ADD, NEW, SEND, ProjectCommands
 from candide.manager.project_list import MANAGER, Project, addressed
+from candide.ui.agent_attachments import Attachments
 from candide.ui.agent_completion import Match, completed
 from candide.ui.agent_status import current_name, own_option, value_names
-from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, ChatTones, chat_tones
+from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, ChatTones, attached_markdown, chat_tones
 from candide.ui.agents_window import NEW_SESSION, diff_text, past_label
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.git_view import DIFF_LANGUAGE
@@ -210,7 +212,7 @@ def chat_markdown(entries: list[Said], projects: dict[str, _About]) -> str:
             return _entry(f"*{name}: {_plain(said.text)}*")
         if said.kind != "agent":
             who = MANAGER if said.text.startswith(BY_MANAGER) else "you"
-            return _entry(f"**{who} → {name}**", said.text.removeprefix(BY_MANAGER).replace("\n", "  \n"), _fate(said, about))
+            return _entry(f"**{who} → {name}**", said.text.removeprefix(BY_MANAGER).replace("\n", "  \n"), attached_markdown(said.attached), _fate(said, about))
         files = about.changed if about is not None and last[said.project] == index else 0
         changed = _link(f"{files} file{'s' if files > 1 else ''} changed", f"{_CHANGES_LINK}{about.name}") if files else ""
         return _entry(f"**{name}**", said.text, changed)
@@ -320,6 +322,7 @@ class ManagerWindow(prism.Model):
         "", rows=1, max_rows=10, mono=False, placeholder="To the agent of the chat shown, or @project",
         tooltip="Enter sends, Shift+Enter starts a new line. It goes to the agent of the chat shown, the manager in All projects.",
     )
+    attached_show = prism.field(False)
     # Under a project's conversation, what waits for its agent's turn to end: in it, the agent's words would come above
     waiting_text = prism.document("")
     waiting_show = prism.field(False)
@@ -393,6 +396,8 @@ class ManagerWindow(prism.Model):
         self._showing = False
         self._closed = False
         self._posted: queue.SimpleQueue = queue.SimpleQueue()
+        self._attachments = Attachments(self, self.prompt, self.attached_show, self.post)
+        self._files: dict[str, list[Attached]] = {}  # what went with the messages that are not taken up yet, by id
         self._ask = [(getattr(self, f"ask_{index}"), getattr(self, f"ask_show_{index}")) for index in range(_BUTTONS)]
         self.diff_text.set_language(DIFF_LANGUAGE)
         self._tones = ChatTones()  # of the chat, as the settings read aside say
@@ -525,6 +530,7 @@ class ManagerWindow(prism.Model):
             vb.visible_if(self.waiting_show, lambda: vb.text_view(self.waiting_text, rows=3)),
             vb.visible_if(self.ask_has, lambda: self._build_question(vb)),
             vb.visible_if(self.matches_show, lambda: vb.text_view(self.matches, rows=2)),
+            vb.visible_if(self.attached_show, lambda: self._attachments.build(vb)),
             vb.widget(self.prompt),
             vb.hstack(lambda: (
                 vb.widget(self.to_whom),
@@ -837,9 +843,9 @@ class ManagerWindow(prism.Model):
             for page in self._pages.values():
                 page.pictures.files_changed()
         if project is not self.manager:
-            ours = not past and isinstance(event, Prompted) and self._pending_as(project, cut(event.text)) is not None
+            ours = not past and isinstance(event, Prompted) and self._pending_as(project, Prompt(cut(event.text), event.attached)) is not None
             self.desk.happened(project, session, event, ours, past)
-        elif isinstance(event, Prompted) and not said_by_user(event.text):
+        elif isinstance(event, Prompted) and not said_by_user(event.text) and not event.attached:
             self.desk.news.arrived(WAKE)
         elif isinstance(event, (OptionsChanged, SessionEnded)):
             self._show_options()
@@ -881,7 +887,8 @@ class ManagerWindow(prism.Model):
         for kind, text in words:
             if kind == "you":
                 project.changed = 0
-            given.append(Said(project.folder, kind, text, self._given(project, text) if kind == "you" else ""))
+            id, attached = (self._given(project, text), text.attached) if kind == "you" else ("", ())
+            given.append(Said(project.folder, kind, str(text), id, attached=attached))
         self._chat.add(*given)
         self._draw_soon()
 
@@ -891,15 +898,21 @@ class ManagerWindow(prism.Model):
 
     # The messages, until their agent has them
 
-    def send(self, project: _Followed, text: str, if_it_asks: bool = False, urgent: bool = False) -> None:
+    def send(
+        self, project: _Followed, text: str, if_it_asks: bool = False, urgent: bool = False, attached: Sequence[Attached] = ()
+    ) -> None:
         """What the user, or the manager agent, says."""
         id = secrets.token_hex(8)
         project.sending[id] = text
-        self._chat.add(Said(project.folder, "waiting", text, id))  # first: nothing is lost in silence
+        self._files = {id: files for id, files in self._files.items() if self._message(id) is not None}
+        self._files[id] = list(attached)
+        told = tuple(each.told for each in attached)
+        self._chat.add(Said(project.folder, "waiting", text, id, attached=told))  # first: nothing is lost in silence
+        more = {"attached": tuple(attached)} if attached else {}
         if project is self.manager:
-            project.link.send(self.desk.news.take(text, id), id)
+            project.link.send(self.desk.news.take(text, id), id, **more)
         else:
-            project.link.send(text, id, urgent=urgent, if_it_asks=if_it_asks)
+            project.link.send(text, id, urgent=urgent, if_it_asks=if_it_asks, **more)
         self._draw_soon()
 
     def _sent(self, project: _Followed, id: str) -> None:
@@ -931,7 +944,7 @@ class ManagerWindow(prism.Model):
         """Messages its agent does not have."""
         return [said for said in self._chat.of(project.folder) if said.kind in ("waiting", "unsent")]
 
-    def _given(self, project: _Followed, text: str) -> str:
+    def _given(self, project: _Followed, text: Prompt) -> str:
         """Its agent has it: it is said again where the conversation has it. One taken for lost may arrive too.
         Its id, "" when it was not sent from here."""
         found = self._pending_as(project, text)
@@ -939,10 +952,13 @@ class ManagerWindow(prism.Model):
             return ""
         self.desk.news.arrived(found.id)
         self._chat.replace(found.id, None)
+        self._files.pop(found.id, None)
         return found.id
 
-    def _pending_as(self, project: _Followed, text: str) -> Said | None:
+    def _pending_as(self, project: _Followed, text: Prompt) -> Said | None:
+        """Of two with the same words, or none, the one with the same files."""
         same = [said for said in self._pending(project) if cut(said.text) == text]
+        same.sort(key=lambda said: said.attached != text.attached)
         return next((said for said in same if said.kind == "waiting"), None) or next(iter(same), None)
 
     def _find_lost(self, project: _Followed) -> None:
@@ -988,16 +1004,12 @@ class ManagerWindow(prism.Model):
             project.link.take_back()
         elif act == "now" and project is not None and said.kind == "waiting":
             project.link.deliver_now()
-        elif act == "again" and project is not None and said.kind == "unsent":
+        elif act == "again" and project is not None and said.kind == "unsent" and not self._lost_pictures(said):
             self._chat.replace(id, None)
             self.desk.user_wrote()
-            self.send(project, said.text)
-        elif act == "edit" and project is not None and said.kind == "unsent":
-            if self.prompt.value.strip():
-                self.status.value = "Send or clear what you are writing first"
-                return True
-            self._chat.replace(id, None)
-            self.prompt.value = f"@{project.project.name} {said.text.removeprefix(BY_MANAGER)}"
+            self.send(project, said.text, attached=self._files_of(said))
+        elif act in ("again", "edit") and project is not None and said.kind == "unsent":
+            self._edit(project, said)
         self._draw()
         return True
 
@@ -1162,6 +1174,28 @@ class ManagerWindow(prism.Model):
         project.link.answer(question, _choices(question)[index][0])
         self._show_question()
 
+    def _edit(self, project: _Followed, said: Said) -> None:
+        if self.prompt.value.strip() or self._attachments.attached:
+            self.status.value = "Send or clear what you are writing first"
+            return
+        if lost := self._lost_pictures(said):
+            self.status.value = f"{', '.join(lost)}: pasted before this window was closed, and not kept. Paste it again"
+        self._attachments.restore(self._files_of(said))
+        self._chat.replace(said.id, None)
+        self.prompt.value = f"@{project.project.name} {said.text.removeprefix(BY_MANAGER)}"
+
+    def _files_of(self, said: Said) -> list[Attached]:
+        """What went with a message of this window, or of the one before it: then only what has a path."""
+        return self._files.get(said.id) or [Attached(each.name, path=pathlib.Path(each.path)) for each in said.attached if each.path]
+
+    def _lost_pictures(self, said: Said) -> list[str]:
+        return [] if said.id in self._files else [each.name for each in said.attached if not each.path]
+
+    def files_dropped(self, paths: list[str], _x: float, _y: float) -> None:
+        """Anywhere on the window: they go with the next message, as those dropped on the prompt."""
+        if not self._attachments.took_drop(paths):
+            self._attachments.add_files([pathlib.Path(path) for path in paths])
+
     # The prompt
 
     def submit(self) -> None:
@@ -1169,7 +1203,11 @@ class ManagerWindow(prism.Model):
             self._complete(self._match)
             return
         text = self.prompt.value
-        if not text.strip() or not self._has_read():
+        attached = self._attachments.attached
+        if not (text.strip() or attached) or not self._has_read():
+            return
+        if self._attachments.reading:
+            self.status.value = "A picture is still being read: send it again in a moment"
             return
         try:
             name, message = addressed(text, [each.project.name for each in self._everyone()])
@@ -1177,7 +1215,7 @@ class ManagerWindow(prism.Model):
             self.status.value = str(error)
             return
         to = next((each for each in self._everyone() if each.project.name == name), None) or self._current() or self.manager
-        if not message.strip():
+        if not message.strip() and not attached:
             self.status.value = f"Write something after @{name}"
         elif to is self.manager and not self._has_agent():
             self._ask_agent(submit_after=True)
@@ -1187,8 +1225,9 @@ class ManagerWindow(prism.Model):
             if to is self.manager and message.strip() in _ANEW_TYPED:
                 self._start_over()
                 return
-            self.desk.user_wrote(to if to is not self.manager else None, message.strip())
-            self.send(to, message.strip())
+            names = ", ".join(each.name for each in attached)
+            self.desk.user_wrote(to if to is not self.manager else None, " ".join(filter(None, [message.strip(), names and f"(with {names})"])))
+            self.send(to, message.strip(), attached=self._attachments.take())
 
     # The manager's agent
 

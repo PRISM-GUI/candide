@@ -1217,6 +1217,7 @@ def test_files_go_with_the_prompt_as_their_paths_and_pictures_as_pictures(window
         app.wait_until(lambda: "file: data.bin" in window.ag_transcript.text, 10)
         text = window.ag_transcript.text
         assert "file: notes.txt" in text and "picture: image/png b25l" in text and "file: shot.png" not in text
+        assert "data.bin" in text.partition("file:")[0]  # in the bubble, before the agent's answer
 
 
 def test_nothing_goes_while_a_picture_is_being_read(window, tmp_path):

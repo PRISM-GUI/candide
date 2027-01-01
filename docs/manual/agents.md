@@ -99,6 +99,8 @@ To add one:
 - drop a picture on the window, or a file on the prompt;
 - drag a file from the Files panel onto the prompt, or right-click it and choose **Attach to Agent Prompt**.
 
+The window of several projects takes them too, pasted or dropped anywhere on it. Once sent, your message names them in the chat.
+
 The chips wrap onto lines, which scroll past three. They go even with nothing written.
 
 A picture goes as a picture, unless the agent takes none or it weighs more than 20 MB. Any other file goes as its path, which the agent reads

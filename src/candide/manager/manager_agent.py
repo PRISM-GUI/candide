@@ -6,11 +6,12 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from candide.agents.attachments import Attached, handed
 from candide.agents.events import Option, OptionsChanged, WaitingChanged
 from candide.agents.history import History, Past
 from candide.agents.known_options import KnownOptions, offered_anywhere
@@ -76,8 +77,8 @@ class Manager:
         self._sessions.follow(self._happened, self._happened)
         self._sessions.observe(lambda _id, event: isinstance(event, (*NEWS, WaitingChanged)) and self._look())
 
-    def send(self, text: str, id: str) -> None:
-        self._work.submit(self._send, text, id)
+    def send(self, text: str, id: str, attached: Sequence[Attached] = ()) -> None:
+        self._work.submit(self._send, text, id, attached)
 
     def wake(self, prompt: str) -> None:
         """Nothing when it does not run: only the user starts it."""
@@ -156,7 +157,7 @@ class Manager:
         finally:
             self.closed.set()
 
-    def _send(self, text: str, id: str) -> None:
+    def _send(self, text: str, id: str, attached: Sequence[Attached]) -> None:
         self._starting = True
         self._look()
         try:
@@ -166,7 +167,7 @@ class Manager:
                 self._tell("followed")
             self._start()
             self.began = True
-            if not self._calls["send"](text):
+            if not self._calls["send"](text, attached=handed(attached)):
                 raise RuntimeError("its agent has ended")
             self._tell("sent", id)
         except Exception as error:

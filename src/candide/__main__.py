@@ -173,9 +173,11 @@ def _manage() -> None:
         window = manager_window(lambda: claimed.result()[1])
         try:
             prism.on_close_request(window.may_close)
+            prism.on_file_drop(window.files_dropped)
             prism.run(window, title="Candide - Projects", **window_place.MANAGER)  # nothing read from a home that may not answer
         finally:
             prism.on_close_request(None)
+            prism.on_file_drop(None)
             window.close()
             if claimed.done() and claimed.exception() is None:
                 wait([_aside(claimed.result()[0].release)], _PROMPT_SECONDS)

@@ -10,7 +10,7 @@ from concurrent.futures import Future
 import prism
 import pytest
 
-from candide.agents.events import Diff, Led, MessageChunk, Option, OptionsChanged, OptionValue, Plan, Prompted, SessionEnded, ToolCall, TurnEnded, UserMessage
+from candide.agents.events import Diff, Led, MessageChunk, Option, OptionsChanged, OptionValue, Plan, Prompted, SessionEnded, ToolCall, TurnEnded, UserMessage, WentWith
 from candide.agents.history import History, Past
 from candide.core.agents import AgentSpec
 from candide.core.recent import RecentFolders
@@ -406,6 +406,112 @@ def test_a_message_shows_at_once_then_as_said(rig):
     app.join("prism", how="working", busy=True)
     app.links["prism"].says(Prompted("hello"))
     assert [(said.kind, said.text) for said in app.chat.entries()] == [("you", "hello")]
+
+
+def _with_it(app, name):
+    """What went with each message, by name."""
+    return [[each.name for each in dict(how).get("attached", ())] for what, _text, _id, *how in app.links[name].asked if what == "send"]
+
+
+def test_files_dropped_and_pictures_pasted_go_with_the_message(rig, tmp_path):
+    (tmp_path / "notes.txt").write_text("far\n")
+    app = rig("prism")
+    app.select(1)
+    app.window.files_dropped([str(tmp_path / "notes.txt")], 0.0, 0.0)
+    app.window._attachments.add_image("image/png", b"one")
+    assert app.window.attached_show.value
+    app.write("look")
+    assert _with_it(app, "prism") == [["notes.txt", "Picture 1"]] and not app.window.attached_show.value
+    assert "notes.txt" in _shown(app).replace("\\", "") and "Picture 1" in _shown(app)
+    app.join("prism", how="working", busy=True)
+    app.links["prism"].says(Prompted("look", attached=(WentWith("notes.txt", "/x/notes.txt"), WentWith("Picture 1"))))
+    assert [(said.kind, [each.name for each in said.attached]) for said in app.chat.entries()] == [("you", ["notes.txt", "Picture 1"])]
+    assert _shown(app).replace("\\", "").count("notes.txt") == 1
+
+
+def test_a_file_goes_with_nothing_written_to_a_project_and_to_the_manager(rig, tmp_path):
+    (tmp_path / "notes.txt").write_text("far\n")
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    for name, select in (("prism", lambda: app.select(1)), ("manager", app.select_manager)):
+        select()
+        app.window.files_dropped([str(tmp_path / "notes.txt")], 0.0, 0.0)
+        app.write("")
+        assert _with_it(app, name) == [["notes.txt"]]
+        app.links[name].seen(how="working", busy=True, session=1)
+        app.links[name].says(Prompted(app.sent(name)[0], attached=(WentWith("notes.txt", "/x/notes.txt"),)))
+    assert [(said.kind, said.text, len(said.attached)) for said in app.chat.entries()] == [("you", "", 1), ("you", "", 1)]
+
+
+def test_messages_of_the_same_words_keep_each_its_own_files(rig):
+    app = rig("prism")
+    first, second = (WentWith("a.txt", "/x/a.txt"),), (WentWith("b.txt", "/x/b.txt"),)
+    app.join("prism", Prompted("look", attached=first), MessageChunk("one"), TurnEnded("end_turn"), Prompted("look", attached=second))
+    app.chat.add(Said(str(app.links["prism"].project.folder), "waiting", "look", "m1", attached=first))
+    app.links["prism"].tell("picture")
+    app.links["prism"].says(Prompted("look", attached=first))
+    assert app.chat.entries()[-1].attached == first
+    assert Chat(app.chat.file).entries() == [] or Chat(app.chat.file).entries()[-1].attached == first
+
+
+def test_a_picture_is_forgotten_once_its_agent_has_it(rig):
+    app = rig("prism")
+    app.join("prism")
+    for data in (b"one", b"two"):  # two with no words: each is known by its files
+        app.window._attachments.add_image("image/png", data, data.decode())
+        app.write("@prism")
+    assert len(app.window._files) == 2
+    app.links["prism"].says(Prompted("", attached=(WentWith("two"),)))
+    (left,) = app.window._files.values()
+    assert left[0].name == "one" and [said.kind for said in app.chat.entries()] == ["waiting", "you"]
+
+
+def test_a_drop_on_the_prompt_is_taken_once(rig, tmp_path):
+    (tmp_path / "notes.txt").write_text("far\n")
+    app, dropped = rig("prism"), [str(tmp_path / "notes.txt")]
+    app.window._attachments.dropped_on_prompt(dropped)
+    app.window.files_dropped(dropped, 0.0, 0.0)  # as PRISM tells the window after the prompt
+    assert len(app.window._attachments.attached) == 1
+
+
+def test_an_unsent_message_keeps_its_files(rig, tmp_path):
+    (tmp_path / "notes.txt").write_text("far\n")
+    app = rig("prism")
+    app.select(1)
+    app.window.files_dropped([str(tmp_path / "notes.txt")], 0.0, 0.0)
+    app.window._attachments.add_image("image/png", b"one")
+    app.write("look")
+    app.links["prism"].tell("unsent", app.links["prism"].asked[0][2], "gone")
+    app.link("Send again")
+    assert _with_it(app, "prism") == [["notes.txt", "Picture 1"]] * 2
+    app.links["prism"].tell("unsent", app.links["prism"].asked[-1][2], "gone")
+    app.link("Edit")
+    assert [each.name for each in app.window._attachments.attached] == ["notes.txt", "Picture 1"] and app.window.prompt.value == "@prism look"
+
+
+def test_a_picture_pasted_before_the_window_closed_is_asked_for_again(rig, tmp_path):
+    app = rig("prism")
+    app.chat.add(Said(str((tmp_path / "prism").resolve()), "unsent", "look", "m1", "gone", attached=(WentWith("a.txt", "/x/a.txt"), WentWith("Picture 1"))))
+    app.select(1)
+    app.link("Send again")
+    assert app.sent("prism") == [] and "Paste it again" in app.window.status.value
+    assert [each.name for each in app.window._attachments.attached] == ["a.txt"] and app.window.prompt.value == "@prism look"
+
+
+def test_files_copied_in_a_file_manager_are_attached_when_pasted(rig, tmp_path):
+    (tmp_path / "notes.txt").write_text("far\n")
+    app = rig("prism")
+    app.running = True
+    with prism.headless(app.window, timeout=20) as shown:
+        app.window.post(app.window.prompt.focus)
+        shown.press_keys(["End"])
+        prism._set_clipboard_files([str(tmp_path / "notes.txt")], text="notes.txt")
+        prism.paste()
+        shown.wait_until(lambda: app.window.attached_show.value, 5)
+        app.window.post(lambda: app.window.prompt.simulate_drop([str(tmp_path / "projects.json")]))
+        shown.wait_until(lambda: len(app.window._attachments.attached) == 2, 5)
+    assert app.window.prompt.value == ""
 
 
 def test_an_unsent_message_stays_and_goes_again(rig):

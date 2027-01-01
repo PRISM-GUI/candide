@@ -7,6 +7,7 @@ import itertools
 import pathlib
 from dataclasses import dataclass, field
 
+from candide.agents.attachments import Attached
 from candide.agents.events import (
     Answered,
     ApprovalAsk,
@@ -27,15 +28,6 @@ from candide.agents.events import (
 
 _LAST_ONLY = (OptionsChanged, Commands, Usage, Quota)
 _CHUNKS = (MessageChunk, ThoughtChunk)
-
-
-@dataclass(frozen=True)
-class Attached:
-    """What goes with a prompt, as its window shows it."""
-
-    name: str
-    image: PromptImage | None = None  # sent as a picture
-    path: pathlib.Path | None = None  # else sent as this path
 
 
 @dataclass(frozen=True)

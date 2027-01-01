@@ -2,6 +2,8 @@
 
 import dataclasses
 
+import time
+
 import pytest
 from agents.test_sessions import wait_for, window  # noqa: F401  (a fixture)
 
@@ -37,6 +39,29 @@ def test_it_starts_once(make):
     assert agent.state() == {"id": id, "agent": "Fake", "busy": False, "waiting": [], "auto": False, "ended": False}
     assert agent.send("hello")
     rig.wait_event(id, TurnEnded)
+
+
+def test_what_the_agent_would_not_get_is_refused(make, tmp_path):
+    rig, agent = make()
+    id = agent.start("fake")
+    session = rig.sessions.get(id).session
+    _until(lambda: session.takes_images is not None)
+    session._commands = frozenset({"review"})
+    file = [{"name": "a.txt", "path": str(tmp_path / "a.txt")}]
+    with pytest.raises(RuntimeError, match="takes no files"):
+        agent.send("/review it", attached=file)
+    session.takes_images = False
+    with pytest.raises(RuntimeError, match="takes no pictures"):
+        agent.send("look", attached=[{"name": "Picture 1", "picture": "image/png", "data": "b25l"}])
+    assert agent.send("look", attached=file)
+    rig.wait_event(id, TurnEnded)
+
+
+def _until(done, seconds=10):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.02)
 
 
 def test_it_takes_up_the_last_conversation(make):

@@ -6,7 +6,9 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from collections.abc import Iterable
 
+from candide.agents.attachments import images_of, paths_of, taken_in
 from candide.agents.conversation import Waiting
 from candide.agents.events import OptionsChanged, SessionEnded
 from candide.agents.history import Past
@@ -44,8 +46,16 @@ class ProjectAgent:
         self._sessions.forget(id)
         raise RuntimeError(why[-1] if why else f"{running.spec.title} ended at once")
 
-    def send(self, text: str, urgent: bool = False) -> bool:
-        return self._sessions.submit(self.at_work(), Waiting(text), bool(urgent))
+    def send(self, text: str, urgent: bool = False, attached: Iterable[dict] = ()) -> bool:
+        """`attached`: as `handed` says them. RuntimeError when the agent would not get one of them."""
+        id = self.at_work()
+        session = self._sessions.get(id).session
+        with_it = taken_in(attached, session.takes_images)
+        if images_of(with_it) and session.takes_images is False:
+            raise RuntimeError("its agent takes no pictures: save it, and attach the file")
+        if paths_of(with_it) and session.is_command(text):
+            raise RuntimeError("a command of the agent takes no files: send them with words of your own")
+        return self._sessions.submit(id, Waiting(text, paths_of(with_it), images_of(with_it), with_it), bool(urgent))
 
     def deliver_now(self) -> None:
         self._sessions.deliver_now(self.at_work())

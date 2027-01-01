@@ -11,23 +11,12 @@ from collections.abc import Callable
 
 import prism
 
-from candide.agents.conversation import Attached
+from candide.agents.attachments import MOST_PICTURE_BYTES, PICTURES, Attached
 from candide.agents.events import PromptImage
 from candide.core.files import read_regular
 
-PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
-MOST_PICTURE_BYTES = 20_000_000
 _SAME_DROP_SECONDS = 2.0  # the prompt, then the window, hear of one drop at once
 FLOW_HEIGHT = 100  # three lines of chips; past them, the flow scrolls
-
-
-def images_of(attached: list[Attached]) -> list[PromptImage]:
-    return [each.image for each in attached if each.image is not None]
-
-
-def paths_of(attached: list[Attached]) -> list[tuple[pathlib.Path, str]]:
-    """As the prompt's files are given to the session: with no selection."""
-    return [(each.path, "") for each in attached if each.image is None and each.path is not None]
 
 
 def _size(path: pathlib.Path) -> int:
@@ -38,16 +27,18 @@ def _size(path: pathlib.Path) -> int:
 
 
 class Attachments:
-    """Held by the Agents panel. `refusal()` says why the agent takes no picture, "" when it may. The window's thread,
-    but for the reading of a picture."""
+    """Of one prompt: the Agents panel's, or that of the manager's window. `shown`: a field, whether there is any.
+    `refusal()` says why the agent takes no picture, "" when it may. The window's thread, but for the reading of a picture."""
 
-    def __init__(self, window, refusal: Callable[[], str]):
+    def __init__(self, window, prompt, shown, post: Callable[[Callable[[], None]], object], refusal: Callable[[], str] = str):
         self.w = window
-        self._refusal = refusal
+        self._shown, self._post, self._refusal = shown, post, refusal
         self._attached: list[Attached] = []
         self._reading: set[pathlib.Path] = set()
         self._dropped: tuple[list[str], float] = ([], 0.0)  # on the prompt, and when
-        window.ag_prompt.on_paste_image(self.add_image)
+        prompt.on_paste_image(self.add_image)
+        prompt.on_paste_files(lambda paths: self.add_files([pathlib.Path(path) for path in paths]))
+        prompt.on_files_dropped(self.dropped_on_prompt)
         self._chips: list = []  # made as more are attached, never fewer: the n-th shows the n-th attachment
         self._on_chips: list[Attached | None] = []  # what each shows, its thumbnail set
         self._places = window.new_field(prism.list_field([]), "ag_chip_places")
@@ -112,9 +103,9 @@ class Attachments:
                 data = read_regular(path, MOST_PICTURE_BYTES, allow_symlink=True)
             except OSError as error:
                 large = _size(path) > MOST_PICTURE_BYTES  # the agent reads it itself
-                self.w._post(lambda error=error: self._not_read(path, error, large))
+                self._post(lambda error=error: self._not_read(path, error, large))
                 return
-            self.w._post(lambda: self._read(path, data))
+            self._post(lambda: self._read(path, data))
 
         threading.Thread(target=read, name="candide-attach", daemon=True).start()
 
@@ -150,7 +141,7 @@ class Attachments:
         self._show()
 
     def _show(self) -> None:
-        self.w.ag_attached_show.value = bool(self._attached)
+        self._shown.value = bool(self._attached)
         self._show_chips()
 
     def _show_chips(self) -> None:

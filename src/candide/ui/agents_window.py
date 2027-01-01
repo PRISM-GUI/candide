@@ -18,6 +18,7 @@ import prism
 
 from candide.agents import remote, worktree
 from candide.agents.asked import approval_line, approval_whole
+from candide.agents.attachments import images_of, paths_of
 from candide.agents.conversation import Waiting
 from candide.agents.history import Past
 from candide.agents.issue_prompt import Task
@@ -50,10 +51,10 @@ from candide.ui import panel_icons
 from candide.agents.progress import Progress, progress_line
 from candide.ui.agent_activity import Activity, status_line, tab_tone
 from candide.ui.agent_completion import PromptCompletion, mentioned
-from candide.ui.agent_attachments import Attachments, images_of, paths_of
+from candide.ui.agent_attachments import Attachments
 from candide.ui.files import DraggedFiles
 from candide.ui.agent_status import CATEGORIES, OTHERS, Sets, menus_of, options_text, usage_text, value_names
-from candide.ui.agent_transcript import OUTPUT_LINK, THINKING_LINK, Transcript, chat_tones
+from candide.ui.agent_transcript import ATTACHED, OUTPUT_LINK, THINKING_LINK, Transcript, chat_tones
 from candide.ui.chat_pictures import ChatPictures
 from candide.ui.context_menus import selected_text
 from candide.ui.meson_panel import Items
@@ -185,7 +186,11 @@ def waiting_text(waiting: Sequence[Waiting], hurried: bool = False) -> str:
     """`hurried`: it goes as soon as the tool call going on is done."""
     more = f"  (+{len(waiting) - 1})" if len(waiting) > 1 else ""
     when = "After this step" if hurried else "Next"
-    return f"{when}: {waiting[0].text.partition(chr(10))[0]}{more}" if waiting else ""
+    if not waiting:
+        return ""
+    names = ", ".join(each.name for each in waiting[0].attached)
+    words = [waiting[0].text.partition("\n")[0], f"{ATTACHED} {names}" if names else ""]
+    return f"{when}: {'  '.join(each for each in words if each)}{more}"
 
 
 def lead_note(view: SessionView, leads: int) -> str:
@@ -371,9 +376,7 @@ class AgentsSide:
         w.ag_place.observe(lambda _label: self._show_new_rows())
         w.ag_more.on_choice(self._more_chosen)
         self._completion = PromptCompletion(w, self._commands, lambda: w._github.titles() if w._github else {})
-        self._attachments = Attachments(w, self._image_refusal)
-        w.ag_prompt.on_files_dropped(self._attachments.dropped_on_prompt)
-        w.ag_prompt.on_paste_files(lambda paths: self.attach([pathlib.Path(path) for path in paths]))
+        self._attachments = Attachments(w, w.ag_prompt, w.ag_attached_show, w._post, self._image_refusal)
         w.ag_prompt.on_submit(self._prompt_entered)
         for name, (menu, _show) in self._menus.items():
             menu.on_choice(lambda label, name=name: self._option_chosen(name, label))

@@ -12,11 +12,12 @@ import re
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from candide.agents.attachments import Attached, handed
 from candide.agents.door import Client, DoorError, Silent, event_of
 from candide.agents.events import (
     Answered, ApprovalAsk, OptionsChanged, PermissionAsk, Prompted, SessionEnded, TurnEnded,
@@ -33,6 +34,7 @@ _ANSWERS_SECONDS = 5.0
 _DOOR_SECONDS = 30.0  # for a process to have its door
 _AGENT_SECONDS = 600.0  # for an agent to be there: a first time, it is installed
 _DIFF_SECONDS = 120.0
+_MOST_PASTED = 14 * 1024 * 1024  # characters of pictures in one message: the door refuses 16 MB
 NEWS = (PermissionAsk, ApprovalAsk, Answered, Prompted, TurnEnded, SessionEnded, OptionsChanged)
 OWN_WINDOW = "in its own window"
 _BUSY = ("working", "asks you")
@@ -88,10 +90,12 @@ class Link:
         self._reading = ThreadPoolExecutor(1, "candide-manager-reading")  # git, in a large project
         threading.Thread(target=self._watch, name="candide-manager-look", daemon=True).start()
 
-    def send(self, text: str, id: str, if_it_asks: bool = False, urgent: bool = False) -> None:
+    def send(
+        self, text: str, id: str, if_it_asks: bool = False, urgent: bool = False, attached: Sequence[Attached] = ()
+    ) -> None:
         """`if_it_asks`: not when its agent is on auto-approve, which this link may not have seen yet. `urgent`: between two
         of its tool calls, when it works."""
-        self._slow.submit(self._send, text, id, if_it_asks, urgent)
+        self._slow.submit(self._send, text, id, if_it_asks, urgent, attached)
 
     def deliver_now(self) -> None:
         """The first message that waits."""
@@ -181,13 +185,13 @@ class Link:
         if text is not None:
             self._tell("taken", text)
 
-    def _send(self, text: str, id: str, if_it_asks: bool, urgent: bool) -> None:
+    def _send(self, text: str, id: str, if_it_asks: bool, urgent: bool, attached: Sequence[Attached]) -> None:
         try:
             client = self._at_work()
             self._agent = client.call("start", agent=self.project.agent, seconds=_AGENT_SECONDS)
             if if_it_asks and client.call("state")["agent"]["auto"]:
                 raise DoorError("it is on auto-approve: the user has to approve what it is sent")
-            if not _given(client, text, urgent):
+            if not _given(client, text, urgent, attached):
                 raise DoorError("its agent has ended")
             self._tell("sent", id)
         except (DoorError, OSError) as error:
@@ -353,12 +357,20 @@ class Link:
         return "not started" if Trust().trusts(self.project.folder) else "not trusted"
 
 
-def _given(client: Client, text: str, urgent: bool) -> bool:
-    hurry = {"urgent": True} if urgent else {}  # an older Candide may run there, which does not know the word
+def _given(client: Client, text: str, urgent: bool, attached: Sequence[Attached]) -> bool:
+    with_it = handed(attached)
+    if sum(len(each.get("data", "")) for each in with_it) > _MOST_PASTED:
+        raise DoorError("the pictures pasted are too large: save them, and attach the files")
+    # An older Candide may run there, which does not know these words
+    more = {**({"urgent": True} if urgent else {}), **({"attached": with_it} if with_it else {})}
     try:
-        return client.call("send", text=text, **hurry)
+        return client.call("send", text=text, **more)
     except Silent:
         raise Silent("it did not answer, and may have the message all the same") from None
+    except DoorError as error:
+        if with_it and "unexpected keyword argument" in str(error):
+            raise DoorError("an older Candide runs there, which takes no files: close it, then send again") from None
+        raise
 
 
 def _last_line(file: Path) -> str:

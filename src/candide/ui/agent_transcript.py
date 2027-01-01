@@ -1,5 +1,6 @@
 import re
 import string
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from candide.agents.asked import approval_line
@@ -17,6 +18,7 @@ from candide.agents.events import (
     ToolCall,
     TurnEnded,
     UserMessage,
+    WentWith,
     approval_key,
     permission_key,
 )
@@ -35,6 +37,7 @@ class Card:
     output: str = ""
 
 
+ATTACHED = "\U0001f4ce"  # a paper clip, before the name of what went with a prompt
 _MARKUP = str.maketrans({c: "\\" + c for c in string.punctuation})
 
 
@@ -51,6 +54,7 @@ class Said:
     who: str
     text: str
     at: str = ""  # the time it went, as 14:02
+    attached: tuple[WentWith, ...] = ()
 
 
 def chat_tones(settings) -> "ChatTones":
@@ -123,7 +127,13 @@ def _bubble(said: Said, tone: str) -> str:
     at = f' data-time="{said.at}"' if _is_time(said.at) else ""
     named = f"{_said_by(said.who)}\n\n" if said.who != _YOU else ""
     lines = said.text.replace("\n", "  \n")  # two spaces: Markdown keeps the line break
-    return f'<div{tone} data-bubble="right"{at}>\n\n{named}{_tags_kept(lines)}\n\n</div>'
+    said_and_attached = "\n\n".join(part for part in (_tags_kept(lines), attached_markdown(said.attached)) if part)
+    return f'<div{tone} data-bubble="right"{at}>\n\n{named}{said_and_attached}\n\n</div>'
+
+
+def attached_markdown(attached: Iterable[WentWith]) -> str:
+    """A line for each, in the words of a file's name, which cannot turn into markup."""
+    return "  \n".join(f"{ATTACHED} {' '.join(each.name.split()).translate(_MARKUP)}" for each in attached)
 
 
 def _is_time(at: str) -> bool:
@@ -256,7 +266,7 @@ class Transcript:
             self._thought.append(event.text)
             return
         if isinstance(event, (UserMessage, Prompted)):
-            self._add_user(event.text, getattr(event, "at", ""))
+            self._add_user(event.text, getattr(event, "at", ""), getattr(event, "attached", ()))
             return
         if isinstance(event, Answered):
             self.resolve(event.key, event.text)
@@ -285,11 +295,11 @@ class Transcript:
         elif isinstance(event, SessionEnded):
             self._put(Card("session-ended", event.message, ()))
 
-    def _add_user(self, text: str, at: str = "") -> None:
+    def _add_user(self, text: str, at: str = "", attached: tuple[WentWith, ...] = ()) -> None:
         self._flush_agent()
         self._flush_thought()
         who = "Candide" if text.lstrip("- \n").startswith(FROM_CANDIDE) else _YOU
-        self._entries.append(Said(who, text, at=at))
+        self._entries.append(Said(who, text, at, attached))
         self._plan, self._named = None, False
 
     def resolve(self, key: str, text: str) -> None:
