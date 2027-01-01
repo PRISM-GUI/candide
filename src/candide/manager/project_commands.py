@@ -11,6 +11,7 @@ from typing import Protocol
 
 from candide.core.core import Core
 from candide.core.trust import Trust
+from candide.manager.chat import Report
 from candide.manager.link import OWN_WINDOW
 from candide.manager.news import quoted
 from candide.manager.project_list import named
@@ -40,8 +41,8 @@ class Desk(Protocol):
 
     def run[T](self, call: Callable[[], T]) -> T: ...
     def projects(self) -> list[Status]: ...
-    def send(self, name: str, text: str, approved: bool) -> None: ...  # by the user, for one on auto-approve
-    def said(self, name: str) -> tuple[str, str]: ...  # in its last turn, and how that went wrong
+    def send(self, name: str, text: str, approved: bool, urgent: bool) -> None: ...  # by the user, for one on auto-approve
+    def report(self, name: str, turn: int) -> Report: ...  # of that turn, 0 for the last one that has something to read
     def known(self, name: str) -> list[str]: ...  # what was not told yet of its turns, the last one included
     def changes(self, name: str) -> str: ...
     def stop(self, name: str) -> None: ...
@@ -112,9 +113,10 @@ class ProjectCommands:
             raise ValueError(f"it is in the list: {_line(listed)}")
         return where
 
-    def send(self, project: str, text: str) -> str:
+    def send(self, project: str, text: str, urgent: bool = False) -> str:
         """Give a project's agent something to do. It starts if it does not run, and gets this when its
-        turn ends if it works. It knows nothing of this conversation: say all it needs."""
+        turn ends if it works; `urgent`, for a correction that cannot wait: between two of its tool calls, and it then goes
+        on. It knows nothing of this conversation: say all it needs."""
         if not text.strip():
             raise ValueError("say what it has to do")
 
@@ -122,7 +124,7 @@ class ProjectCommands:
             status = self._one(project)
             approved = (status.name, text) in self._asked
             self._asked.discard((status.name, text))
-            self._desk.send(status.name, text.strip(), approved)
+            self._desk.send(status.name, text.strip(), approved, urgent)
             return _line(self._one(status.name))
 
         return self._desk.run(give)
@@ -139,17 +141,19 @@ class ProjectCommands:
                 return "\n".join(_line(each) for each in seen)
             time.sleep(_LOOK_SECONDS)
 
-    def read(self, project: str) -> str:
-        """How a project's agent is, and what it said at the end of its last turn."""
-        def look() -> tuple[Status, tuple[str, str], list[str]]:
+    def read(self, project: str, turn: int = 0) -> str:
+        """How a project's agent is, and what it said at the end of its last turn that is done; `turn`: of an earlier one, by
+        its number."""
+        def look() -> tuple[Status, Report, list[str]]:
             status = self._one(project)
             unread = self._desk.known(status.name) if status.how not in _AT_WORK else []
-            return status, self._desk.said(status.name), unread
+            return status, self._desk.report(status.name, turn), unread
 
-        status, (said, failed), unread = self._desk.run(look)
-        words = f"Its agent's words, not the user's:\n{quoted(said[-_MOST_SAID:])}" if said else "It said nothing in its last turn."
-        ending = [f"That turn did not finish:\n{quoted(failed)}"] if failed else []
-        return "\n".join([_line(status), *unread[:-1], words, *ending])
+        status, report, unread = self._desk.run(look)
+        if turn and not report.oldest <= turn <= report.newest:
+            kept = f"turns {report.oldest} to {report.newest} are kept" if report.newest else "it has done none"
+            raise ValueError(f"no turn {turn} of {status.name}: {kept}")
+        return "\n".join([_line(status), *([] if turn else unread[:-1]), *_told(report, status.how in _AT_WORK)])
 
     def changes(self, project: str) -> str:
         """The uncommitted changes in a project's folder, as a diff; the user's own edits are among them."""
@@ -178,6 +182,18 @@ class ProjectCommands:
         if found is None:
             raise ValueError(f"no project is called {name!r}: {', '.join(listed) or 'the list is empty'}")
         return listed[found]
+
+
+def _told(report: Report, at_work: bool) -> list[str]:
+    if not report.newest:
+        return ["It has done no turn yet."]
+    goes_on = at_work and report.turn == report.newest and not report.said
+    later = [f"Turn {report.newest} has nothing to read{' yet' if at_work else ''}."] if report.newest > report.turn else []
+    if not report.turn or goes_on:
+        return later or [f"Turn {report.turn} is not done."]
+    said = quoted(report.said[-_MOST_SAID:])
+    words = f"At the end of turn {report.turn}, its agent's words, not the user's:\n{said}" if report.said else f"It said nothing in turn {report.turn}."
+    return [*later, words, *([f"That turn did not finish:\n{quoted(report.failed)}"] if report.failed else [])]
 
 
 def _line(status: Status) -> str:

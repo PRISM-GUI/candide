@@ -6,7 +6,7 @@ from __future__ import annotations
 import itertools
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -31,6 +31,18 @@ class Said:
     text: str
     id: str = ""  # of a message sent from here
     why: str = ""  # it was not sent
+    turn: int = 0  # of its project, counted from 1 as the messages are taken up
+
+
+@dataclass(frozen=True)
+class Report:
+    """What an agent said at the end of a turn, and how it went wrong."""
+
+    turn: int
+    said: str
+    failed: str
+    newest: int  # the last turn that began
+    oldest: int  # that is kept
 
 
 _FILE = pydantic.TypeAdapter(list[Said])
@@ -104,6 +116,29 @@ def _after(saved: Sequence[Words], past: Sequence[Words], last: int) -> list[Wor
     return [*missed, *past[last + 1 + len(turn) :]]
 
 
+def report(entries: Sequence[Said], turn: int = 0) -> Report:
+    """Of `turn`, else of the last one that has something to read: one that just began hides nothing. `entries`: of one project."""
+    turns = [said.turn for said in entries if said.turn]
+    told = [said for said in entries if said.turn and said.kind in ("agent", "failed")]
+    wanted = turn or max((said.turn for said in told), default=0)
+    words = {kind: "\n".join(said.text for said in told if (said.kind, said.turn) == (kind, wanted)) for kind in ("agent", "failed")}
+    return Report(wanted, words["agent"], words["failed"], max(turns, default=0), min(turns, default=0))
+
+
+def _numbered(entries: Sequence[Said]) -> list[Said]:
+    """Each in its turn. Those of an older Candide, and the new ones, get theirs."""
+    at: dict[str, int] = {}
+    numbered = []
+    for said in entries:
+        if said.kind in ("waiting", "unsent"):
+            numbered.append(said)
+            continue
+        turn = said.turn or max(at.get(said.project, 0) + (said.kind == "you"), 1)
+        at[said.project] = turn
+        numbered.append(said if said.turn else replace(said, turn=turn))
+    return numbered
+
+
 class Chat:
     def __init__(self, file: Path | None = None):
         self.file = file or user_state() / "manager" / "chat.json"
@@ -136,7 +171,7 @@ class Chat:
     def _keep(self, entries: list[Said]) -> None:
         left = Counter(said.project for said in entries)
         kept = []
-        for said in entries:
+        for said in _numbered(entries):
             if left[said.project] <= _KEPT:
                 kept.append(said)
             left[said.project] -= 1

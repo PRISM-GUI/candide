@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import collections
 import functools
-import itertools
 import logging
 import pathlib
 import queue
@@ -29,7 +28,7 @@ from candide.core.agents import AgentSpec, load_agents
 from candide.core.last_word import LastWord
 from candide.core.recent import RecentFolders
 from candide.core.settings import Settings, user_only
-from candide.manager.chat import Said, Words, cut
+from candide.manager.chat import Report, Said, Words, cut, report
 from candide.manager.kept import Kept
 from candide.manager.link import Link
 from candide.manager.manager_agent import Manager, manager_project
@@ -59,7 +58,7 @@ _SETTLE_SECONDS = 0.5  # a click sooner after the question changed was meant for
 _DRAW_SECONDS = 0.1  # between two drawings of a conversation that grows
 _LONGEST_QUESTION = 300  # characters: the buttons stay in sight
 _CHANGES_LINK, _DIFF_LINK, _PICK_LINK = "changes:", "diff:", "pick:"
-_AGAIN_LINK, _EDIT_LINK, _DROP_LINK, _TAKE_LINK = "again:", "edit:", "drop:", "take:"  # and an id no agent can guess
+_AGAIN_LINK, _EDIT_LINK, _DROP_LINK, _TAKE_LINK, _NOW_LINK = "again:", "edit:", "drop:", "take:", "now:"  # and an id no agent can guess
 _LOST = "its project ended, or was stopped, before its agent had it"
 _AT_WORK = ("starting", "idle", "working", "asks you", "not answering")
 _NOTHING_YET = (
@@ -178,6 +177,7 @@ class _About:
     changed: int  # files, said under its last answer
     sending: Collection[str]  # ids of messages on their way
     waiting: str | None  # the message that can be taken back
+    first: str | None = None  # the one that goes next
 
 
 def chat_markdown(entries: list[Said], projects: dict[str, _About]) -> str:
@@ -215,7 +215,8 @@ def _fate(said: Said, about: _About | None) -> str:
     if about is not None and said.id in about.sending:
         return "*being sent*"
     back = f" · {_link('Take back', _TAKE_LINK + said.id)}" if about is not None and about.waiting == said.text else ""
-    return f"*waiting*{back}"
+    now = f" · {_link('Deliver now', _NOW_LINK + said.id)}" if about is not None and about.first == said.text else ""
+    return f"*waiting*{now}{back}"
 
 
 def names_line(names: list[str], chosen: int) -> tuple[str, list[tuple]]:
@@ -764,11 +765,9 @@ class ManagerWindow(prism.Model):
     def is_waiting(self, project: _Followed) -> bool:
         return any(said.kind == "waiting" for said in self._pending(project))
 
-    def last_turn(self, project: _Followed) -> tuple[str, str]:
-        """What its agent said in it, and how it went wrong."""
-        turn = list(itertools.takewhile(lambda said: said.kind != "you", reversed(self._chat.of(project.folder))))
-        of = {kind: "\n".join(said.text for said in reversed(turn) if said.kind == kind) for kind in ("agent", "failed")}
-        return of["agent"], of["failed"]
+    def report(self, project: _Followed, turn: int = 0) -> Report:
+        """What its agent said at the end of `turn`, 0 for the last one that has something to read."""
+        return report(self._chat.of(project.folder), turn)
 
     def sent_from_here(self, project: _Followed, text: str) -> bool:
         said = next((said for said in reversed(self._chat.of(project.folder)) if said.kind == "you"), None)
@@ -873,7 +872,7 @@ class ManagerWindow(prism.Model):
 
     # The messages, until their agent has them
 
-    def send(self, project: _Followed, text: str, if_it_asks: bool = False) -> None:
+    def send(self, project: _Followed, text: str, if_it_asks: bool = False, urgent: bool = False) -> None:
         """What the user, or the manager agent, says."""
         id = secrets.token_hex(8)
         project.sending[id] = text
@@ -881,7 +880,7 @@ class ManagerWindow(prism.Model):
         if project is self.manager:
             project.link.send(self.desk.news.take(text, id), id)
         else:
-            project.link.send(text, id, if_it_asks=if_it_asks)
+            project.link.send(text, id, urgent=urgent, if_it_asks=if_it_asks)
         self._draw_soon()
 
     def _sent(self, project: _Followed, id: str) -> None:
@@ -968,6 +967,8 @@ class ManagerWindow(prism.Model):
             self._chat.replace(id, None)
         elif act == "take" and project is not None and said.kind == "waiting":
             project.link.take_back()
+        elif act == "now" and project is not None and said.kind == "waiting":
+            project.link.deliver_now()
         elif act == "again" and project is not None and said.kind == "unsent":
             self._chat.replace(id, None)
             self.desk.user_wrote()
@@ -1060,7 +1061,7 @@ class ManagerWindow(prism.Model):
     @staticmethod
     def _about(project: _Followed) -> _About:
         waiting = project.link.picture.waiting
-        return _About(project.project.name, project.changed, project.sending.keys(), waiting[-1] if waiting else None)
+        return _About(project.project.name, project.changed, project.sending.keys(), waiting[-1] if waiting else None, waiting[0] if waiting else None)
 
     def link_clicked(self, target: str, key: str | None = None) -> None:
         """In the chat of `key`, else the one shown. Only these do something: an agent can write a link too."""

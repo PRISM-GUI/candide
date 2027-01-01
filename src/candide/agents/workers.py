@@ -168,11 +168,11 @@ class Workers:
             return worktree.start_at_work(leader.worktree.path if leader.worktree is not None else root)
         return worktree.start_at_ref(root, base)
 
-    def send(self, id: int, text: str) -> str:
+    def send(self, id: int, text: str, urgent: bool = False) -> str:
         """Give a worker more to do, or answer what it asked in its text. One that still works gets it
-        when its turn ends."""
+        when its turn ends; `urgent`, for a correction: between two of its tool calls."""
         self._worker(id)
-        if not self._sessions.submit(id, Waiting(text)):
+        if not self._sessions.submit(id, Waiting(text), urgent):
             raise RuntimeError("the agent session is not running")
         return self._line(id)
 

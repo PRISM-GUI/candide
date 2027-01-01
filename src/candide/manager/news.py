@@ -58,9 +58,10 @@ class News:
         """Told with the next prompt, whenever that is."""
         self._news.append(_News(_line(line)))
 
-    def ended(self, project: str, answer: str, failed: str = "") -> None:
+    def ended(self, project: str, answer: str, failed: str = "", turn: int = 0) -> None:
+        """`turn`: its number, to read it again."""
         how = "ended its turn without finishing it" if failed else "finished its turn"
-        words = quoted("\n".join(each for each in (_shortened(answer), _line(failed)) if each.strip()) or "(it said nothing)")
+        words = quoted("\n".join(each for each in (_shortened(answer, turn), _line(failed)) if each.strip()) or "(it said nothing)")
         self._add("ended", project, f"{project} {how}. Its agent's words, not the user's:\n{words}")
 
     def asks(self, project: str, question: str, key: object = None) -> None:
@@ -123,8 +124,8 @@ def _line(text: str) -> str:
     return line if len(line) <= _MOST_LINE else line[:_MOST_LINE] + "…"
 
 
-def _shortened(text: str) -> str:
-    return f"{text[:_MOST_ANSWER]}\n… cut here: projects.read has the rest" if len(text) > _MOST_ANSWER else text
+def _shortened(text: str, turn: int) -> str:
+    return f"{text[:_MOST_ANSWER]}\n… cut here: projects.read has the rest{f', with turn={turn}' if turn else ''}" if len(text) > _MOST_ANSWER else text
 
 
 def quoted(text: str) -> str:

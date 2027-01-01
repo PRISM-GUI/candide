@@ -76,6 +76,7 @@ def project_calls(core: Core, sessions: Sessions, agent: ProjectAgent) -> dict[s
         "start": agent.start,
         "send": agent.send,
         "take_back": agent.take_back,
+        "deliver_now": agent.deliver_now,
         "stop_turn": agent.stop_turn,
         "set_auto": set_auto,
         "questions": questions,

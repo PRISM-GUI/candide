@@ -588,6 +588,19 @@ def test_messages_written_meanwhile_go_one_after_the_other(window):
         assert text.index("then this") < text.index("and that") and not window.ag_next_show.value
 
 
+def test_a_waiting_message_is_delivered_now(window):
+    with prism.headless(window, timeout=30) as app:
+        _start(window, app)
+        _send(window, app, "work")
+        app.wait_until(lambda: "Work" in window.ag_transcript.text, 10)
+        _send(window, app, "another way")
+        assert window.ag_next.value == "Next: another way"
+        _click(window, app, window.ag_next_now)
+        app.wait_until(lambda: "echo: another way" in window.ag_transcript.text and not window.ag_busy.value, 10)
+        assert not window.ag_next_show.value and "cancelled" not in window.ag_transcript.text
+        assert window.ag_prompt.value == ""
+
+
 def test_a_waiting_message_is_taken_back_with_its_picture(window):
     with prism.headless(window, timeout=30) as app:
         _busy(window, app)

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from candide.agents import remote, worktree
 from candide.agents.conversation import Conversation, Waiting
 from candide.agents.events import (
+    INTERRUPTED,
     OptionsChanged,
     Answered,
     ApprovalAsk,
@@ -22,6 +23,7 @@ from candide.agents.events import (
     PromptImage,
     Prompted,
     SessionEnded,
+    ToolCall,
     TurnEnded,
     WaitingChanged,
     approval_key,
@@ -31,6 +33,7 @@ from candide.agents.history import History, Past
 from candide.agents.known_options import offered_anywhere
 from candide.agents.preamble import preamble
 from candide.agents.preferences import Preferences
+from candide.agents.progress import RUNNING
 from candide.agents.remote import Machine
 from candide.agents.worktree import AgentWorktree
 from candide.core.agents import (
@@ -51,6 +54,7 @@ if TYPE_CHECKING:  # it and the tool server take two seconds to import: the firs
     from candide.agents.session import AgentSession
 
 _LOGGER = logging.getLogger(__name__)
+_LONG_TOOL_SECONDS = 30.0  # that an urgent message waits for the end of a tool call
 
 
 @dataclass
@@ -72,6 +76,10 @@ class Running:
     busy: bool = False  # from a prompt until its turn's end is told
     stopping: bool = False  # by the user, in this turn: some agents end it as if they were done
     waiting: list[Waiting] = field(default_factory=list)
+    turn: int = 0  # how many it was given
+    tools: set[str] = field(default_factory=set)  # its tool calls going on
+    hurried: bool = False  # what waits goes as soon as no tool call is going on
+    interrupted: bool = False  # the turn was stopped for it
     talk: Conversation = field(default_factory=Conversation)
 
 
@@ -218,24 +226,29 @@ class Sessions:
 
     def _give(self, running: Running, message: Waiting) -> None:
         """Whoever calls it made the session busy: nothing slips in before the message."""
-        running.stopping = False
+        goes_on = running.interrupted
+        with self._lock:
+            running.stopping = running.hurried = running.interrupted = False
+            running.turn += 1
+            running.tools.clear()
         try:
             if running.session is None:
                 raise RuntimeError("the agent session is not running")
             running.session.prompt(
                 message.text, message.files, message.images,
-                accepted=lambda: self._emit(running.id, Prompted(message.text, time.strftime("%H:%M"))),
+                accepted=lambda: self._emit(running.id, Prompted(message.text, time.strftime("%H:%M"))), goes_on=goes_on,
             )
         except RuntimeError:
             running.busy = False
             raise
 
-    def submit(self, id: int, message: Waiting) -> bool:
+    def submit(self, id: int, message: Waiting, urgent: bool = False) -> bool:
         """The message goes now, or after the turn when the agent works, and after those that wait
-        already. False, with a notice in the chat, when the agent has ended."""
+        already. False, with a notice in the chat, when the agent has ended. `urgent`: before those, and between two tool
+        calls of the turn, but not over a question the user has to answer."""
         with self._lock:
             running = self._running[id]
-            running.waiting.append(message)
+            running.waiting.insert(0 if urgent else len(running.waiting), message)
             first = None if running.busy else running.waiting.pop(0)
             running.busy = True
         sent = first is None or self._send(running, first)
@@ -244,7 +257,65 @@ class Sessions:
                 running.waiting = [each for each in running.waiting if each is not message]
         if first is not message:
             self._emit(id, WaitingChanged())
+        if urgent and first is None:
+            self._hurry(running)
         return sent
+
+    def deliver_now(self, id: int) -> None:
+        """The user wants the first message that waits to go now. An agent that asks them something has its answer with it."""
+        with self._lock:
+            running = self._running[id]
+            first = running.waiting.pop(0) if running.waiting and not running.busy else None
+            running.busy = running.busy or first is not None
+        if first is not None:
+            self._send(running, first)
+            self._emit(id, WaitingChanged())
+        elif running.waiting:
+            self._hurry(running, over_questions=True)
+
+    def _hurry(self, running: Running, over_questions: bool = False) -> None:
+        """ACP has no way to say something within a turn: it is stopped, and the message begins the next one, in the same
+        conversation. Between two tool calls, so that none is cut, unless one lasts."""
+        asks = bool(self.questions(running.id))
+        with self._lock:
+            running.hurried = True
+            now = asks and over_questions or not running.tools and not asks
+        if now:
+            self._interrupt(running, running.turn)
+        else:
+            self._hurry_later(running)
+
+    def _hurry_later(self, running: Running) -> None:
+        later = threading.Timer(_LONG_TOOL_SECONDS, self._hurry_over, (running, running.turn))
+        later.daemon = True
+        later.start()
+
+    def _hurry_over(self, running: Running, turn: int) -> None:
+        """A tool call lasts. One that waits for the user does nothing meanwhile: what waits goes once they answered."""
+        if running.turn != turn or not running.hurried or running.ended:
+            return
+        if self.questions(running.id):
+            self._hurry_later(running)
+        else:
+            self._interrupt(running, turn)
+
+    def _interrupt(self, running: Running, turn: int) -> None:
+        with self._lock:
+            if running.turn != turn or running.interrupted or not running.hurried or not running.busy or running.session is None:
+                return
+            running.interrupted = True
+            unanswered = self._approvals.pop(running.id, [])
+        for asked in unanswered:  # else the user could still allow what nobody waits for any more
+            self._emit(running.id, Answered(approval_key(asked.id), "not needed any more"))
+        self._resolve_approvals(unanswered, "the turn was stopped for a message")
+        running.session.interrupt()
+
+    def _tool_told(self, running: Running, call: ToolCall) -> None:
+        with self._lock:
+            (running.tools.add if call.status in RUNNING else running.tools.discard)(call.id)
+            due = running.hurried and not running.tools
+        if due:
+            self._interrupt(running, running.turn)
 
     def _send(self, running: Running, message: Waiting) -> bool:
         """What does not go waits again, the first."""
@@ -265,8 +336,9 @@ class Sessions:
     def take_back(self, id: int) -> Waiting | None:
         """The last message that waits, which then does not go."""
         with self._lock:
-            waiting = self._running[id].waiting
-            message = waiting.pop() if waiting else None
+            running = self._running[id]
+            message = running.waiting.pop() if running.waiting else None
+            running.hurried = running.hurried and bool(running.waiting)
         if message is not None:
             self._emit(id, WaitingChanged())
         return message
@@ -785,11 +857,15 @@ class Sessions:
             running = self._running.get(session_id)
         if not isinstance(event, (TurnEnded, SessionEnded)):
             self._emit(session_id, event)
+            if isinstance(event, ToolCall) and running is not None:
+                self._tool_told(running, event)
             if isinstance(event, OptionsChanged) and running is not None and running.machine is None:  # another machine's may differ
                 self._offers.heard(running.spec.name, event.options)
             return
         if isinstance(event, TurnEnded) and running is not None and running.stopping:
             event = TurnEnded("cancelled")
+        elif isinstance(event, TurnEnded) and running is not None and running.interrupted:
+            event = TurnEnded(INTERRUPTED if running.waiting else "cancelled")  # the user may have taken it back
         self._tell(session_id, event)
         if running is not None and running.machine is not None and isinstance(event, TurnEnded):
             threading.Thread(target=_bring, args=(running,), name="candide-agent-files", daemon=True).start()

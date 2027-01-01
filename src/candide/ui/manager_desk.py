@@ -11,7 +11,8 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from candide.agents.events import Prompted, SessionEnded, TurnEnded
+from candide.agents.events import INTERRUPTED, Prompted, SessionEnded, TurnEnded
+from candide.manager.chat import Report
 from candide.manager.news import BY_MANAGER, News
 from candide.manager.project_commands import Status
 
@@ -65,16 +66,16 @@ class ManagerDesk:
             0 if held else len(picture.waiting), held, picture.window, picture.auto,
         )
 
-    def send(self, name: str, text: str, approved: bool) -> None:
+    def send(self, name: str, text: str, approved: bool, urgent: bool = False) -> None:
         if self._window.is_leaving:
             raise RuntimeError("the user is stopping the projects")
         if not self.news.sends():
             self._say_tired("it wrote to the projects many times")
             raise RuntimeError("too many messages without a word from the user: end your turn and tell them where the work is")
-        self._window.send(self._window.named(name), BY_MANAGER + text, if_it_asks=not approved)
+        self._window.send(self._window.named(name), BY_MANAGER + text, if_it_asks=not approved, urgent=urgent)
 
-    def said(self, name: str) -> tuple[str, str]:
-        return self._window.last_turn(self._window.named(name))
+    def report(self, name: str, turn: int) -> Report:
+        return self._window.report(self._window.named(name), turn)
 
     def known(self, name: str) -> list[str]:
         return self.news.known(name)
@@ -106,7 +107,7 @@ class ManagerDesk:
         if past:
             if isinstance(event, Prompted):
                 project.before[session] = event.text
-            elif isinstance(event, (TurnEnded, SessionEnded)):
+            elif isinstance(event, (TurnEnded, SessionEnded)) and not _goes_on(event):
                 project.before[session] = event
             return
         self._take_up(project)
@@ -115,7 +116,7 @@ class ManagerDesk:
                 project.work = session
             elif session == project.link.picture.session:
                 self.news.note(f"the user wrote to {project.project.name} in its own window: {event.text}")
-        elif isinstance(event, (TurnEnded, SessionEnded)) and session == project.work:
+        elif isinstance(event, (TurnEnded, SessionEnded)) and session == project.work and not _goes_on(event):
             project.work, project.over = None, _failure(event)
 
     def _take_up(self, project: _Followed) -> None:
@@ -138,7 +139,8 @@ class ManagerDesk:
         if project.over is not None and project.link.picture.session is not None:
             held = len(project.link.picture.waiting) if project.over else 0
             more = f"; {held} more message{'s' if held > 1 else ''} to it held until something is sent" if held else ""
-            self.news.ended(name, self._window.last_turn(project)[0], f"{project.over}{more}")
+            newest = self._window.report(project).newest
+            self.news.ended(name, self._window.report(project, newest).said, f"{project.over}{more}", newest)
             project.over = None
         keyed = {(each["session"], each["kind"], each["id"]): each for each in questions}
         project.asked &= keyed.keys()
@@ -182,6 +184,11 @@ class ManagerDesk:
     def close(self) -> None:
         if self._wake_later is not None:
             self._wake_later.cancel()
+
+
+def _goes_on(event: TurnEnded | SessionEnded) -> bool:
+    """With a message that was given meanwhile."""
+    return isinstance(event, TurnEnded) and event.stop_reason == INTERRUPTED
 
 
 def _failure(event: TurnEnded | SessionEnded) -> str:

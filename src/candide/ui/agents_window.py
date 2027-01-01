@@ -181,9 +181,11 @@ class Pending:
     whole: str = ""  # what the line has no room for: a commit's message and diff
 
 
-def waiting_text(waiting: Sequence[Waiting]) -> str:
+def waiting_text(waiting: Sequence[Waiting], hurried: bool = False) -> str:
+    """`hurried`: it goes as soon as the tool call going on is done."""
     more = f"  (+{len(waiting) - 1})" if len(waiting) > 1 else ""
-    return f"Next: {waiting[0].text.partition(chr(10))[0]}{more}" if waiting else ""
+    when = "After this step" if hurried else "Next"
+    return f"{when}: {waiting[0].text.partition(chr(10))[0]}{more}" if waiting else ""
 
 
 def lead_note(view: SessionView, leads: int) -> str:
@@ -387,6 +389,7 @@ class AgentsSide:
             (w.ag_start, self._start_clicked),
             (w.ag_cancel, self._cancel_turn),
             (w.ag_next_back, self._take_back),
+            (w.ag_next_now, self._deliver_now),
             (w.ag_cancel_new, self._not_started),
         ):
             button.observe(lambda _clicks, act=act: act())
@@ -445,7 +448,7 @@ class AgentsSide:
                 ),
                 vb.visible_if(w.ag_ask_has, lambda: self._build_ask(vb)),
                 vb.visible_if(
-                    w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next)))
+                    w.ag_next_show, lambda: vb.hstack(lambda: (vb.widget(w.ag_next_back), vb.widget(w.ag_next_now), vb.widget(w.ag_next)))
                 ),
                 vb.visible_if(w.ag_attached_show, lambda: self._attachments.build(vb)),
                 vb.hstack(
@@ -778,7 +781,7 @@ class AgentsSide:
         busy = view is not None and view.busy
         w.ag_busy.value = busy
         self._show_activity(view)
-        w.ag_next.value = waiting_text(self.sessions.waiting(view.id)) if view else ""
+        w.ag_next.value = waiting_text(self.sessions.waiting(view.id), self.sessions.get(view.id).hurried) if view else ""
         w.ag_next_show.value = bool(w.ag_next.value)
         self._show_auto(view)
         self._show_options(view.options if view else ())
@@ -1160,6 +1163,12 @@ class AgentsSide:
         else:
             self._attachments.restore(message.attached)
         self._rendered_if_current(view.id)
+
+    def _deliver_now(self) -> None:
+        view = self._current_view()
+        if view is not None:
+            self.sessions.deliver_now(view.id)
+            self._rendered_if_current(view.id)
 
     def _take_back(self) -> None:
         """The last message waiting returns to the prompt."""

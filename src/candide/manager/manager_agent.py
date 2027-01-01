@@ -93,6 +93,9 @@ class Manager:
             self._tell("unwoken")
         self._look()
 
+    def deliver_now(self) -> None:
+        self._quick.submit(self._try, self._calls["deliver_now"])
+
     def take_back(self) -> None:
         self._quick.submit(self._try, self._take_back)
 

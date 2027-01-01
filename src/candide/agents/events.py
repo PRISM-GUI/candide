@@ -95,6 +95,9 @@ class PermissionAsk:
     tool: str = ""  # the call it is asked for: one line in the chat, which says what it does now
 
 
+INTERRUPTED = "interrupted"  # a turn that Candide stopped to hand over a message, with which the next one begins
+
+
 @dataclass(frozen=True)
 class TurnEnded:
     stop_reason: str

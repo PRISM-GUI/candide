@@ -401,7 +401,7 @@ def test_a_message_shows_at_once_then_as_said(rig):
     app = rig("prism")
     app.write("@prism hello")
     assert "hello" in _shown(app) and "being sent" in _shown(app)
-    (_name, _text, id, _how), = app.links["prism"].asked
+    (_name, _text, id, *_how), = app.links["prism"].asked
     app.links["prism"].tell("sent", id)
     app.join("prism", how="working", busy=True)
     app.links["prism"].says(Prompted("hello"))
@@ -446,6 +446,34 @@ def test_a_message_waits_for_the_turn_and_is_taken_back(rig):
     app.links["prism"].tell("taken", "later")
     app.links["prism"].seen(waiting=())
     assert "taken back" in _shown(app)
+
+
+def test_the_message_that_goes_next_is_delivered_now(rig):
+    app = rig("prism")
+    app.join("prism", how="working", busy=True)
+    app.write("@prism first")
+    app.write("@prism second")
+    for asked in [each for each in app.links["prism"].asked if each[0] == "send"]:
+        app.links["prism"].tell("sent", asked[2])
+    app.links["prism"].seen(waiting=("first", "second"))
+    assert _shown(app).count("Deliver now") == 1 and _shown(app).index("first") < _shown(app).index("Deliver now") < _shown(app).index("second")
+    app.link("Deliver now")
+    assert app.links["prism"].asked[-1] == ("deliver_now",)
+
+
+def test_a_turn_stopped_for_a_message_is_not_told_as_finished(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.write("@prism build it")
+    _begin(app, "prism", "build it")
+    app.links["prism"].says(MessageChunk("half"), TurnEnded("interrupted"), Prompted("the other way"))
+    app.links["prism"].seen(how="working", busy=True)
+    assert not app.window.desk.news.pressing
+    app.links["prism"].says(MessageChunk("all done"), TurnEnded("end_turn"))
+    app.links["prism"].seen(how="idle", busy=False)
+    (told,) = app.woken()
+    assert "all done" in told and "half" not in told
 
 
 def test_what_the_agent_says_while_a_message_waits_comes_at_the_end_of_its_chat(rig):
@@ -1293,6 +1321,18 @@ def test_what_two_turns_said_is_read_at_once(rig):
         _work(app, "prism", text, answer)
     read = app.tool("read", project="prism")
     assert "first answer" in read and read.count("second answer") == 1
+
+
+def test_a_report_is_read_while_the_next_turn_goes_on(rig):
+    app = rig("prism")
+    app.manager()
+    app.join("prism")
+    app.write("@prism a")
+    _work(app, "prism", "a", "first answer")
+    app.write("@prism b")
+    _begin(app, "prism", "b")
+    read = app.tool("read", project="prism")
+    assert "prism: working" in read and "first answer" in read and "Turn 2 has nothing to read yet" in read
 
 
 def test_messages_held_after_a_stopped_turn_are_said_to_be(rig):

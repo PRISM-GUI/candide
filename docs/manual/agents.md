@@ -171,7 +171,8 @@ Pictures the agent names show when they are files of the project. One on the web
 address can carry out what the agent read: right-click the chat, and choose it by its address.
 
 While the agent works, you can go on writing: Enter puts the message in line, and it goes when the turn ends.
-The line above the prompt shows the next one; its button brings it back to the prompt. When you cancel the turn,
+The line above the prompt shows the next one; one button brings it back to the prompt, **Deliver now** gives it without waiting for the
+end of the turn. The agent is stopped between two steps (after 30 seconds, also within a long one), reads the message, and goes on with it in mind. When you cancel the turn,
 nothing in line is sent.
 
 ## Continuing a session
@@ -301,9 +302,11 @@ More of it:
   tab's icon and colour say how its agent is, as its row does, and a dot marks one with words you have not seen.
 - What you write goes to the agent of the chat shown, without the `@`: the line under the prompt says which. In *All
   projects*, and in the manager's tab, it is the manager; in a worker's tab, its project's agent.
-- A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**), or *not
+- A message its agent does not have yet says so: *being sent*, *waiting* for the turn to end (**Take back**, or **Deliver now** to stop
+  the agent between two steps and give it), or *not
   sent* and why (**Send again**, **Edit**, **Drop**). In a project's conversation, these are under it, apart: what the
   agent writes meanwhile comes at the end of the conversation.
+- The manager can read what an agent said at the end of an earlier turn, and can have a correction delivered at once, as **Deliver now** does.
 - What an agent asks shows above the prompt, whichever project it is in. Only you answer.
 - Right-click a project: open it in Candide, see its changes, stop its turn, auto-approve, show its chat again (from the
   start, as the project tells it, should it ever look wrong), stop it.

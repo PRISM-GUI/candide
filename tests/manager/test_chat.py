@@ -6,7 +6,7 @@ from candide.agents.events import (
     MessageChunk, Notice, Prompted, SessionEnded, ThoughtChunk, ToolCall, TurnEnded, UserMessage,
 )
 from candide.manager.news import said_by_user
-from candide.manager.chat import Chat, Said, Turns, unseen
+from candide.manager.chat import Chat, Said, Turns, report, unseen
 
 
 def _told(*events):
@@ -16,6 +16,19 @@ def _told(*events):
 
 def _tool(id="t", status="completed"):
     return ToolCall(id, "Edit", "edit", status, (), ())
+
+
+def test_each_turn_keeps_its_number_and_its_report(tmp_path, monkeypatch):
+    monkeypatch.setattr("candide.manager.chat._KEPT", 4)
+    chat = Chat(tmp_path / "chat.json")
+    for number in range(1, 5):
+        chat.add(Said("a", "you", f"ask {number}"), Said("b", "you", "other"))
+        chat.add(Said("a", "agent", f"report {number}"))
+    chat.add(Said("a", "waiting", "later", "m1"), Said("a", "you", "ask 5"))
+    again = Chat(tmp_path / "chat.json").of("a")
+    last = report(again)
+    assert (last.turn, last.said, last.newest, last.oldest) == (4, "report 4", 5, 4)
+    assert report(again, 5).said == "" and report(chat.of("b")).newest == 4
 
 
 def test_only_the_final_answer_is_told():
