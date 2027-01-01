@@ -140,6 +140,9 @@ def test_what_moves_to_a_base_is_still_there():
     assert not [name for name, (_kind, why) in _cpp(old, new).items() if why]
     assert _cpp("struct B { void m(); }; struct A { void m(); };", "struct B { void m(); }; struct A : protected B {};")["A::m"][1] == "it is gone"
     assert _cpp("struct A : B, C {};", "struct A : B {};")["A"] == ("changed", "it no longer derives from C")
+    assert _cpp("struct A : B {};", "struct D {}; struct A : D {};")["A"][1] == "it no longer derives from B"
+    assert _cpp("struct A : B {};", "struct A : D {};")["A"][1] == "it derives from D now, not from B: it breaks nothing only if the first is one"
+    assert _cpp("struct A : B {};", "struct D : B {}; struct A : D {};")["A"][1] == ""
 
 
 def test_a_base_is_the_one_its_name_means_there():

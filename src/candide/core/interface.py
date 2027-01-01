@@ -173,8 +173,8 @@ def _why(one: Declared, other: Declared, library: _Library) -> str:
         return "only derived classes may use it now"
     if other.final and not one.final:
         return "nothing can derive from it any more"
-    if lost := _lost_bases(one, other, library):
-        return f"it no longer derives from {', '.join(lost)}"
+    if why := _why_not_derived(one, other, library):
+        return why
     if other.pure and not one.pure:
         return "a class derived from it must now define it"
     if one.virtual and not other.virtual:
@@ -188,11 +188,18 @@ def _why(one: Declared, other: Declared, library: _Library) -> str:
     return _why_not_called(one, other)
 
 
-def _lost_bases(one: Declared, other: Declared, library: _Library) -> list[str]:
+def _why_not_derived(one: Declared, other: Declared, library: _Library) -> str:
     still = {_base_name(base) for base in other.bases}
     missing = [name for base in one.bases if (name := _base_name(base)) not in still]
-    still |= {_short(each.name) for each in _classes_of([other], library)} if missing else set()
-    return [name for name in missing if name not in still]
+    if not missing:
+        return ""
+    above = _classes_of([other], library)
+    lost = [name for name in missing if name not in {_short(each.name) for each in above}]
+    known = {*map(_base_name, one.bases), *library.classes}
+    elsewhere = sorted({name for each in (other, *above) for base in each.bases if (name := _base_name(base)) not in known})
+    if lost and elsewhere:  # as Qt's QRhiWidget, which is a QWidget: the library's own files do not say it
+        return f"it derives from {', '.join(elsewhere)} now, not from {', '.join(lost)}: it breaks nothing only if the first is one"
+    return f"it no longer derives from {', '.join(lost)}" if lost else ""
 
 
 def _base_name(base: str) -> str:
