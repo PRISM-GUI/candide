@@ -69,14 +69,15 @@ class PeekSide:
         documents.open(target.path, lease=True)  # a language server says nothing of a file nobody opened
 
         def answered(done: Future) -> None:
+            spans = spans_of(text.split("\n"), answer_of(done) or [])  # of a long file, not on the window's thread
+            self.w._post(lambda: coloured(spans))
+
+        def coloured(spans: list) -> None:
             documents.release(target.path)
-            self._coloured(target, text, done)
+            if target is self._shown:
+                self._document.set_semantic_spans(spans)
 
-        self.w.core.code_model.colours_async(target.path).add_done_callback(lambda done: self.w._post(lambda: answered(done)))
-
-    def _coloured(self, target: Location, text: str, done: Future) -> None:
-        if target is self._shown:
-            self._document.set_semantic_spans(spans_of(text.split("\n"), answer_of(done) or []))
+        self.w.core.code_model.colours_async(target.path).add_done_callback(answered)
 
     def _text_of(self, path: str) -> str:
         opened = self.w.core.documents.get(path)

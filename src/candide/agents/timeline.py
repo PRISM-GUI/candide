@@ -57,7 +57,8 @@ _STATES = {"waiting_user": "asks you", "waiting_agent": "waits for an agent", "b
 def timeline_rows(
     progress: Progress, opened: set[str], branches: list[Branch] = (), commits: list[Commit] = ()
 ) -> list[TimelineRow]:
-    """Every step's tool calls are rows under it, which the table folds. `opened`: the keys of the steps whose calls show."""
+    """Every step's tool calls are rows under it, which the table folds. `opened`: the keys of the steps whose
+    calls are unfolded, for the lines drawn beside them."""
     groups = _steps(progress, 0, to_come=True)
     groups += [_Group((_TIMED, each.time, 0), [_commit_row(each)]) for each in commits]
     for lane, branch in enumerate(branches, start=1):

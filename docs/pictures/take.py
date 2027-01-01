@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import os
 import pathlib
 import secrets
+import select
 import shutil
 import socket
 import struct
@@ -24,6 +26,7 @@ import threading
 import time
 import traceback
 
+import psutil
 from Xlib import XK, X, display
 from Xlib.ext import xtest
 
@@ -65,27 +68,52 @@ def take(name: str, scene, out: pathlib.Path) -> bool:
         home = pathlib.Path(folder)
         width, height = (side * SCALE for side in scene.size)
         key = display_key(home)
-        reading, writing = os.pipe()
-        server = subprocess.Popen(
-            ["Xvfb", "-displayfd", str(writing), "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp", "-auth", str(key)],
-            pass_fds=[writing],
-            stderr=subprocess.DEVNULL,
-        )
-        os.close(writing)
         try:
-            with os.fdopen(reading) as said:
-                number = said.readline().strip()
-            done = subprocess.run(
-                [sys.executable, __file__, name, "--inside", str(home), "--out", str(out)], env=environment(home, number, key), timeout=SECONDS, cwd=home
-            )
-            ok = done.returncode == 0
-        except subprocess.TimeoutExpired:
+            with a_display(width, height, key) as number:
+                inside = subprocess.Popen(
+                    [sys.executable, __file__, name, "--inside", str(home), "--out", str(out)], env=environment(home, number, key), cwd=home
+                )
+                try:
+                    ok = inside.wait(SECONDS) == 0
+                finally:
+                    end_programs_of(inside.pid)
+                    inside.kill()
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"{name}: {error}", flush=True)
             ok = False
-        finally:
-            server.terminate()
-            server.wait()
     print(f"{name}: {'taken' if ok else 'FAILED'} in {time.monotonic() - started:.0f} s", flush=True)
     return ok
+
+
+@contextlib.contextmanager
+def a_display(width: int, height: int, key: pathlib.Path):
+    """An Xvfb of its own, by its number."""
+    reading, writing = os.pipe()
+    with os.fdopen(reading) as said:
+        try:
+            server = subprocess.Popen(
+                ["Xvfb", "-displayfd", str(writing), "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp", "-auth", str(key)],
+                pass_fds=[writing],
+                stderr=subprocess.DEVNULL,
+            )
+        finally:
+            os.close(writing)
+        try:
+            number = said.readline().strip() if select.select([said], [], [], 30)[0] else ""
+            if not number:
+                raise OSError("Xvfb gave no display")
+            yield number
+        finally:
+            server.kill()
+            server.wait()
+
+
+def end_programs_of(pid: int) -> None:
+    """The servers, debuggers, terminals and agents that window started: each is in a group of its own."""
+    with contextlib.suppress(psutil.NoSuchProcess):
+        for program in psutil.Process(pid).children(recursive=True):
+            with contextlib.suppress(psutil.NoSuchProcess):
+                program.kill()
 
 
 def display_key(home: pathlib.Path) -> pathlib.Path:
@@ -147,14 +175,20 @@ def play(scene, home: pathlib.Path, out: pathlib.Path) -> None:
             save(out / f"{scene.name}.png", scene.crop)
         except BaseException:
             traceback.print_exc()
-            save(out / f"failed-{scene.name}.png", None)
-            os._exit(1)
-        os._exit(0)
+            with contextlib.suppress(Exception):
+                save(out / f"failed-{scene.name}.png", None)
+            leave(1)
+        leave(0)
 
     threading.Thread(target=act, daemon=True).start()
     width, height = (side * SCALE for side in scene.size)
     prism.run(window, title=f"Candide - {scene.project}" if scene.project else "Candide", width=width, height=height)
     os._exit(1)
+
+
+def leave(code: int) -> None:
+    end_programs_of(os.getpid())
+    os._exit(code)
 
 
 class Stage:
