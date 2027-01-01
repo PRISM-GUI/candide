@@ -10,6 +10,7 @@ from candide.core import navigation
 from candide.core.files import read_regular
 from candide.core.location import Location
 from candide.ui.editor_lsp import answer_of, byte_position, is_outside
+from candide.ui.server_looks import spans_of
 
 _MAX_BYTES = 4 * 1024 * 1024
 
@@ -60,6 +61,13 @@ class PeekSide:
         self.w.pk_title.value = f"{name} \u2014 {target.path}:{target.range.start.line + 1}"
         self.w.pk_popup.open = True
         self._document.focus()
+        self.w.core.code_model.colours_async(target.path).add_done_callback(
+            lambda done: self.w._post(lambda: self._coloured(target, text, done))
+        )
+
+    def _coloured(self, target: Location, text: str, done: Future) -> None:
+        if target is self._shown:
+            self._document.set_semantic_spans(spans_of(text.split("\n"), answer_of(done) or []))
 
     def _text_of(self, path: str) -> str:
         opened = self.w.core.documents.get(path)

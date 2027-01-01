@@ -446,7 +446,7 @@ class ManagerWindow(prism.Model):
                 self.layout, [("projects", "Projects", self._build_list)], documents=self.chats, document=self._build_page,
                 title=self._title, tooltip=self._tooltip, start=(_START, "Chats", self._build_start), current=self.chat_shown,
             ),
-            self._build_prompt(vb),
+            vb.card(lambda: self._build_prompt(vb)),
             vb.status_bar(lambda: vb.widget(self.status)),
         ))
         vb.popup(self.add_popup, self._build_add)

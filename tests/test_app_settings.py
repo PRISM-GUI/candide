@@ -368,7 +368,7 @@ def test_the_files_compiled_at_once_of_one_project_are_its_own(make):
     with prism.headless(window, timeout=20) as app:
         window._menu_chosen("Settings…")
         app.wait_until(lambda: window.st_popup.open, 5)
-        assert (window.st_build_jobs.value, window.st_build_jobs_here.value) == ("As many as the machine can", "As everywhere")
+        assert (window.st_build_jobs.value, window.st_build_jobs_here.value) == ("All the machine can", "As everywhere")
         window.st_build_jobs.value = "2 at most"
         app.wait_until(lambda: window.core.settings.everywhere("build_jobs") == 2, 5)
         window.st_build_jobs_here.value = "3 at most"

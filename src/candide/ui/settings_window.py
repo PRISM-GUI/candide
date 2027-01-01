@@ -39,7 +39,7 @@ ZOOMS = (50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300)  # percent
 # A number's choices: what each value is called.
 _NUMBERS = {
     "tab_size": {2: "2", 3: "3", 4: "4", 8: "8"},
-    "build_jobs": {0: "As many as the machine can", BY_MEMORY: "As the free memory allows", **{each: f"{each} at most" for each in (1, 2, 3, 4, 6, 8, 12, 16)}},
+    "build_jobs": {0: "All the machine can", BY_MEMORY: "As free memory allows", **{each: f"{each} at most" for each in (1, 2, 3, 4, 6, 8, 12, 16)}},
     "memory_alert_percent": {each: f"{each}% of the memory" for each in (25, 50, 75, 90)},
     "cpu_alert_minutes": {0: "Never", **{each: f"{each} minutes" for each in (5, 10, 30, 60, 120)}},
     "agents_at_once": {each: f"{each} at most" for each in (1, 2, 4, 6, 8, 12, 16)},

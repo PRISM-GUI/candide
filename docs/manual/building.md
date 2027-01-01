@@ -164,7 +164,7 @@ not do it by itself. A Makefile in a project of another build system, or in a Py
 ### Files compiled at once
 
 The status bar says how far a build is, "Build… 37 of 120". On a small machine, Settings > "Files compiled at once" limits how much of it a build
-takes: a number, or "As the free memory allows", which counts 2 GB for each file when a build starts. It is `build_jobs` in the settings' file.
+takes: a number, or "As free memory allows", which counts 2 GB for each file when a build starts. It is `build_jobs` in the settings' file.
 
 When a build runs out of memory, one click builds again with fewer, and keeps that number for this project alone. The row below, "The same, in
 this project", shows it: give a heavy project fewer files than the others there. A build of more than 20 seconds ends with the two files that

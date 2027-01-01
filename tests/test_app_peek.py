@@ -3,6 +3,7 @@
 import prism
 import pytest
 
+from candide.core.code_model import Coloured
 from tests.test_app import _TWO_FILES, _FakeServer, _span, _window_with_server
 
 
@@ -53,6 +54,31 @@ def test_a_definition_is_read_over_the_file_and_gone_to(shown):
         app.wait_until(lambda: window.current_path == "b.py" and not window.pk_popup.open, 10)
         window._post(lambda: window._go_chosen("Back"))
         app.wait_until(lambda: window.current_path == "a.py", 10)
+
+
+def test_the_names_of_what_is_shown_have_the_colours_of_the_server(shown, monkeypatch):
+    server = _Server(_span("b.py", 1, 2, 3))
+    asked = []
+    monkeypatch.setattr(server, "colours_async", lambda path: asked.append(path) or server._pool.submit(lambda: [Coloured(0, (0, 1), "class")]))
+    window = shown(server)
+    with prism.headless(window, timeout=20) as app:
+        _at(app, window, "a.py", 0, 4)
+        laid = []
+        monkeypatch.setattr(window._peek, "_document", _Seen(window._peek._document, laid))
+        app.press_keys(["Alt+F12"])
+        app.wait_until(lambda: laid, 10)
+        assert laid == [[(0, 0, 1, "type")]] and "b.py" in asked
+
+
+class _Seen:
+    def __init__(self, document, laid):
+        self._its, self._laid = document, laid
+
+    def set_semantic_spans(self, spans):
+        self._laid.append(spans)
+
+    def __getattr__(self, name):
+        return getattr(self._its, name)
 
 
 def test_on_the_definition_there_is_nothing_to_show(shown):
