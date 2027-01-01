@@ -344,7 +344,7 @@ def test_a_project_is_made_from_a_template_with_one_question(make, tmp_path):
     assert Trust().trusts(folder) and "litex" in (folder / "pyproject.toml").read_text()
     opened = open_workspace(folder)  # its agent has the tools at once, and is told which ones are on this computer
     try:
-        assert {"fpga.simulate", "fpga.build", "project.tools"} <= {info.name for info in opened.commands.list()}
+        assert {"fpga.simulate", "fpga.build", "fpga.soc", "project.tools"} <= {info.name for info in opened.commands.list()}
         assert {"Yosys", "openFPGALoader"} <= {check["tool"] for check in opened.commands.run("project.tools")}
     finally:
         opened.close()
