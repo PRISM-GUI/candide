@@ -143,6 +143,7 @@ from candide.ui.papers_side import PapersSide
 from candide.ui.peek_side import PeekSide
 from candide.ui.project_tools import ProjectTools
 from candide.ui.profile_tab import PROFILE_KEY, ProfileSide
+from candide.ui.progress_side import ProgressSide
 from candide.ui.project_changes import ProjectChanges
 from candide.ui.pull_review_window import PullReviewSide, is_pull_key
 from candide.ui.python_window import PythonSide
@@ -306,7 +307,6 @@ class _Window(NewProjectFields):
         self._reloading: str | None = None
         self._closed = False
         self.is_ending = False  # it runs a little longer, and shows nothing new
-        self._busy = ""  # what the status says of the command that runs
         self._calls: queue.SimpleQueue = queue.SimpleQueue()
         self._logic_thread: int | None = None  # known once a posted call has run on it
         self._lsp = EditorLsp(core.code_model, core.documents, self._post)
@@ -334,6 +334,7 @@ class _Window(NewProjectFields):
         self._rings = BusyRings(self.layout, self._post)
         self._search = SearchSide(self)
         self._consoles = ConsoleSide(self)
+        self._progress = ProgressSide(self)
         self._debug = DebugSide(self)
         self._notebook_tools = NotebookTools(self)
         self._notebooks = NotebookSide(self, markdown=highlight_of(core, "a.md"))
@@ -445,6 +446,7 @@ class _Window(NewProjectFields):
         self._unsubscribers.append(core.observe_status(self._server_status))
         self._unsubscribers.append(lambda: self._news_leaves.cancel())
         self._unsubscribers.append(core.output.observe(self._consoles.output_arrived, past=self._consoles.show_past))
+        self._unsubscribers.append(core.output.observe(self._progress.output_arrived, past=self._progress.output_arrived))
         self._unsubscribers.append(core.output.observe(self._served_offer.output_arrived))
         self._unsubscribers.append(
             core.workspace.observe_model(self._build_folder_changed)
@@ -570,6 +572,7 @@ class _Window(NewProjectFields):
                         vb.widget(self.status),
                         vb.widget(self.git_branch),
                         vb.widget(self.server),
+                        self._progress.build(vb),
                         vb.spacer(),
                         vb.visible_if(self.has_unsaved, lambda: vb.widget(self.unsaved)),
                         vb.visible_if(self.bl_there, lambda: vb.widget(self.bl_line)),
@@ -771,7 +774,7 @@ class _Window(NewProjectFields):
             document.jump_to(hit.line, hit.byte)
 
     def _run_command(self, name: str, /, *, worker=None, **args):
-        self._busy = self.status.value = f"{menus.said(name)}\u2026"
+        self.status.value = f"{menus.said(name)}\u2026"
         self._offers.withdraw(_LACKING)
         future = self._submitted(name, worker or self._runner, args)
         future.add_done_callback(
@@ -790,11 +793,6 @@ class _Window(NewProjectFields):
                 return refused
         return worker.submit(contextvars.copy_context().run, self.core.commands.run, name, **args)
 
-    def _say_how_far(self, said: str) -> None:
-        """Of the command that runs; not over what was said since."""
-        if self._busy and self.status.value.startswith(self._busy):
-            self.status.value = f"{self._busy} {said}"
-
     def _offer_what_lacks(self, error: str) -> None:
         """A command that needs a program says where to get it; here is the way there."""
         if "Set Up Tools" in error:
@@ -802,7 +800,6 @@ class _Window(NewProjectFields):
             self._offers.make(Offer(_LACKING, f"{said[:1].upper()}{said[1:]}.", "Set Up Tools\u2026", lambda: self._setup.show(), "Not now", kept=False, first=True))
 
     def _command_done(self, name: str, future, again: Callable[[], object] = lambda: None) -> None:
-        self._busy = ""
         if self._arduino.done(name, future, again):
             return
         try:

@@ -78,7 +78,7 @@ def test_libraries_and_examples_are_picked_from_a_list(window, tools):  # noqa: 
     app = window.app
     window._post(lambda: window._build_chosen("Arduino Library\u2026"))
     _chosen(window, "DHTNEW, by Rob")
-    app.wait_until(lambda: (tools / "libraries").exists() and not window._busy, 20)
+    app.wait_until(lambda: (tools / "libraries").exists() and not window.status.value.endswith("\u2026"), 20)
     assert (tools / "libraries").read_text() == "DHTNEW\n"
     window._post(lambda: window._build_chosen("Arduino Examples\u2026"))
     _chosen(window, "DHTtester  ")

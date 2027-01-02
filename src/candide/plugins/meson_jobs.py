@@ -270,6 +270,7 @@ class Jobs:
         self, slot: _Slot, argv: list[str], cwd: pathlib.Path, env: dict[str, str] | None, channel: str, title: str, read, before: Sequence[str],
         typed: TypedProgram | None, begun: Callable[[int], None],
     ) -> Finished:
+        env = with_colours({**self._environment(), **(env or {})})  # may be refused: before anything is said to run
         run = slot.output_run = self._output.start(title, channel, cwd)
         if before:
             self._output.write(run, list(before))
@@ -277,7 +278,7 @@ class Jobs:
         start = time.monotonic()
         try:
             more = {} if typed is None else {"typed": typed}
-            handle = self._runner.run(argv, cwd, _reading(read, batcher.add), env=with_colours({**self._environment(), **(env or {})}), **more)
+            handle = self._runner.run(argv, cwd, _reading(read, batcher.add), env=env, **more)
         except OSError as error:  # not installed, not executable: said in the output
             batcher.add(_not_started(argv[0], error))
             batcher.close()

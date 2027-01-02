@@ -35,7 +35,7 @@ def test_several_files_at_once_each_named_from_where_it_is_compiled(tmp_path, ca
     (tmp_path / clang_tidy.COMMANDS).write_text(json.dumps(entries))
     clang_tidy.run_all(str(tmp_path), 2, [sys.executable, str(fake)])
     lines = capsys.readouterr().out.splitlines()
-    assert how_far(lines) == "2 of 2"
+    assert how_far(lines).text == "2 of 2"
     about = f"{os.path.normpath(str(tmp_path.parent / 'src/a.h'))}:3:4: warning: wrong [bugprone-x]"
     assert about in lines and "  int x;" in lines and "/abs/b.h:1:1: note: here" in lines and f"{tmp_path / 'broken.cpp'}: cannot start" in lines
     assert not [line for line in lines if "generated" in line or "Suppressed" in line]

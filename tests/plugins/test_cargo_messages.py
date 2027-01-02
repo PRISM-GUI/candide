@@ -99,7 +99,7 @@ def test_cargos_count_is_before_the_line_of_a_crate_that_starts():
     messages, shown, _ = _read(compiling, _bar(11) + _bar(12) + "\x1b[K" + made, _bar(12) + "\x1b[K" + compiling, compiling, "a\rprinted by a test")
     assert messages.compiled
     assert shown == [compiling, "[12/80] " + compiling, "[12/80] " + compiling, "a\rprinted by a test"]
-    assert how_far(shown) == "12 of 80"
+    assert how_far(shown).text == "12 of 80"
 
 
 def test_a_message_behind_a_bar_drawn_in_another_way_is_read():

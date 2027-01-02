@@ -2241,10 +2241,10 @@ def test_the_status_says_how_far_a_build_is(tmp_path):
             app.wait_until(lambda: state["running"] == 1, 5)
             run = output.start("ninja")
             output.write(run, ["[3/40] Compiling C object hello.o"])
-            app.wait_until(lambda: window.status.value == "Build\u2026 3 of 40", 5)
+            app.wait_until(lambda: window.pb_there.value and window.pb_text.value == "3 of 40", 5)
             window._post(lambda: setattr(window.status, "value", "Saved"))
             output.write(run, ["[4/40] Compiling C object other.o"])
-            app.wait_until(lambda: "[4/40]" in window.build_lines.text, 5)
+            app.wait_until(lambda: window.pb_text.value == "4 of 40", 5)  # beside what was said since
             assert window.status.value == "Saved"
             window._build_chosen("Cancel")
             app.wait_until(lambda: state["running"] == 0, 5)

@@ -32,6 +32,16 @@ def test_a_command_that_cannot_start_ends_cleanly_and_says_why(tmp_path):
     assert threading.active_count() == before  # the batching thread is gone
 
 
+def test_a_command_whose_environment_is_refused_is_not_said_to_run(tmp_path):
+    def refused():
+        raise ValueError("no toolchain may run here")
+
+    output = Output()
+    with pytest.raises(ValueError, match="no toolchain"):
+        Jobs(_Missing(), output, environment=refused).run("builddir", ["meson"], tmp_path, cancellable=True)
+    assert not output.running
+
+
 def test_meson_on_the_path_comes_first(monkeypatch):
     from candide.plugins import meson
 
