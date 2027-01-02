@@ -1,6 +1,7 @@
 """Serving a page of the project to the browser: what an address names, what was served, and what the page is told of it."""
 
 import http.client
+import itertools
 import os
 import re
 import socket
@@ -12,6 +13,7 @@ import time
 
 import pytest
 
+from candide.core import page_server
 from candide.core.page_server import Served, Serving, address_of, file_of, for_the_browser, roots_of
 
 # What the page says, its own files being in its own folder: `/css/site.css` is `site/css/site.css`.
@@ -370,24 +372,15 @@ def test_files_that_are_still_being_written_are_told_once_they_are_not(served, p
     writing.join()
 
 
-def test_a_file_that_never_stops_changing_is_told_at_the_end_of_the_wait(served, project):
+def test_a_file_that_never_stops_changing_is_told_at_the_end_of_the_wait(served, monkeypatch):
     since = _since(_ask(served, "/site/page.html")[2])
     _ask(served, "/site/js/app.js")
     served.wait = 1
-    stop, asked = threading.Event(), time.monotonic()
-
-    def write():
-        with (project / "site/js/app.js").open("a") as log:
-            while not stop.wait(0.02):
-                log.write("x")
-                log.flush()
-
-    writing = threading.Thread(target=write)
-    writing.start()
+    looks = itertools.count()
+    monkeypatch.setattr(page_server, "stamp_of", lambda path: (next(looks), 0))  # a real writer may pause on a busy machine
+    asked = time.monotonic()
     assert _ask(served, f"/.candide/changed?since={since}")[0] == 200
     assert time.monotonic() - asked >= 1
-    stop.set()
-    writing.join()
 
 
 @pytest.mark.parametrize("since", ["%C2%B2", "9" * 5000, "-1", "x"])
