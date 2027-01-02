@@ -254,6 +254,16 @@ Asked by the user, 2026-12-25: better integration, for example an easy limit on 
 - The limit is done, 2026-12-25: Settings > "Files compiled at once", for Meson, CMake, Cargo, Go and Arduino, a number or
   what the free memory allows. The two slowest files are said at the end of a long build. A limit for a single project: done 2026-12-27. How far a build is (37 of 120) is in the status bar since 2026-12-25.
 
+## Adding a project to the window of several projects (asked by the user, 2027-01-02)
+
+- [ ] "+" there offers what the start window does, in the same way: New Project… from a template, Open Folder…, Clone from GitHub… (one's own
+  repositories, or any address), and the projects opened before. What is made or cloned joins the list, instead of opening a window of its own.
+  Today "+" lists known projects and takes another folder, no more: nothing can be cloned or created from there.
+  The choice of the project's agent, which only "+" has, stays.
+- Not "Several Projects…": one is in that window already.
+- One part for both windows (`ui/start_window.py` has it all in its own class, `ui/manager_window.py` its own small form), so that what is added to one
+  is in the other too. What differs is only what happens with the folder once it is there. To do after the branch `tidy`, which moves these files.
+
 ## Windows on ARM (asked by the user, 2027-01-02: later)
 
 - [ ] prism-gui's wheel for Windows on ARM (`win_arm64`), then Candide's installer for it. Until then such a computer runs the x86 ones, translated.
