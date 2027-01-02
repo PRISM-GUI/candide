@@ -4588,6 +4588,7 @@ def test_the_download_of_the_syntax_definitions_is_not_said_with_no_file_open(tm
             window._post(lambda: window._open("a.py"))
             app.wait_until(lambda: window._path == "a.py", 10)
             started.clear()
+            go.clear()  # else the download is over, and no longer said, before it is looked at
             window._post(window._syntax.update_syntax)
             assert started.wait(10)
             app.wait_until(lambda: window.status.value == "Downloading syntax definitions\u2026", 10)

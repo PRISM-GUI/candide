@@ -66,13 +66,13 @@ print("RUN OVER", core._closed, flush=True)
 """
 
 
-def _run(tmp_path, story):
+def _run(tmp_path, story, screen="offscreen"):
     root = tmp_path / "project"
     root.mkdir()
     (root / "a.txt").write_text("one\n")
     script = tmp_path / "script.py"
     script.write_text(_SCRIPT.format(agent=str(FAKE_AGENT), root=str(root), story=textwrap.dedent(story)))
-    env = os.environ | {"SDL_VIDEODRIVER": "offscreen"}
+    env = os.environ | {"SDL_VIDEODRIVER": screen}
     done = subprocess.run([sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=100)
     assert done.returncode == 0 and "STORY OK" in done.stdout and "RUN OVER True" in done.stdout, done.stdout + done.stderr
     return done.stdout
@@ -143,8 +143,7 @@ def test_quitting_with_no_window(tmp_path):
 
 @pytest.mark.timeout(120)
 @pytest.mark.skipif(sys.platform != "darwin", reason="a Mac takes a closed window off the screen only when the program listens")
-def test_a_closed_window_leaves_the_screen_of_a_mac(tmp_path, monkeypatch):
-    monkeypatch.setenv("SDL_VIDEODRIVER", "cocoa")
+def test_a_closed_window_leaves_the_screen_of_a_mac(tmp_path):
     said = _run(tmp_path, """
         import ctypes, ctypes.util
         graphics = ctypes.CDLL(ctypes.util.find_library("CoreGraphics"))
@@ -191,5 +190,5 @@ def test_a_closed_window_leaves_the_screen_of_a_mac(tmp_path, monkeypatch):
                 time.sleep(3)
                 print("on screen after closing:", on_screen(), flush=True)
                 assert on_screen() == 0, "the window is still on the screen"
-    """)
+    """, screen="cocoa")
     warnings.warn("; ".join(line for line in said.splitlines() if line.startswith("on screen")), stacklevel=1)  # shown also when it passes
