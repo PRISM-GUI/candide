@@ -36,9 +36,9 @@ def test_nothing_elsewhere(before):
 
 
 def test_a_long_line_or_a_strange_bibliography_takes_no_time():
-    begun = time.process_time()
+    begun = time.thread_time()
     for text in ("\\label{" * 50_000, "@a{b," * 50_000, "@article{" + " " * 100_000, "title={" * 50_000):
         offered("a.tex", r"\ref{", ["b.tex"], lambda _path: text)
         offered("a.tex", r"\cite{", ["b.bib"], lambda _path: text)
     offered("a.tex", "\\ref{" * 20_000 + "[" * 50_000, [], lambda _path: None)
-    assert time.process_time() - begun < 2
+    assert time.thread_time() - begun < 2

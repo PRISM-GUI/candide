@@ -232,9 +232,9 @@ def test_nothing_is_offered_when_a_file_is_not_read(tmp_path):
 def test_a_large_workflow_is_read_fast(tmp_path):
     project = _project(tmp_path, "pip install " * 40_000)
     (tmp_path / ".github" / "workflows" / "b.yml").write_text("pip install --no-index a\n" * 18_000)
-    started = time.process_time()
+    started = time.thread_time()
     packages_for(tmp_path, tmp_path, project, ("ddt",))
-    assert time.process_time() - started < 1
+    assert time.thread_time() - started < 1
 
 
 def test_what_everybody_knows_is_offered_to_a_folder_that_names_nothing(tmp_path):

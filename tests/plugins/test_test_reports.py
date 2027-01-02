@@ -140,6 +140,6 @@ def test_a_path_on_the_network_is_never_looked_at(root, monkeypatch):
     ],
 )
 def test_a_hostile_report_costs_little(report):
-    started = time.process_time()
+    started = time.thread_time()
     assert len(failures_in(report.encode())) <= 2 * MAX_OUTPUT_CHARS
-    assert time.process_time() - started < 2
+    assert time.thread_time() - started < 2

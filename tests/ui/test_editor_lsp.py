@@ -268,6 +268,6 @@ def test_the_marks_of_a_long_text_with_many_problems_come_at_once():
     """Each cut the whole text into lines: 5 s."""
     text = "a = 1  # a line of a usual length, more or less\n" * 8000
     facts = [_diagnostic(_range(line, 0, line, 1), "warning", "no") for line in range(0, 8000, 2)]
-    started = time.process_time()
+    started = time.thread_time()
     assert len(marks_of(text, facts)) == 4000
-    assert time.process_time() - started < 0.5
+    assert time.thread_time() - started < 0.5

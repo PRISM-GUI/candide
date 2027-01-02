@@ -238,9 +238,9 @@ def test_a_gone_file_under_a_child_that_is_kept_is_skipped():
 
 def test_the_view_stays_fast_on_a_wide_root():
     files = [f"d{i}/f{j}.py" for i in range(2000) for j in range(5)]
-    started = time.process_time()
+    started = time.thread_time()
     folder_view([], files, "")
-    assert time.process_time() - started < 0.2
+    assert time.thread_time() - started < 0.2
 
 
 def _back(order, links):

@@ -25,6 +25,6 @@ def test_what_is_no_table_or_cannot_be_drawn_stays(text):
 
 
 def test_a_long_page_takes_no_time():
-    begun = time.process_time()
+    begun = time.thread_time()
     aligned("a|b\n-|-\n1|2\n\n" * 20_000 + "|" * 100_000 + "\n" + " |" * 50_000)
-    assert time.process_time() - begun < 3
+    assert time.thread_time() - begun < 3

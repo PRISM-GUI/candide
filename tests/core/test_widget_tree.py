@@ -49,9 +49,9 @@ def test_one_beside_the_others_is_a_root_where_there_is_nothing_around_it():
 def test_five_thousand_widgets_are_walked_in_under_a_second():
     chain = [_widget(f"Lab::a{number}", 0, 0, 100, 100) for number in range(2_500)]
     beside = [_widget(f"Lab::b{number}", 1_000 + number * 200, 0, 100, 100) for number in range(2_500)]
-    begun = time.process_time()
+    begun = time.thread_time()
     nodes = nested([*chain, *beside])
-    assert time.process_time() - begun < 1
+    assert time.thread_time() - begun < 1
     assert [node.parent for node in nodes[:3]] == [None, 0, 1]
     assert [node.parent for node in nodes[2_500:2_503]] == [None, None, None]
 

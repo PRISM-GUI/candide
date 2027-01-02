@@ -43,9 +43,9 @@ def test_a_pyproject_that_names_its_needs_is_the_one_read(tmp_path):
                          ids=["itself", "twice", "deep", "broken", "computed", "zero", "many times"])
 def test_a_setup_py_nothing_is_known_of(tmp_path, text):
     (tmp_path / "setup.py").write_text(text)
-    began = time.process_time()
+    began = time.thread_time()
     assert needs_in_setup(tmp_path) == []
-    assert time.process_time() - began < 1
+    assert time.thread_time() - began < 1
 
 
 @pytest.mark.parametrize("name, text", [

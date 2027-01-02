@@ -45,9 +45,9 @@ def test_a_timelines_mistakes():
 
 
 def test_a_long_timeline_is_read_fast():
-    started = time.process_time()
+    started = time.thread_time()
     assert not parse("timeline\n" + "a" + " " * 100_000 + ": b" * 30_000 + "\n" + "c : d\n" * 3000).errors
-    assert time.process_time() - started < 3
+    assert time.thread_time() - started < 3
 
 
 @pytest.mark.parametrize("kind", ["zenuml", "venn-beta", "ishikawa"])

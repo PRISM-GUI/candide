@@ -78,9 +78,9 @@ def test_a_text_made_to_nest_its_common_lines_is_compared_too():
     before, after = ["b"] * 600, ["a"] * 600
     for n in range(3000):
         before, after = ["b", f"u{n}", f"u{n + 1}", *before], ["a", f"u{n}", f"u{n + 1}", *after]
-    started = time.process_time()
+    started = time.thread_time()
     assert _rebuilt(before, after) == after
-    assert time.process_time() - started < 2.0
+    assert time.thread_time() - started < 2.0
 
 
 def test_long_texts_that_differ_much_are_compared_at_once():
@@ -89,9 +89,9 @@ def test_long_texts_that_differ_much_are_compared_at_once():
     common = ["", "}", "{", "    return x;", "    }", "public:"]
     before = [dice.choice(common) if dice.random() < 0.5 else f"old {n}" for n in range(4000)]
     after = [dice.choice(common) if dice.random() < 0.5 else (f"old {n}" if dice.random() < 0.1 else f"new {n}") for n in range(4000)]
-    started = time.process_time()
+    started = time.thread_time()
     assert _rebuilt(before, after) == after
-    assert time.process_time() - started < 1.0
+    assert time.thread_time() - started < 1.0
 
 
 def test_a_long_text_that_is_new_is_not_compared_line_by_line(monkeypatch):

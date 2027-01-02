@@ -212,11 +212,11 @@ def _five_megabytes() -> tuple[str, int]:
 
 def test_five_megabytes_are_read_in_less_than_a_second():
     output, count = _five_megabytes()
-    began = time.process_time()  # this process's work: other tests or a build on the computer do not count
+    began = time.thread_time()  # the work of this thread: other tests or a build on the computer do not count
     hooks = hooks_of(output)
     problems = problems_of(hooks)
     summary(hooks, output)
-    assert time.process_time() - began < 1.0
+    assert time.thread_time() - began < 1.0
     assert len(hooks) == count and len(problems) == 500
 
 

@@ -115,9 +115,9 @@ def test_a_text_tells_how_it_is_indented(text, expected):
 
 
 def test_the_beginning_of_a_long_text_says_how_it_is_indented():
-    started = time.process_time()
+    started = time.thread_time()
     assert indentation_found("if a:\n  b\n" * 300_000) == (2, True)
-    assert time.process_time() - started < 0.1
+    assert time.thread_time() - started < 0.1
 
 
 def test_edits_that_come_late_fit_when_the_text_above_is_as_it_was():

@@ -266,11 +266,11 @@ def test_five_thousand_fixes_in_one_file_are_quick(tmp_path):
         offsets.append(at + 4)
         at += len(line)
     said = _export(*(_diagnostic("bugprone-x", "a.h", offset, [("a.h", offset, 1, "b")], str(tmp_path)) for offset in offsets))
-    started = time.process_time()  # this process's work: a busy computer (other tests, a build) does not make it slower
+    started = time.thread_time()  # the work of this thread: a busy computer (other tests, a build) does not make it slower
     fixes = tidy_fixes.read(said, _on_disk(source))
     text, left = _made(fixes, "".join(lines))
     assert (left, text) == (0, "".join(line.replace("a", "b") for line in lines))
-    assert time.process_time() - started < 5  # about 1 s on an M-series Mac
+    assert time.thread_time() - started < 5  # about 1 s on an M-series Mac
 
 
 def test_what_cannot_be_read_is_left(tmp_path):

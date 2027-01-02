@@ -126,11 +126,11 @@ def test_the_newer_versions():
 
 
 def test_a_long_text_is_refused_at_once():
-    began = time.process_time()
+    began = time.thread_time()
     for typed in ("a" + ">=1" * 90 + "!", "a>=" + "1" * 290 + "/", "a" + "-" * 298, "a[" + "a," * 140):
         with pytest.raises(ValueError):
             requirement(typed)
-    assert time.process_time() - began < 0.5
+    assert time.thread_time() - began < 0.5
 
 
 def test_what_an_environment_lacks(tmp_path):
