@@ -4,6 +4,8 @@ import subprocess
 
 import pytest
 
+from conftest import remove
+
 from candide.core.core import open_workspace
 from candide.core.facts import Fact
 from candide.core.location import Location, Position, Range
@@ -98,7 +100,7 @@ def test_the_notes_are_listed_and_their_number_kept_when_it_changes(core):
     assert [(n["path"], n["line"], n["word"]) for n in said["notes"]] == [("a.py", 2, "TODO"), ("b.py", 1, "HACK"), ("new.py", 1, "FIXME")]
     assert core.commands.run("facts.notes", word="hack")["total"] == 1
     assert core.commands.run("facts.notes", path="a.py", limit=1)["notes"][0]["text"] == "# TODO: say why"
-    (root / "new.py").unlink()
+    remove(root / "new.py")
     core.commands.run("facts.notes")
     counts = core.facts.query("select sum(value) as n from fact_history where kind = 'note_count' group by run order by run")
     assert [row["n"] for row in counts] == [3, 2]

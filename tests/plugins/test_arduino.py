@@ -14,7 +14,7 @@ from candide.core.templates import own_templates
 from candide.core.trust import Trust
 from candide.plugins import arduino, arduino_sketch
 from candide.plugins.arduino_sketch import ArduinoError
-from conftest import write_program
+from conftest import remove, write_program
 from plugins.test_fpga import new_core
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake arduino-cli is a script")
@@ -150,7 +150,7 @@ def test_what_a_link_in_the_project_leads_to_is_never_written(core, tmp_path, to
     (root / "build").symlink_to(outside)
     with pytest.raises(ArduinoError, match="build leads out of the project"):
         core.commands.run("arduino.build")
-    (root / "sketch.yaml").unlink()
+    remove(root / "sketch.yaml")
     (outside / "settings").write_text("mine")
     (root / "sketch.yaml").symlink_to(outside / "settings")
     with pytest.raises(ArduinoError, match="sketch.yaml is a link"):
@@ -200,7 +200,7 @@ def test_an_agent_asks_each_time_it_loads(core):
 
 def test_a_sketch_without_a_board_asks_for_one_and_keeps_it(core, tools):
     root = core.workspace.root
-    (root / "sketch.yaml").unlink()
+    remove(root / "sketch.yaml")
     with pytest.raises(ArduinoError, match="Build > Board"):
         core.commands.run("arduino.build")
     boards = core.commands.run("arduino.boards")
@@ -285,6 +285,6 @@ def test_other_projects_are_left_alone(tmp_path):
     (tmp_path / "a.ino").write_text("")
     (tmp_path / "platformio.ini").write_text("")
     assert arduino.activate(new_core(tmp_path)) is None
-    (tmp_path / "platformio.ini").unlink()
-    (tmp_path / "a.ino").unlink()
+    remove(tmp_path / "platformio.ini")
+    remove(tmp_path / "a.ino")
     assert arduino.activate(new_core(tmp_path)) is None

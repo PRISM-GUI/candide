@@ -5,6 +5,8 @@ import time
 
 import pytest
 
+from conftest import remove
+
 from candide.core.build_system import build_system, build_systems
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
@@ -59,7 +61,7 @@ def test_a_build_system_comes_and_goes_with_its_files(core, system, files):
         write(core, name, text)
     wait(lambda: build_system(core) == system)
 
-    (core.workspace.root / next(iter(files))).unlink()
+    remove(core.workspace.root / next(iter(files)))
     wait(lambda: build_system(core) is None)
     assert not core.workspace.build_systems and not core.build_environments and core.board.now is None
 

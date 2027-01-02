@@ -79,7 +79,7 @@ def test_what_is_staged_elsewhere_in_the_repository_is_named_too(repo):
 def test_a_folder_a_deleted_file_and_a_renamed_one(repo):
     root, commands = repo
     (root / "src").mkdir()
-    (root / "src" / "x*.txt").write_text("x\n")
+    (root / "src" / ("x[1].txt" if os.name == "nt" else "x*.txt")).write_text("x\n")  # a pattern for git, were it not told otherwise
     (root / "b.txt").unlink()
     git(root, "mv", "c.txt", "d.txt")
     _shown, go = _asked(commands, message="change", paths=["src/", "b.txt", "d.txt"])

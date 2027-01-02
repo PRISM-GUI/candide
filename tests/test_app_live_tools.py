@@ -8,7 +8,7 @@ from candide.core.build_system import build_systems
 from candide.core.commands import CALLER
 from candide.core.core import open_workspace
 from candide.core.trust import Trust
-from conftest import menu_items
+from conftest import menu_items, remove
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ def test_a_build_system_brings_its_panel_and_takes_it_away(window, tmp_path):
         app.wait_until(lambda: "meson" in window.layout.shown, 20)
         assert "New Build Folder\u2026" in window.meson_more.items
 
-        (tmp_path / "meson.build").unlink()
+        remove(tmp_path / "meson.build")
         (tmp_path / "CMakeLists.txt").write_text("project(a C)\n")
         app.wait_until(lambda: "cmake" in _panels(window), 30)
         assert "meson" not in _panels(window) and "meson" not in window.layout.shown
@@ -84,7 +84,7 @@ def test_the_panel_of_another_build_system_does_not_come_back_with_the_kept_layo
         window._post(lambda: window._reveal_panel("meson"))
         app.wait_until(lambda: "meson" in window.layout.shown, 20)
     window.close()
-    (tmp_path / "meson.build").unlink()
+    remove(tmp_path / "meson.build")
 
     window = build_window(open_workspace(tmp_path))
     try:

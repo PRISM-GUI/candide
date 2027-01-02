@@ -5,6 +5,8 @@ import sys
 import prism
 import pytest
 
+from conftest import remove
+
 from candide.app import build_window
 from candide.core.core import open_workspace
 from plugins.test_arduino import made, tools  # noqa: F401  (a fixture)
@@ -54,7 +56,7 @@ def _chosen(window, start):
 
 
 def test_a_build_without_a_board_asks_for_it_then_builds(window):
-    (window.core.workspace.root / "sketch.yaml").unlink()
+    remove(window.core.workspace.root / "sketch.yaml")
     window._post(lambda: window._build_chosen("Build"))
     _chosen(window, "Arduino Nano  ")
     window.app.wait_until(lambda: window.status.value.startswith("Build: done"), 30)

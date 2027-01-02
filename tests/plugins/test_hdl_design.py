@@ -16,8 +16,9 @@ from candide.plugins.hdl_blocks import Design
 
 NETLIST = {"modules": {"counter": {"attributes": {"top": "1"}, "ports": {}, "cells": {}, "netnames": {}}}}
 TOOL = """
-import pathlib, sys
-with open("asked", "a") as asked:
+import os, pathlib, sys, time
+# A file each: on Windows two programs that add to one at the same time lose a line.
+with open(f"asked.{{time.time_ns():020}}.{{os.getpid()}}", "w") as asked:
     print({name!r}, *sys.argv[1:], file=asked)
 said = pathlib.Path("said_{name}")
 if said.exists():
@@ -53,7 +54,8 @@ def core(project):
 
 def _asked(project):
     """Without what is checked as a file is saved."""
-    return [line for line in (project / "asked").read_text().splitlines() if "candide-hdl-" not in line]
+    lines = [line for file in sorted(project.glob("asked.*")) for line in file.read_text().splitlines()]
+    return [line for line in lines if "candide-hdl-" not in line]
 
 
 def _changed(core, *paths):

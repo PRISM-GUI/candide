@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import traceback
 from types import SimpleNamespace
 
@@ -76,6 +77,18 @@ def as_agent():
 
 
 PROGRAM = ".exe" if os.name == "nt" else ""  # what a compiler puts after a program's name
+
+
+def remove(file, seconds=5.0):
+    """Deletes a file of an open project. Windows refuses while anyone reads it, and Candide reads what just changed."""
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            return file.unlink()
+        except PermissionError:
+            if time.monotonic() > until:
+                raise
+            time.sleep(0.02)
 
 
 def write_program(folder, name, code):

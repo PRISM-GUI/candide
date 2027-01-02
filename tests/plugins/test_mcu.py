@@ -25,7 +25,7 @@ from candide.plugins.fpga_boards import BoardError
 from candide.plugins.mcu import _help
 from candide.plugins.mcu_boards import read_board
 from candide.plugins.run import executable_path
-from conftest import write_program
+from conftest import remove, write_program
 from plugins.test_debug import FAKE, _paused, _status, _wait, with_fake_debugger
 from plugins.test_esp_idf import make_idf, make_python
 from plugins.test_firmware import BLINK, elf
@@ -365,7 +365,7 @@ def test_one_of_several_esp_idf_projects_below_is_set_up_in_its_environment(tmp_
     root = tmp_path / "drivers"
     for name in ("Blink", "Scroll"):
         shutil.copytree(made(tmp_path, "esp32c3_devkitm", name), root / name)
-        (root / name / "board.toml").unlink()
+        remove(root / name / "board.toml")
         shutil.rmtree(root / name / ".git", ignore_errors=True)
     Trust().trust(root)
     core = new_core(root)
@@ -388,7 +388,7 @@ def test_the_compiler_of_an_espressif_chip_comes_from_esp_idf(tmp_path, idf):
 
 def test_an_esp_idf_project_says_its_chip_when_it_names_no_board(tmp_path, idf):
     root = made(tmp_path, "esp32s31_korvo")
-    (root / "board.toml").unlink()
+    remove(root / "board.toml")
     core = opened(root, cmake)
     assert core.board.now.title == "ESP32-S31"
     (root / "sdkconfig").write_text('CONFIG_IDF_TARGET="esp32c6"\n')
@@ -472,7 +472,7 @@ def test_a_pico_project_is_built_with_the_sdk_and_loaded(tmp_path, sdk, tools):
 
 def test_a_pico_project_that_names_no_board_says_it_to_the_sdk(tmp_path, sdk):
     root = made(tmp_path, "pico2")
-    (root / "board.toml").unlink()
+    remove(root / "board.toml")
     core = opened(root, cmake)
     assert core.board.now.title == "Raspberry Pi Pico 2"
     cmake_lists = root / "CMakeLists.txt"
@@ -1040,7 +1040,7 @@ def test_nothing_is_to_fetch_when_the_project_has_its_own_file(debugged):
 
 
 def test_nothing_is_to_fetch_without_a_board(debugged):
-    (debugged.workspace.root / "board.toml").unlink()
+    remove(debugged.workspace.root / "board.toml")
     assert debugged.commands.run("mcu.registers_to_fetch") is None
 
 
