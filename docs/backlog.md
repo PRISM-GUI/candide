@@ -264,6 +264,18 @@ Asked by the user, 2026-12-25: better integration, for example an easy limit on 
 - One part for both windows (`ui/start_window.py` has it all in its own class, `ui/manager_window.py` its own small form), so that what is added to one
   is in the other too. What differs is only what happens with the folder once it is there. To do after the branch `tidy`, which moves these files.
 
+## Groups of projects, each with its manager (agreed with the user, 2027-01-02)
+
+For families of projects worked on together: SciQLop, SciQLopPlots, NeoQCP and speasy; PRISM and Candide. In the window of several projects, after its "+"
+(the section above). In this order:
+
+- [ ] Groups in the list: named by the user, shown as sections that fold; a folded one still says that one of its agents works or waits. A project may be in
+  two. `@group` writes to all its projects. Kept in `manager/projects.json`, whose lists of today stay readable: a project without a group is as now.
+- [ ] One manager per group: a conversation of its own, its agent, model and effort too, that sees and can start the projects of its group only. The
+  general manager stays, for all of them. No manager talks to another: each level would cost tokens and lose details.
+- [ ] Later, proposed and not decided: who uses whom inside a group, read from the build files (Meson's wraps, `pyproject.toml`) and corrected by the
+  user, so that a change in PRISM is built and tested with Candide before a release, and both changes are reviewed together.
+
 ## Windows on ARM (asked by the user, 2027-01-02: later)
 
 - [ ] prism-gui's wheel for Windows on ARM (`win_arm64`), then Candide's installer for it. Until then such a computer runs the x86 ones, translated.
