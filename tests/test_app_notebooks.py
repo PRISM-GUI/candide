@@ -108,7 +108,13 @@ class Shown:
         self.tab.view.code.set_text(text)
 
     def until(self, reached, seconds=15):
-        self.app.wait_until(reached, seconds)
+        def now():
+            try:
+                return reached()
+            except PermissionError:  # Windows, while the file that is read is replaced
+                return False
+
+        self.app.wait_until(now, seconds)
 
     def finished(self):
         self.until(lambda: self.tab.session is not None and not self.tab.session.busy and self.tab.gave and not self.tab.drawing)

@@ -91,7 +91,7 @@ def test_a_program_sees_what_it_sees_without_us(tmp_path):
     [("raise ValueError('no')", 1), ("import sys; sys.exit(3)", 3), ("import sys; sys.exit('bad')", 1), ("raise SystemExit", 0)],
 )
 def test_a_program_that_ends_badly_says_the_same_and_its_time_is_kept(tmp_path, last, code):
-    sampled = _run(tmp_path, f"{BUSY}busy(0.1)\n{last}\n")
+    sampled = _run(tmp_path, f"{BUSY}busy(0.3)\n{last}\n")  # the first look may come 50 ms late
     plain = _plain(tmp_path)
     assert (sampled.returncode, sampled.stderr) == (code, plain.stderr) and plain.returncode == code
     assert _row(_profile(tmp_path), "busy").own > 0.05
