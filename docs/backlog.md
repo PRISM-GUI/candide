@@ -207,9 +207,10 @@ never drawn with the mouse.
 - [ ] The drawing is a text file of the project, so that git shows its changes, and it shows in the Markdown preview. Export as SVG and PNG.
 - [ ] Agents read it and change it, as they do with `diagram.show`.
 
-To settle first: the file (one of our own, Excalidraw's or draw.io's, which others can open, or an SVG that carries its source); whether
-a Mermaid diagram can be opened and arranged by hand. To start from: PRISM's diagram widget and its node board, which already have boxes,
-wires, zoom and selection. The canvas itself belongs in PRISM, the file and the tab in Candide.
+Decided by the user (2027-01-02): the file is Excalidraw's (`.excalidraw`, JSON), which others can open; other formats later, such as
+draw.io's. What Candide does not know in a file is kept when it is saved. To settle first: whether a Mermaid diagram can be opened and
+arranged by hand. To start from: PRISM's diagram widget and its node board, which already have boxes, wires, zoom and selection.
+The canvas itself belongs in PRISM, the file and the tab in Candide.
 
 ## Reviewing the interface of a library
 
