@@ -276,6 +276,12 @@ For families of projects worked on together: SciQLop, SciQLopPlots, NeoQCP and s
 - [ ] Later, proposed and not decided: who uses whom inside a group, read from the build files (Meson's wraps, `pyproject.toml`) and corrected by the
   user, so that a change in PRISM is built and tested with Candide before a release, and both changes are reviewed together.
 
+## What each kind of developer misses (a review the user brought, 2027-01-02; to discuss, nothing decided)
+
+`docs/feedback/2027-01-02-gaps-by-developer.md`, whole and as it came: what is missing for beginners, C++/Qt, embedded, FPGA, Python and data science. The user
+does not agree with all of it: nothing in it is to be started before that talk. Looked at against the code the same day: most of what it calls missing is
+missing (Conan, vcpkg, `.ui` files, nox and tox, RTT and SWO, experiment tracking, interactive plots). Not right: py-spy, whose recordings open as profiles.
+
 ## Windows on ARM (asked by the user, 2027-01-02: later)
 
 - [ ] prism-gui's wheel for Windows on ARM (`win_arm64`), then Candide's installer for it. Until then such a computer runs the x86 ones, translated.
