@@ -11,19 +11,21 @@ import prism
 TEXT_TOO = (".svg", ".csv", ".tsv", ".jsonl", ".ndjson")
 
 
+
 class FilePage:
     """A line that says what the file is, over what it shows."""
 
     def __init__(self, window, path: str, number: int | str, worker: ThreadPoolExecutor):
         self.w, self.path, self._worker = window, path, worker
         self._closed = False
+        self.opens_as_text = path.lower().endswith(TEXT_TOO)
         self._make = lambda what, field: window.new_field(field, f"page_{number}_{what}")
         self.note = self._make("note", prism.label("Reading\u2026"))
         self.as_text = self._make("text", prism.link("Open as text"))
         self.as_text.observe(lambda _clicks: window._open(path))
 
     def head(self, vb) -> None:
-        vb.hstack(lambda: (vb.widget(self.note), self.path.lower().endswith(TEXT_TOO) and vb.widget(self.as_text), vb.spacer()))
+        vb.hstack(lambda: (vb.widget(self.note), self.opens_as_text and vb.widget(self.as_text), vb.spacer()))
 
     def close(self) -> None:
         self._closed = True

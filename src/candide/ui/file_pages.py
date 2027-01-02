@@ -8,11 +8,12 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 import prism
 
-from candide.core import data_file, page_pictures, science_file, tables
+from candide.core import data_file, log_file, page_pictures, science_file, tables
 from candide.core.files import read_regular
 from candide.ui import pdf_page
 from candide.ui.data_page import DataPage
 from candide.ui.file_page import FilePage
+from candide.ui.log_page import LogPage
 from candide.ui.instructions_page import InstructionsPage
 from candide.ui.interface_page import InterfacePage
 from candide.ui.manual_tab import ManualPage
@@ -49,7 +50,7 @@ class FilePages:
             worker.shutdown(wait=False, cancel_futures=True)
 
     def takes(self, path: str) -> bool:
-        return path.lower().endswith((*PICTURES, *data_file.SUFFIXES, *science_file.SUFFIXES, pdf_page.SUFFIX)) and prism.has_markdown
+        return log_file.is_log(path) or (path.lower().endswith((*PICTURES, *data_file.SUFFIXES, *science_file.SUFFIXES, pdf_page.SUFFIX)) and prism.has_markdown)
 
     def is_text(self, path: str) -> bool:
         """Whatever its name says."""
@@ -61,6 +62,10 @@ class FilePages:
             self._made += 1
             self._pages[key] = _kind_of(path)(self.w, path, self._made, self._worker)
         self.w._open_tool_tab(key)
+
+    def open_as_log(self, path: str) -> None:
+        """Whatever its name is."""
+        self._open_page(PREFIX + path, LogPage, path, worker=self._worker)
 
     def open_value(self, expression: str) -> None:
         """Of the paused program."""
@@ -130,6 +135,8 @@ def _kind_of(path: str) -> type[FilePage]:
         return _PicturePage
     if path.lower().endswith(pdf_page.SUFFIX):
         return pdf_page.PdfPage
+    if log_file.is_log(path):
+        return LogPage
     return SciencePage if path.lower().endswith(science_file.SUFFIXES) else DataPage
 
 

@@ -8,7 +8,7 @@ import pytest
 
 from candide.core import log_file
 from candide.core.extensions import read_all
-from candide.core.log_file import LogError, LogFile
+from candide.core.log_file import PLAIN, LogError, LogFile, Wanted, is_log
 from candide.core.log_format import LogFormat, make
 
 FORMATS, _ = read_all("logs", make)
@@ -61,8 +61,33 @@ def test_bars_patterns_and_a_filter(tmp_path):
     assert step == 900 and sum(bar.count for bar in bars) == 41
     assert [bar.count for bar in bars if bar.level == "error"] == [2, 1, 1]
     assert [(p.text, p.count, p.level, p.first) for p in log.patterns()] == [("<ip> lost after <n> ms", 40, "error", 1), ("bye", 1, "warning", 41)]
-    assert log.count("LOST after 3\\d") == 10
-    assert log.count("after (") == 0 and log.count("10.5 ms") == 1
+    assert log.levels() == {"error": 4, "info": 36, "warning": 1}
+    assert log.show(Wanted("LOST after 3\\d")) == 10 and sum(bar.count for bar in log.bars()[1]) == 10
+    assert log.show(Wanted("after (")) == 0 and log.show(Wanted("10.5 ms")) == 1
+    assert log.show(Wanted(level="warning")) == 5 and log.show(Wanted(level="error")) == 4
+    assert log.show(Wanted("10.0.0.20", "error", "<ip> lost after <n> ms")) == 1 and log.rows(0, 9)[0].line == 21
+
+
+def test_the_words_of_a_traceback_find_its_entry(tmp_path):
+    log = read(tmp_path, "2027-01-01 16:03:21 ERROR a: broke", "KeyError: 'x'", "2027-01-01 16:03:22 INFO a: on")
+    assert log.show(Wanted("keyerror")) == 1 and log.rows(0, 9)[0].message == "broke"
+
+
+def test_rows_by_a_column(tmp_path):
+    log = read(tmp_path, "2027-01-01 16:03:23 INFO b: y", "2027-01-01 16:03:21 ERROR a: z", "2027-01-01 16:03:22 DEBUG c: x")
+    assert [log.order(field, False) for field in ("line", "at", "level", "source", "message")] == [[0, 1, 2], [1, 2, 0], [1, 0, 2], [1, 0, 2], [2, 0, 1]]
+    assert log.order("level", True) == [2, 0, 1]
+
+
+def test_a_log_known_by_its_name():
+    assert all(map(is_log, ("a.log", "b/A.LOG", "a.log.1", "a.log.12.gz", "a.log.gz")))
+    assert not any(map(is_log, ("a.logs", "log", "catalog", "a.log.txt", "a.gz")))
+
+
+def test_each_line_is_an_entry_when_asked(tmp_path):
+    path = tmp_path / "a.log"
+    path.write_text("INFO:root:ready\nmore\n")
+    assert LogFile(path, FORMATS, PLAIN).entries == 2
 
 
 def test_colours_other_letters_and_no_known_format(tmp_path):

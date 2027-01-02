@@ -50,6 +50,7 @@ FILE_MENU = (
     Item("Close All", "window.close_all"),
     Item("Reopen Closed Tab", "window.reopen_tab", "Ctrl+Shift+T"),
     SEPARATOR,
+    Item("Open as Log", "window.open_as_log", needs="file"),
     Item("Compare With\u2026", "window.compare", needs="file"),
     Item("Compare With Clipboard", "window.compare_with_clipboard", needs="file"),
     Item("Deleted Files\u2026", "window.deleted_files", needs="kept"),

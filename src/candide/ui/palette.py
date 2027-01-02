@@ -58,6 +58,7 @@ _ALSO = {
     "New Terminal": "shell bash",
     "Set Up Tools…": "install",
     "Move Tab to the Other Side": "split editor beside",
+    "Open as Log": "logs entries errors levels",
     "Compare With…": "diff",
     "Compare With Clipboard": "diff paste",
     "Review Uncommitted Changes": "diff git",

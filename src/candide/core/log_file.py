@@ -1,5 +1,5 @@
-"""A log read into a table by DuckDB, one row for each line, then asked for its entries over time, its patterns, or a part of it. One question at a
-time. DuckDB's regular expressions (RE2) take a time in proportion to the text, whatever somebody's format or filter is."""
+"""A log read into a table by DuckDB, one row for each line, then asked for its entries over time, its patterns, or a part of it. `rows`, `order`
+and `text` are for one thread, all else for another. DuckDB's regular expressions (RE2) take a time in proportion to the text, whatever somebody's format or filter is."""
 
 from __future__ import annotations
 
@@ -25,6 +25,9 @@ _PIECE = 1 << 20
 _TRIED = 500  # lines that say which format it is
 _ENOUGH = 0.2  # of them read: tracebacks may be most of a log
 _COLOURS = r"\x1b\[[0-9;?]*[A-Za-z]"
+PLAIN = "plain"  # the format that reads nothing: each line an entry
+_NAMED_LOG = re.compile(r"\.log(\.\d+)?(\.gz)?$", re.IGNORECASE)
+_LONGEST = 2000  # letters of a message in a row
 _STEPS = (0.001, 0.01, 0.1, 1, 5, 15, 60, 300, 900, 3600, 3 * 3600, 12 * 3600, 86400, 7 * 86400, 30 * 86400, 365 * 86400)
 # What changes from one line to the next of the same kind, in this order.
 _CHANGING = (
@@ -43,6 +46,14 @@ class Bar(NamedTuple):
     at: datetime.datetime
     level: str  # "" for none said
     count: int
+
+
+class Wanted(NamedTuple):
+    """A part of the entries: all that is said of them holds."""
+
+    words: str = ""  # a regular expression, or words when it is not one, in any line of the entry
+    level: str = ""  # this bad or worse
+    pattern: str = ""  # a Pattern's text
 
 
 class Entry(NamedTuple):
@@ -67,58 +78,70 @@ class LogFile:
             if not stat.S_ISREG(found.st_mode):
                 raise LogError(f"{path.name} is not a file")
             self._db = duckdb.connect(config={
-                "memory_limit": _MEMORY, "max_temp_directory_size": _ON_DISK, "autoinstall_known_extensions": False})
+                "memory_limit": _MEMORY, "max_temp_directory_size": _ON_DISK, "autoinstall_known_extensions": False,
+                "temp_directory": str(pathlib.Path(tempfile.gettempdir()) / "candide-duckdb")})
+            self._pages = self._db.cursor()
             with _unpacked(path) as plain:
                 if plain.stat().st_size > MOST_BYTES:
                     raise _too_large(path)
                 self._read_lines(plain)
-            self.format = format or self._found(formats)
+            self.format = "" if format == PLAIN else format or self._found(formats)
             self._take_apart(formats.get(self.format), datetime.datetime.fromtimestamp(found.st_mtime).year)
         except (OSError, EOFError, zlib.error, duckdb.Error) as error:
             raise LogError(str(error).strip().split("\n")[0]) from error
         self.lines = self._one("SELECT count(*) FROM log")
         self.entries = self._one("SELECT count(*) FROM log WHERE line = entry")
         self.first, self.last = self._db.execute("SELECT min(moment), max(moment) FROM log").fetchone()
+        self.show(Wanted())
 
     def close(self) -> None:
         self._db.close()
 
-    def bars(self, most: int = 120, where: str = "") -> tuple[float, list[Bar]]:
-        """The entries by level in at most about `most` steps of time, and the seconds of a step."""
+    def show(self, wanted: Wanted) -> int:
+        """What bars, patterns, rows and order are of, from now on. Their number."""
+        condition, values = _matching(wanted)
+        # simplify: the entries are copied, for a row to be found by its number at once
+        self._db.execute(
+            f"CREATE OR REPLACE TABLE shown AS SELECT line, moment, level, source, message FROM log WHERE line = entry AND {condition} ORDER BY line", values)
+        self.count = self._one("SELECT count(*) FROM shown")
+        return self.count
+
+    def bars(self, most: int = 300) -> tuple[float, list[Bar]]:
+        """The entries by level in at most about `most` steps of the log's time, and the seconds of a step."""
         if self.first is None:
             return 0.0, []
         span = (self.last - self.first).total_seconds()
         step = next((step for step in _STEPS if span / step <= most), span / most)
-        condition, values = _matching(where)
         rows = self._db.execute(
-            f"SELECT time_bucket(to_microseconds(?), moment) AS bar, level, count(*) FROM log WHERE line = entry AND moment IS NOT NULL AND {condition}"
-            " GROUP BY ALL ORDER BY bar, level", [int(step * 1e6), *values]).fetchall()
+            "SELECT time_bucket(to_microseconds(?), moment, TIMESTAMP '1970-01-01') AS bar, level, count(*) FROM shown WHERE moment IS NOT NULL GROUP BY ALL ORDER BY bar, level",
+            [int(step * 1e6)]).fetchall()
         return step, [Bar(*row) for row in rows]
 
-    def patterns(self, most: int = 200, where: str = "") -> list[Pattern]:
+    def levels(self) -> dict[str, int]:
+        """How many entries of each, "" for none said."""
+        return dict(self._db.execute("SELECT level, count(*) FROM shown GROUP BY level ORDER BY level").fetchall())
+
+    def patterns(self, most: int = 200) -> list[Pattern]:
         """The kinds of messages, the most frequent first."""
-        said = "message"
-        for name, pattern in _CHANGING:
-            said = f"regexp_replace({said}, {_quoted(pattern)}, '{name}', 'g')"
-        condition, values = _matching(where)
         rows = self._db.execute(
-            f"SELECT {said} AS pattern, count(*) AS n, min(list_position({list(LEVELS)}, level)), min(line) FROM log"
-            f" WHERE line = entry AND {condition} GROUP BY pattern ORDER BY n DESC, min(line) LIMIT ?", [*values, most]).fetchall()
+            f"SELECT {_pattern_of('message')} AS pattern, count(*) AS n, min(list_position({list(LEVELS)}, level)), min(line) FROM shown"
+            " GROUP BY pattern ORDER BY n DESC, min(line) LIMIT ?", [most]).fetchall()
         return [Pattern(text, count, LEVELS[worst - 1] if worst else "", first) for text, count, worst, first in rows]
 
-    def count(self, where: str = "") -> int:
-        condition, values = _matching(where)
-        return self._one(f"SELECT count(*) FROM log WHERE line = entry AND {condition}", values)
-
-    def rows(self, first: int, count: int, where: str = "") -> list[Entry]:
-        condition, values = _matching(where)
-        rows = self._db.execute(
-            f"SELECT line, moment, level, source, message FROM log WHERE line = entry AND {condition} ORDER BY line LIMIT ? OFFSET ?", [*values, count, first])
+    def rows(self, first: int, count: int) -> list[Entry]:
+        rows = self._pages.execute(
+            f"SELECT line, moment, level, source, left(message, {_LONGEST}) FROM shown WHERE rowid >= ? AND rowid < ? ORDER BY rowid", [first, first + count])
         return [Entry(*row) for row in rows.fetchall()]
+
+    def order(self, field: str, descending: bool) -> list[int]:
+        """The numbers of the rows by a field of Entry; a level by how bad it is."""
+        by = {"at": "moment", "level": f"coalesce(list_position({list(LEVELS)}, level), {len(LEVELS) + 1})"}.get(field) or {name: name for name in ("line", "source", "message")}[field]
+        asked = f"SELECT rowid FROM shown ORDER BY {by} {'DESC' if descending else 'ASC'} NULLS LAST, rowid"
+        return self._pages.execute(asked).fetchnumpy()["rowid"].tolist()
 
     def text(self, entry: int) -> str:
         """All the lines of an entry: the traceback under an error."""
-        return "\n".join(text for (text,) in self._db.execute("SELECT text FROM log WHERE entry = ? ORDER BY line", [entry]).fetchall())
+        return "\n".join(text for (text,) in self._pages.execute("SELECT text FROM log WHERE entry = ? ORDER BY line", [entry]).fetchall())
 
     def _one(self, sql: str, values: Sequence = ()):
         return self._db.execute(sql, values).fetchone()[0]
@@ -191,15 +214,37 @@ def _quoted(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-def _matching(where: str) -> tuple[str, list[str]]:
-    """A filter of somebody: a regular expression, or words when it is not one; small letters match capitals too."""
-    if not where:
-        return "true", []
+def is_log(path: str) -> bool:
+    """By its name: app.log, app.log.2, app.log.3.gz."""
+    return _NAMED_LOG.search(path) is not None
+
+
+def _matching(wanted: Wanted) -> tuple[str, list[str]]:
+    """In words, small letters match capitals too."""
+    conditions, values = [], []
+    if wanted.words:
+        conditions.append(f"line IN (SELECT entry FROM log WHERE {_has(wanted.words)})")
+        values.append(wanted.words)
+    if wanted.level:
+        conditions.append(f"level IN ({', '.join(map(_quoted, LEVELS[: LEVELS.index(wanted.level) + 1]))})")
+    if wanted.pattern:
+        conditions.append(f"{_pattern_of('message')} = ?")
+        values.append(wanted.pattern)
+    return " AND ".join(conditions) or "true", values
+
+
+def _has(words: str) -> str:
     try:
-        duckdb.execute("SELECT regexp_matches('', ?, 'i')", [where])
+        duckdb.connect().execute("SELECT regexp_matches('', ?, 'i')", [words])
     except duckdb.Error:
-        return "contains(lower(text), lower(?))", [where]
-    return "regexp_matches(text, ?, 'i')", [where]
+        return "contains(lower(text), lower(?))"
+    return "regexp_matches(text, ?, 'i')"
+
+
+def _pattern_of(said: str) -> str:
+    for name, pattern in _CHANGING:
+        said = f"regexp_replace({said}, {_quoted(pattern)}, '{name}', 'g')"
+    return said
 
 
 def _fits(format: LogFormat) -> str:

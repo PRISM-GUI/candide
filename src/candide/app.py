@@ -664,6 +664,7 @@ class _Window(NewProjectFields):
             "Update from Template": self._new_project.update_project,
             "Set Up Tools\u2026": self._setup.show,
             "New File\u2026": self._files.new_file,
+            "Open as Log": lambda: self._file_pages.open_as_log(self.current_path),
             "Compare With\u2026": lambda: self._comparison.ask(self.current_path),
             "Compare With Clipboard": self._comparison.with_clipboard,
             "Deleted Files\u2026": self._kept.show_deleted,
