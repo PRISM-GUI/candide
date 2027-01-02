@@ -20,6 +20,27 @@ WHERE), and choose the columns to plot; millions of rows are read in the backgro
 A SQLite or DuckDB database and an Excel file open the same way, with a choice of the table or of the sheet. Nothing is written to
 them.
 
+### Logs
+
+See when something went wrong in a log, and how often.
+
+![A log of five hours: the warnings and the errors over time, with a burst of errors, above the entries and the traceback of the one selected](../pictures/log-entries.png)
+
+1. Open the log from the Files panel. Any other file: open it, then File > Open as Log.
+2. Choose "Warnings and worse", or type words in the filter: `timeout|refused` is a regular expression.
+3. Select an entry to read the lines under it, such as a traceback. Double-click it to go to its line.
+
+"Kinds of messages" puts together the messages that differ only by a number, an address or an identifier, the most frequent first. Double-click one to
+see its entries.
+
+![The same log as three kinds of messages, each with its number of entries, its level and its first line](../pictures/log-kinds.png)
+
+Candide finds the format: Python, JSON lines, logfmt, syslog, `dmesg`, containers, Kubernetes, nginx, web servers, Go, Android, Zephyr, ESP-IDF, and any
+line that begins with a date. When it is wrong, choose another at the right of the filter. A log that is written to is read again, and one packed with gzip
+opens too. For a format of your own, see [A log format](extending.md#a-log-format).
+
+Agents read logs the same way, with `log.about`, `log.entries` and `log.patterns`.
+
 ### CDF, HDF5, NetCDF and FITS files
 
 A CDF, HDF5, NetCDF or FITS file shows its variables, with what they are and their units. The one you select is drawn against its

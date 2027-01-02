@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime
+import random
 import os
 import pathlib
 import shutil
@@ -466,6 +468,43 @@ def data_table(stage):
     stage.do(lambda w: w._see("data/rain.csv"))
     stage.rest(5)
     stage.do(lambda w: setattr(next(iter(w._file_pages._pages.values())).first, "value", "temperature"))
+    stage.rest(3)
+
+
+def with_a_log(root: pathlib.Path) -> None:
+    """Five hours of a station's server; its link is bad for some minutes."""
+    at, said, draw = datetime.datetime(2026, 11, 2, 9), [], random.Random(4)
+    for n in range(20000):
+        at += datetime.timedelta(seconds=draw.expovariate(2.5 if 6000 < n < 9000 else 1))
+        time, chance = at.isoformat(" ", "milliseconds").replace(".", ","), draw.random()
+        if chance < (0.3 if 12000 < n < 13000 else 0.01):
+            said += [f"{time} ERROR station.link: 10.0.0.{n % 9} lost after {n % 400} ms", "Traceback (most recent call last):",
+                     '  File "link.py", line 42, in send', "    reply = self.wait(4)", "TimeoutError: no answer in 4 s"]
+        elif chance < 0.05:
+            said.append(f"{time} WARNING station.disk: {80 + n % 20} % full")
+        else:
+            said.append(f"{time} INFO station.gauge: reading {n} kept in {n % 90} ms")
+    (root / "station.log").write_text("\n".join([*said, ""]), encoding="utf-8")
+
+
+def _log_page(stage):
+    stage.do(lambda w: w._see("station.log"))
+    stage.until(lambda w: "entries" in w._file_pages._pages["page:station.log"].note.value)
+
+
+@scene("log-entries", "rainfall", before=[with_a_log, committed], size=(1100, 680))
+def log_entries(stage):
+    _log_page(stage)
+    stage.do(lambda w: setattr(w._file_pages._pages["page:station.log"].level, "value", "Warnings and worse"))
+    stage.rest(3)
+    stage.do(lambda w: w._file_pages._pages["page:station.log"].table.reveal(6))
+    stage.rest(3)
+
+
+@scene("log-kinds", "rainfall", before=[with_a_log, committed], size=(1100, 680))
+def log_kinds(stage):
+    _log_page(stage)
+    stage.do(lambda w: setattr(w._file_pages._pages["page:station.log"].view, "value", "Kinds of messages"))
     stage.rest(3)
 
 

@@ -1,6 +1,7 @@
 """A log in a tab: its entries, a filter, the kinds of its messages, and its line in the file."""
 
 import datetime
+import threading
 from concurrent.futures import Future
 
 import prism
@@ -9,6 +10,7 @@ import pytest
 from candide.app import build_window
 from candide.core.core import open_workspace
 from candide.core.log_file import Bar
+from candide.ui import log_page
 from candide.ui.log_page import ENTRIES, PATTERNS, curves, said_time
 
 pytestmark = pytest.mark.timeout(60)
@@ -109,6 +111,30 @@ def test_what_is_written_into_the_log_is_shown(window):
             log.write("2027-01-01 16:00:09,000 ERROR disk: full\n")
         window._post(lambda: window._file_pages.files_changed({"app.log"}))
         app.wait_until(lambda: "5 entries \u00b7 2 errors" in page.note.value, 10)
+
+
+def test_a_log_that_is_gone_is_said_to_be_shown_as_it_was(window):
+    with prism.headless(window, timeout=30) as app:
+        page = _page(window, app)
+        (window.core.workspace.root / "app.log").unlink()
+        window._post(page.read)
+        app.wait_until(lambda: page.note.value.startswith("As it was before, not read again:"), 10)
+        window._post(lambda: _filter(page, "full"))
+        app.wait_until(lambda: "1 of 4 entries" in page.note.value and page.note.value.startswith("As it was before"), 5)
+
+
+def test_what_is_read_for_a_closed_tab_is_closed(window, monkeypatch):
+    begun, go_on, closed = threading.Event(), threading.Event(), []
+    read = log_page._read
+    monkeypatch.setattr(log_page, "_read", lambda *asked: (begun.set(), go_on.wait(10), read(*asked))[2])
+    monkeypatch.setattr(log_page.LogFile, "close", lambda self: closed.append(self))
+    with prism.headless(window, timeout=30) as app:
+        window._post(lambda: window._see("app.log"))
+        assert begun.wait(10)
+        window._post(lambda: window._file_pages.tabs_closed(set()))
+        app.wait_until(lambda: not window._file_pages._pages, 5)
+        go_on.set()
+        app.wait_until(lambda: closed, 10)
 
 
 def test_the_steps_without_an_entry_are_at_zero_and_the_worst_is_drawn_last():

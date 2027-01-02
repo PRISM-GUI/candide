@@ -3,6 +3,9 @@
 import datetime
 import gzip
 import os
+import pathlib
+import tomllib
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -58,8 +61,8 @@ def test_bars_patterns_and_a_filter(tmp_path):
     lines = [f"2027-01-01 16:{n:02}:00 {'ERROR' if n % 10 == 0 else 'INFO'} net: 10.0.0.{n} lost after {n}.5 ms" for n in range(40)]
     log = read(tmp_path, *lines, "2027-01-01 16:40:00 WARNING net: bye")
     step, bars = log.bars(most=5)
-    assert step == 900 and sum(bar.count for bar in bars) == 41
-    assert [bar.count for bar in bars if bar.level == "error"] == [2, 1, 1]
+    assert step == 600 and sum(bar.count for bar in bars) == 41
+    assert [bar.count for bar in bars if bar.level == "error"] == [1, 1, 1, 1]
     assert [(p.text, p.count, p.level, p.first) for p in log.patterns()] == [("<ip> lost after <n> ms", 40, "error", 1), ("bye", 1, "warning", 41)]
     assert log.levels() == {"error": 4, "info": 36, "warning": 1}
     assert log.show(Wanted("LOST after 3\\d")) == 10 and sum(bar.count for bar in log.bars()[1]) == 10
@@ -77,6 +80,56 @@ def test_rows_by_a_column(tmp_path):
     log = read(tmp_path, "2027-01-01 16:03:23 INFO b: y", "2027-01-01 16:03:21 ERROR a: z", "2027-01-01 16:03:22 DEBUG c: x")
     assert [log.order(field, False) for field in ("line", "at", "level", "source", "message")] == [[0, 1, 2], [1, 2, 0], [1, 0, 2], [1, 0, 2], [2, 0, 1]]
     assert log.order("level", True) == [2, 0, 1]
+
+
+def _of_the_manual():
+    manual = (pathlib.Path(__file__).parents[2] / "docs" / "manual" / "extending.md").read_text(encoding="utf-8")
+    shown = manual.partition("## A log format\n")[2].partition("\n## ")[0].split("```toml\n")[1:]
+    return [tomllib.loads(each.partition("```")[0]) for each in shown]
+
+
+@pytest.mark.parametrize("said", _of_the_manual(), ids=lambda said: said["title"])
+def test_the_formats_of_the_manual_work(tmp_path, said):
+    row = read(tmp_path, *said["examples"], formats={"mine": make("mine", said)}).rows(0, 1)[0]
+    assert row.at and row.level in ("warning", "error") and row.message.startswith("no ")
+
+
+def test_entries_without_a_level_hide_none_and_come_last(tmp_path):
+    log = read(tmp_path, "2027-01-01 16:03:21 ODD a: lost 1", "2027-01-01 16:03:22 ERROR a: lost 2", "2027-01-01 16:03:23 INFO a: lost 3")
+    assert [(each.text, each.level) for each in log.patterns()] == [("lost <n>", "error")]
+    assert log.order("level", False) == [1, 2, 0]
+
+
+def test_a_quote_in_a_time(tmp_path):
+    mine = make("mine", {"title": "Mine", "lines": ["{time:stamp} {message}"], "examples": ["2027-01-01 o'16:03 hot"],
+                         "parts": {"stamp": {"pattern": r"\d{4}-\d\d-\d\d o'\d\d:\d\d", "time": "%Y-%m-%d o'%H:%M"}}})
+    assert read(tmp_path, "2027-01-01 o'16:03 hot", formats={"mine": mine}).rows(0, 1)[0].at == AT.replace(second=0)
+
+
+def test_an_entry_of_thousands_of_lines_is_cut(tmp_path):
+    (tmp_path / "a.log").write_text("2027-01-01 16:03:21 ERROR a: broke\n" + "x\n" * 5000)
+    log = LogFile(tmp_path / "a.log", FORMATS, "python")  # said by the user: one line of so many finds none
+    assert log.entries == 1 and log.text(1).count("\n") == 1000 and log.text(1).endswith("and more lines")
+
+
+def test_what_cannot_be_read_leaves_no_database_open(tmp_path, monkeypatch):
+    made = []
+    monkeypatch.setattr(log_file.LogFile, "close", lambda self: made.append(self))
+    (tmp_path / "a.log").write_text("x" * 100)
+    monkeypatch.setattr(log_file, "MOST_BYTES", 10)
+    with pytest.raises(LogError):
+        LogFile(tmp_path / "a.log", FORMATS)
+    assert len(made) == 1
+
+
+def test_the_rows_are_read_while_another_part_is_chosen(tmp_path):
+    """By the window's thread, as the worker answers a filter."""
+    log = read(tmp_path, *[f"2027-01-01 16:03:{n % 60:02} {'ERROR' if n % 2 else 'INFO'} a: {n}" for n in range(3000)])
+    with ThreadPoolExecutor(1) as worker:
+        chosen = worker.submit(lambda: [log.show(Wanted(level=level)) for level in ("error", "") * 60])
+        while not chosen.done():
+            assert log.rows(0, 50) and log.order("message", True) and log.text(1)
+        assert chosen.result()[:2] == [1500, 3000]
 
 
 def test_a_log_known_by_its_name():

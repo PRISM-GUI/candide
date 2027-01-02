@@ -28,7 +28,9 @@ _COLOURS = r"\x1b\[[0-9;?]*[A-Za-z]"
 PLAIN = "plain"  # the format that reads nothing: each line an entry
 _NAMED_LOG = re.compile(r"\.log(\.\d+)?(\.gz)?$", re.IGNORECASE)
 _LONGEST = 2000  # letters of a message in a row
-_STEPS = (0.001, 0.01, 0.1, 1, 5, 15, 60, 300, 900, 3600, 3 * 3600, 12 * 3600, 86400, 7 * 86400, 30 * 86400, 365 * 86400)
+_MOST_LINES = 1000  # of an entry
+_STEPS = (0.001, 0.01, 0.1, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 3 * 3600, 12 * 3600, 86400, 7 * 86400, 30 * 86400, 365 * 86400)
+_BADNESS = f"nullif(list_position({list(LEVELS)}, level), 0)"  # 1 for the worst, NULL for none said
 # What changes from one line to the next of the same kind, in this order.
 _CHANGING = (
     ("<id>", r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"),
@@ -73,22 +75,28 @@ class Pattern(NamedTuple):
 
 class LogFile:
     def __init__(self, path: pathlib.Path, formats: Mapping[str, LogFormat], format: str = ""):
+        self._db = duckdb.connect(config={
+            "memory_limit": _MEMORY, "max_temp_directory_size": _ON_DISK, "autoinstall_known_extensions": False,
+            "temp_directory": str(pathlib.Path(tempfile.gettempdir()) / "candide-duckdb")})
+        self._pages = self._db.cursor()
         try:
-            found = path.stat()
-            if not stat.S_ISREG(found.st_mode):
-                raise LogError(f"{path.name} is not a file")
-            self._db = duckdb.connect(config={
-                "memory_limit": _MEMORY, "max_temp_directory_size": _ON_DISK, "autoinstall_known_extensions": False,
-                "temp_directory": str(pathlib.Path(tempfile.gettempdir()) / "candide-duckdb")})
-            self._pages = self._db.cursor()
-            with _unpacked(path) as plain:
-                if plain.stat().st_size > MOST_BYTES:
-                    raise _too_large(path)
-                self._read_lines(plain)
-            self.format = "" if format == PLAIN else format or self._found(formats)
-            self._take_apart(formats.get(self.format), datetime.datetime.fromtimestamp(found.st_mtime).year)
-        except (OSError, EOFError, zlib.error, duckdb.Error) as error:
-            raise LogError(str(error).strip().split("\n")[0]) from error
+            self._read(path, formats, format)
+        except BaseException as error:
+            self.close()
+            if isinstance(error, (OSError, EOFError, zlib.error, duckdb.Error)):
+                raise LogError(str(error).strip().split("\n")[0]) from error
+            raise
+
+    def _read(self, path: pathlib.Path, formats: Mapping[str, LogFormat], format: str) -> None:
+        found = path.stat()
+        if not stat.S_ISREG(found.st_mode):
+            raise LogError(f"{path.name} is not a file")
+        with _unpacked(path) as plain:
+            if plain.stat().st_size > MOST_BYTES:
+                raise _too_large(path)
+            self._read_lines(plain)
+        self.format = "" if format == PLAIN else format or self._found(formats)
+        self._take_apart(formats.get(self.format), datetime.datetime.fromtimestamp(found.st_mtime).year)
         self.lines = self._one("SELECT count(*) FROM log")
         self.entries = self._one("SELECT count(*) FROM log WHERE line = entry")
         self.first, self.last = self._db.execute("SELECT min(moment), max(moment) FROM log").fetchone()
@@ -124,7 +132,7 @@ class LogFile:
     def patterns(self, most: int = 200) -> list[Pattern]:
         """The kinds of messages, the most frequent first."""
         rows = self._db.execute(
-            f"SELECT {_pattern_of('message')} AS pattern, count(*) AS n, min(list_position({list(LEVELS)}, level)), min(line) FROM shown"
+            f"SELECT {_pattern_of('message')} AS pattern, count(*) AS n, min({_BADNESS}), min(line) FROM shown"
             " GROUP BY pattern ORDER BY n DESC, min(line) LIMIT ?", [most]).fetchall()
         return [Pattern(text, count, LEVELS[worst - 1] if worst else "", first) for text, count, worst, first in rows]
 
@@ -135,13 +143,14 @@ class LogFile:
 
     def order(self, field: str, descending: bool) -> list[int]:
         """The numbers of the rows by a field of Entry; a level by how bad it is."""
-        by = {"at": "moment", "level": f"coalesce(list_position({list(LEVELS)}, level), {len(LEVELS) + 1})"}.get(field) or {name: name for name in ("line", "source", "message")}[field]
+        by = {"at": "moment", "level": f"coalesce({_BADNESS}, {len(LEVELS) + 1})"}.get(field) or {name: name for name in ("line", "source", "message")}[field]
         asked = f"SELECT rowid FROM shown ORDER BY {by} {'DESC' if descending else 'ASC'} NULLS LAST, rowid"
         return self._pages.execute(asked).fetchnumpy()["rowid"].tolist()
 
     def text(self, entry: int) -> str:
-        """All the lines of an entry: the traceback under an error."""
-        return "\n".join(text for (text,) in self._pages.execute("SELECT text FROM log WHERE entry = ? ORDER BY line", [entry]).fetchall())
+        """The lines of an entry, such as the traceback under an error: the first ones, when it is a whole file that no format reads."""
+        found = self._pages.execute(f"SELECT left(text, {_LONGEST}) FROM log WHERE entry = ? ORDER BY line LIMIT {_MOST_LINES + 1}", [entry]).fetchall()
+        return "\n".join([text for (text,) in found[:_MOST_LINES]] + ["\u2026 and more lines"] * (len(found) > _MOST_LINES))
 
     def _one(self, sql: str, values: Sequence = ()):
         return self._db.execute(sql, values).fetchone()[0]
@@ -310,7 +319,7 @@ def _time(said: str, how: str, year: int) -> str:
     formats = [how, how.removesuffix(".%f")]
     if "%Y" not in how:
         plain, formats = f"'{year} ' || {plain}", [f"%Y {format}" for format in formats]
-    return f"try_strptime({plain}, {formats})"
+    return f"try_strptime({plain}, [{', '.join(map(_quoted, formats))}])"
 
 
 def _level(format: LogFormat) -> str:

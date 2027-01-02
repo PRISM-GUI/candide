@@ -12,6 +12,7 @@ Yours go in its settings folder, beside `settings.toml`: `~/.config/candide` on 
 | a microcontroller board | `boards/mcu/NAME.toml` | [Candide's own](../../src/candide/boards/mcu) |
 | an FPGA board | `boards/NAME.toml` | [Candide's own](../../src/candide/boards) |
 | an agent | `agents/NAME.toml` | [Candide's own](../../src/candide/agents) |
+| a log format | `logs/NAME.toml` | [Candide's own](../../src/candide/logs) |
 | a chart of the Trends tab | `charts.toml` | [Trends](tests-and-runs.md#trends) |
 | anything else | `plugins/NAME.py` | [below](#a-plugin-in-python) |
 
@@ -134,6 +135,49 @@ When the agent does not show the tools of MCP servers to its model, `finds_tools
 It is then in the list of New agent, with the same tools and the same review as the others. An adapter that runs another program,
 which says the models, can be given the user's own when it is newer than its copy: `cli = ["VARIABLE", "program"]` names the variable the
 adapter reads and the program, and `cli_version = ["npm package", "key"]` where the package.json of the adapter's copy says its version.
+
+## A log format
+
+A line with names in it. `logs/station.toml`:
+
+```toml
+title = "Our station"
+lines = ["{time:iso} | {level} | {source:name} | {message}"]
+examples = ["2027-01-01 16:03:21 | WARN | gauge.north | no reading for 12 s"]
+```
+
+- `{time}`, `{level}`, `{source}` and `{message}` are what Candide shows; only `{message}` has to be there. Any other name is a part to skip, as
+  `{pid:number}`. A space stands for one or more.
+- After the colon is how the part is written. Times: `iso`, `epoch`, `syslog`, `web`, `slashes`, `glog`, `clock`, `seconds` and `milliseconds` since a
+  start. Others: `word` (when nothing is said), `name`, `number`, `text`, `quoted`, `ip`. They are all in
+  [log_parts.toml](../../src/candide/log_parts.toml).
+- Several `lines` may be given: the first that fits is used. A line that none fits belongs to the entry above it.
+- `examples` are required, and the format must read them. When it does not, the page of a log says so, with the file and the reason.
+
+What no part says is a regular expression of your own, and words of your own may be levels:
+
+```toml
+title = "Our old station"
+lines = ["{time:stamp} {level:mark} {message}"]
+examples = ["02.01.2027 16h03 !! no reading"]
+levels = { error = ["!!"], warning = ["!"], info = ["."] }
+
+[parts]
+mark = '[!.]+'
+
+[parts.stamp]
+pattern = '\d\d\.\d\d\.\d{4} \d\dh\d\d'
+time = "%d.%m.%Y %Hh%M"                   # as in Python's strptime
+```
+
+For JSON lines with keys of your own, `kind = "json"` and, in place of `lines`, the names of the keys:
+
+```toml
+title = "Our service"
+kind = "json"
+examples = ['{"when": "2027-01-01T16:03:21Z", "sev": "error", "what": "no answer"}']
+keys = { time = ["when"], level = ["sev"], message = ["what"] }
+```
 
 ## A plugin in Python
 

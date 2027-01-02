@@ -12,6 +12,11 @@ TEXT_TOO = (".svg", ".csv", ".tsv", ".jsonl", ".ndjson")
 
 
 
+def _drop(done: Future) -> None:
+    if not done.cancelled() and done.exception() is None and hasattr(made := done.result(), "close"):
+        made.close()
+
+
 class FilePage:
     """A line that says what the file is, over what it shows."""
 
@@ -31,9 +36,9 @@ class FilePage:
         self._closed = True
 
     def later(self, work: Callable[[], object], then: Callable[[Future], None]) -> None:
-        """`work` on the worker, then `then` here unless the tab was closed."""
+        """`work` on the worker, then `then` here unless the tab was closed: what was made, such as a file to close, is closed."""
         future = self._worker.submit(work)
-        future.add_done_callback(lambda done: self.w._post(lambda: None if self._closed or done.cancelled() else then(done)))
+        future.add_done_callback(lambda done: self.w._post(lambda: _drop(done) if self._closed or done.cancelled() else then(done)))
 
 
 class TextPage(FilePage):

@@ -24,7 +24,7 @@ how all of it changes over the weeks. [Tests, profiles and trends](tests-and-run
 [Git and GitHub](github.md)
 
 **Data and notebooks.** Jupyter notebooks and `# %%` scripts run in place. CSV, Parquet, CDF, HDF5, NetCDF, FITS, databases and PDF files open
-in tabs. `.http` files send web requests. [Data, notebooks and the console](data-and-notebooks.md)
+in tabs. Logs of any format open as their entries over time, with a filter. `.http` files send web requests. [Data, notebooks and the console](data-and-notebooks.md)
 
 **FPGA.** VHDL, Verilog, Amaranth, Migen and LiteX: simulate, read the waves, prove, see the block diagram and the chip, load the board.
 [FPGA](fpga.md)

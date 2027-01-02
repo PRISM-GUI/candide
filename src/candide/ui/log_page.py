@@ -7,6 +7,7 @@ import datetime
 import pathlib
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
+from typing import NamedTuple
 
 import prism
 
@@ -88,19 +89,30 @@ class LogRows:
         return self._read[number]
 
 
+class _Read(NamedTuple):
+    log: LogFile
+    titles: dict[str, str]  # of the formats, and their names
+    wrong: list[tuple[str, str]]  # the user's formats that cannot be used, each with why
+
+    def close(self) -> None:
+        self.log.close()
+
+
 class LogPage(FilePage):
     def __init__(self, window, path: str, number: int, worker: ThreadPoolExecutor):
         super().__init__(window, path, number, worker)
         self.opens_as_text = _opens_as_text(window.core.workspace.root / path)
         make, self.rows = self._make, LogRows()
-        self._titles: dict[str, str] = {}  # of the formats, and their names
+        self._titles: dict[str, str] = {}
+        self._wrong: list[tuple[str, str]] = []
+        self._failed = ""  # why the file, which changed, is not read again: what it was is shown
         self._is_reading = self._has_changed = False
         self._pattern = ""
         self.words = make("words", prism.text_field("", placeholder="Filter\u2026  timeout|refused", tooltip=_HOW))
         self.level = make("level", prism.choice(list(_LEVELS), _ALL))
         self.view = make("view", prism.choice([ENTRIES, PATTERNS], ENTRIES))
         self.format = make("format", prism.choice([_GUESSED, _PLAIN], _GUESSED))
-        self.only = make("only", prism.link("", tooltip="Show the others again"))
+        self.only = make("only", prism.button("", primary=False, tooltip="Show the others again"))
         self.has_only = make("has_only", prism.field(False))
         self.chart = make("chart", prism.plot_field())
         self.has_times = make("has_times", prism.field(False))
@@ -128,7 +140,7 @@ class LogPage(FilePage):
                 self.head(vb),
                 vb.hstack(lambda: [vb.widget(each) for each in (self.words, self.level, self.view, self.format)]),
                 vb.visible_if(self.has_only, lambda: vb.widget(self.only)),
-                vb.split([lambda: vb.visible_if(self.has_times, lambda: vb.canvas(self.chart)), lambda: self._entries(vb)], sizes=[1, 4], vertical=True),
+                vb.split([lambda: vb.visible_if(self.has_times, lambda: vb.canvas(self.chart)), lambda: self._entries(vb)], sizes=[3, 7], vertical=True),
             )
         )
 
@@ -148,8 +160,10 @@ class LogPage(FilePage):
     def _opened(self, done: Future) -> None:
         self._is_reading = False
         if (error := done.exception()) is not None:
-            self.note.value = f"Not shown: {error}"
+            self._failed = str(error)
+            self.note.value = f"Not shown: {error}" if self.rows.log is None else f"As it was before, not read again: {error}"
         else:
+            self._failed = ""
             log, self._titles, self._wrong = done.result()
             old = self.rows.log
             self.rows.show(log)
@@ -189,15 +203,15 @@ class LogPage(FilePage):
         count = f"{log.count:,} entries" if log.count == log.entries else f"{log.count:,} of {log.entries:,} entries"
         bad = [f"{levels[level]:,} {word if levels[level] > 1 else word[:-1]}" for level, word in (("error", "errors"), ("warning", "warnings")) if levels.get(level)]
         wrong = [f"{file} is left out: {why}" for file, why in self._wrong]
-        return " \u00b7 ".join([title, count, *bad, *wrong])
+        return " \u00b7 ".join([*([f"As it was before, not read again: {self._failed}"] if self._failed else []), title, count, *bad, *wrong])
 
     def _draw(self, log: LogFile, step: float, bars: list[Bar]) -> None:
         self.has_times.value = log.first is not None and log.first != log.last
         if not self.has_times.value:
             return
         self.chart.set_date_axis(not _since_start(log))
-        self.chart.replace_series([(xs, ys, _COLOURS[level], level or "no level") for level, xs, ys in curves(log.first, log.last, step, bars)])
-        self.chart.set_labels(x="seconds since the start" if _since_start(log) else "", y=f"entries each {_said_step(step)}")
+        self.chart.replace_series([(xs, ys, _COLOURS[level]) for level, xs, ys in curves(log.first, log.last, step, bars)])
+        self.chart.set_labels(x=f"entries each {_said_step(step)}{', by the seconds since the start' if _since_start(log) else ''}", y="")
         self.chart.reset_view()
 
     def _selected(self, rows: list[int]) -> None:
@@ -214,7 +228,7 @@ class LogPage(FilePage):
         elif (entry := self.rows.entry(row)) is not None and self.opens_as_text:
             self.w._open(self.path)
             if (document := self.w._documents.get(self.path)) is not None:
-                document.jump_to(entry.line, 0)
+                document.jump_to(entry.line - 1, 0)
 
     def _show_only(self, pattern: str) -> None:
         self._pattern = pattern
@@ -234,11 +248,11 @@ def _opens_as_text(path: pathlib.Path) -> bool:
         return False
 
 
-def _read(path: pathlib.Path, title: str) -> tuple[LogFile, dict[str, str], list[tuple[str, str]]]:
+def _read(path: pathlib.Path, title: str) -> _Read:
     """On the worker."""
     formats, wrong = read_all("logs", log_format.make)
     titles = {each.title: name for name, each in formats.items()}
-    return LogFile(path, formats, PLAIN if title == _PLAIN else titles.get(title, "")), titles, wrong
+    return _Read(LogFile(path, formats, PLAIN if title == _PLAIN else titles.get(title, "")), titles, wrong)
 
 
 def curves(first: datetime.datetime, last: datetime.datetime, step: float, bars: list[Bar]) -> list[tuple[str, list[float], list[int]]]:
