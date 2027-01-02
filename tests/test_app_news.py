@@ -61,6 +61,7 @@ def _run_ends(window, app, seconds, tone="muted", channel="build", caller=None):
     news._runs[run] = (start, began - seconds)
     window.core.output.finish(run, "3 errors" if tone == "error" else "ok", tone)
     app.wait_until(lambda: run not in news._runs, 5)
+    _on_logic_thread(window, app, lambda: None)  # what it is told comes after, in the same call
 
 
 def test_a_failed_build_has_a_dot_until_its_panel_is_shown(window):
