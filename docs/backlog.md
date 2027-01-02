@@ -254,6 +254,15 @@ Asked by the user, 2026-12-25: better integration, for example an easy limit on 
 - The limit is done, 2026-12-25: Settings > "Files compiled at once", for Meson, CMake, Cargo, Go and Arduino, a number or
   what the free memory allows. The two slowest files are said at the end of a long build. A limit for a single project: done 2026-12-27. How far a build is (37 of 120) is in the status bar since 2026-12-25.
 
+## Windows on ARM (asked by the user, 2027-01-02: later)
+
+- [ ] prism-gui's wheel for Windows on ARM (`win_arm64`), then Candide's installer for it. Until then such a computer runs the x86 ones, translated.
+
+What is known: GitHub's `windows-11-arm` machines are free for public repositories, so the wheel can be built and tested on a real one. In PRISM it
+is a line in `.github/workflows/wheels.yml`, `*-win_arm64` off the skip list of `pyproject.toml`, and the terminal's engine: our build takes Ghostty's
+x86 DLL by its name (`subprojects/ghostty-vt-windows.wrap`); Ghostty publishes the ARM one beside it (`aarch64-windows-gnu`). Candide's compiled
+dependencies looked at have such wheels already: DuckDB, NumPy, pandas, resvg-py, pypdfium2, psutil, pydantic, regex, ninja, Node. Visual Studio's ARM compiler was never tried on PRISM.
+
 ## FPGA and microcontrollers
 
 Idea of 2026-12-23 (user). All of it as plugins, each with a good first-run experience and project templates.
