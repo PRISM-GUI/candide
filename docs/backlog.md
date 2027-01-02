@@ -197,6 +197,20 @@ From an agent that documented a cache's algorithm with `diagram.show` (added by 
 All done: shapes, calls the checker cannot see, plain words, long labels, and the layout (a direction for each
 subgraph, longer arrows and `~~~` for the ranks).
 
+## Drawing diagrams by hand (added by the user, 2027-01-02)
+
+"A diagram drawing tool that users can use in candide to document anything". Today a diagram is written as Mermaid or made by an agent,
+never drawn with the mouse.
+
+- [ ] A tab where one draws: shapes, text, arrows that stay tied to their shapes when these move, groups, colours; alignment, undo, copy and
+      paste. For anything: an architecture, a protocol, an instrument, a wiring, an idea.
+- [ ] The drawing is a text file of the project, so that git shows its changes, and it shows in the Markdown preview. Export as SVG and PNG.
+- [ ] Agents read it and change it, as they do with `diagram.show`.
+
+To settle first: the file (one of our own, Excalidraw's or draw.io's, which others can open, or an SVG that carries its source); whether
+a Mermaid diagram can be opened and arranged by hand. To start from: PRISM's diagram widget and its node board, which already have boxes,
+wires, zoom and selection. The canvas itself belongs in PRISM, the file and the tab in Candide.
+
 ## Reviewing the interface of a library
 
 From an agent (Mistral Vibe) that reviewed a C++ plotting library in Candide, 2027-01-01. It had not found Candide's tools, which were hidden from it:
