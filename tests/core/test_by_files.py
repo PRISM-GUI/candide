@@ -136,8 +136,7 @@ def test_a_plugin_that_cannot_start_leaves_the_others(core, monkeypatch):
     write(core, "meson.build", MESON)
     write(core, "fpga.toml", 'top = "counter"\n')
 
-    wait(lambda: has(core, "fpga.simulate"))
-    assert ("meson", "division by zero") in core.plugin_failures
+    wait(lambda: has(core, "fpga.simulate") and ("meson", "division by zero") in core.plugin_failures)
 
 
 def _git(core, *what):
