@@ -284,9 +284,9 @@ missing (Conan, vcpkg, `.ui` files, nox and tox, RTT and SWO, experiment trackin
 
 ## PRISM for a newcomer (a review the user brought, 2027-01-02)
 
-- [ ] `doc/history/review-2027-01-02-onboarding.md` in PRISM, whole. What was checked of it the same day is true. Its own order, which is a good one:
-  "Your first app" grows one app through its five steps, `view()` before "Build it"; the packages a bare Linux needs, and `pip` among the ways in, up to
-  running an example; a changelog and how to upgrade; what to do when something goes wrong, and what works on which system; the reference says what it covers.
+- [x] `doc/history/review-2027-01-02-onboarding.md` in PRISM: "Your first app" grows one app, the packages of each system, `pip` as a way in, the changelog and
+  how to upgrade, what to do when something goes wrong, what works where, the CI of a new project.
+- [ ] Left of it: how to ship a finished app (installers, signing; `prism bundle`?), and checking what a user typed, in C++.
 
 ## Windows on ARM (asked by the user, 2027-01-02: later)
 
