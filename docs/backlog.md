@@ -282,6 +282,12 @@ For families of projects worked on together: SciQLop, SciQLopPlots, NeoQCP and s
 does not agree with all of it: nothing in it is to be started before that talk. Looked at against the code the same day: most of what it calls missing is
 missing (Conan, vcpkg, `.ui` files, nox and tox, RTT and SWO, experiment tracking, interactive plots). Not right: py-spy, whose recordings open as profiles.
 
+## PRISM for a newcomer (a review the user brought, 2027-01-02)
+
+- [ ] `doc/history/review-2027-01-02-onboarding.md` in PRISM, whole. What was checked of it the same day is true. Its own order, which is a good one:
+  "Your first app" grows one app through its five steps, `view()` before "Build it"; the packages a bare Linux needs, and `pip` among the ways in, up to
+  running an example; a changelog and how to upgrade; what to do when something goes wrong, and what works on which system; the reference says what it covers.
+
 ## Windows on ARM (asked by the user, 2027-01-02: later)
 
 - [ ] prism-gui's wheel for Windows on ARM (`win_arm64`), then Candide's installer for it. Until then such a computer runs the x86 ones, translated.
